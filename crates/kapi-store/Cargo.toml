@@ -1,0 +1,21 @@
+[package]
+name = "kapi-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kapi-crypto = { path = "../kapi-crypto" }
+kapi-model = { path = "../kapi-model" }
+kapi-sync = { path = "../kapi-sync" }
+base64.workspace = true
+hex.workspace = true
+libc.workspace = true
+rusqlite = { workspace = true, features = ["hooks"] }
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+tempfile.workspace = true
+zeroize.workspace = true

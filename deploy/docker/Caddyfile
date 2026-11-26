@@ -1,0 +1,58 @@
+# Caddy: otomatik HTTPS (Let's Encrypt) ve kapi'ye ters vekil. Alan adı ve e-posta compose
+# ortamından gelir (deploy/docker/.env). 80 ve 443 dışında hiçbir şey yayımlanmaz.
+{
+	email {$ACME_EMAIL}
+
+	# V2/V10: yavaş-istemci (slowloris) savunması. Başlıklar 10 sn'de, gövde 15 sn'de
+	# gelmezse bağlantı kesilir; boşta bağlantılar 2 dk'da kapanır. Uzun ömürlü SSE akışı
+	# (yanıt yönü) bu sınırlardan etkilenmez.
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 15s
+			idle 2m
+		}
+	}
+}
+
+{$KAPI_DOMAIN} {
+	# Başlıkları (CSP, X-Frame-Options, nosniff, no-referrer, no-store, HSTS) kapi kendisi
+	# ekler; burada tekrarlanmaz. Yalnız vekil izini siliyoruz.
+	header -Server
+
+	# kapi'nin en büyük gövdesi 4 MiB'lik senkron paketidir (kapi kendi sınırını ayrıca
+	# uygular, aşana 413 verir); vekil bunun biraz üstünde keser.
+	request_body {
+		max_size 5MB
+	}
+
+	# V2: istek gövdesi önce Caddy'de tamponlanır; kapi gövdeyi ancak tamamı geldiğinde alır,
+	# yarım gövde damlatan bir istemci kapi'nin bağlantı yuvasını tutamaz. Tampon sınırı
+	# max_size ile aynıdır (5 MB > kapi'nin 4 MiB paket sınırı).
+
+	# Caddy istemcinin X-Forwarded-* başlıklarını güvenmediği için ezer; X-Forwarded-For
+	# gerçek istemciyi, X-Forwarded-Proto şemayı (https) taşır. Host aynen iletilir. kapi bu
+	# başlıklara yalnız compose'taki Caddy adresinden (KAPI_TRUSTED_PROXIES) güvenir.
+	reverse_proxy kapi:8765 {
+		request_buffers 5MB
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 60s
+		}
+	}
+
+	# V10: Caddy'nin kendi ürettiği hata yanıtları (413 gövde sınırı, 502/504 kapi yok,
+	# zaman aşımı) kapi'nin başlıklarını taşımaz; burada aynı asgari başlıklar eklenir.
+	# kapi'den proxy ile gelen yanıtlara dokunulmaz (handle_errors yalnız Caddy hatalarında çalışır).
+	handle_errors {
+		header {
+			X-Content-Type-Options nosniff
+			X-Frame-Options DENY
+			Referrer-Policy no-referrer
+			Cache-Control no-store
+			Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+			Strict-Transport-Security "max-age=31536000"
+		}
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
+}

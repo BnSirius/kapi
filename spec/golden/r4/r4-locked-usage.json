@@ -1,0 +1,40 @@
+{
+  "adapter": "http-testclient",
+  "beklenen": {
+    "adimlar": [
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 503,
+        "govde": {
+          "detail": "kapi kilitli"
+        }
+      }
+    ]
+  },
+  "faz": "R4",
+  "girdi": {
+    "adimlar": [
+      {
+        "basliklar": {
+          "Authorization": "Bearer kapi_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "islem": "istek",
+        "json": null,
+        "yetki": "none",
+        "yol": "/v1/usage?start=2026-11-15T00:00:00Z&end=2026-11-16T00:00:00Z",
+        "yontem": "GET"
+      }
+    ],
+    "cihaz": "00000000-0000-4000-8000-000000000001",
+    "kurulum": {
+      "kilitli": true
+    },
+    "saat": "2026-11-15T12:30:00+00:00"
+  },
+  "id": "r4-locked-usage"
+}

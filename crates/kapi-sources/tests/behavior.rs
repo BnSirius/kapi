@@ -1,0 +1,801 @@
+//! R5a davranış testleri (Python `tests/sources` portları): çalıştırıcı yaşam döngüsü,
+//! sahiplik kapısı (sahibi başka cihazsa sıfır istek), Hyprland sahte soketi, Super
+//! Productivity loopback zorunluluğu ve ayar/sır sözleşmeleri. Hepsi sahte aktarımla
+//! çalışır; gerçek ağ, kasa, anahtarlık veya servis yoktur.
+#[path = "../../kapi-api/tests/common/contract.rs"]
+mod contract;
+mod support;
+
+use kapi_sources::activitywatch::ActivityWatch;
+use kapi_sources::runner::run_round;
+use kapi_sources::source::{Sleeper, SourceStatus};
+use kapi_sources::{
+    default_sources, DesktopNames, RunnerError, Source, SourceContext, SourceRunner, State,
+    Transport,
+};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use support::*;
+
+const KEY: &str = "abcdef0123456789abcdef0123456789";
+
+fn golden(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../spec/golden/r5")
+        .join(format!("{name}.json"));
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+fn fast_sleep() -> Sleeper {
+    Arc::new(|_| Box::pin(tokio::time::sleep(Duration::from_millis(2))))
+}
+
+fn lastfm_settings() -> Value {
+    json!({"enabled": true, "username": "fixture-user", "api_key": KEY, "backfill_on_first_enable": "days", "backfill_days": 1})
+}
+
+fn runner(store: &Storage, transport: Arc<dyn Transport>) -> SourceRunner {
+    SourceRunner::new(
+        store.db.clone(),
+        store.ingest.clone(),
+        store.clock.clone(),
+        transport,
+        fast_sleep(),
+        default_sources(),
+    )
+}
+
+fn context(
+    store: &Storage,
+    runner: &SourceRunner,
+    name: &str,
+    transport: Arc<dyn Transport>,
+) -> SourceContext {
+    SourceContext {
+        db: store.db.clone(),
+        ingest: store.ingest.clone(),
+        settings: runner.settings(name).unwrap(),
+        clock: store.clock.clone(),
+        transport,
+        publish: Arc::new(|_| {}),
+        active: Arc::new(AtomicBool::new(true)),
+        sleep: fast_sleep(),
+    }
+}
+
+async fn eventually(mut check: impl FnMut() -> bool) {
+    for _ in 0..1000 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("condition not reached");
+}
+
+fn count(store: &Storage, sql: &str) -> i64 {
+    store
+        .db
+        .read(|c| Ok(c.one(sql, [], |r| r.get(0))?.unwrap()))
+        .unwrap()
+}
+
+// ---- ownership gate --------------------------------------------------------------------
+
+#[tokio::test(flavor = "current_thread")]
+async fn foreign_owner_sends_zero_requests_everywhere() {
+    let store = storage(DEVICE);
+    let forbidden = Arc::new(Forbidden::default());
+    let runner = runner(&store, forbidden.clone());
+    runner.set_settings("lastfm", &lastfm_settings()).unwrap();
+    runner.release("lastfm", "server").await.unwrap();
+
+    // 1. start never schedules the source
+    runner.start().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(forbidden.calls.load(Ordering::SeqCst), 0);
+
+    // 2. the panel status says why
+    let status = runner.status().unwrap();
+    assert_eq!(status["lastfm"].state, State::Off);
+    assert_eq!(
+        status["lastfm"].reason.as_deref(),
+        Some("collected_elsewhere")
+    );
+
+    // 3. settings and connection tests are refused (OwnershipConflict)
+    assert!(matches!(
+        runner.set_settings("lastfm", &json!({"enabled": true})),
+        Err(RunnerError::Conflict(_))
+    ));
+    assert!(matches!(
+        runner
+            .test_connection("lastfm", &json!({"username": "someone"}))
+            .await,
+        Err(RunnerError::Conflict(_))
+    ));
+
+    // 4. even a forced round only publishes the reason
+    let published: Arc<Mutex<Vec<SourceStatus>>> = Arc::default();
+    let sink = published.clone();
+    let mut ctx = context(&store, &runner, "lastfm", forbidden.clone());
+    ctx.publish = Arc::new(move |s| sink.lock().unwrap().push(s));
+    let source = runner.source("lastfm").unwrap().clone();
+    run_round(source.as_ref(), &ctx).await.unwrap();
+    {
+        let got = published.lock().unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            (got[0].state, got[0].reason.as_deref()),
+            (State::Off, Some("collected_elsewhere"))
+        );
+    }
+    assert_eq!(forbidden.calls.load(Ordering::SeqCst), 0);
+    runner.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn activitywatch_is_always_local_but_other_sources_follow_the_owner() {
+    let store = storage(DEVICE);
+    let runner = runner(&store, Arc::new(Forbidden::default()));
+    runner.release("listenbrainz", "server").await.unwrap();
+    let status = runner.status().unwrap();
+    assert_eq!(
+        status["listenbrainz"].reason.as_deref(),
+        Some("collected_elsewhere")
+    );
+    assert_ne!(
+        status["activitywatch"].reason.as_deref(),
+        Some("collected_elsewhere")
+    );
+    // watcher keys of the off status are present for the panel
+    assert_eq!(status["activitywatch"].watchers.len(), 3);
+}
+
+// ---- lifecycle -------------------------------------------------------------------------
+
+#[tokio::test(flavor = "current_thread")]
+async fn enabled_source_polls_then_disable_stops_requests_and_clears_now() {
+    let store = storage(DEVICE);
+    let case = golden("r5-lastfm-scrobble-dedup-now");
+    let script = Script::new(&case["girdi"]["rotalar"]);
+    let runner = runner(&store, script.clone());
+    runner.set_settings("lastfm", &lastfm_settings()).unwrap();
+    runner.start().await.unwrap();
+    runner.start().await.unwrap(); // idempotent
+    eventually(|| runner.status().unwrap()["lastfm"].state == State::Ok).await;
+    assert!(
+        count(&store, "SELECT COUNT(*) FROM events") >= 1,
+        "the scrobble history was ingested"
+    );
+
+    runner
+        .set_settings("lastfm", &json!({"enabled": false}))
+        .unwrap();
+    runner.reload("lastfm").await.unwrap();
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM now_state"), 0);
+    let before = script.len();
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert_eq!(
+        script.len(),
+        before,
+        "a disabled source must not send requests"
+    );
+    assert_eq!(runner.status().unwrap()["lastfm"].state, State::Off);
+    runner.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn only_one_music_source_may_be_enabled() {
+    let store = storage(DEVICE);
+    let runner = runner(&store, Arc::new(Forbidden::default()));
+    runner.set_settings("lastfm", &lastfm_settings()).unwrap();
+    let agent = "kapi/1.0 (fixture@example.invalid)";
+    let attempt = runner.set_settings(
+        "listenbrainz",
+        &json!({"enabled": true, "username": "u", "user_agent": agent}),
+    );
+    assert!(
+        matches!(attempt, Err(RunnerError::Value(m)) if m == "Aynı anda yalnız bir müzik kaynağı etkin olabilir")
+    );
+    runner
+        .set_settings("lastfm", &json!({"enabled": false}))
+        .unwrap();
+    runner
+        .set_settings(
+            "listenbrainz",
+            &json!({"enabled": true, "username": "u", "user_agent": agent}),
+        )
+        .unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn secrets_are_write_only_encrypted_and_settings_atomic() {
+    let store = storage(DEVICE);
+    let runner = runner(&store, Arc::new(Forbidden::default()));
+    let public = runner.set_settings("lastfm", &lastfm_settings()).unwrap();
+    assert_eq!(public["api_key_set"], true);
+    assert!(public.get("api_key").is_none());
+    let stored = store
+        .db
+        .read(|c| c.setting_json("source:lastfm"))
+        .unwrap()
+        .unwrap();
+    assert!(!stored.to_string().contains(KEY));
+    assert_eq!(
+        count(
+            &store,
+            "SELECT COUNT(*) FROM secrets WHERE name = 'source:lastfm:api_key'"
+        ),
+        1
+    );
+    // ciphertext never contains the plaintext key
+    let blob: Vec<u8> = store
+        .db
+        .read(|c| {
+            Ok(c.one(
+                "SELECT ciphertext FROM secrets WHERE name = 'source:lastfm:api_key'",
+                [],
+                |r| r.get(0),
+            )?
+            .unwrap())
+        })
+        .unwrap();
+    assert!(!blob.windows(KEY.len()).any(|w| w == KEY.as_bytes()));
+
+    // rejected input mutates nothing (settings row, secret, ownership checkpoint)
+    for bad in [
+        json!({"username": "x"}),
+        json!({"username": "bad name"}),
+        json!({"api_key": "short"}),
+        json!({"poll_seconds": 14}),
+        json!({"unknown": 1}),
+        json!({"enabled": "yes"}),
+    ] {
+        let before = runner.get_settings("lastfm").unwrap();
+        assert!(runner.set_settings("lastfm", &bad).is_err(), "{bad}");
+        assert_eq!(runner.get_settings("lastfm").unwrap(), before, "{bad}");
+    }
+    assert!(runner
+        .set_settings("lastfm", &json!("not an object"))
+        .is_err());
+    assert!(matches!(
+        runner.set_settings("nope", &json!({})),
+        Err(RunnerError::Value(_))
+    ));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn backfill_is_consumed_and_purge_removes_only_own_data() {
+    let store = storage(DEVICE);
+    let runner = runner(&store, Arc::new(Forbidden::default()));
+    let public = runner.set_settings("lastfm", &lastfm_settings()).unwrap();
+    assert_eq!(public["backfill_on_first_enable"], "none");
+    assert_eq!(public["backfill_days"], 0);
+    let state = store
+        .db
+        .read(|c| c.setting_json("source:lastfm:state"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(state["collect_since"], "2026-11-14T12:30:00.000000Z");
+    assert_eq!(state["watermark"], 1794659400);
+    store
+        .ingest
+        .submit_events(&[
+            kapi_model::Event::from_value(&json!({
+                "kind": "instant", "type": "listen", "source": "listenbrainz", "device_id": DEVICE,
+                "dedup_key": "listenbrainz:keep", "title": "Keep", "subtitle": "A",
+                "started_at": "2026-11-15T12:00:00Z", "meta": {},
+            }))
+            .unwrap(),
+            kapi_model::Event::from_value(&json!({
+                "kind": "instant", "type": "listen", "source": "lastfm", "device_id": DEVICE,
+                "dedup_key": "lastfm:drop", "title": "Drop", "subtitle": "A",
+                "started_at": "2026-11-15T12:00:00Z", "meta": {},
+            }))
+            .unwrap(),
+        ])
+        .unwrap();
+    assert_eq!(runner.purge("lastfm").unwrap(), 1);
+    assert_eq!(
+        count(
+            &store,
+            "SELECT COUNT(*) FROM events WHERE source = 'listenbrainz'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &store,
+            "SELECT COUNT(*) FROM events WHERE source = 'lastfm'"
+        ),
+        0
+    );
+    assert!(store
+        .db
+        .read(|c| c.setting_json("source:lastfm:state"))
+        .unwrap()
+        .is_none());
+    // the credential and settings survive a purge
+    assert_eq!(runner.get_settings("lastfm").unwrap()["api_key_set"], true);
+}
+
+// ---- pause / missing credentials -------------------------------------------------------
+
+#[tokio::test(flavor = "current_thread")]
+async fn pause_sends_no_requests_and_missing_key_is_a_fixed_error() {
+    let store = storage(DEVICE);
+    let forbidden = Arc::new(Forbidden::default());
+    let runner = runner(&store, forbidden.clone());
+    runner
+        .set_settings(
+            "lastfm",
+            &json!({"enabled": true, "username": "fixture-user"}),
+        )
+        .unwrap();
+    let ctx = context(&store, &runner, "lastfm", forbidden.clone());
+    let source = runner.source("lastfm").unwrap().clone();
+
+    let error = source.poll(&ctx).await.unwrap_err();
+    assert!(
+        matches!(&error, kapi_sources::PollError::Source(e) if e.reason == "lastfm_key_missing"),
+        "{error:?}"
+    );
+    assert_eq!(
+        forbidden.calls.load(Ordering::SeqCst),
+        0,
+        "missing key sends nothing"
+    );
+
+    store.ingest.pause(None).unwrap();
+    source.poll(&ctx).await.unwrap();
+    assert_eq!(
+        forbidden.calls.load(Ordering::SeqCst),
+        0,
+        "paused sends nothing"
+    );
+}
+
+// ---- Super Productivity loopback ---------------------------------------------------------
+
+#[tokio::test(flavor = "current_thread")]
+async fn super_productivity_accepts_only_loopback_and_never_sends_elsewhere() {
+    let store = storage(DEVICE);
+    let forbidden = Arc::new(Forbidden::default());
+    let runner = runner(&store, forbidden.clone());
+    for bad in [
+        "https://127.0.0.1:3876",
+        "http://example.com:3876",
+        "http://192.168.1.2:3876",
+        "http://127.0.0.2:3876",
+        "http://localhost.evil.example:3876",
+        "http://127.0.0.1:3876/tasks",
+        "http://user@127.0.0.1:3876",
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:3876?x=1",
+    ] {
+        assert!(
+            runner
+                .set_settings("superproductivity", &json!({"base_url": bad}))
+                .is_err(),
+            "{bad}"
+        );
+        assert!(
+            runner
+                .test_connection("superproductivity", &json!({"base_url": bad}))
+                .await
+                .is_err(),
+            "{bad}"
+        );
+    }
+    assert_eq!(forbidden.calls.load(Ordering::SeqCst), 0);
+    let ok = runner
+        .set_settings(
+            "superproductivity",
+            &json!({"base_url": "http://localhost:4000", "token": "tok"}),
+        )
+        .unwrap();
+    assert_eq!(ok["base_url"], "http://127.0.0.1:4000");
+    assert_eq!(ok["token_set"], true);
+    assert!(ok.get("token").is_none());
+    assert!(runner
+        .set_settings("superproductivity", &json!({"token": "bad token"}))
+        .is_err());
+    assert!(runner
+        .set_settings("superproductivity", &json!({"timezone": "Not/AZone"}))
+        .is_err());
+    assert!(runner
+        .set_settings("superproductivity", &json!({"timezone": "/etc/localtime"}))
+        .is_err());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn connection_tests_are_read_only_and_report_fixed_reasons() {
+    let store = storage(DEVICE);
+    let case = golden("r5-superproductivity-snapshot-then-invalid-keeps-last-good");
+    let script = Script::new(&case["girdi"]["rotalar"]);
+    let runner = runner(&store, script.clone());
+    let ok = runner
+        .test_connection("superproductivity", &json!({"token": "tok"}))
+        .await
+        .unwrap();
+    assert_eq!(ok, json!({"ok": true, "reason": null}));
+    // only `/status` was requested and nothing was stored
+    let log = script.drain(0);
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0]["yol"], "/status");
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM secrets"), 0);
+    // no token anywhere → fixed reason, no request
+    let before = script.len();
+    let none = runner
+        .test_connection("superproductivity", &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(
+        none,
+        json!({"ok": false, "reason": "superproductivity_auth_required"})
+    );
+    assert_eq!(script.len(), before);
+    // unknown candidate fields are refused
+    assert!(runner
+        .test_connection("superproductivity", &json!({"timezone": "UTC"}))
+        .await
+        .is_err());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn lastfm_connection_test_uses_candidate_and_reports_history() {
+    let store = storage(DEVICE);
+    let case = golden("r5-lastfm-scrobble-dedup-now");
+    let script = Script::new(&case["girdi"]["rotalar"]);
+    let runner = runner(&store, script.clone());
+    let result = runner
+        .test_connection("lastfm", &json!({"username": "candidate", "api_key": KEY}))
+        .await
+        .unwrap();
+    assert_eq!(result["ok"], true);
+    assert_eq!(result["now_playing"], true);
+    let sent = script.drain(0);
+    assert_eq!(sent[0]["sorgu"]["user"], json!(["candidate"]));
+    assert_eq!(sent[0]["sorgu"]["limit"], json!(["1"]));
+    assert_eq!(
+        count(&store, "SELECT COUNT(*) FROM secrets"),
+        0,
+        "a candidate key is never stored"
+    );
+    // missing credentials: fixed reasons and no request
+    let forbidden = Arc::new(Forbidden::default());
+    let runner2 = runner_with(&store, forbidden.clone());
+    let none = runner2
+        .test_connection("lastfm", &json!({"username": "candidate"}))
+        .await
+        .unwrap();
+    assert_eq!(none["reason"], "lastfm_key_missing");
+    let nobody = runner2.test_connection("lastfm", &json!({})).await.unwrap();
+    assert_eq!(nobody["reason"], "lastfm_user_not_found");
+    assert_eq!(forbidden.calls.load(Ordering::SeqCst), 0);
+}
+
+fn runner_with(store: &Storage, transport: Arc<dyn Transport>) -> SourceRunner {
+    runner(store, transport)
+}
+
+// ---- Hyprland (fake Unix socket) ---------------------------------------------------------
+
+fn app_name(store: &Storage) -> Option<String> {
+    store
+        .db
+        .read(|c| {
+            c.one(
+                "SELECT payload_json FROM now_state WHERE slot = 'app'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+        })
+        .unwrap()
+        .map(|p| {
+            serde_json::from_str::<Value>(&p).unwrap()["name"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn hyprland_socket_sets_class_only_and_honours_afk_staleness() {
+    use tokio::io::AsyncWriteExt;
+    let store = storage(DEVICE);
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("aw.sock");
+    let listener = tokio::net::UnixListener::bind(&path).unwrap();
+    let accepted = tokio::spawn(async move { listener.accept().await.unwrap().0 });
+
+    let case = golden("r5-activitywatch-discovery-hourly-growth-now");
+    let script = Script::new(&case["girdi"]["rotalar"]);
+    let source = Arc::new(ActivityWatch::with_options(
+        DesktopNames::new(Some(vec![PathBuf::from("/nonexistent-kapi-golden")]), None),
+        Some(path.clone()),
+    ));
+    assert_eq!(source.hyprland_socket().as_deref(), Some(path.as_path()));
+    let runner = SourceRunner::new(
+        store.db.clone(),
+        store.ingest.clone(),
+        store.clock.clone(),
+        script.clone(),
+        fast_sleep(),
+        vec![source.clone() as Arc<dyn Source>],
+    );
+    runner
+        .set_settings(
+            "activitywatch",
+            &json!({"enabled": true, "backfill_on_first_enable": "days", "backfill_days": 1}),
+        )
+        .unwrap();
+    let ctx = context(&store, &runner, "activitywatch", script.clone());
+    source.poll(&ctx).await.unwrap();
+    assert_eq!(
+        app_name(&store).as_deref(),
+        Some("firefox"),
+        "polling sets the app first"
+    );
+
+    let mut stream = tokio::time::timeout(Duration::from_secs(2), accepted)
+        .await
+        .unwrap()
+        .unwrap();
+    let secret = "synthetic-private-title-SENTINEL,https://secret.example.invalid/x";
+    stream
+        .write_all(format!("activewindow>>FakeEditor,{secret}\n").as_bytes())
+        .await
+        .unwrap();
+    eventually(|| app_name(&store).as_deref() == Some("FakeEditor")).await;
+    let dump = serde_json::to_string(&normalized(&store.db)).unwrap();
+    assert!(
+        !dump.contains("SENTINEL") && !dump.contains("secret.example"),
+        "title/url never stored"
+    );
+
+    // Steam pseudo-apps and empty classes clear the slot
+    stream
+        .write_all(b"activewindow>>steam_app_12345,x\n")
+        .await
+        .unwrap();
+    eventually(|| app_name(&store).is_none()).await;
+    stream
+        .write_all(b"activewindow>>FakeEditor,x\n")
+        .await
+        .unwrap();
+    eventually(|| app_name(&store).as_deref() == Some("FakeEditor")).await;
+    stream.write_all(b"activewindow>>,x\n").await.unwrap();
+    eventually(|| app_name(&store).is_none()).await;
+
+    // AFK knowledge older than 15 s suppresses the hint
+    store.set_time(at().checked_add_seconds(16).unwrap());
+    stream
+        .write_all(b"activewindow>>StillHidden,x\n")
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert_eq!(app_name(&store), None);
+
+    // unrelated event lines are ignored
+    stream.write_all(b"workspace>>2\n").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(app_name(&store), None);
+
+    source.close(&ctx).await;
+    assert_eq!(app_name(&store), None);
+}
+
+#[test]
+fn absent_or_malformed_socket_is_silently_disabled() {
+    let directory = tempfile::tempdir().unwrap();
+    let names = || DesktopNames::new(Some(vec![PathBuf::from("/nonexistent-kapi-golden")]), None);
+    assert!(
+        ActivityWatch::with_options(names(), Some(directory.path().join("absent.sock")))
+            .hyprland_socket()
+            .is_none()
+    );
+    // a regular file is not a socket
+    let file = directory.path().join("file.sock");
+    std::fs::write(&file, b"").unwrap();
+    assert!(ActivityWatch::with_options(names(), Some(file))
+        .hyprland_socket()
+        .is_none());
+    // environment lookup: signature must be a plain name; the runtime dir is a fake one
+    let fake = directory.path().join("hypr");
+    std::fs::create_dir_all(fake.join("sig")).unwrap();
+    let source = ActivityWatch::with_options(names(), None);
+    std::env::set_var("XDG_RUNTIME_DIR", directory.path());
+    for bad in ["../bad", "a/b", ".", "..", ""] {
+        std::env::set_var("HYPRLAND_INSTANCE_SIGNATURE", bad);
+        assert!(source.hyprland_socket().is_none(), "{bad:?}");
+    }
+    std::env::set_var("HYPRLAND_INSTANCE_SIGNATURE", "sig");
+    assert!(source.hyprland_socket().is_none(), "no socket file there");
+    std::env::remove_var("HYPRLAND_INSTANCE_SIGNATURE");
+    assert!(source.hyprland_socket().is_none());
+}
+
+// ---- cloud handoff (5.2): overlap, reconnect, dedup, no gap -----------------------------
+
+fn lf_page(tracks: Vec<Value>) -> Value {
+    json!({"durum": 200, "json": {"recenttracks": {"track": tracks, "@attr": {"page": "1", "totalPages": "1"}}}})
+}
+fn lf_track(seconds: i64, title: &str) -> Value {
+    let uts = kapi_sources_unix(seconds);
+    json!({"artist": {"#text": "Örnek Grup"}, "name": title, "album": {"#text": "Örnek Albüm"},
+           "date": {"uts": uts.to_string(), "#text": "x"}})
+}
+fn kapi_sources_unix(seconds: i64) -> i64 {
+    at().checked_add_seconds(seconds).unwrap().micros() / 1_000_000
+}
+fn lb_envelope(items: Vec<Value>, live: bool) -> Value {
+    let mut payload = json!({"listens": items, "count": items.len()});
+    if live {
+        payload["playing_now"] = json!(true);
+    }
+    json!({"durum": 200, "json": {"payload": payload}})
+}
+fn lb_item(seconds: i64, title: &str) -> Value {
+    json!({"listened_at": kapi_sources_unix(seconds),
+           "track_metadata": {"artist_name": "Fixture artist", "track_name": title, "release_name": "Fixture album"}})
+}
+
+fn event_rows(store: &Storage) -> Vec<(String, String)> {
+    store
+        .db
+        .read(|c| {
+            c.all(
+                "SELECT id, dedup_key FROM events ORDER BY dedup_key",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        })
+        .unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn music_source_handoff_keeps_cursor_dedups_overlap_and_leaks_no_secret() {
+    for name in ["lastfm", "listenbrainz"] {
+        let agent = "kapi/1.0 (fixture@example.invalid)";
+        let (settings, routes_before, routes_after): (Value, Value, Value) = if name == "lastfm" {
+            (
+                json!({"enabled": true, "username": "fixture-user", "api_key": KEY, "backfill_on_first_enable": "days", "backfill_days": 1}),
+                json!([
+                    {"eslesme": {"query": {"from": null}}, "yanitlar": [lf_page(vec![])]},
+                    {"eslesme": {"query": {"from": "*", "page": "1"}}, "yanitlar": [lf_page(vec![lf_track(-60, "Eski")])]},
+                ]),
+                json!([
+                    {"eslesme": {"query": {"from": null}}, "yanitlar": [lf_page(vec![])]},
+                    {"eslesme": {"query": {"from": "*", "page": "1"}},
+                     "yanitlar": [lf_page(vec![lf_track(-60, "Eski"), lf_track(90, "Yeni kayıt")])]},
+                ]),
+            )
+        } else {
+            (
+                json!({"enabled": true, "username": "fixture-user", "user_agent": agent, "backfill_on_first_enable": "days", "backfill_days": 1}),
+                json!([
+                    {"eslesme": {"yol_sonu": "playing-now"}, "yanitlar": [lb_envelope(vec![], true)]},
+                    {"eslesme": {"yol_sonu": "/listens"}, "yanitlar": [lb_envelope(vec![lb_item(-60, "Eski")], false)]},
+                ]),
+                json!([
+                    {"eslesme": {"yol_sonu": "playing-now"}, "yanitlar": [lb_envelope(vec![], true)]},
+                    {"eslesme": {"yol_sonu": "/listens"},
+                     "yanitlar": [lb_envelope(vec![lb_item(90, "Yeni kayıt"), lb_item(-60, "Eski")], false)]},
+                ]),
+            )
+        };
+        let (a, b) = (storage(DEVICE), storage(PEER));
+        let (script_a, script_b) = (Script::new(&routes_before), Script::new(&routes_after));
+        let (runner_a, runner_b) = (runner(&a, script_a.clone()), runner(&b, script_b.clone()));
+        runner_a.set_settings(name, &settings).unwrap();
+        let ctx = context(&a, &runner_a, name, script_a.clone());
+        runner_a.source(name).unwrap().poll(&ctx).await.unwrap();
+        assert_eq!(
+            event_rows(&a).len(),
+            1,
+            "{name}: first owner collected the scrobble"
+        );
+
+        // historical sync to the receiving device is simulated explicitly
+        let moved =
+            a.db.read(|c| {
+                c.all("SELECT dedup_key FROM events", [], |r| {
+                    r.get::<_, String>(0)
+                })
+            })
+            .unwrap();
+        let events: Vec<_> = moved
+            .iter()
+            .map(|k| {
+                kapi_model::Event::from_value(&json!({
+                    "kind": "instant", "type": "listen", "source": name, "device_id": DEVICE,
+                    "dedup_key": k, "title": "Eski", "subtitle": if name == "lastfm" { "Örnek Grup" } else { "Fixture artist" },
+                    "started_at": kapi_model::Utc::from_unix_seconds(kapi_sources_unix(-60)).unwrap().json(), "meta": {},
+                }))
+                .unwrap()
+            })
+            .collect();
+        b.ingest.submit_events(&events).unwrap();
+
+        let contract = contract::Contract::load();
+        contract.check_schema("Ownership", &runner_a.ownership(name).unwrap());
+        let record = runner_a.release(name, PEER).await.unwrap();
+        contract.check_schema("HandoffRecord", &record);
+        contract.check_schema("Ownership", &runner_a.ownership(name).unwrap());
+        let encoded = record.to_string();
+        assert!(
+            !encoded.contains(KEY),
+            "{name}: no key in the handoff record"
+        );
+        assert_eq!(
+            count(&a, "SELECT COUNT(*) FROM secrets"),
+            0,
+            "{name}: credentials wiped on release"
+        );
+        assert_eq!(
+            runner_a.status().unwrap()[name].reason.as_deref(),
+            Some("collected_elsewhere")
+        );
+        let calls = script_a.len();
+        runner_a.start().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(
+            script_a.len(),
+            calls,
+            "{name}: released source sends nothing"
+        );
+        for operation in [
+            runner_a.test_connection(name, &json!({})).await,
+            runner_a.source_auth(name, "start").await,
+        ] {
+            assert!(matches!(operation, Err(RunnerError::Conflict(_))), "{name}");
+        }
+        runner_a.stop().await.unwrap();
+
+        let claimed = runner_b.claim(name, &record).await.unwrap();
+        contract.check_schema("Ownership", &claimed);
+        assert!(
+            matches!(
+                runner_b.claim(name, &record).await,
+                Err(RunnerError::Conflict(_))
+            ),
+            "{name}: replay refused"
+        );
+        // connecting after the claim must not discard the transferred cursor
+        runner_b.set_settings(name, &settings).unwrap();
+        b.set_time(at().checked_add_seconds(120).unwrap());
+        let ctx_b = context(&b, &runner_b, name, script_b.clone());
+        let source_b = runner_b.source(name).unwrap().clone();
+        source_b.poll(&ctx_b).await.unwrap();
+        assert_eq!(
+            event_rows(&b).len(),
+            2,
+            "{name}: overlap deduplicated, new scrobble collected"
+        );
+        let before = event_rows(&b);
+        source_b.poll(&ctx_b).await.unwrap();
+        assert_eq!(
+            event_rows(&b),
+            before,
+            "{name}: repeating the round changes nothing"
+        );
+
+        // the next generation can return to the old owner; the stale record cannot
+        let returned = runner_b.release(name, DEVICE).await.unwrap();
+        contract.check_schema("HandoffRecord", &returned);
+        assert_eq!(
+            returned["generation"].as_i64().unwrap(),
+            record["generation"].as_i64().unwrap() + 1
+        );
+        kapi_store::ownership::claim(&a.db, name, &returned).unwrap();
+        assert!(
+            kapi_store::ownership::claim(&b.db, name, &record).is_err(),
+            "{name}: stale record"
+        );
+    }
+}

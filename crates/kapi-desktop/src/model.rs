@@ -1,0 +1,436 @@
+//! GUI-free, content-free tray state (Python `tray/model.py`, model half).
+use crate::startup::LoginStartupState;
+use serde_json::Value;
+use std::net::IpAddr;
+
+pub const POLL_SECONDS: u64 = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Unreachable,
+    Locked,
+    Paused,
+    Active,
+    Degraded,
+    AuthError,
+    Unverified,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayState {
+    pub kind: Kind,
+    pub activitywatch: String,
+    pub action_failed: bool,
+}
+
+impl TrayState {
+    pub fn new(kind: Kind) -> Self {
+        Self {
+            kind,
+            activitywatch: "Bilinmiyor".to_owned(),
+            action_failed: false,
+        }
+    }
+
+    pub fn failed(kind: Kind) -> Self {
+        Self {
+            action_failed: true,
+            ..Self::new(kind)
+        }
+    }
+
+    pub fn status_text(&self) -> &'static str {
+        match self.kind {
+            Kind::Unreachable => "kapi çalışmıyor / ulaşılamıyor",
+            Kind::Unverified => "Sunucu doğrulanamadı",
+            Kind::Locked => "kapi kilitli",
+            Kind::Paused => "Toplama duraklatıldı",
+            Kind::Active => "kapi etkin",
+            Kind::Degraded => "kapi: bağlantı veya kaynak sorunu",
+            Kind::AuthError => "Yerel denetim yetkisi geçersiz veya yetersiz",
+        }
+    }
+
+    pub fn tooltip(&self) -> String {
+        let mut text = format!(
+            "{}\nActivityWatch: {}",
+            self.status_text(),
+            self.activitywatch
+        );
+        if self.action_failed {
+            text.push_str("\nİşlem tamamlanamadı; paneli kontrol et.");
+        }
+        text
+    }
+
+    pub fn icon(&self) -> &'static str {
+        if self.action_failed {
+            return "error";
+        }
+        match self.kind {
+            Kind::Unreachable | Kind::Unverified | Kind::Locked => "grey",
+            Kind::Paused => "paused",
+            Kind::Active => "normal",
+            Kind::Degraded | Kind::AuthError => "error",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MenuItem {
+    pub text: String,
+    pub action: &'static str,
+    pub enabled: bool,
+    pub minutes: Option<u32>,
+    pub children: Vec<MenuItem>,
+    pub checked: Option<bool>,
+}
+
+impl MenuItem {
+    fn new(text: &str, action: &'static str, enabled: bool) -> Self {
+        Self {
+            text: text.to_owned(),
+            action,
+            enabled,
+            ..Self::default()
+        }
+    }
+}
+
+pub fn menu_model(state: &TrayState, startup: &LoginStartupState) -> Vec<MenuItem> {
+    let can_control = matches!(state.kind, Kind::Active | Kind::Paused | Kind::Degraded);
+    let mut startup_text = "Oturum açılınca başlat".to_owned();
+    match startup.enabled {
+        None => startup_text.push_str(" (durum bilinmiyor)"),
+        Some(false) if !startup.can_enable => {
+            startup_text.push_str(&format!(" ({})", startup.reason))
+        }
+        _ => {}
+    }
+    let pause = |text: &str, minutes: Option<u32>| MenuItem {
+        minutes,
+        ..MenuItem::new(text, "pause", true)
+    };
+    vec![
+        MenuItem::new(state.status_text(), "", false),
+        MenuItem::new(
+            &format!("ActivityWatch: {}", state.activitywatch),
+            "",
+            false,
+        ),
+        MenuItem::new("Paneli aç", "panel", true),
+        MenuItem {
+            children: vec![
+                pause("15 dk", Some(15)),
+                pause("1 saat", Some(60)),
+                pause("Ben açana kadar", None),
+            ],
+            ..MenuItem::new("Duraklat", "", can_control && state.kind != Kind::Paused)
+        },
+        MenuItem::new("Devam et", "resume", state.kind == Kind::Paused),
+        if state.kind == Kind::Locked {
+            MenuItem::new("Kilidi aç (panel)", "panel", true)
+        } else {
+            MenuItem::new("Kilitle", "lock", can_control)
+        },
+        MenuItem {
+            checked: Some(startup.enabled == Some(true)),
+            ..MenuItem::new(
+                &startup_text,
+                "autostart",
+                startup.enabled.is_some() && (startup.enabled == Some(true) || startup.can_enable),
+            )
+        },
+        MenuItem::new("", "separator", true),
+        MenuItem::new("Tray'den çık", "quit", true),
+    ]
+}
+
+/// Maps a `/v1/status` payload; `None` for any shape the tray does not understand.
+pub fn map_status(payload: &Value) -> Option<TrayState> {
+    let kapi = payload.get("kapi")?.as_object()?;
+    let sources = payload.get("sources")?.as_object()?;
+    let locked = kapi.get("locked")?.as_bool()?;
+    let paused = kapi.get("paused")?.as_bool()?;
+    let (label, bad) = match sources.get("activitywatch") {
+        None | Some(Value::Null) => ("Yapılandırılmadı", false),
+        Some(aw) => {
+            let aw = aw.as_object()?;
+            if !aw.get("enabled")?.as_bool()? {
+                ("Kapalı", false)
+            } else if aw.get("state").and_then(Value::as_str) == Some("ok") {
+                ("Çalışıyor", false)
+            } else {
+                ("Bağlantı veya watcher sorunu", true)
+            }
+        }
+    };
+    let kind = if locked {
+        Kind::Locked
+    } else if paused {
+        Kind::Paused
+    } else if bad {
+        Kind::Degraded
+    } else {
+        Kind::Active
+    };
+    Some(TrayState {
+        kind,
+        activitywatch: label.to_owned(),
+        action_failed: false,
+    })
+}
+
+/// Loopback-only base URL (Python `validate_base_url`): `http(s)://<loopback>[:port]`,
+/// `localhost` pinned to 127.0.0.1, nothing else (no userinfo, path, query, fragment).
+pub fn validate_base_url(value: &str) -> Result<String, &'static str> {
+    const BAD: &str = "kapi adresi yalnız loopback olmalı";
+    if value
+        .chars()
+        .any(|c| c.is_whitespace() || (c as u32) < 32 || c == '\\')
+    {
+        return Err(BAD);
+    }
+    let (scheme, rest) = value.split_once("://").ok_or(BAD)?;
+    if scheme != "http" && scheme != "https" {
+        return Err(BAD);
+    }
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    if rest.is_empty() || rest.contains(['/', '@', '?', '#']) {
+        return Err(BAD);
+    }
+    let (host, port) = if let Some(inner) = rest.strip_prefix('[') {
+        let (host, tail) = inner.split_once(']').ok_or(BAD)?;
+        let port = match tail {
+            "" => None,
+            _ => Some(tail.strip_prefix(':').ok_or(BAD)?),
+        };
+        (host, port)
+    } else {
+        match rest.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (rest, None),
+        }
+    };
+    let port = match port {
+        None => None,
+        Some(p) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => {
+            Some(p.parse::<u16>().ok().filter(|p| *p >= 1).ok_or(BAD)?)
+        }
+        Some(_) => return Err(BAD),
+    };
+    let host = if host == "localhost" {
+        "127.0.0.1"
+    } else {
+        host
+    };
+    let ip: IpAddr = host.parse().map_err(|_| BAD)?;
+    if !ip.is_loopback() {
+        return Err(BAD);
+    }
+    let host = if ip.is_ipv6() {
+        format!("[{ip}]")
+    } else {
+        ip.to_string()
+    };
+    Ok(format!(
+        "{scheme}://{host}{}",
+        port.map(|p| format!(":{p}")).unwrap_or_default()
+    ))
+}
+
+pub fn server_url(host: &str, port: u16) -> Result<String, &'static str> {
+    if host.chars().any(|c| "/@?#[]\\".contains(c)) {
+        return Err("Geçersiz loopback adresi");
+    }
+    if port == 0 {
+        return Err("Port 1–65535 arasında olmalı");
+    }
+    let host = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    validate_base_url(&format!("http://{host}:{port}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn loopback_validation_matches_python() {
+        assert_eq!(
+            server_url("127.0.0.1", 8765).unwrap(),
+            "http://127.0.0.1:8765"
+        );
+        assert_eq!(
+            server_url("localhost", 8765).unwrap(),
+            "http://127.0.0.1:8765"
+        );
+        assert_eq!(server_url("::1", 8877).unwrap(), "http://[::1]:8877");
+        assert_eq!(
+            validate_base_url("https://127.0.0.1/").unwrap(),
+            "https://127.0.0.1"
+        );
+        for bad in [
+            "http://example.org:80",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1:70000",
+            "http://user@127.0.0.1",
+            "http://127.0.0.1/path",
+            "http://127.0.0.1?x",
+            "http://127.0.0.1#x",
+            "http://127.0.0.1:",
+            "ftp://127.0.0.1",
+            "http://127.0.0.1\\x",
+            "http://127.0.0.1 ",
+            "http://[::1]x",
+            "http://10.0.0.1",
+            "http://0.0.0.0:8765",
+        ] {
+            assert!(validate_base_url(bad).is_err(), "{bad}");
+        }
+        assert!(server_url("a/b", 1).is_err());
+        assert!(server_url("127.0.0.1", 0).is_err());
+        assert!(server_url("[::1]", 1).is_err());
+    }
+
+    fn status(locked: bool, paused: bool, aw: Value) -> Value {
+        json!({"kapi": {"locked": locked, "paused": paused}, "sources": {"activitywatch": aw}})
+    }
+
+    #[test]
+    fn status_mapping_prefers_locked_then_paused_then_degraded() {
+        let ok = json!({"enabled": true, "state": "ok"});
+        let sick = json!({"enabled": true, "state": "error"});
+        let off = json!({"enabled": false});
+        assert_eq!(
+            map_status(&status(true, true, ok.clone())).unwrap().kind,
+            Kind::Locked
+        );
+        assert_eq!(
+            map_status(&status(false, true, sick.clone())).unwrap().kind,
+            Kind::Paused
+        );
+        let degraded = map_status(&status(false, false, sick)).unwrap();
+        assert_eq!(degraded.kind, Kind::Degraded);
+        assert_eq!(degraded.activitywatch, "Bağlantı veya watcher sorunu");
+        let active = map_status(&status(false, false, ok)).unwrap();
+        assert_eq!(
+            (active.kind, active.activitywatch.as_str()),
+            (Kind::Active, "Çalışıyor")
+        );
+        assert_eq!(
+            map_status(&status(false, false, off))
+                .unwrap()
+                .activitywatch,
+            "Kapalı"
+        );
+        let none = json!({"kapi": {"locked": false, "paused": false}, "sources": {}});
+        assert_eq!(map_status(&none).unwrap().activitywatch, "Yapılandırılmadı");
+    }
+
+    #[test]
+    fn malformed_status_is_rejected() {
+        for bad in [
+            json!([]),
+            json!({}),
+            json!({"kapi": {"locked": 1, "paused": false}, "sources": {}}),
+            json!({"kapi": {"locked": false}, "sources": {}}),
+            json!({"kapi": {"locked": false, "paused": false}, "sources": []}),
+            status(false, false, json!({"enabled": "yes"})),
+            status(false, false, json!("x")),
+        ] {
+            assert!(map_status(&bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn icons_texts_and_tooltips() {
+        let mut state = TrayState::new(Kind::Active);
+        assert_eq!(
+            (state.icon(), state.status_text()),
+            ("normal", "kapi etkin")
+        );
+        assert_eq!(state.tooltip(), "kapi etkin\nActivityWatch: Bilinmiyor");
+        state.action_failed = true;
+        assert_eq!(state.icon(), "error");
+        assert!(state
+            .tooltip()
+            .ends_with("İşlem tamamlanamadı; paneli kontrol et."));
+        for (kind, icon) in [
+            (Kind::Unreachable, "grey"),
+            (Kind::Unverified, "grey"),
+            (Kind::Locked, "grey"),
+            (Kind::Paused, "paused"),
+            (Kind::Degraded, "error"),
+            (Kind::AuthError, "error"),
+        ] {
+            assert_eq!(TrayState::new(kind).icon(), icon);
+        }
+    }
+
+    fn find<'a>(menu: &'a [MenuItem], text: &str) -> &'a MenuItem {
+        menu.iter().find(|i| i.text.starts_with(text)).unwrap()
+    }
+
+    #[test]
+    fn menu_enables_actions_by_state() {
+        let startup = LoginStartupState::default();
+        let active = menu_model(&TrayState::new(Kind::Active), &startup);
+        assert!(find(&active, "Duraklat").enabled);
+        assert_eq!(find(&active, "Duraklat").children.len(), 3);
+        assert_eq!(find(&active, "Duraklat").children[0].minutes, Some(15));
+        assert!(!find(&active, "Devam et").enabled);
+        assert_eq!(find(&active, "Kilitle").action, "lock");
+        let paused = menu_model(&TrayState::new(Kind::Paused), &startup);
+        assert!(!find(&paused, "Duraklat").enabled);
+        assert!(find(&paused, "Devam et").enabled);
+        let locked = menu_model(&TrayState::new(Kind::Locked), &startup);
+        assert_eq!(find(&locked, "Kilidi aç").action, "panel");
+        assert!(!find(&locked, "Duraklat").enabled);
+        let unreachable = menu_model(&TrayState::new(Kind::Unreachable), &startup);
+        assert!(!find(&unreachable, "Kilitle").enabled);
+        assert_eq!(unreachable.last().unwrap().action, "quit");
+        assert_eq!(unreachable[unreachable.len() - 2].action, "separator");
+    }
+
+    #[test]
+    fn autostart_entry_text_and_state() {
+        let state = TrayState::new(Kind::Active);
+        let unknown = menu_model(
+            &state,
+            &LoginStartupState {
+                enabled: None,
+                ..Default::default()
+            },
+        );
+        let entry = find(&unknown, "Oturum açılınca başlat");
+        assert!(entry.text.ends_with("(durum bilinmiyor)") && !entry.enabled);
+        let cannot = LoginStartupState {
+            enabled: Some(false),
+            can_enable: false,
+            ..Default::default()
+        };
+        let entry = &menu_model(&state, &cannot)[6];
+        assert!(entry.text.contains("kapi serve ile açılan tray'de") && !entry.enabled);
+        assert_eq!(entry.checked, Some(false));
+        let can = LoginStartupState {
+            enabled: Some(false),
+            can_enable: true,
+            ..Default::default()
+        };
+        assert!(menu_model(&state, &can)[6].enabled);
+        let on = LoginStartupState {
+            enabled: Some(true),
+            can_enable: false,
+            ..Default::default()
+        };
+        let entry = &menu_model(&state, &on)[6];
+        assert!(
+            entry.enabled && entry.checked == Some(true) && entry.text == "Oturum açılınca başlat"
+        );
+    }
+}

@@ -1,0 +1,96 @@
+# kapi özet uygulaması (`app/`)
+
+React 19 + React Router 8 + Recharts 3 + Vite 8 + TypeScript. `/app/` altında kapi ikilisi tarafından sunulur
+(sunum ve kimlik: docs/UYGULAMA-SUNUMU.md). Uygulama yalnız **okur ve gösterir**;
+puan, liste, "izledim" gibi yazma eylemi yoktur (tek istisna: kendi bekleyen hesaplama işini iptal eden
+`DELETE /v1/summary/jobs/{id}`, bunu API katmanı kendisi yapar).
+
+## Komutlar (repo kökünden; hepsi izole çalıştırıcıyla)
+
+```sh
+# Tip denetimi
+/usr/bin/python3 -I -S scripts/agent-safe-run.py node app/node_modules/typescript/bin/tsc -p app/tsconfig.json
+# Testler (vitest + jsdom)
+/usr/bin/python3 -I -S scripts/agent-safe-run.py node app/node_modules/vitest/vitest.mjs run --root app --configLoader runner
+# Derleme: app/dist ve spec/openapi/app-assets.json üretir (ikiliye gömülür; manifest testi bununla eşleşmeli)
+/usr/bin/python3 -I -S scripts/app-build.py
+# Yapay veriyle tarayıcı kontrolü: scripts/app-harness/README.md
+```
+
+Gerçek kapi servisine, kasaya ya da hesaplara istek atılmaz (AGENTS.md). `npm install` ajanlarca
+çalıştırılmaz; yeni bağımlılık ana ajana/kullanıcıya önerilir.
+
+## CSP kuralları
+
+Sunucu her `/app*` yanıtına şunu koyar: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';
+font-src 'self'; connect-src 'self'`. Sonuçları:
+
+* Satır içi `<script>`/`<style>` yok; `style=""` içeren HTML **dizgesi** yok. React'in `style` prop'u CSSOM ile
+  yazıldığı için serbesttir (`Skeleton`, `Poster`'daki `--angle` böyle çalışır).
+* `data:`/`blob:` görsel yok (`vite.config.ts` → `assetsInlineLimit: 0`); SVG'ler dosya olarak `public/`'te durur.
+  Görseller yalnız `/v1/image/events/{olay_id}` ile gelir.
+* Harici CDN, harici yazı tipi, `eval`/`new Function` yok. Yazı tipi `@fontsource-variable/inter` (yerel woff2).
+* Çıktı uzantıları `scripts/app-build.py` tablosunda olmalıdır (svg, woff2, css, js … var).
+
+## Yapı
+
+```
+src/
+  main.tsx, App.tsx          giriş, rotalar (basename /app)
+  styles/                    tokens.css (renk, kaynak rengi, boşluk, radius, gölge, tipografi; açık/koyu),
+                             reset.css, shell.css (kabuk), components.css (ortak bileşenler). Tek global CSS, k- öneki.
+  lib/                       period.ts (dönem anahtarları, ISO hafta), format.ts (tr-TR sayı/süre/yüzde),
+                             series.ts (seri → grafik/ritim/ısı haritası), sources.ts (kaynak meta), theme.ts
+  api/                       types.ts (kapi.json şemalarından elle), client.ts, endpoints.ts, useQuery.ts, hooks.ts
+  components/                Poster, Shelf, Hero, StatCard, RhythmDots, Heatmap, SectionHeader, Skeleton,
+                             EmptyState, ErrorState, Duration, AreaSeries/BarSeries
+  shell/                     Shell, Sidebar, TabBar (telefon), TopBar, PeriodPicker, usePeriod, nav.ts, ThemeToggle
+  pages/                     Placeholder (sayfa içerikleri buraya yazılır)
+  pages/wrapped/             Wrapped sunumu (/app/wrapped/:yıl, kabuk dışı, tembel parça + kendi CSS'i): model.ts (kartlar,
+                             saf), share.ts (canvas PNG 1080×1920 / 1080×1080, "tainted" yedeği), ShareSheet, WrappedPage
+  lib/wrapped.ts             Wrapped'a giden/dönen bağlantılar (dönem seçici, yıl özeti)
+public/                      logo-dark/light.svg, icon.svg
+```
+
+**Tema**: `<html data-theme="light|dark">`; öznitelik yoksa sistem tercihi. Koyu varsayılan paletin zemini `#07080b`.
+Kaynak renkleri `--c-music|watch|games|books|usage|work`; bileşen kökünde `data-source="music"` verilirse `--src`
+olarak çocuklara iner (`StatCard`, `Poster`, grafikler bunu kullanır).
+
+**Dönem**: URL'de yaşar (`?period=2026-11`, `2026`, `2026-W47`, `2026-11-19`; `&compare=0` karşılaştırmayı kapatır).
+Sayfalar `usePeriod()` döndürdüğü `params` ({period, compare}) ile `useStatsSummary(params)` / `useStatsDetail(...)`
+çağırır. Menü gezintisi sorgu dizesini korur.
+
+**API katmanı**: `getJson` çerezle (`credentials: 'same-origin'`) çalışır; 401 → `/app/giris`; hata gövdesi
+(`{detail, code}`) `ApiError`; 429 → `Retry-After`; 202 → `/v1/summary/jobs/{id}` yoklaması (üst sınır, iptalde
+sunucuda iş de iptal edilir); en çok 3 eşzamanlı istek. `useQuery(key, fetcher)` önbellek + iptal verir; `useNow()`
+`/v1/now`'ı 15 sn'de bir yoklar, sekme gizliyken durur.
+
+## Parçalama (bundle)
+
+Sayfalar `App.tsx`'te `React.lazy` ile ayrı parçalardır; recharts yalnız `components/ChartsImpl.tsx` içindedir ve
+`Charts.tsx` tembel sarmalayıcıları (Skeleton yedeği) onu yükler. Ortak kütüphaneler `vite.config.ts`
+`build.rolldownOptions.output.codeSplitting.groups` ile `vendor-react|router|motion|charts` parçalarıdır. Çıktı adı
+`assets/<ad>-<hash>.js` kalmalıdır (sunucunun immutable önbellek kuralı). `modulePreload.polyfill` kapalı kalır (CSP).
+
+## Yeni sayfa ekleme
+
+1. `src/pages/Ornek.tsx` yaz; verisini `usePeriod()` + `useStatsDetail('music', params)` gibi kancalarla al;
+   `loading` iken `Skeleton`, `error` iken `ErrorState`, boşken `EmptyState` göster.
+2. `src/App.tsx` içindeki `PAGES` haritasına `'/yol': lazy(() => import('./pages/Ornek').then((m) => ({ default: m.Ornek })))` ekle (menüde olmayan yeni yol ise `shell/nav.ts`'e satır ekle;
+   `period: false` verirsen üst çubukta dönem seçici görünmez).
+3. Sayfaya özel stil gerekirse `styles/` altına dosya aç ve `index.css`'ten içe aktar (CSP: satır içi stil yok).
+4. Test: `src/**/*.test.tsx`; yeni uç kullanıyorsan `scripts/app-harness/mock.js`'e ekle ve `mock.schema.test.ts`'e URL'ini yaz.
+
+## Oturum ve salt okuma
+
+`useSession()` `/v1/app/session`'ı okur. `read_only: true` (masaüstünün parolasız `local` oturumu ya da `view`) iken menüdeki
+yönetim paneli "parola gerekir" diye işaretlenir ve "Parolayla giriş" (`/app/giris`) bağlantısı çıkar. Yönetim uçlarının
+`403 PASSWORD_REQUIRED` yanıtı `describeError`/`ErrorState`'te anlaşılır mesaj ve parolayla giriş bağlantısı olur.
+
+## Bilinen eksikler
+
+* **Görsel kimliği**: `/v1/stats/*` sıralama satırlarındaki `image_event` (görselli türlerde grubun dönemdeki, görünümün izin
+  verdiği en yeni olayı) `Poster`a verilir; `RankingRow.id` yalnız tasks/projects/devices içindir. `/v1/now` slotları (`listening`, `watching`, `game`) opsiyonel `image_event` taşır (hero ve rozetler bunu kullanır; yoksa ışımalı yedek). `/v1/summary` ve keşif
+  yanıtlarında yoktur (keşifte `poster_path` TMDB referansıdır, görsel proxy'ye bağlı değildir); orada ve görseli olmayan
+  olaylarda `Poster` kaynak renginde yedek gösterir. Harness varsayılan olarak `image_event` üretir, `&gorsel=0` çıkarır.
+* Sunucu saat dilimi (`tz`) gönderilmez; dönem sınırları kasa ayarına göredir.

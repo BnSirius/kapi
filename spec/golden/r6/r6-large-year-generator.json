@@ -1,0 +1,795 @@
+{
+  "adapter": "summary-queries-hashed",
+  "beklenen": {
+    "ozetler": [
+      {
+        "ozet_sha256": "bb165718cff89277e38c656fc23ff4e117ef001fdd7dbde919dafd3a862ee344",
+        "sorgu": {
+          "ay": null,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 1353,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 2999,
+            "duration_known_count": 2999,
+            "duration_s": 10970838,
+            "estimated_count": 983
+          },
+          "listen": {
+            "count": 11127,
+            "duration_known_count": 11127,
+            "duration_s": 1985201,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 1199,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 2921,
+            "duration_known_count": 2921,
+            "duration_s": 10440966,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "47bb4c0829183ae04368e42437abab631704114a04ce5d3a8966a64fca9f3637",
+        "sorgu": {
+          "ay": 1,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 101,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 273,
+            "duration_known_count": 273,
+            "duration_s": 996663,
+            "estimated_count": 86
+          },
+          "listen": {
+            "count": 891,
+            "duration_known_count": 891,
+            "duration_s": 156775,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 91,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 253,
+            "duration_known_count": 253,
+            "duration_s": 944262,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "64131651bee99e5cf601df824d0d4779e96cf1a647162d7b14446089b1ec5c0a",
+        "sorgu": {
+          "ay": 2,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 102,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 237,
+            "duration_known_count": 237,
+            "duration_s": 900399,
+            "estimated_count": 78
+          },
+          "listen": {
+            "count": 898,
+            "duration_known_count": 898,
+            "duration_s": 161547,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 122,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 239,
+            "duration_known_count": 242,
+            "duration_s": 849355,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "f9a0e413b68ba25e6acc69f03bac3ef409927de64e5bcc5f70bc03f9d6452583",
+        "sorgu": {
+          "ay": 3,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 132,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 237,
+            "duration_known_count": 237,
+            "duration_s": 873228,
+            "estimated_count": 75
+          },
+          "listen": {
+            "count": 982,
+            "duration_known_count": 982,
+            "duration_s": 176903,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 126,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 259,
+            "duration_known_count": 259,
+            "duration_s": 925105,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "4a8ed6f6502f840a64a25027477b82e2c41941c279d486a325016636a026f679",
+        "sorgu": {
+          "ay": 4,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 100,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 227,
+            "duration_known_count": 228,
+            "duration_s": 812057,
+            "estimated_count": 85
+          },
+          "listen": {
+            "count": 944,
+            "duration_known_count": 944,
+            "duration_s": 166294,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 96,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 239,
+            "duration_known_count": 239,
+            "duration_s": 873664,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "0743f464d289b5d939bab72c3679255646fb8f1ec98c7458aab1ae92b222d112",
+        "sorgu": {
+          "ay": 5,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 125,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 251,
+            "duration_known_count": 251,
+            "duration_s": 899445,
+            "estimated_count": 73
+          },
+          "listen": {
+            "count": 936,
+            "duration_known_count": 936,
+            "duration_s": 168608,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 110,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 267,
+            "duration_known_count": 267,
+            "duration_s": 950361,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "8f413e8ba391559d802e3cb1244f21889ed60b03752caefb8fd30ca96a64c6c2",
+        "sorgu": {
+          "ay": 6,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 125,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 250,
+            "duration_known_count": 250,
+            "duration_s": 901615,
+            "estimated_count": 68
+          },
+          "listen": {
+            "count": 851,
+            "duration_known_count": 851,
+            "duration_s": 151855,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 81,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 224,
+            "duration_known_count": 225,
+            "duration_s": 807335,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "39dc74c352bbc28dfa0883c6f7d8c6192dc649c39e13405b4babfe37d917c729",
+        "sorgu": {
+          "ay": 7,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 103,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 250,
+            "duration_known_count": 250,
+            "duration_s": 981549,
+            "estimated_count": 90
+          },
+          "listen": {
+            "count": 900,
+            "duration_known_count": 900,
+            "duration_s": 159389,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 101,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 234,
+            "duration_known_count": 234,
+            "duration_s": 823729,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "16aea5c7de98ec6bcc731d3f6638170b2b1ed52f4486fc9d76295a96ac2d382b",
+        "sorgu": {
+          "ay": 8,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 123,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 256,
+            "duration_known_count": 256,
+            "duration_s": 925780,
+            "estimated_count": 80
+          },
+          "listen": {
+            "count": 971,
+            "duration_known_count": 971,
+            "duration_s": 170931,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 91,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 224,
+            "duration_known_count": 225,
+            "duration_s": 841456,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "68fd90013a4de67531871b6f5199f43eeec33fa84cc126a1697d0e86793da35a",
+        "sorgu": {
+          "ay": 9,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 136,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 239,
+            "duration_known_count": 239,
+            "duration_s": 839686,
+            "estimated_count": 90
+          },
+          "listen": {
+            "count": 984,
+            "duration_known_count": 984,
+            "duration_s": 175553,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 94,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 240,
+            "duration_known_count": 240,
+            "duration_s": 857076,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "8c42f217c9e1667797769d63c175271faa00df9dd2e0f3429700d5e6a91646c2",
+        "sorgu": {
+          "ay": 10,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 114,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 258,
+            "duration_known_count": 258,
+            "duration_s": 938147,
+            "estimated_count": 90
+          },
+          "listen": {
+            "count": 948,
+            "duration_known_count": 948,
+            "duration_s": 168732,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 115,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 266,
+            "duration_known_count": 266,
+            "duration_s": 926853,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "052b56942b9eefd493e00808360d24daf534f5e0fc319f0626c4ecd8d9c70edb",
+        "sorgu": {
+          "ay": 11,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 109,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 260,
+            "duration_known_count": 260,
+            "duration_s": 965160,
+            "estimated_count": 84
+          },
+          "listen": {
+            "count": 923,
+            "duration_known_count": 923,
+            "duration_s": 165995,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 88,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 250,
+            "duration_known_count": 250,
+            "duration_s": 866920,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      },
+      {
+        "ozet_sha256": "206575e23165fa343f07d62db677cf7223bf63891206435e85e1df0f1f15e54f",
+        "sorgu": {
+          "ay": 12,
+          "cihaz": null,
+          "limit": 10,
+          "yil": 2024
+        },
+        "toplamlar": {
+          "achievement": {
+            "count": 83,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "game": {
+            "count": 261,
+            "duration_known_count": 262,
+            "duration_s": 937109,
+            "estimated_count": 84
+          },
+          "listen": {
+            "count": 899,
+            "duration_known_count": 899,
+            "duration_s": 162619,
+            "estimated_count": 0
+          },
+          "rating": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "read": {
+            "count": 84,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          },
+          "watch": {
+            "count": 226,
+            "duration_known_count": 226,
+            "duration_s": 774850,
+            "estimated_count": 0
+          },
+          "work": {
+            "count": 0,
+            "duration_known_count": 0,
+            "duration_s": null,
+            "estimated_count": 0
+          }
+        }
+      }
+    ]
+  },
+  "faz": "R6",
+  "girdi": {
+    "gorunum": {
+      "id": "owner"
+    },
+    "kullanim": "uretici",
+    "olaylar": "uretici",
+    "ozet_ozeti": "sha256(kanonik JSON: sort_keys, indent=2, ensure_ascii=False, + \\n)",
+    "saat": "2026-11-15T12:30:00+00:00",
+    "sorgular": [
+      {
+        "ay": null,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 1,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 2,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 3,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 4,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 5,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 6,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 7,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 8,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 9,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 10,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 11,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      },
+      {
+        "ay": 12,
+        "cihaz": null,
+        "limit": 10,
+        "yil": 2024
+      }
+    ],
+    "uretici": [
+      {
+        "kullanim_sayisi": 3000,
+        "olay_sayisi": 20000,
+        "tohum": 13,
+        "yil": 2024
+      }
+    ]
+  },
+  "id": "r6-large-year-generator"
+}

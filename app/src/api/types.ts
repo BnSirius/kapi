@@ -1,0 +1,264 @@
+// spec/openapi/kapi.json (components.schemas) şemalarından elle, birebir yazıldı.
+// Zaman damgaları Pydantic biçimidir: `2026-11-19T13:00:00Z` (mikrosaniye yalnız sıfır değilse).
+
+export type Timestamp = string;
+
+export interface ApiErrorBody {
+  code: string;
+  detail: string;
+}
+
+export interface JobPending {
+  job_id: string;
+  status: 'pending';
+}
+
+/**
+ * `GET /v1/app/session`. `read_only` yalnız oturum açıkken gelir: `owner` → false; `view` ve `local`
+ * (masaüstü uygulamasının parolasız oturumu, API-SOZLESMESI §5.12a) → true. Salt okunur oturumda yönetim
+ * uçları `403 PASSWORD_REQUIRED` döner.
+ */
+export interface AppSession {
+  authenticated: boolean;
+  kind: 'owner' | 'view' | 'local' | null;
+  locked: boolean;
+  read_only?: boolean;
+}
+
+// ---- /v1/now -------------------------------------------------------------------------------
+
+export interface NowApp { name: string; since: Timestamp }
+/** `image_event`: `/v1/image/events/{id}` için olay kimliği (opsiyonel; yoksa görselsiz yedek gösterilir). */
+export interface NowGame { image_event?: string; name: string; since: Timestamp }
+export interface Listening { album: string | null; artist: string; image_event?: string; since: Timestamp; title: string }
+export interface Watching {
+  episode: string | null;
+  episode_number: number | null;
+  expires_at: Timestamp | null;
+  image_event?: string;
+  season: number | null;
+  show: string | null;
+  since: Timestamp;
+  started_at: Timestamp | null;
+  title: string;
+  type: 'movie' | 'episode' | null;
+}
+/** Görünümde olmayan ya da gizleme kuralıyla eşleşen slotlar `null`. */
+export interface NowState {
+  app: NowApp | null;
+  game: NowGame | null;
+  listening: Listening | null;
+  updated_at: Timestamp;
+  watching: Watching | null;
+}
+
+// ---- İstatistik ----------------------------------------------------------------------------
+
+export type PeriodBucket = 'hour' | 'day' | 'week' | 'month';
+
+export interface StatsPeriod {
+  bucket: PeriodBucket | null;
+  end: Timestamp;
+  key: string | null;
+  kind: 'day' | 'week' | 'month' | 'year' | 'range';
+  start: Timestamp;
+  /** Dönem sınırlarının hesaplandığı IANA saat dilimi. */
+  timezone: string;
+}
+
+export interface Total {
+  count: number;
+  duration_known_count: number;
+  /** Bilinmeyen süre null'dır (uydurulmaz). */
+  duration_s: number | null;
+  estimated_count: number;
+}
+
+/**
+ * `totals.watch`: ana toplam + film / bölüm / diğer kırılımı. API üçünü de hep döner (sıfır sayılı nesne);
+ * değişmez: `movies + episodes + other == watch` (`distinct_count` hariç). `other` = `show`, türsüz veya bilinmeyen izlemeler.
+ */
+/** `totals.watch.movies`: `distinct_count` = farklı film (aynı film iki kez izlendiyse `count` 2, `distinct_count` 1). */
+export interface MovieTotal extends Total { distinct_count: number }
+
+export interface WatchTotal extends Total {
+  /** Dönemde en az bir bölümü/izlemesi olan farklı dizi sayısı (`rankings.shows` kimliği; limitten bağımsız). */
+  shows_count: number;
+  movies: MovieTotal;
+  episodes: Total;
+  other: Total;
+}
+
+export type TotalKind = 'listen' | 'watch' | 'read' | 'game' | 'achievement' | 'rating' | 'work';
+export type Totals = Partial<Record<Exclude<TotalKind, 'watch'>, Total>> & { watch?: WatchTotal };
+
+export interface UsageSeconds { app: number; domain: number }
+
+export interface RankingRow {
+  count: number;
+  estimated_count: number;
+  /** Yalnız tasks, projects ve devices için dolu (görsel kimliği DEĞİL). */
+  id?: string;
+  /**
+   * `/v1/image/events/{id}` için olay kimliği: grubun dönemdeki, görünümün izin verdiği en yeni olayı.
+   * Yalnız /v1/stats/* satırlarında ve görselli türlerde (tracks, artists, albums, movies, shows, episodes,
+   * books, games, achievements) vardır; /v1/summary hiç taşımaz.
+   */
+  image_event?: string;
+  name: string;
+  seconds: number | null;
+}
+
+export type RankingKind =
+  | 'tracks' | 'artists' | 'albums' | 'movies' | 'shows' | 'episodes' | 'books'
+  | 'games' | 'achievements' | 'apps' | 'domains' | 'devices' | 'tasks' | 'projects';
+
+/** `devices` yalnız görünüm `show_device_names` veriyorsa vardır. */
+export type Rankings = Partial<Record<RankingKind, RankingRow[]>>;
+
+export type SeriesCountKey = TotalKind;
+export type SeriesSecondsKey = 'listen' | 'watch' | 'read' | 'game' | 'app' | 'domain' | 'work';
+
+export interface StatsSeriesRow {
+  counts: Partial<Record<SeriesCountKey, number>>;
+  date: string;
+  end: Timestamp;
+  key: string;
+  seconds: Partial<Record<SeriesSecondsKey, number | null>>;
+  start: Timestamp;
+}
+
+export interface StatsComparison {
+  period: StatsPeriod;
+  totals?: Totals;
+  usage?: UsageSeconds;
+}
+
+export interface StatsSummary {
+  comparison: StatsComparison | null;
+  period: StatsPeriod;
+  rankings: Rankings;
+  series: StatsSeriesRow[];
+  totals: Totals;
+  usage: UsageSeconds;
+}
+
+export type DetailSection = 'music' | 'watch' | 'games' | 'books' | 'usage' | 'work';
+
+/** `usage` bölümünde `totals` yoktur; diğerlerinde `usage` yoktur. */
+export interface StatsDetail {
+  comparison: StatsComparison | null;
+  period: StatsPeriod;
+  rankings: Rankings;
+  section: DetailSection;
+  series: StatsSeriesRow[];
+  totals?: Totals;
+  usage?: UsageSeconds;
+}
+
+export interface StatsSeries {
+  period: StatsPeriod;
+  series: StatsSeriesRow[];
+}
+
+export interface StatsTop {
+  items: RankingRow[];
+  kind: RankingKind;
+  limit: number;
+  period: StatsPeriod;
+  total: { unit: 'count' | 'seconds'; value: number | null };
+}
+
+/** /v1/summary (4.1) */
+export interface SummaryPeriod {
+  end: Timestamp;
+  month: number | null;
+  start: Timestamp;
+  timezone: string;
+  year: number;
+}
+export interface SummarySeriesRow {
+  counts: Partial<Record<SeriesCountKey, number>>;
+  date: string;
+  seconds: Partial<Record<SeriesSecondsKey, number | null>>;
+}
+export interface SummaryResult {
+  comparison: { period: SummaryPeriod; totals: Totals; usage: UsageSeconds };
+  period: SummaryPeriod;
+  rankings: Pick<Rankings, 'albums' | 'apps' | 'artists' | 'books' | 'domains' | 'games' | 'movies' | 'projects' | 'shows' | 'tasks' | 'tracks'>;
+  series: SummarySeriesRow[];
+  totals: Totals;
+  usage: UsageSeconds;
+}
+
+// ---- Keşif ---------------------------------------------------------------------------------
+
+/** `poster_path` TMDB dosya adı referansıdır; ham URL yoktur ve bu uçlar görsel proxy'ye bağlı değildir. */
+export interface ShowRef { name: string; poster_path: string | null; tmdb_id: number }
+export interface NextEpisode { air_date: string | null; episode: number; season: number }
+export interface ContinueItem {
+  last_watched: { episode: number; season: number; watched_at: string };
+  next: NextEpisode | null;
+  show: ShowRef;
+  state: 'ready' | 'upcoming' | 'unknown';
+}
+export interface ContinueResponse { enriched: boolean; items: ContinueItem[] }
+export interface CalendarItem {
+  air_date: string;
+  episode: number;
+  episode_name: string | null;
+  season: number;
+  show: ShowRef;
+}
+export interface CalendarResponse { from: string; items: CalendarItem[]; partial: boolean; to: string }
+export interface TitleResult {
+  genres: string[];
+  kind: 'movie' | 'show';
+  overview: string;
+  poster_path: string | null;
+  title: string;
+  tmdb_id: number;
+  year: number | null;
+}
+export interface TitleList {
+  results: TitleResult[];
+  seed: { kind: 'movie' | 'show'; title: string | null; tmdb_id: number } | null;
+}
+
+// ---- Wrapped (/v1/wrapped/{year}, docs/WRAPPED.md) -----------------------------------------
+
+export interface WrappedMusic {
+  total: Total;
+  distinct_artists: number;
+  /** Bu yıl dinlenen ve önceki geçmişte hiç dinlenmemiş sanatçı sayısı (adlar yok). */
+  new_artists: number;
+  top_tracks: RankingRow[];
+  top_artists: RankingRow[];
+  top_albums: RankingRow[];
+  busiest_month: { month: string; count: number } | null;
+  busiest_day: { date: string; count: number } | null;
+  longest_streak: { days: number; start: string; end: string } | null;
+}
+export interface WrappedWatch { total: WatchTotal; top_shows: RankingRow[]; top_movies: RankingRow[] }
+/** `books` en çok 50 satır; `truncated` daha fazlası var demektir. Sıra tarih sırası değildir. */
+export interface WrappedBooks { total: Total; truncated: boolean; books: RankingRow[] }
+/** `achievements` görünüm başarımı kapatmışsa null. */
+export interface WrappedGames { total: Total; achievements: Total | null; top_games: RankingRow[] }
+/** ActivityWatch uygulama süreleri (domain yok); `top_apps` satırlarında `image_event` yoktur. */
+export interface WrappedUsage { app_seconds: number; top_apps: RankingRow[] }
+
+/**
+ * Yıllık öne çıkanlar. Görünümün kapattığı bölüm `null`dır (kart hiç gösterilmez); veri yoksa bölüm sıfır
+ * sayılı ve boş listelidir. `partial` yalnız içinde bulunulan yıl için true, `through` verinin geldiği an.
+ */
+export interface Wrapped {
+  year: number;
+  period: StatsPeriod;
+  partial: boolean;
+  through: Timestamp | null;
+  music: WrappedMusic | null;
+  watch: WrappedWatch | null;
+  books: WrappedBooks | null;
+  games: WrappedGames | null;
+  usage: WrappedUsage | null;
+}

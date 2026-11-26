@@ -1,0 +1,447 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [
+        1,
+        1
+      ],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum> (fixture@example.invalid)"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "api.listenbrainz.org",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/1/user/Örnek kullanıcı/playing-now",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum> (fixture@example.invalid)"
+          },
+          "govde": null,
+          "sorgu": {
+            "count": [
+              "1000"
+            ],
+            "min_ts": [
+              "1794659399"
+            ]
+          },
+          "sunucu": "api.listenbrainz.org",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/1/user/Örnek kullanıcı/listens",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [
+          {
+            "content_key": "0c47e346fbcbb633178189ab20512978c147a65495fcb35be9b15944a8799f6b",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "listenbrainz:8bd7beb2e786c1c1843b81bf9ca83d8d8e5411350931154a4e19a85b1e586403",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:listenbrainz:8bd7beb2e786c1c1843b81bf9ca83d8d8e5411350931154a4e19a85b1e586403",
+            "kind": "instant",
+            "meta_json": {
+              "album": "Fixture album",
+              "artist": "Fixture artist"
+            },
+            "source": "listenbrainz",
+            "started_at": "2026-11-15T12:28:18.000000Z",
+            "subtitle": "Fixture artist",
+            "title": "T2",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "content_key": "f2679d2f7a6d51b5510d80165469b699f42228ac392d9d9a1e1fb03f6699188d",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "listenbrainz:6b73925fb3e0e61a674511f6c008ff9bcd59f7d7d8bf6d67ab3d37e84bfdbe1f",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:listenbrainz:6b73925fb3e0e61a674511f6c008ff9bcd59f7d7d8bf6d67ab3d37e84bfdbe1f",
+            "kind": "instant",
+            "meta_json": {
+              "album": "Fixture album",
+              "artist": "Fixture artist"
+            },
+            "source": "listenbrainz",
+            "started_at": "2026-11-15T12:28:19.000000Z",
+            "subtitle": "Fixture artist",
+            "title": "T1",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "content_key": "a61d629ad402a4011704893791a899cd8b0c9250371395ca268cbe674d808af1",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "listenbrainz:fda30ae8a74727c36badaa8a2764a6ad61c64cacf3d744a95331f94ff37fc2a2",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:listenbrainz:fda30ae8a74727c36badaa8a2764a6ad61c64cacf3d744a95331f94ff37fc2a2",
+            "kind": "instant",
+            "meta_json": {
+              "album": "Fixture album",
+              "artist": "Fixture artist"
+            },
+            "source": "listenbrainz",
+            "started_at": "2026-11-15T12:28:20.000000Z",
+            "subtitle": "Fixture artist",
+            "title": "T0",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:listenbrainz",
+            "value_json": {
+              "backfill_days_on_first_enable": 0,
+              "enabled": true,
+              "poll_seconds": 30,
+              "user_agent": "kapi/1.0 (fixture@example.invalid)",
+              "username": "Örnek kullanıcı"
+            }
+          },
+          {
+            "key": "source:listenbrainz:state",
+            "value_json": {
+              "collect_since": "2026-11-14T12:30:00.000000Z",
+              "watermark": 1794745800
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:30:00Z",
+          "name": "listenbrainz",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    },
+    {
+      "bekleme": [
+        1,
+        1
+      ],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum> (fixture@example.invalid)"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "api.listenbrainz.org",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/1/user/Örnek kullanıcı/playing-now",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum> (fixture@example.invalid)"
+          },
+          "govde": null,
+          "sorgu": {
+            "count": [
+              "1000"
+            ],
+            "min_ts": [
+              "1794745499"
+            ]
+          },
+          "sunucu": "api.listenbrainz.org",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/1/user/Örnek kullanıcı/listens",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:31:00Z",
+      "tablolar": {
+        "events": [
+          {
+            "content_key": "a5157d164d04a1749eeb3ea63df7ce48cceacc1fa6e43f4cf3f74525cc0e9139",
+            "created_at": "2026-11-15T12:31:00.000000Z",
+            "dedup_key": "listenbrainz:78c6904f07f758fb10c836dc25080bebe44aa0c5bceeb90b59c6f4762df7b3b0",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:listenbrainz:78c6904f07f758fb10c836dc25080bebe44aa0c5bceeb90b59c6f4762df7b3b0",
+            "kind": "instant",
+            "meta_json": {
+              "album": "Fixture album",
+              "artist": "Fixture artist"
+            },
+            "source": "listenbrainz",
+            "started_at": "2026-11-15T12:26:40.000000Z",
+            "subtitle": "Fixture artist",
+            "title": "Older",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:31:00.000000Z"
+          },
+          {
+            "content_key": "0c47e346fbcbb633178189ab20512978c147a65495fcb35be9b15944a8799f6b",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "listenbrainz:8bd7beb2e786c1c1843b81bf9ca83d8d8e5411350931154a4e19a85b1e586403",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:listenbrainz:8bd7beb2e786c1c1843b81bf9ca83d8d8e5411350931154a4e19a85b1e586403",
+            "kind": "instant",
+            "meta_json": {
+              "album": "Fixture album",
+              "artist": "Fixture artist"
+            },
+            "source": "listenbrainz",
+            "started_at": "2026-11-15T12:28:18.000000Z",
+            "subtitle": "Fixture artist",
+            "title": "T2",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "content_key": "f2679d2f7a6d51b5510d80165469b699f42228ac392d9d9a1e1fb03f6699188d",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "listenbrainz:6b73925fb3e0e61a674511f6c008ff9bcd59f7d7d8bf6d67ab3d37e84bfdbe1f",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:listenbrainz:6b73925fb3e0e61a674511f6c008ff9bcd59f7d7d8bf6d67ab3d37e84bfdbe1f",
+            "kind": "instant",
+            "meta_json": {
+              "album": "Fixture album",
+              "artist": "Fixture artist"
+            },
+            "source": "listenbrainz",
+            "started_at": "2026-11-15T12:28:19.000000Z",
+            "subtitle": "Fixture artist",
+            "title": "T1",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "content_key": "a61d629ad402a4011704893791a899cd8b0c9250371395ca268cbe674d808af1",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "listenbrainz:fda30ae8a74727c36badaa8a2764a6ad61c64cacf3d744a95331f94ff37fc2a2",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:listenbrainz:fda30ae8a74727c36badaa8a2764a6ad61c64cacf3d744a95331f94ff37fc2a2",
+            "kind": "instant",
+            "meta_json": {
+              "album": "Fixture album",
+              "artist": "Fixture artist"
+            },
+            "source": "listenbrainz",
+            "started_at": "2026-11-15T12:28:20.000000Z",
+            "subtitle": "Fixture artist",
+            "title": "T0",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:listenbrainz",
+            "value_json": {
+              "backfill_days_on_first_enable": 0,
+              "enabled": true,
+              "poll_seconds": 30,
+              "user_agent": "kapi/1.0 (fixture@example.invalid)",
+              "username": "Örnek kullanıcı"
+            }
+          },
+          {
+            "key": "source:listenbrainz:state",
+            "value_json": {
+              "collect_since": "2026-11-14T12:30:00.000000Z",
+              "watermark": 1794745860
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 1,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:31:00Z",
+          "name": "listenbrainz",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "backfill_days_on_first_enable": 1,
+      "enabled": true,
+      "user_agent": "kapi/1.0 (fixture@example.invalid)",
+      "username": "Örnek kullanıcı"
+    },
+    "kaynak": "listenbrainz",
+    "rotalar": [
+      {
+        "eslesme": {
+          "yol_sonu": "playing-now"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "payload": {
+                "count": 0,
+                "listens": [],
+                "playing_now": true
+              }
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "yol_sonu": "/listens"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "payload": {
+                "count": 3,
+                "listens": [
+                  {
+                    "listened_at": 1794745700,
+                    "track_metadata": {
+                      "additional_info": {
+                        "url": "never-store"
+                      },
+                      "artist_name": "Fixture artist",
+                      "release_name": "Fixture album",
+                      "track_name": "T0"
+                    }
+                  },
+                  {
+                    "listened_at": 1794745699,
+                    "track_metadata": {
+                      "additional_info": {
+                        "url": "never-store"
+                      },
+                      "artist_name": "Fixture artist",
+                      "release_name": "Fixture album",
+                      "track_name": "T1"
+                    }
+                  },
+                  {
+                    "listened_at": 1794745698,
+                    "track_metadata": {
+                      "additional_info": {
+                        "url": "never-store"
+                      },
+                      "artist_name": "Fixture artist",
+                      "release_name": "Fixture album",
+                      "track_name": "T2"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "durum": 200,
+            "json": {
+              "payload": {
+                "count": 1,
+                "listens": [
+                  {
+                    "listened_at": 1794745600,
+                    "track_metadata": {
+                      "additional_info": {
+                        "url": "never-store"
+                      },
+                      "artist_name": "Fixture artist",
+                      "release_name": "Fixture album",
+                      "track_name": "Older"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "durum": 200,
+            "json": {
+              "payload": {
+                "count": 0,
+                "listens": []
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      },
+      {
+        "saniye": 60
+      }
+    ]
+  },
+  "id": "r5-listenbrainz-history-two-pages"
+}

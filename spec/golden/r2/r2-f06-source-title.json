@@ -1,0 +1,318 @@
+{
+  "adapter": "ingest-operations",
+  "beklenen": [
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 1,
+        "skipped": 0,
+        "updated": 0
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [
+          {
+            "content_key": "53f080acc4e2c7f6a9c9598e7727827a9ba0aa7afb1d8c11e96b18a5c2b0ded2",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "hardcover:1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "event-000001",
+            "kind": "instant",
+            "meta_json": {},
+            "source": "hardcover",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": "Örnek Grup",
+            "title": "Old book",
+            "type": "read",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": true,
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [
+          {
+            "content_key": "53f080acc4e2c7f6a9c9598e7727827a9ba0aa7afb1d8c11e96b18a5c2b0ded2",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "hardcover:1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "event-000001",
+            "kind": "instant",
+            "meta_json": {},
+            "source": "hardcover",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": "Örnek Grup",
+            "title": "Old book",
+            "type": "read",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [
+          {
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "field": "title",
+            "id": 1,
+            "value_key": "gizli"
+          }
+        ],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 0,
+        "skipped": 1,
+        "updated": 0
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [
+          {
+            "content_key": "53f080acc4e2c7f6a9c9598e7727827a9ba0aa7afb1d8c11e96b18a5c2b0ded2",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "hardcover:1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "event-000001",
+            "kind": "instant",
+            "meta_json": {},
+            "source": "hardcover",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": "Örnek Grup",
+            "title": "Old book",
+            "type": "read",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [
+          {
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "field": "title",
+            "id": 1,
+            "value_key": "gizli"
+          }
+        ],
+        "usage_hours": []
+      }
+    }
+  ],
+  "faz": "R2",
+  "girdi": {
+    "clock": "2026-11-15T12:30:00+00:00",
+    "device_id": "00000000-0000-4000-8000-000000000001",
+    "operations": [
+      {
+        "items": [
+          {
+            "dedup_key": "hardcover:1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "id": "event-000001",
+            "kind": "instant",
+            "meta": {},
+            "source": "hardcover",
+            "started_at": "2026-11-15T12:30:00Z",
+            "subtitle": "Örnek Grup",
+            "title": "Old book",
+            "type": "read"
+          }
+        ],
+        "op": "events"
+      },
+      {
+        "field": "title",
+        "op": "never_store",
+        "value": "gizli"
+      },
+      {
+        "items": [
+          {
+            "dedup_key": "hardcover:1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "id": "event-000001",
+            "kind": "instant",
+            "meta": {
+              "source_title": "Gizli kitap"
+            },
+            "source": "hardcover",
+            "started_at": "2026-11-15T12:30:00Z",
+            "subtitle": "Örnek Grup",
+            "title": "Old book",
+            "type": "read"
+          }
+        ],
+        "op": "events"
+      }
+    ]
+  },
+  "id": "r2-f06-source-title"
+}

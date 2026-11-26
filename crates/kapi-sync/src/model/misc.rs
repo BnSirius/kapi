@@ -1,0 +1,336 @@
+//! `tombstone` and `purge` (§4.5), `device.rename` and `redacted` (§4.7), `device.leave` (§4.8).
+use super::field::{text_in, Obj};
+use super::source_snapshot::SNAPSHOT_KINDS;
+use crate::canonical::{is_uuid, parse_timestamp};
+use crate::error::{Error, Result};
+use kapi_model::{nfkc, normalize, py_len, py_strip, valid_day, UsageKind};
+use serde_json::{json, Value};
+
+/// Reference to a root-signed control change (`{control_revision, change_id}`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Authorization {
+    pub control_revision: u64,
+    pub change_id: String,
+}
+impl Authorization {
+    fn from_value(value: &Value) -> Result<Self> {
+        let mut o = Obj::new(value)?;
+        let auth = Self {
+            control_revision: o.counter("control_revision")?,
+            change_id: o.uuid("change_id", Some(4))?,
+        };
+        o.finish(Error::Schema)?;
+        Ok(auth)
+    }
+    fn to_value(&self) -> Value {
+        json!({"control_revision": self.control_revision, "change_id": self.change_id})
+    }
+}
+
+/// Exact-key deletion targets; no SQL, regex or free-form query exists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// By `dedup_key`, never by an event alias id.
+    Event {
+        dedup_key: String,
+    },
+    Usage {
+        device_id: String,
+        hour: String,
+        kind: UsageKind,
+        name_key: String,
+    },
+    Snapshot {
+        kind: String,
+        key: String,
+    },
+    SpTask {
+        task_id: String,
+    },
+    SpDay {
+        task_id: String,
+        day: String,
+    },
+}
+
+impl Target {
+    pub fn from_value(value: &Value) -> Result<Self> {
+        let mut o = Obj::new(value)?;
+        let target = match o.str("entity", 1, 16)? {
+            "event" => Self::Event {
+                dedup_key: o.str("dedup_key", 1, 512)?.to_owned(),
+            },
+            "usage" => {
+                let device_id = o.uuid("device_id", None)?;
+                let hour = o.str("hour", 1, 64)?.to_owned();
+                if !parse_timestamp(&hour)?.is_whole_hour() {
+                    return Err(Error::Schema);
+                }
+                let kind = UsageKind::parse(o.str("kind", 1, 16)?).ok_or(Error::Schema)?;
+                let name_key = o.str("name_key", 1, 255)?.to_owned();
+                if normalize(&name_key) != name_key {
+                    return Err(Error::Schema);
+                }
+                Self::Usage {
+                    device_id,
+                    hour,
+                    kind,
+                    name_key,
+                }
+            }
+            "snapshot" => {
+                let kind = o.str("kind", 1, 32)?.to_owned();
+                if !SNAPSHOT_KINDS.contains(&kind.as_str()) {
+                    return Err(Error::Schema);
+                }
+                Self::Snapshot {
+                    kind,
+                    key: o.str("key", 1, 256)?.to_owned(),
+                }
+            }
+            "sp_task" => Self::SpTask {
+                task_id: o.str("task_id", 1, 128)?.to_owned(),
+            },
+            "sp_day" => {
+                let task_id = o.str("task_id", 1, 128)?.to_owned();
+                let day = o.str("day", 10, 10)?.to_owned();
+                valid_day(&day).map_err(|_| Error::Schema)?;
+                Self::SpDay { task_id, day }
+            }
+            _ => return Err(Error::Schema),
+        };
+        o.finish(Error::Schema)?;
+        Ok(target)
+    }
+    pub fn to_value(&self) -> Value {
+        match self {
+            Self::Event { dedup_key } => json!({"entity": "event", "dedup_key": dedup_key}),
+            Self::Usage {
+                device_id,
+                hour,
+                kind,
+                name_key,
+            } => json!({"entity": "usage", "device_id": device_id, "hour": hour,
+                "kind": kind.as_str(), "name_key": name_key}),
+            Self::Snapshot { kind, key } => {
+                json!({"entity": "snapshot", "kind": kind, "key": key})
+            }
+            Self::SpTask { task_id } => json!({"entity": "sp_task", "task_id": task_id}),
+            Self::SpDay { task_id, day } => {
+                json!({"entity": "sp_day", "task_id": task_id, "day": day})
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tombstone {
+    pub target: Target,
+    /// `None` for the source owner deleting its own data; otherwise the control change.
+    pub authorization: Option<Authorization>,
+}
+impl Tombstone {
+    pub fn from_value(value: &Value) -> Result<Self> {
+        let mut o = Obj::new(value)?;
+        let target = Target::from_value(o.get("target")?)?;
+        let authorization = o
+            .nullable("authorization")?
+            .map(Authorization::from_value)
+            .transpose()?;
+        o.finish(Error::Schema)?;
+        Ok(Self {
+            target,
+            authorization,
+        })
+    }
+    pub fn to_value(&self) -> Value {
+        json!({
+            "target": self.target.to_value(),
+            "authorization": self.authorization.as_ref().map(Authorization::to_value),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PurgeScope {
+    pub source_id: String,
+    pub device_id: Option<String>,
+    /// Half-open interval `[from, to)`; `None` is unbounded.
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// One writer's last acceptable sequence for the old epoch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VectorEntry {
+    pub device_id: String,
+    pub last_seq: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Purge {
+    pub purge_id: String,
+    pub scope: PurgeScope,
+    pub new_data_epoch: u64,
+    /// Sorted by `device_id`, unique, at most 16 entries (the group device limit).
+    pub cutoff: Vec<VectorEntry>,
+    pub authorization: Authorization,
+}
+
+const MAX_VECTOR_ENTRIES: usize = 16;
+
+impl PurgeScope {
+    pub fn from_value(value: &Value) -> Result<Self> {
+        let mut s = Obj::new(value)?;
+        let source_id = s.uuid("source_id", Some(4))?;
+        let device_id = match s.nullable("device_id")? {
+            None => None,
+            Some(v) => {
+                let text = v.as_str().ok_or(Error::Schema)?;
+                if !is_uuid(text, None) {
+                    return Err(Error::Schema);
+                }
+                Some(text.to_owned())
+            }
+        };
+        let bound = |v: Option<&Value>| -> Result<Option<String>> {
+            match v {
+                None => Ok(None),
+                Some(v) => {
+                    let text = v.as_str().ok_or(Error::Schema)?;
+                    parse_timestamp(text)?;
+                    Ok(Some(text.to_owned()))
+                }
+            }
+        };
+        let from = bound(s.nullable("from")?)?;
+        let to = bound(s.nullable("to")?)?;
+        s.finish(Error::Schema)?;
+        // Fixed-width canonical text compares chronologically.
+        if matches!((&from, &to), (Some(f), Some(t)) if f >= t) {
+            return Err(Error::Schema);
+        }
+        Ok(Self {
+            source_id,
+            device_id,
+            from,
+            to,
+        })
+    }
+    pub fn to_value(&self) -> Value {
+        json!({"source_id": self.source_id, "device_id": self.device_id,
+            "from": self.from, "to": self.to})
+    }
+}
+
+/// Strict `cutoff` vector: sorted by `device_id`, unique, at most 16 entries.
+pub fn parse_cutoff(value: &Value) -> Result<Vec<VectorEntry>> {
+    let raw_cutoff = value.as_array().ok_or(Error::Schema)?;
+    if raw_cutoff.len() > MAX_VECTOR_ENTRIES {
+        return Err(Error::Limit);
+    }
+    let mut cutoff: Vec<VectorEntry> = Vec::with_capacity(raw_cutoff.len());
+    for raw in raw_cutoff {
+        let mut e = Obj::new(raw)?;
+        let entry = VectorEntry {
+            device_id: e.uuid("device_id", None)?,
+            last_seq: e.counter0("last_seq", crate::canonical::MAX_SAFE_INT)?,
+        };
+        e.finish(Error::Schema)?;
+        cutoff.push(entry);
+    }
+    if cutoff.windows(2).any(|w| w[0].device_id >= w[1].device_id) {
+        return Err(Error::Schema);
+    }
+    Ok(cutoff)
+}
+pub fn cutoff_to_value(cutoff: &[VectorEntry]) -> Value {
+    Value::Array(
+        cutoff
+            .iter()
+            .map(|e| json!({"device_id": e.device_id, "last_seq": e.last_seq}))
+            .collect(),
+    )
+}
+
+impl Purge {
+    pub fn from_value(value: &Value) -> Result<Self> {
+        let mut o = Obj::new(value)?;
+        let purge_id = o.uuid("purge_id", Some(4))?;
+        let scope = PurgeScope::from_value(o.get("scope")?)?;
+        // Initial data_epoch is 1 and a purge advances it by one.
+        let new_data_epoch = o.uint("new_data_epoch", 2, crate::canonical::MAX_SAFE_INT)?;
+        let cutoff = parse_cutoff(o.get("cutoff")?)?;
+        let authorization = Authorization::from_value(o.get("authorization")?)?;
+        o.finish(Error::Schema)?;
+        Ok(Self {
+            purge_id,
+            scope,
+            new_data_epoch,
+            cutoff,
+            authorization,
+        })
+    }
+    pub fn to_value(&self) -> Value {
+        json!({
+            "purge_id": self.purge_id,
+            "scope": self.scope.to_value(),
+            "new_data_epoch": self.new_data_epoch,
+            "cutoff": cutoff_to_value(&self.cutoff),
+            "authorization": self.authorization.to_value(),
+        })
+    }
+}
+
+/// Signer renames itself; the name is already NFKC + trimmed (`validate_name`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceRename {
+    pub name: String,
+}
+impl DeviceRename {
+    pub fn from_value(value: &Value) -> Result<Self> {
+        let mut o = Obj::new(value)?;
+        let name = text_in(o.get("name")?, 1, 48)?.to_owned();
+        o.finish(Error::Schema)?;
+        if py_strip(&nfkc(&name)) != name
+            || py_len(&name) > 48
+            || name
+                .chars()
+                .any(|c| !(c.is_alphanumeric() || " -_.()".contains(c)))
+        {
+            return Err(Error::Schema);
+        }
+        Ok(Self { name })
+    }
+    pub fn to_value(&self) -> Value {
+        json!({"name": self.name})
+    }
+}
+
+/// The signer announces that it leaves the group (K6b, §4.8): the LAST record of its chain.
+/// The body is empty on purpose: the leaving identity is the packet signer (outer header), so
+/// no body field can name another device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceLeave;
+impl DeviceLeave {
+    pub fn from_value(value: &Value) -> Result<Self> {
+        Obj::new(value)?.finish(Error::Schema)?;
+        Ok(Self)
+    }
+    pub fn to_value(&self) -> Value {
+        json!({})
+    }
+}
+
+/// An outbox item purged of content; the reserved `seq` is consumed with `{}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Redacted;
+impl Redacted {
+    pub fn from_value(value: &Value) -> Result<Self> {
+        Obj::new(value)?.finish(Error::Schema)?;
+        Ok(Self)
+    }
+    pub fn to_value(&self) -> Value {
+        json!({})
+    }
+}

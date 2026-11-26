@@ -1,0 +1,251 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" height="72" alt="kapi">
+  </picture>
+</p>
+
+<p align="center">
+  <b>Your own Last.fm, Trakt and ActivityWatch stats in one encrypted API, on your own machine.</b><br>
+  Listening, watching, games, reading, computer activity and tasks, collected in one vault you control.
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="docs/DOCKER.md">Docker</a> ·
+  <a href="#api">API</a> ·
+  <a href="SECURITY.md">Security</a> ·
+  <a href="#built-with-ai">Built with AI</a> ·
+  <a href="LICENSE">License</a>
+</p>
+
+<p align="center">
+  English | <a href="README.tr.md">Türkçe</a>
+</p>
+
+kapi pulls your history from the services you already use (Last.fm, ListenBrainz, Trakt, Steam, Hardcover,
+ActivityWatch and others), keeps it in a single encrypted vault and serves it through one API. Every token is
+bound to a view, so a personal site, a widget or a friend sees only what you chose to share.
+
+It runs on your computer, on your own server, or on both. Nothing is sent anywhere except to the services you
+turn on.
+
+> **Status:** early release (0.1.0). Linux only for now. There are no prebuilt binaries yet; you build from
+> source. Most of the other documentation in this repository is in Turkish.
+
+<p align="center">
+  <img src="docs/screenshots/overview.png" alt="Overview page of the summary app: now playing, and the month in one sentence" width="100%">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/music.png" alt="Music page with the top artist, listening time and plays"></td>
+    <td width="50%"><img src="docs/screenshots/year-in-review.png" alt="Year in review with totals for every source"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/wrapped.png" alt="Wrapped card showing the listener type"></td>
+    <td width="50%"><img src="docs/screenshots/panel.png" alt="Admin panel overview with source health"></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Summary app (overview, music, year in review, Wrapped) and the admin panel. All data shown is synthetic.</sub></p>
+
+## What it does
+
+**Collect**
+- Sources: ActivityWatch, Super Productivity, Last.fm, ListenBrainz, Maloja, Koito, Trakt, Steam, Hardcover.
+  All of them are off until you turn them on.
+- Scrobble intake: a ListenBrainz-compatible endpoint, so clients such as multi-scrobbler, Navidrome or Web
+  Scrobbler can send listens straight to kapi.
+- Media enrichment: posters and metadata from TMDB, music metadata from MusicBrainz, album covers from the
+  Cover Art Archive with Last.fm as a fallback.
+
+**Keep**
+- Encrypted vault (SQLCipher). Your password and a recovery key protect it; nothing is stored in plain text.
+- Sync between devices through a shared folder (Syncthing, Nextcloud, a USB stick) or by pushing encrypted
+  packets to your own server over HTTPS.
+- Export of readable data (`kapi export`, `GET /v1/export`); secrets are never included.
+
+**Show**
+- One API; each token is bound to a view that decides which event types and "now" slots it can see.
+- Summary and Wrapped web app at `/app`, local admin panel at `/panel`; both are embedded in the binary.
+- Public JSON endpoints (`/public/*`, no token, off by default) with an origin allowlist, and an example site
+  card in `examples/site-karti/`.
+- Desktop: system tray, systemd user service, XDG autostart and an optional Tauri window.
+
+## Install
+
+Pick the way you want to run it:
+
+- **Desktop:** the vault lives on your machine; local sources (ActivityWatch, Super Productivity) are collected
+  there.
+- **Server:** kapi runs with `--role server` behind a TLS reverse proxy, for cloud sources and the web panel.
+- **Both:** the desktop pushes its data to your server, so one vault is available everywhere
+  ([docs/SENKRON-KULLANIM.md](docs/SENKRON-KULLANIM.md)).
+
+### First, for every setup: vendor the dependencies
+
+The repository does not contain `vendor/`, but `.cargo/config.toml` points crates.io to it. Generate it once
+from `Cargo.lock`. This is the only step that needs the network; the config file is moved aside while vendoring:
+
+```sh
+git clone https://github.com/BnSirius/kapi && cd kapi
+cfg=$(mktemp) && mv .cargo/config.toml "$cfg"
+cargo vendor --locked vendor > /dev/null; status=$?
+mv "$cfg" .cargo/config.toml
+[ "$status" -eq 0 ] || echo "cargo vendor failed" >&2
+```
+
+### Desktop
+
+Requirements:
+
+- Linux, the Rust toolchain pinned in `rust-toolchain.toml` (1.100.0; `rustup` picks it up automatically),
+  `git`.
+- A C compiler, `make` and `perl`: SQLCipher and OpenSSL are compiled from source and linked into the binary.
+- For the system tray: a StatusNotifier host (KDE, waybar tray module, GNOME AppIndicator extension, ...).
+- `secret-tool` (libsecret) if you want to unlock the vault with a device key stored in the Secret Service.
+- For the optional Tauri window in `shell/tauri`: WebKitGTK 4.1, GTK 3 and libsoup 3 with their development
+  packages.
+
+Build and run:
+
+```sh
+cargo build --release --locked --offline -p kapi-server -p kapi-desktop
+target/release/kapi init --data-dir ~/kapi-data      # new vault; asks for a password, prints a recovery key
+target/release/kapi serve --data-dir ~/kapi-data     # starts locked; unlock from the panel
+```
+
+Open the panel at <http://127.0.0.1:8765/panel> and enter the password to unlock the vault. Keep the recovery
+key somewhere safe: without the password and the key the data cannot be recovered.
+
+To start kapi with your session:
+
+```sh
+target/release/kapi device enroll --data-dir ~/kapi-data              # optional: unlock through the Secret Service
+target/release/kapi autostart enable --data-dir ~/kapi-data --port 8765
+```
+
+This writes a systemd user unit (`kapi.service`, template in `packaging/systemd/`). Start the tray with
+`kapi-tray autostart enable` or from your compositor.
+
+### Server (Docker)
+
+You need a domain pointing at the server and ports 80 and 443 open. The image is built from source and uses
+the same `vendor/` directory; Caddy handles TLS.
+
+```sh
+cd deploy/docker
+cp env.ornek .env          # fill in KAPI_DOMAIN and ACME_EMAIL
+docker compose up -d --build
+docker compose logs kapi   # the one-time setup code for the first-run screen
+```
+
+Then open `https://KAPI_DOMAIN/panel` and create the vault there. Restarts, updates and the lock behaviour are
+described in [docs/DOCKER.md](docs/DOCKER.md).
+
+## Sources
+
+Enter the settings in the panel under Sources. Only one music source can be active at a time.
+
+| Source | What it reads | What you need |
+| --- | --- | --- |
+| ActivityWatch | Window, AFK and browser activity | ActivityWatch running on the same machine (default `http://127.0.0.1:5600`); `aw-watcher-web` for site durations |
+| Super Productivity | Tasks and daily work records | Super Productivity desktop app with its local REST API (default `http://127.0.0.1:3876`) and its API token |
+| Last.fm | Listening history, now playing | Last.fm username and an API key from <https://www.last.fm/api/account/create> |
+| ListenBrainz | Public listening history | ListenBrainz username and a contact address for the User-Agent; no key |
+| Maloja | Scrobbles from your Maloja server | Server address; API key only if your server requires one |
+| Koito | Scrobbles and now playing from your Koito server | Server address; API key if the login gate is on |
+| Scrobble intake | Listens pushed by clients (ListenBrainz protocol) | A kapi token with the `scrobble.write` scope |
+| Trakt | Watch history and ratings | A Trakt application Client ID (create one at <https://app.trakt.tv/settings/apps/api/new>); you authorize with a device code |
+| Steam | Library, playtime, current game, achievements | Steam Web API key (<https://steamcommunity.com/dev>) and your SteamID64 |
+| Hardcover | Books and reading status | Hardcover API token (see <https://docs.hardcover.app/api/getting-started/>) |
+| Media enrichment | Posters, covers, metadata | Optional: TMDB read access token; a MusicBrainz User-Agent with a contact address; Last.fm key for cover fallback |
+
+## API
+
+Create a token and call an endpoint:
+
+```sh
+target/release/kapi token create --data-dir ~/kapi-data --name demo --scope read
+curl -H "Authorization: Bearer kapi_..." http://127.0.0.1:8765/v1/now
+```
+
+Scopes are `read`, `control`, `admin` and `scrobble.write`. Responses are filtered by the view bound to the
+token. See [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md) for endpoints, errors and the event stream (the
+document is in Turkish); a machine readable schema is in `spec/openapi/kapi.json`.
+
+## Privacy and trust
+
+- Your data stays in the vault you run, encrypted on disk. The vault key is protected by your password and,
+  optionally, by a device key in the Secret Service.
+- kapi has no analytics, no telemetry and no update check. It contacts outside services only for the sources
+  you enable and the media providers you configure.
+- API keys and tokens are stored encrypted in the vault, never in plain configuration files, and are not
+  written to logs.
+- The server listens on `127.0.0.1` by default. For remote access put it behind a TLS reverse proxy (the
+  Docker setup does this with Caddy).
+- Found a vulnerability? Please report it privately: [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The basic checks:
+
+```sh
+cargo test --workspace --locked --offline
+for f in panel/tests/*.mjs; do node "$f"; done      # panel tests; every file runs in its own process
+```
+
+Layout: `crates/` (Rust workspace; `kapi-server` builds the `kapi` binary, `kapi-desktop` builds `kapi-tray`),
+`panel/` (admin panel, plain HTML/CSS/JS embedded in the binary), `app/` (summary web app, React + Vite +
+TypeScript; the built output in `app/dist` is committed), `shell/tauri/` (optional desktop window),
+`spec/` (API schema and fixtures), `deploy/docker/`, `docs/`.
+
+## Why this stack
+
+I like low-level programming and started kapi partly to get better at it, so the stack goes down to the
+storage, the encryption and the sync protocol instead of hiding them behind a service. kapi also runs in the
+background all day and holds your keys and history, so the choices favour a small footprint, few moving parts
+and data that stays encrypted.
+
+- **Rust for the core.** One self-contained binary with low idle memory and CPU, memory safety for the code
+  that parses network input and handles keys, and the same language as the tray and the desktop window.
+- **SQLite with SQLCipher.** Personal-scale data does not need a database server. SQLCipher encrypts the whole
+  file on disk and is compiled into the binary, so there is no system library to match. The vault key is
+  wrapped by a key derived from your password with Argon2id, plus a one-time recovery key.
+- **Signed, encrypted sync packets.** The shared folder (Syncthing, Nextcloud, ...) or the server in between is
+  treated as untrusted storage. Packets are encrypted with XChaCha20-Poly1305 and signed with Ed25519 per
+  device, so tampering and replays are rejected. The database file itself is never synced.
+- **hyper, tokio and rustls with a small hand-written router.** Fewer dependencies to audit and keep updated.
+- **Admin panel in plain HTML, CSS and JavaScript.** No build step and no CDN; it is embedded in the binary and
+  works offline. The tool that manages your keys stays simple to read.
+- **Summary app in React + Vite.** Charts, animations and Wrapped need a richer UI. It is written once, builds
+  to static files, is served at `/app` and is shown as-is in the desktop window. Dependencies are kept to one
+  chart and one animation library and locked with `package-lock.json`.
+- **Tauri 2 for the desktop window.** It uses the system WebView instead of shipping Chromium: the shell binary
+  is about 3.3 MiB and opens in roughly 350–420 ms. It was tested on a Wayland compositor (Hyprland) before it
+  was chosen.
+- **Docker Compose with Caddy for servers.** One command to install or update, with automatic HTTPS.
+- **Vendored dependencies and `--locked --offline` builds.** After vendoring, builds need no network and use
+  exactly the versions in `Cargo.lock`; `cargo deny` and `npm audit` check them in CI.
+- **AGPL-3.0.** kapi is a server. Under the AGPL, anyone who runs a modified version as a service has to share
+  its source, which the GPL does not require.
+
+## Built with AI
+
+kapi is developed entirely with AI. The code, the tests and the documentation were written by AI coding
+agents; none of it was written by hand. I started kapi because I like low-level programming and wanted a
+project to improve with; I set the direction, make the product and privacy decisions, review the results and
+use kapi every day.
+
+What this means for you:
+
+- The automated checks (Rust tests, panel tests, cargo-deny, clippy) pass on every change, and the agents
+  ran security reviews against the code. None of that is an independent, human security audit.
+- Treat kapi as early software. Keep the recovery key and backups, and do not expose it to the internet
+  without a TLS reverse proxy.
+- If you contribute with AI tools too, say so in the pull request, along with what you checked yourself.
+
+## License
+
+AGPL-3.0-or-later. See [LICENSE](LICENSE).

@@ -1,0 +1,146 @@
+name: release
+
+# v* etiketi: derle, paketle, provenance üret ve GitHub Release'e yükle.
+# workflow_dispatch: yalnız derler ve artifact yükler; release yayımlamaz, provenance üretmez.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# Varsayılan: yalnız okuma. Yazma izinleri yalnız `publish` işinde.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (x86_64-unknown-linux-gnu)
+    # glibc tabanı = bu runner'ın glibc'si (22.04: 2.35). Daha yeni bir runner tabanı yükseltir.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sürümü belirle (etiket Cargo.toml ile uyuşmalı)
+        id: version
+        env:
+          # Girdiler kabuğa doğrudan gömülmez; yalnız ortam değişkeni olarak geçer.
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cargo_version=$(awk -F'"' '/^version *=/ { print $2; exit }' Cargo.toml)
+          [[ $cargo_version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.+-]+)?$ ]] \
+            || { echo "Cargo.toml sürümü okunamadı: '$cargo_version'" >&2; exit 1; }
+          if [ "$REF_TYPE" = tag ]; then
+            [[ $REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.+-]+)?$ ]] \
+              || { echo "etiket adı geçersiz (vMAJOR.MINOR.PATCH[-önsürüm] bekleniyor)" >&2; exit 1; }
+            if [ "${REF_NAME#v}" != "$cargo_version" ]; then
+              echo "etiket ($REF_NAME) Cargo.toml sürümüyle ($cargo_version) uyuşmuyor; önce sürümü yükselt." >&2
+              exit 1
+            fi
+            version=$cargo_version
+          else
+            version="${cargo_version}-dev.${COMMIT_SHA:0:7}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Sürüm: $version"
+
+      - uses: ./.github/actions/rust-setup
+
+      - name: "Derleme araçları (SQLCipher için gömülü OpenSSL: perl, make, cc)"
+        run: |
+          set -euo pipefail
+          for tool in perl make cc strip tar gzip sha256sum; do command -v "$tool"; done
+          ldd --version | head -n 1
+
+      - name: Release derlemesi (kapi, kapi-tray)
+        env:
+          SOURCE_DATE_EPOCH: '0'
+        run: |
+          set -euo pipefail
+          export RUSTFLAGS="--remap-path-prefix=$PWD=/build"
+          cargo build --release --locked --offline -p kapi-server -p kapi-desktop
+
+      - name: Doğrula (sürüm, dinamik bağımlılıklar, glibc tabanı)
+        run: |
+          set -euo pipefail
+          target/release/kapi --version
+          ldd target/release/kapi | tee "$RUNNER_TEMP/ldd.txt"
+          # SQLCipher ve OpenSSL ikiliye gömülü olmalı.
+          if grep -E 'libssl|libcrypto|sqlcipher|sqlite' "$RUNNER_TEMP/ldd.txt"; then
+            echo "beklenmeyen paylaşımlı kütüphane" >&2
+            exit 1
+          fi
+          # İkilinin istediği en yüksek GLIBC sürümü (KURULUM.txt'deki 2.35 ile uyumlu olmalı).
+          need=$(objdump -T target/release/kapi | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
+          echo "gereken en yüksek glibc sembolü: $need"
+          [ -n "$need" ]
+          [ "$(printf '%s\n' "$need" GLIBC_2.35 | sort -V | tail -n 1)" = GLIBC_2.35 ]
+
+      - name: Paketle
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SOURCE_DATE_EPOCH: '0'
+        run: scripts/package-release.sh "$VERSION" dist target
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kapi-linux-x86_64
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: publish (provenance + release)
+    needs: build
+    # Yalnız etiket push'unda; workflow_dispatch derler ama yayımlamaz.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write      # release oluştur, dosya yükle
+      id-token: write      # provenance imzası (Sigstore, OIDC)
+      attestations: write  # attestation'ı depoya kaydet
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kapi-linux-x86_64
+          path: dist
+
+      - name: Artifact bütünlüğü ve dosya kümesi
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -l
+          sha256sum -c SHA256SUMS
+          [ "$(ls | sort | tr '\n' ' ')" = "SHA256SUMS kapi-${VERSION}-x86_64-linux.tar.gz " ]
+
+      - name: Build provenance (attestation)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          flags=(--verify-tag --generate-notes --title "kapi $TAG")
+          # Etikette önsürüm eki varsa (v1.0.0-rc.1) release da önsürüm olarak işaretlenir.
+          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" --repo "$REPO" "${flags[@]}" dist/*.tar.gz dist/SHA256SUMS

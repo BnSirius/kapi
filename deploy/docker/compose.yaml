@@ -1,0 +1,105 @@
+# kapi VDS kurulumu: kapi (yalnız iç ağda) + Caddy (80/443, otomatik HTTPS). Rehber: docs/DOCKER.md
+#   cp env.ornek .env   # KAPI_DOMAIN ve ACME_EMAIL'i doldur
+#   docker compose up -d --build
+#   docker compose logs kapi   # ilk kurulum kodu (bir kez yazılır); sonra https://KAPI_DOMAIN/panel
+name: kapi
+
+services:
+  kapi:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    # kapi:local yerel derlemedir (özet sabitleme gerekmez). Taban imajlar için Dockerfile'daki
+    # FROM satırlarını da `@sha256:` ile sabitle (docs/DOCKER.md).
+    image: kapi:local
+    restart: unless-stopped
+    # kapi'nin portu yayımlanmaz (`ports:` yok); yalnız iç ağdan Caddy erişir.
+    expose:
+      - "8765"
+    environment:
+      KAPI_ROLE: server
+      KAPI_HOST: 0.0.0.0
+      KAPI_PORT: "8765"
+      KAPI_DATA_DIR: /data
+      # Genel ad: Host denetimi (DNS rebinding koruması) yalnız bunu kabul eder.
+      KAPI_ALLOWED_HOSTS: ${KAPI_DOMAIN:?KAPI_DOMAIN .env içinde tanımlı olmalı}
+      # X-Forwarded-* yalnız Caddy'nin sabit iç adresinden (aşağıdaki ağ) okunur.
+      KAPI_TRUSTED_PROXIES: 172.28.0.2
+      KAPI_MAX_CONNECTIONS: ${KAPI_MAX_CONNECTIONS:-256}
+      # İlk kurulum paneldedir: kasa yoksa kapi kurulum kipinde açılır ve tek kullanımlık kodu
+      # günlüğe yazar (`docker compose logs kapi`). Kasa varsa bu ayar yok sayılır. Yedek yol:
+      # `docker compose run --rm kapi init --data-dir /data`. docs/DOCKER.md "Kurulum"
+      KAPI_SETUP: ${KAPI_SETUP:-1}
+      # Başka bir sitenin tarayıcıdan /public/* okuyabilmesi için origin listesi (virgülle,
+      # örn. https://site.ornek.org). Boş = CORS yok. `*` kabul edilmez. docs/PUBLIC-JSON.md
+      KAPI_PUBLIC_CORS_ORIGINS: ${KAPI_PUBLIC_CORS_ORIGINS:-}
+    volumes:
+      - kapi-data:/data
+    networks:
+      # kapi-ic: Caddy ile iç hat (internal, dışarı çıkışı yok). kapi-cikis: yalnız giden
+      # trafik (bulut toplayıcılar: Last.fm, Trakt vb.); Caddy bu ağa bağlanmaz.
+      kapi-ic: {}
+      kapi-cikis: {}
+    # V10: kaynak tavanları. Aşılırsa yalnız bu kapsayıcı etkilenir. İhtiyaca göre artır.
+    pids_limit: 256
+    mem_limit: 1g
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    stop_grace_period: 30s
+
+  caddy:
+    # Etiket hareketlidir. Üretimde özete sabitle (docs/DOCKER.md "İmaj sabitleme"):
+    #   docker buildx imagetools inspect caddy:2-alpine   # sha256 özetini al
+    #   image: caddy:2-alpine@sha256:<özet>
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      kapi:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      KAPI_DOMAIN: ${KAPI_DOMAIN:?KAPI_DOMAIN .env içinde tanımlı olmalı}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL .env içinde tanımlı olmalı}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      kapi-ic:
+        ipv4_address: 172.28.0.2
+      kapi-genel: {}
+    pids_limit: 128
+    mem_limit: 256m
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  # V9: kapi ile Caddy'nin iç hattı; `internal: true` olduğu için bu ağdan dışarı yol yoktur.
+  # Kural: bu ağa başka kapsayıcı BAĞLAMA (aynı ağdaki bir kapsayıcı kapi:8765'e doğrudan
+  # ulaşır ve Caddy sınırlarını atlar).
+  kapi-ic:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+          # V7: dinamik atama yalnız .128-.255'ten yapılır; 172.28.0.2 Caddy'ye ayrılı kalır.
+          ip_range: 172.28.0.128/25
+  # kapi'nin giden internet erişimi (yalnız kapi).
+  kapi-cikis: {}
+  # Caddy'nin 80/443 yayımı ve ACME çıkışı (yalnız Caddy).
+  kapi-genel: {}
+
+volumes:
+  kapi-data:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,94 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Haftalık (Pzt 05:17 UTC): kod değişmese de yeni yayımlanan güvenlik danışmaları görünsün.
+  # Yalnız `deps` işleri çalışır; rust/panel işleri schedule'da atlanır.
+  schedule:
+    - cron: "17 5 * * 1"
+
+# Varsayılan: yalnız okuma. Hiçbir iş yazma izni, gizli değer ya da önbellek kullanmaz.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: rust (fmt, clippy, test)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust-setup
+      - name: cargo fmt --check
+        timeout-minutes: 5
+        run: cargo fmt --all --check
+      - name: cargo clippy -D warnings
+        timeout-minutes: 45
+        run: cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+      - name: "cargo test (ağır testler dahil: row21, büyük dışa aktarma)"
+        timeout-minutes: 75
+        run: cargo test --workspace --locked --offline
+
+  panel:
+    name: panel (node testleri, manifest)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: "panel/tests/*.mjs (her dosya ayrı süreç: dil modül yüklenirken bir kez okunur)"
+        run: |
+          set -euo pipefail
+          node --version
+          for test in panel/tests/*.mjs; do
+            echo "::group::$test"
+            node "$test"
+            echo "::endgroup::"
+          done
+      - name: Panel varlık manifesti güncel mi
+        run: python3 -I -S scripts/panel-manifest.py --check
+
+  deps:
+    name: "deps (cargo-deny: danışmalar, lisanslar, yasaklar, kaynaklar)"
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # cargo-deny `cargo metadata` çalıştırır; .cargo/config.toml crates.io'yu vendor/'a yönlendirdiği
+      # için (vendor/ depoda yok) önce Cargo.lock'tan üretilir.
+      - uses: ./.github/actions/rust-setup
+      - name: cargo deny check (deny.toml)
+        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
+        with:
+          command: check
+          arguments: --all-features
+
+  deps-npm:
+    name: "deps (npm audit: app/, yalnız üretim bağımlılıkları)"
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # npm audit yalnız package-lock.json'u okur (npm ci / betik çalıştırma gerekmez); runner'ın Node'u yeterli.
+      - name: npm audit --audit-level=high --omit=dev
+        working-directory: app
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+          npm audit --audit-level=high --omit=dev --package-lock-only

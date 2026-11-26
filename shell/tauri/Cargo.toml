@@ -1,0 +1,31 @@
+# 7.1 kabuk prototipi (Tauri 2). Ana çalışma alanından ayrı: kendi Cargo.lock'u ve vendor/'u var.
+[package]
+name = "kapi-shell-tauri"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.100"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.6", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.7", features = [] }
+# Tray (ksni), core client, lifecycle and keyring logic shared with the old tray (K18).
+kapi-desktop = { path = "../../crates/kapi-desktop" }
+libc = "=0.2.191"
+# Download notifications: blocking session-bus client. Same zbus (tokio runtime) the tray already uses; no new crates.
+zbus = { version = "=5.19.0", default-features = false, features = ["tokio", "blocking-api"] }
+
+[dev-dependencies]
+tempfile = "=3.23.0"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

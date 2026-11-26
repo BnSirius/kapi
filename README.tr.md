@@ -1,0 +1,251 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" height="72" alt="kapi">
+  </picture>
+</p>
+
+<p align="center">
+  <b>Last.fm, Trakt ve ActivityWatch istatistiklerin tek şifreli API'de, kendi makinende.</b><br>
+  Dinleme, izleme, oyun, okuma, bilgisayar etkinliği ve görevler; denetimi sende olan tek bir kasada.
+</p>
+
+<p align="center">
+  <a href="#kurulum">Kurulum</a> ·
+  <a href="docs/DOCKER.md">Docker</a> ·
+  <a href="#api">API</a> ·
+  <a href="SECURITY.md">Güvenlik</a> ·
+  <a href="#yapay-zekâ-ile-geliştirildi">Yapay zekâ</a> ·
+  <a href="LICENSE">Lisans</a>
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> | Türkçe
+</p>
+
+kapi, zaten kullandığın servislerden (Last.fm, ListenBrainz, Trakt, Steam, Hardcover, ActivityWatch ve
+diğerleri) geçmişini çeker, şifreli tek bir kasada tutar ve tek bir API ile sunar. Her token bir görünüme
+bağlıdır; kişisel siten, bir widget ya da bir arkadaşın yalnız paylaşmayı seçtiğin kısmı görür.
+
+Bilgisayarında, kendi sunucunda ya da ikisinde birden çalışır. Senin açtığın servisler dışında hiçbir yere veri
+gönderilmez.
+
+> **Durum:** erken sürüm (0.1.0). Şimdilik yalnız Linux. Henüz hazır ikili yok; kaynaktan derlenir. Bu depodaki
+> diğer belgelerin çoğu Türkçedir.
+
+<p align="center">
+  <img src="docs/screenshots/overview.png" alt="Özet uygulamasının genel bakış sayfası: şu an çalan ve ayın tek cümlelik özeti" width="100%">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/music.png" alt="Müzik sayfası: en çok dinlenen sanatçı, dinleme süresi ve dinleme sayısı"></td>
+    <td width="50%"><img src="docs/screenshots/year-in-review.png" alt="Yıl özeti: her kaynağın toplamları"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/wrapped.png" alt="Dinleyici tipini gösteren Wrapped kartı"></td>
+    <td width="50%"><img src="docs/screenshots/panel.png" alt="Yönetim paneli: kaynak sağlığı ve günün özeti"></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Özet uygulaması (genel bakış, müzik, yıl özeti, Wrapped) ve yönetim paneli. Görüntülerdeki tüm veriler uydurmadır.</sub></p>
+
+## Ne yapar
+
+**Toplar**
+- Kaynaklar: ActivityWatch, Super Productivity, Last.fm, ListenBrainz, Maloja, Koito, Trakt, Steam, Hardcover.
+  Hepsi sen açana kadar kapalıdır.
+- Scrobble alma: ListenBrainz uyumlu bir uç; multi-scrobbler, Navidrome, Web Scrobbler gibi istemciler
+  dinlemeleri doğrudan kapi'ye gönderebilir.
+- Medya zenginleştirme: TMDB'den afiş ve metadata, MusicBrainz'den müzik metadata'sı, Cover Art Archive'den
+  albüm kapağı; yedek olarak Last.fm.
+
+**Saklar**
+- Şifreli kasa (SQLCipher). Parolan ve bir kurtarma anahtarı korur; düz metin saklanmaz.
+- Cihazlar arası senkron: ortak bir klasör (Syncthing, Nextcloud, USB bellek) ya da kendi sunucuna HTTPS ile
+  şifreli paket gönderme.
+- Okunabilir verinin dışa aktarımı (`kapi export`, `GET /v1/export`); sırlar hiçbir zaman dahil edilmez.
+
+**Gösterir**
+- Tek API; her token, hangi olay türlerini ve "şu an" alanlarını göreceğini belirleyen bir görünüme bağlıdır.
+- `/app` adresinde özet ve Wrapped uygulaması, `/panel` adresinde yerel yönetim paneli; ikisi de ikiliye
+  gömülüdür.
+- Tokensız public JSON uçları (`/public/*`, varsayılan kapalı), origin izin listesi ve `examples/site-karti/`
+  altında örnek bir site kartı.
+- Masaüstü: sistem tepsisi, systemd kullanıcı servisi, XDG autostart ve isteğe bağlı Tauri penceresi.
+
+## Kurulum
+
+Nasıl çalıştıracağını seç:
+
+- **Masaüstü:** kasa senin makinende durur; yerel kaynaklar (ActivityWatch, Super Productivity) orada toplanır.
+- **Sunucu:** kapi `--role server` ile TLS ters vekilin arkasında çalışır; bulut kaynakları ve web paneli için.
+- **İkisi birden:** masaüstü verisini sunucuna gönderir, tek kasa her yerden erişilir
+  ([docs/SENKRON-KULLANIM.md](docs/SENKRON-KULLANIM.md)).
+
+### Önce, her kurulum için: bağımlılıkları indir
+
+Depoda `vendor/` yok, ama `.cargo/config.toml` crates.io'yu ona yönlendirir. `Cargo.lock`'tan bir kez üret.
+Ağ gereken tek adım budur; bu sırada yapılandırma dosyası kenara alınır:
+
+```sh
+git clone https://github.com/BnSirius/kapi && cd kapi
+cfg=$(mktemp) && mv .cargo/config.toml "$cfg"
+cargo vendor --locked vendor > /dev/null; status=$?
+mv "$cfg" .cargo/config.toml
+[ "$status" -eq 0 ] || echo "cargo vendor başarısız" >&2
+```
+
+### Masaüstü
+
+Gereksinimler:
+
+- Linux, `rust-toolchain.toml`'daki Rust sürümü (1.100.0; `rustup` kendiliğinden seçer), `git`.
+- C derleyicisi, `make` ve `perl`: SQLCipher ve OpenSSL kaynaktan derlenip ikiliye gömülür.
+- Sistem tepsisi için bir StatusNotifier sunucusu (KDE, waybar tray modülü, GNOME AppIndicator eklentisi, ...).
+- Kasayı Secret Service'teki cihaz anahtarıyla açmak istersen `secret-tool` (libsecret).
+- `shell/tauri` altındaki isteğe bağlı Tauri penceresi için WebKitGTK 4.1, GTK 3 ve libsoup 3 ile geliştirme
+  paketleri.
+
+Derle ve çalıştır:
+
+```sh
+cargo build --release --locked --offline -p kapi-server -p kapi-desktop
+target/release/kapi init --data-dir ~/kapi-data      # yeni kasa; parola sorar, kurtarma anahtarını gösterir
+target/release/kapi serve --data-dir ~/kapi-data     # kilitli başlar; panelden açılır
+```
+
+Paneli <http://127.0.0.1:8765/panel> adresinde aç ve kasayı açmak için parolanı gir. Kurtarma anahtarını
+güvenli bir yerde sakla: parola ve anahtar olmadan veri kurtarılamaz.
+
+Oturumla birlikte başlatmak için:
+
+```sh
+target/release/kapi device enroll --data-dir ~/kapi-data              # isteğe bağlı: Secret Service ile açma
+target/release/kapi autostart enable --data-dir ~/kapi-data --port 8765
+```
+
+Bu bir systemd kullanıcı birimi yazar (`kapi.service`, şablonu `packaging/systemd/` altında). Tepsiyi
+`kapi-tray autostart enable` ile ya da kendi masaüstü ortamından başlat.
+
+### Sunucu (Docker)
+
+Sunucuya işaret eden bir alan adı ve dışarıdan açık 80 ve 443 portları gerekir. İmaj kaynaktan derlenir ve aynı
+`vendor/` dizinini kullanır; TLS'i Caddy yönetir.
+
+```sh
+cd deploy/docker
+cp env.ornek .env          # KAPI_DOMAIN ve ACME_EMAIL'i doldur
+docker compose up -d --build
+docker compose logs kapi   # ilk kurulum ekranı için tek kullanımlık kod
+```
+
+Sonra `https://KAPI_DOMAIN/panel` adresini açıp kasayı orada oluştur. Yeniden başlatma, güncelleme ve kilit
+davranışı [docs/DOCKER.md](docs/DOCKER.md) içinde.
+
+## Kaynaklar
+
+Ayarları panelde Kaynaklar sayfasından gir. Aynı anda yalnız bir müzik kaynağı açık olabilir.
+
+| Kaynak | Ne alır | Ne gerekir |
+| --- | --- | --- |
+| ActivityWatch | Pencere, AFK ve tarayıcı etkinliği | Aynı makinede çalışan ActivityWatch (varsayılan `http://127.0.0.1:5600`); site süreleri için `aw-watcher-web` |
+| Super Productivity | Görevler ve günlük çalışma kayıtları | Yerel REST API'si açık Super Productivity masaüstü uygulaması (varsayılan `http://127.0.0.1:3876`) ve API token'ı |
+| Last.fm | Dinleme geçmişi, şu an çalan | Last.fm kullanıcı adı ve <https://www.last.fm/api/account/create> adresinden API anahtarı |
+| ListenBrainz | Herkese açık dinleme geçmişi | ListenBrainz kullanıcı adı ve User-Agent için iletişim adresi; anahtar gerekmez |
+| Maloja | Maloja sunucundaki scrobble'lar | Sunucu adresi; sunucun istiyorsa API anahtarı |
+| Koito | Koito sunucundaki scrobble'lar ve şu an çalan | Sunucu adresi; giriş kapısı açıksa API anahtarı |
+| Scrobble alma | İstemcilerin gönderdiği dinlemeler (ListenBrainz protokolü) | `scrobble.write` yetkili bir kapi token'ı |
+| Trakt | İzleme geçmişi ve puanlar | Trakt uygulama Client ID'si (<https://app.trakt.tv/settings/apps/api/new>); cihaz koduyla yetkilendirilir |
+| Steam | Kütüphane, oynama süresi, şu anki oyun, başarımlar | Steam Web API anahtarı (<https://steamcommunity.com/dev>) ve SteamID64 |
+| Hardcover | Kitaplar ve okuma durumu | Hardcover API token'ı (bkz. <https://docs.hardcover.app/api/getting-started/>) |
+| Medya zenginleştirme | Afişler, kapaklar, metadata | İsteğe bağlı: TMDB okuma token'ı; iletişim adresli MusicBrainz User-Agent'ı; kapak yedeği için Last.fm anahtarı |
+
+## API
+
+Bir token oluştur ve bir uca istek at:
+
+```sh
+target/release/kapi token create --data-dir ~/kapi-data --name demo --scope read
+curl -H "Authorization: Bearer kapi_..." http://127.0.0.1:8765/v1/now
+```
+
+Yetkiler `read`, `control`, `admin` ve `scrobble.write`. Yanıtlar token'a bağlı görünüme göre süzülür. Uçlar,
+hatalar ve olay akışı için [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md); makine okunur şema
+`spec/openapi/kapi.json`.
+
+## Gizlilik ve güven
+
+- Verin, çalıştırdığın kasada diskte şifreli durur. Kasa anahtarını parolan ve isteğe bağlı olarak Secret
+  Service'teki cihaz anahtarı korur.
+- kapi'de analitik, telemetri ya da güncelleme denetimi yoktur. Dış servislere yalnız açtığın kaynaklar ve
+  yapılandırdığın medya sağlayıcıları için istek gider.
+- API anahtarları ve token'lar kasada şifreli saklanır; düz yapılandırma dosyalarına ya da loglara yazılmaz.
+- Sunucu varsayılan olarak `127.0.0.1`'i dinler. Uzaktan erişim için TLS ters vekilin arkasına koy (Docker
+  kurulumu bunu Caddy ile yapar).
+- Bir güvenlik açığı mı buldun? Lütfen gizli bildir: [SECURITY.md](SECURITY.md).
+
+## Katkı
+
+Issue ve pull request'ler açık; bkz. [CONTRIBUTING.md](CONTRIBUTING.md). Temel kontroller:
+
+```sh
+cargo test --workspace --locked --offline
+for f in panel/tests/*.mjs; do node "$f"; done      # panel testleri; her dosya ayrı süreçte çalışır
+```
+
+Yapı: `crates/` (Rust çalışma alanı; `kapi-server` `kapi` ikilisini, `kapi-desktop` `kapi-tray`'i derler),
+`panel/` (yönetim paneli, ikiliye gömülü düz HTML/CSS/JS), `app/` (özet uygulaması, React + Vite + TypeScript;
+derlenmiş `app/dist` depodadır), `shell/tauri/` (isteğe bağlı masaüstü penceresi), `spec/` (API şeması ve
+fixture'lar), `deploy/docker/`, `docs/`.
+
+## Neden bu teknolojiler
+
+Low-level programlamayı seviyorum ve kapi'ye biraz da kendimi bu alanda geliştirmek için başladım; bu yüzden
+teknoloji seçimleri depolamayı, şifrelemeyi ve senkron protokolünü bir servisin arkasına saklamak yerine o
+katmanlara kadar iniyor. kapi ayrıca gün boyu arka planda çalışıyor, anahtarlarını ve geçmişini tutuyor.
+Seçimler bu yüzden küçük ayak izi, az parça ve şifreli kalan veri yönünde yapıldı.
+
+- **Çekirdek için Rust.** Kendi kendine yeten tek ikili, boşta düşük bellek ve CPU, ağdan gelen veriyi işleyen
+  ve anahtarlara dokunan kodda bellek güvenliği; tepsi ve masaüstü penceresiyle aynı dil.
+- **SQLite ve SQLCipher.** Kişisel ölçekte veri için veritabanı sunucusu gerekmez. SQLCipher dosyanın tamamını
+  diskte şifreler ve ikilinin içine derlenir; sistem kütüphanesine bağımlılık yoktur. Kasa anahtarı, parolandan
+  Argon2id ile türetilen anahtarla ve bir kez gösterilen kurtarma anahtarıyla korunur.
+- **İmzalı ve şifreli senkron paketleri.** Aradaki ortak klasör (Syncthing, Nextcloud, ...) ya da sunucu
+  güvenilmeyen depolama sayılır. Paketler XChaCha20-Poly1305 ile şifrelenir ve her cihazın Ed25519 anahtarıyla
+  imzalanır; tahrif ve tekrar gönderim reddedilir. Veritabanı dosyasının kendisi asla eşitlenmez.
+- **hyper, tokio ve rustls, üstünde küçük elle yazılmış yönlendirici.** Denetlenecek ve güncel tutulacak daha
+  az bağımlılık.
+- **Yönetim paneli düz HTML, CSS ve JavaScript.** Derleme adımı ve CDN yok; ikiliye gömülüdür, internetsiz
+  çalışır. Anahtarlarını yöneten araç okunması kolay kalır.
+- **Özet uygulaması React + Vite.** Grafikler, animasyonlar ve Wrapped daha zengin bir arayüz istiyor. Bir kez
+  yazılır, statik dosyalara derlenir, `/app` altında sunulur ve masaüstü penceresinde aynen gösterilir.
+  Bağımlılıklar bir grafik ve bir animasyon kütüphanesiyle sınırlıdır, `package-lock.json` ile kilitlenir.
+- **Masaüstü penceresi için Tauri 2.** Chromium taşımak yerine sistemin WebView'unu kullanır: kabuk ikilisi
+  yaklaşık 3,3 MiB, açılışı yaklaşık 350–420 ms. Seçilmeden önce bir Wayland bileşikleyicisinde (Hyprland)
+  denendi.
+- **Sunucu için Docker Compose ve Caddy.** Tek komutla kurulum ve güncelleme, otomatik HTTPS.
+- **Vendor'lanmış bağımlılıklar ve `--locked --offline` derleme.** Vendor adımından sonra derleme ağ istemez ve
+  tam olarak `Cargo.lock`'taki sürümleri kullanır; `cargo deny` ve `npm audit` CI'da denetler.
+- **AGPL-3.0.** kapi bir sunucu. AGPL'de değiştirilmiş bir sürümü hizmet olarak çalıştıran herkes kaynağını
+  paylaşmak zorundadır; GPL bunu istemez.
+
+## Yapay zekâ ile geliştirildi
+
+kapi tamamen yapay zekâ ile geliştiriliyor. Kod, testler ve belgeler yapay zekâ kodlama ajanları tarafından
+yazıldı; hiçbiri elle yazılmadı. kapi'ye low-level programlamayı sevdiğim ve kendimi geliştirebileceğim bir
+proje istediğim için başladım; yönü ben belirliyorum, ürün ve gizlilik kararlarını veriyorum, sonuçları
+inceliyorum ve kapi'yi her gün kullanıyorum.
+
+Bunun senin için anlamı:
+
+- Otomatik kontroller (Rust testleri, panel testleri, cargo-deny, clippy) her değişiklikte geçer ve ajanlar
+  koda karşı güvenlik incelemeleri yaptı. Bunların hiçbiri bağımsız, insan eliyle yapılmış bir güvenlik
+  denetimi değildir.
+- kapi'yi erken aşama yazılım olarak gör. Kurtarma anahtarını ve yedeklerini sakla; TLS ters vekil olmadan
+  internete açma.
+- Sen de yapay zekâ araçlarıyla katkı yapıyorsan pull request'te bunu ve kendin neyi kontrol ettiğini belirt.
+
+## Lisans
+
+AGPL-3.0-or-later. Bkz. [LICENSE](LICENSE).

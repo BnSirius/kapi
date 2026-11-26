@@ -1,0 +1,40 @@
+[Unit]
+Description=kapi kişisel veri API
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart="@KAPI@" "serve" "--data-dir" "@DATA_DIR@" "--port" "@PORT@" "--unlock-with-device" "--no-tray"
+Restart=on-failure
+RestartSec=5
+UMask=0077
+# Çalışma zamanı dizini: sunucu kimlik dosyası %t/kapi/server-<port>.key (0700, tray okur).
+RuntimeDirectory=kapi
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=no
+# Sertleştirme: dosya sistemi salt okunur; yalnız kasa dizini yazılabilir.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths="@DATA_DIR@"
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,105 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "content-type": "application/json",
+            "user-agent": "kapi/<surum> (Hardcover source)"
+          },
+          "govde": {
+            "query": "query KapiMe {\n  me(limit: 1) { id user_books(limit: 1, order_by: {id: desc}) { id } }\n}",
+            "variables": {}
+          },
+          "sorgu": {},
+          "sunucu": "api.hardcover.app",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/v1/graphql",
+          "yontem": "POST"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:hardcover",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 60
+            }
+          },
+          {
+            "key": "source:hardcover:state",
+            "value_json": {
+              "user_id": 7,
+              "watermark": "2026-11-15T12:30:00.000000Z"
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:30:00Z",
+          "name": "hardcover",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "enabled": true,
+      "token": "synthetic-token"
+    },
+    "kaynak": "hardcover",
+    "rotalar": [
+      {
+        "eslesme": {},
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "data": {
+                "me": [
+                  {
+                    "id": 7,
+                    "user_books": []
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      }
+    ]
+  },
+  "id": "r5-hardcover-empty-library"
+}

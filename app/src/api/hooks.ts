@@ -1,0 +1,97 @@
+import { useCallback, useEffect, useRef } from 'react';
+import {
+  getDiscoverCalendar, getDiscoverContinue, getSession, getDiscoverRecommendations, getDiscoverSimilar, getNow, getStatsDetail,
+  getStatsSeries, getStatsSummary, getStatsTop, type PeriodParams, type SeedParams, type SeriesParams, type TopParams,
+} from './endpoints';
+import type { DetailSection } from './types';
+import { useQuery, type QueryOptions } from './useQuery';
+
+/**
+ * `/app` oturumu (`kind`, `read_only`). Salt okunur oturumda (parolasız masaüstü `local`, `view`) yönetim
+ * bağlantıları "parola gerekir" diye işaretlenir. Oturum seyrek değişir; 5 dk önbellekte durur.
+ */
+export function useSession(o?: QueryOptions) {
+  return useQuery('session', (s) => getSession({ signal: s }), { staleMs: 300_000, ...o });
+}
+
+/** Salt okunur oturum mu? Oturum bilgisi gelmeden ya da alınamazsa false (yönetim bağlantısı olduğu gibi kalır; sunucu yine 403 verir). */
+export function useReadOnly(): boolean {
+  return useSession().data?.read_only === true;
+}
+
+/** Dönem istatistikleri: `/v1/stats/summary`. */
+export function useStatsSummary(p: PeriodParams | null, o?: QueryOptions) {
+  return useQuery(p && `summary|${p.period}|${p.limit ?? ''}|${p.compare === false ? 0 : 1}|${p.deviceId ?? ''}`, (s) => getStatsSummary(p!, { signal: s }), o);
+}
+
+/** Alan ayrıntısı: `/v1/stats/detail/{section}`. */
+export function useStatsDetail(section: DetailSection, p: PeriodParams | null, o?: QueryOptions) {
+  return useQuery(p && `detail|${section}|${p.period}|${p.limit ?? ''}|${p.compare === false ? 0 : 1}|${p.deviceId ?? ''}`, (s) => getStatsDetail(section, p!, { signal: s }), o);
+}
+
+export function useStatsSeries(p: SeriesParams | null, o?: QueryOptions) {
+  return useQuery(p && `series|${p.period ?? ''}|${p.start ?? ''}|${p.end ?? ''}|${p.bucket ?? ''}|${p.deviceId ?? ''}`, (s) => getStatsSeries(p!, { signal: s }), o);
+}
+
+export function useStatsTop(p: TopParams | null, o?: QueryOptions) {
+  return useQuery(p && `top|${p.kind}|${p.period ?? ''}|${p.start ?? ''}|${p.end ?? ''}|${p.limit ?? ''}|${p.deviceId ?? ''}`, (s) => getStatsTop(p!, { signal: s }), o);
+}
+
+export function useDiscoverContinue(limit?: number, o?: QueryOptions) {
+  return useQuery(`discover-continue|${limit ?? ''}`, (s) => getDiscoverContinue(limit, { signal: s }), o);
+}
+
+export function useDiscoverCalendar(days?: number, o?: QueryOptions) {
+  return useQuery(`discover-calendar|${days ?? ''}`, (s) => getDiscoverCalendar(days, { signal: s }), o);
+}
+
+export function useDiscoverRecommendations(p: SeedParams = {}, o?: QueryOptions) {
+  return useQuery(`discover-rec|${p.kind ?? ''}|${p.tmdbId ?? ''}|${p.limit ?? ''}`, (s) => getDiscoverRecommendations(p, { signal: s }), o);
+}
+
+/** Benzer yapımlar; tohum (tür + TMDB kimliği) yoksa (`null`) istek atılmaz. */
+export function useDiscoverSimilar(p: { kind: 'movie' | 'show'; tmdbId: number; limit?: number } | null, o?: QueryOptions) {
+  return useQuery(p && `discover-similar|${p.kind}|${p.tmdbId}|${p.limit ?? ''}`, (s) => getDiscoverSimilar(p!, { signal: s }), o);
+}
+
+export const NOW_POLL_MS = 15_000;
+
+/**
+ * `/v1/now`, `intervalMs`'de bir yoklanır. Sekme gizliyken yoklama durur; yeniden görününce
+ * veri bayatsa hemen yenilenir.
+ */
+export function useNow(intervalMs: number = NOW_POLL_MS) {
+  const q = useQuery('now', (s) => getNow({ signal: s }), { staleMs: 0 });
+  const refetchRef = useRef(q.refetch);
+  refetchRef.current = q.refetch;
+  const lastRef = useRef(Date.now());
+  const tick = useCallback(() => {
+    lastRef.current = Date.now();
+    refetchRef.current();
+  }, []);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const start = () => {
+      stop();
+      timer = setInterval(tick, intervalMs);
+    };
+    const stop = () => {
+      if (timer !== undefined) clearInterval(timer);
+      timer = undefined;
+    };
+    const onVisibility = () => {
+      if (document.hidden) return stop();
+      if (Date.now() - lastRef.current >= intervalMs) tick();
+      start();
+    };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [intervalMs, tick]);
+
+  return q;
+}

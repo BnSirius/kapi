@@ -1,0 +1,1098 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "steamids": [
+              "76561198000000001"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/ISteamUser/GetPlayerSummaries/v2/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "input_json": [
+              "{\"include_appinfo\":true,\"include_played_free_games\":true,\"steamid\":\"76561198000000001\"}"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/IPlayerService/GetOwnedGames/v1/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "input_json": [
+              "{\"count\":100,\"steamid\":\"76561198000000001\"}"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/IPlayerService/GetRecentlyPlayedGames/v1/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "appid": [
+              "20"
+            ],
+            "format": [
+              "json"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "l": [
+              "english"
+            ],
+            "steamid": [
+              "76561198000000001"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/ISteamUserStats/GetPlayerAchievements/v1/",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [
+          {
+            "payload_json": {
+              "name": "Örnek Oyun",
+              "since": "2026-11-15T12:30:00Z"
+            },
+            "slot": "game",
+            "source": "steam",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:steam",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 300
+            }
+          },
+          {
+            "key": "source:steam:game:0000000020",
+            "value_json": {
+              "appid": 20,
+              "icon_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "name": "Other Game",
+              "observed_at": "2026-11-15T12:30:00.000000Z",
+              "total": 50
+            }
+          },
+          {
+            "key": "source:steam:state",
+            "value_json": {
+              "achievement_cursor": "source:steam:queue:0000000020",
+              "library_cursor": 20,
+              "rebaseline": false
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:30:00Z",
+          "name": "steam",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    },
+    {
+      "bekleme": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "steamids": [
+              "76561198000000001"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/ISteamUser/GetPlayerSummaries/v2/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "input_json": [
+              "{\"include_appinfo\":true,\"include_played_free_games\":true,\"steamid\":\"76561198000000001\"}"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/IPlayerService/GetOwnedGames/v1/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "input_json": [
+              "{\"count\":100,\"steamid\":\"76561198000000001\"}"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/IPlayerService/GetRecentlyPlayedGames/v1/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "appid": [
+              "20"
+            ],
+            "format": [
+              "json"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "l": [
+              "english"
+            ],
+            "steamid": [
+              "76561198000000001"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/ISteamUserStats/GetPlayerAchievements/v1/",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:35:00Z",
+      "tablolar": {
+        "events": [
+          {
+            "content_key": "f64806ecd4e67b11e8b72eeb228ce440d5d2629320daccf776d4ed072d3c654a",
+            "created_at": "2026-11-15T12:35:00.000000Z",
+            "dedup_key": "steam:play:17e6c523d23b7d908e9daef4d2d8cf307740ba396581627072be951a862b26f1:20:50:55",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 300,
+            "ended_at": "2026-11-15T12:35:00.000000Z",
+            "id": "id:steam:play:17e6c523d23b7d908e9daef4d2d8cf307740ba396581627072be951a862b26f1:20:50:55",
+            "kind": "span",
+            "meta_json": {
+              "appid": 20,
+              "estimated": true,
+              "icon_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_from": "2026-11-15T12:30:00.000000Z",
+              "observed_until": "2026-11-15T12:35:00.000000Z",
+              "offline_or_deck_possible": true,
+              "playtime_after_minutes": 55,
+              "playtime_before_minutes": 50,
+              "timing": "estimated"
+            },
+            "source": "steam",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": null,
+            "title": "Other Game",
+            "type": "game",
+            "updated_at": "2026-11-15T12:35:00.000000Z"
+          }
+        ],
+        "now_state": [
+          {
+            "payload_json": {
+              "name": "Örnek Oyun",
+              "since": "2026-11-15T12:30:00Z"
+            },
+            "slot": "game",
+            "source": "steam",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:steam",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 300
+            }
+          },
+          {
+            "key": "source:steam:game:0000000020",
+            "value_json": {
+              "appid": 20,
+              "icon_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "name": "Other Game",
+              "observed_at": "2026-11-15T12:35:00.000000Z",
+              "total": 55
+            }
+          },
+          {
+            "key": "source:steam:state",
+            "value_json": {
+              "achievement_cursor": "source:steam:queue:0000000020",
+              "library_cursor": 20,
+              "rebaseline": false
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 1,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:35:00Z",
+          "name": "steam",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    },
+    {
+      "bekleme": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "steamids": [
+              "76561198000000001"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/ISteamUser/GetPlayerSummaries/v2/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "input_json": [
+              "{\"include_appinfo\":true,\"include_played_free_games\":true,\"steamid\":\"76561198000000001\"}"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/IPlayerService/GetOwnedGames/v1/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "input_json": [
+              "{\"count\":100,\"steamid\":\"76561198000000001\"}"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/IPlayerService/GetRecentlyPlayedGames/v1/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "appid": [
+              "10"
+            ],
+            "format": [
+              "json"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "l": [
+              "english"
+            ],
+            "steamid": [
+              "76561198000000001"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/ISteamUserStats/GetPlayerAchievements/v1/",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:40:00Z",
+      "tablolar": {
+        "events": [
+          {
+            "content_key": "f64806ecd4e67b11e8b72eeb228ce440d5d2629320daccf776d4ed072d3c654a",
+            "created_at": "2026-11-15T12:35:00.000000Z",
+            "dedup_key": "steam:play:17e6c523d23b7d908e9daef4d2d8cf307740ba396581627072be951a862b26f1:20:50:55",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 300,
+            "ended_at": "2026-11-15T12:35:00.000000Z",
+            "id": "id:steam:play:17e6c523d23b7d908e9daef4d2d8cf307740ba396581627072be951a862b26f1:20:50:55",
+            "kind": "span",
+            "meta_json": {
+              "appid": 20,
+              "estimated": true,
+              "icon_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_from": "2026-11-15T12:30:00.000000Z",
+              "observed_until": "2026-11-15T12:35:00.000000Z",
+              "offline_or_deck_possible": true,
+              "playtime_after_minutes": 55,
+              "playtime_before_minutes": 50,
+              "timing": "estimated"
+            },
+            "source": "steam",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": null,
+            "title": "Other Game",
+            "type": "game",
+            "updated_at": "2026-11-15T12:35:00.000000Z"
+          }
+        ],
+        "now_state": [
+          {
+            "payload_json": {
+              "name": "Örnek Oyun",
+              "since": "2026-11-15T12:40:00Z"
+            },
+            "slot": "game",
+            "source": "steam",
+            "updated_at": "2026-11-15T12:40:00.000000Z"
+          }
+        ],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:steam",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 300
+            }
+          },
+          {
+            "key": "source:steam:game:0000000010",
+            "value_json": {
+              "appid": 10,
+              "icon_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "name": "Örnek Oyun",
+              "observed_at": "2026-11-15T12:40:00.000000Z",
+              "total": 200
+            }
+          },
+          {
+            "key": "source:steam:game:0000000020",
+            "value_json": {
+              "appid": 20,
+              "icon_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "name": "Other Game",
+              "observed_at": "2026-11-15T12:40:00.000000Z",
+              "total": 55
+            }
+          },
+          {
+            "key": "source:steam:state",
+            "value_json": {
+              "achievement_cursor": "source:steam:queue:0000000010",
+              "library_cursor": 20,
+              "rebaseline": false
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 2,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:40:00Z",
+          "name": "steam",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    },
+    {
+      "bekleme": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "steamids": [
+              "76561198000000001"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/ISteamUser/GetPlayerSummaries/v2/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "input_json": [
+              "{\"include_appinfo\":true,\"include_played_free_games\":true,\"steamid\":\"76561198000000001\"}"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/IPlayerService/GetOwnedGames/v1/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "input_json": [
+              "{\"count\":100,\"steamid\":\"76561198000000001\"}"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/IPlayerService/GetRecentlyPlayedGames/v1/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "appid": [
+              "10"
+            ],
+            "format": [
+              "json"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "l": [
+              "english"
+            ],
+            "steamid": [
+              "76561198000000001"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/ISteamUserStats/GetPlayerAchievements/v1/",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:45:00Z",
+      "tablolar": {
+        "events": [
+          {
+            "content_key": "f64806ecd4e67b11e8b72eeb228ce440d5d2629320daccf776d4ed072d3c654a",
+            "created_at": "2026-11-15T12:35:00.000000Z",
+            "dedup_key": "steam:play:17e6c523d23b7d908e9daef4d2d8cf307740ba396581627072be951a862b26f1:20:50:55",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 300,
+            "ended_at": "2026-11-15T12:35:00.000000Z",
+            "id": "id:steam:play:17e6c523d23b7d908e9daef4d2d8cf307740ba396581627072be951a862b26f1:20:50:55",
+            "kind": "span",
+            "meta_json": {
+              "appid": 20,
+              "estimated": true,
+              "icon_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_from": "2026-11-15T12:30:00.000000Z",
+              "observed_until": "2026-11-15T12:35:00.000000Z",
+              "offline_or_deck_possible": true,
+              "playtime_after_minutes": 55,
+              "playtime_before_minutes": 50,
+              "timing": "estimated"
+            },
+            "source": "steam",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": null,
+            "title": "Other Game",
+            "type": "game",
+            "updated_at": "2026-11-15T12:35:00.000000Z"
+          },
+          {
+            "content_key": "22db08222a9459b16b2e28eaeb74212399ee09b0d90acd4a4f46261397aaa5c7",
+            "created_at": "2026-11-15T12:45:00.000000Z",
+            "dedup_key": "steam:play:17e6c523d23b7d908e9daef4d2d8cf307740ba396581627072be951a862b26f1:10:200:202",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 120,
+            "ended_at": "2026-11-15T12:45:00.000000Z",
+            "id": "id:steam:play:17e6c523d23b7d908e9daef4d2d8cf307740ba396581627072be951a862b26f1:10:200:202",
+            "kind": "span",
+            "meta_json": {
+              "appid": 10,
+              "estimated": true,
+              "icon_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "observed_from": "2026-11-15T12:40:00.000000Z",
+              "observed_until": "2026-11-15T12:45:00.000000Z",
+              "offline_or_deck_possible": true,
+              "playtime_after_minutes": 202,
+              "playtime_before_minutes": 200,
+              "timing": "estimated"
+            },
+            "source": "steam",
+            "started_at": "2026-11-15T12:43:00.000000Z",
+            "subtitle": null,
+            "title": "Örnek Oyun",
+            "type": "game",
+            "updated_at": "2026-11-15T12:45:00.000000Z"
+          }
+        ],
+        "now_state": [
+          {
+            "payload_json": {
+              "name": "Örnek Oyun",
+              "since": "2026-11-15T12:40:00Z"
+            },
+            "slot": "game",
+            "source": "steam",
+            "updated_at": "2026-11-15T12:40:00.000000Z"
+          }
+        ],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:steam",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 300
+            }
+          },
+          {
+            "key": "source:steam:game:0000000010",
+            "value_json": {
+              "appid": 10,
+              "icon_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "name": "Örnek Oyun",
+              "observed_at": "2026-11-15T12:45:00.000000Z",
+              "total": 202
+            }
+          },
+          {
+            "key": "source:steam:game:0000000020",
+            "value_json": {
+              "appid": 20,
+              "icon_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "name": "Other Game",
+              "observed_at": "2026-11-15T12:45:00.000000Z",
+              "total": 55
+            }
+          },
+          {
+            "key": "source:steam:state",
+            "value_json": {
+              "achievement_cursor": "source:steam:queue:0000000010",
+              "library_cursor": 20,
+              "rebaseline": false
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 3,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:45:00Z",
+          "name": "steam",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "api_key": "abcdef0123456789abcdef0123456789",
+      "enabled": true,
+      "steamid64": "76561198000000001"
+    },
+    "kaynak": "steam",
+    "rotalar": [
+      {
+        "eslesme": {
+          "path": "/ISteamUser/GetPlayerSummaries/v2/"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "response": {
+                "players": [
+                  {
+                    "communityvisibilitystate": 3,
+                    "gameextrainfo": "Örnek Oyun",
+                    "gameid": "10",
+                    "steamid": "76561198000000001"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/IPlayerService/GetOwnedGames/v1/"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "response": {
+                "game_count": 2,
+                "games": [
+                  {
+                    "appid": 10,
+                    "img_icon_url": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "name": "Örnek Oyun",
+                    "playtime_forever": 100
+                  },
+                  {
+                    "appid": 20,
+                    "img_icon_url": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "name": "Other Game",
+                    "playtime_forever": 50
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "durum": 200,
+            "json": {
+              "response": {
+                "game_count": 2,
+                "games": [
+                  {
+                    "appid": 10,
+                    "img_icon_url": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "name": "Örnek Oyun",
+                    "playtime_forever": 150
+                  },
+                  {
+                    "appid": 20,
+                    "img_icon_url": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "name": "Other Game",
+                    "playtime_forever": 55
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "durum": 200,
+            "json": {
+              "response": {
+                "game_count": 2,
+                "games": [
+                  {
+                    "appid": 10,
+                    "img_icon_url": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "name": "Örnek Oyun",
+                    "playtime_forever": 200
+                  },
+                  {
+                    "appid": 20,
+                    "img_icon_url": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "name": "Other Game",
+                    "playtime_forever": 55
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "durum": 200,
+            "json": {
+              "response": {
+                "game_count": 2,
+                "games": [
+                  {
+                    "appid": 10,
+                    "img_icon_url": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "name": "Örnek Oyun",
+                    "playtime_forever": 202
+                  },
+                  {
+                    "appid": 20,
+                    "img_icon_url": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "name": "Other Game",
+                    "playtime_forever": 55
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/IPlayerService/GetRecentlyPlayedGames/v1/"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "response": {
+                "games": [],
+                "total_count": 0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/ISteamUserStats/GetPlayerAchievements/v1/",
+          "query": {
+            "appid": "10"
+          }
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "playerstats": {
+                "achievements": [
+                  {
+                    "achieved": 0,
+                    "apiname": "FIRST",
+                    "name": "Yapay Başarım",
+                    "unlocktime": 0
+                  }
+                ],
+                "gameID": "10",
+                "success": true
+              }
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/ISteamUserStats/GetPlayerAchievements/v1/",
+          "query": {
+            "appid": "20"
+          }
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "playerstats": {
+                "achievements": [
+                  {
+                    "achieved": 0,
+                    "apiname": "FIRST",
+                    "name": "Yapay Başarım",
+                    "unlocktime": 0
+                  }
+                ],
+                "gameID": "20",
+                "success": true
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saklama_kurali_ekle": [
+          [
+            "title",
+            "Örnek Oyun"
+          ]
+        ],
+        "saniye": 0
+      },
+      {
+        "saniye": 300
+      },
+      {
+        "saklama_kurali_kaldir": [
+          [
+            "title",
+            "Örnek Oyun"
+          ]
+        ],
+        "saniye": 600,
+        "yeniden_baslat": true
+      },
+      {
+        "saniye": 900
+      }
+    ]
+  },
+  "id": "r5-steam-f07-never-store-title-rebaseline"
+}

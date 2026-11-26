@@ -1,0 +1,1135 @@
+{
+  "ActivityWatchSettings": {
+    "additionalProperties": false,
+    "properties": {
+      "backfill_days_on_first_enable": {
+        "default": 0,
+        "maximum": 90,
+        "minimum": 0,
+        "title": "Backfill Days On First Enable",
+        "type": "integer"
+      },
+      "base_url": {
+        "default": "http://127.0.0.1:5600",
+        "title": "Base Url",
+        "type": "string"
+      },
+      "browser_apps": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Browser Apps",
+        "type": "array"
+      },
+      "enabled": {
+        "default": false,
+        "title": "Enabled",
+        "type": "boolean"
+      },
+      "hostname": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Hostname"
+      },
+      "hyprland_listener": {
+        "default": true,
+        "title": "Hyprland Listener",
+        "type": "boolean"
+      },
+      "poll_seconds": {
+        "default": 5,
+        "maximum": 60,
+        "minimum": 2,
+        "title": "Poll Seconds",
+        "type": "integer"
+      }
+    },
+    "title": "ActivityWatchSettings",
+    "type": "object"
+  },
+  "Event": {
+    "$defs": {
+      "EventType": {
+        "enum": [
+          "listen",
+          "watch",
+          "read",
+          "game",
+          "achievement",
+          "rating",
+          "work"
+        ],
+        "title": "EventType",
+        "type": "string"
+      },
+      "JsonValue": {},
+      "Source": {
+        "enum": [
+          "lastfm",
+          "listenbrainz",
+          "scrobble",
+          "maloja",
+          "koito",
+          "trakt",
+          "hardcover",
+          "steam",
+          "activitywatch",
+          "superproductivity",
+          "demo"
+        ],
+        "title": "Source",
+        "type": "string"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "dedup_key": {
+        "maxLength": 512,
+        "title": "Dedup Key",
+        "type": "string"
+      },
+      "device_id": {
+        "minLength": 1,
+        "title": "Device Id",
+        "type": "string"
+      },
+      "duration_s": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Duration S"
+      },
+      "id": {
+        "title": "Id",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "span",
+          "instant"
+        ],
+        "title": "Kind",
+        "type": "string"
+      },
+      "meta": {
+        "additionalProperties": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "title": "Meta",
+        "type": "object"
+      },
+      "source": {
+        "$ref": "#/$defs/Source"
+      },
+      "started_at": {
+        "format": "date-time",
+        "title": "Started At",
+        "type": "string"
+      },
+      "subtitle": {
+        "anyOf": [
+          {
+            "maxLength": 500,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Subtitle"
+      },
+      "title": {
+        "maxLength": 500,
+        "minLength": 1,
+        "title": "Title",
+        "type": "string"
+      },
+      "type": {
+        "$ref": "#/$defs/EventType"
+      }
+    },
+    "required": [
+      "kind",
+      "type",
+      "source",
+      "device_id",
+      "dedup_key",
+      "title",
+      "started_at"
+    ],
+    "title": "Event",
+    "type": "object"
+  },
+  "HardcoverSettings": {
+    "additionalProperties": false,
+    "properties": {
+      "enabled": {
+        "default": false,
+        "title": "Enabled",
+        "type": "boolean"
+      },
+      "poll_seconds": {
+        "default": 60,
+        "maximum": 3600,
+        "minimum": 60,
+        "title": "Poll Seconds",
+        "type": "integer"
+      }
+    },
+    "title": "HardcoverSettings",
+    "type": "object"
+  },
+  "KoitoSettings": {
+    "additionalProperties": false,
+    "properties": {
+      "api_key": {
+        "anyOf": [
+          {
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Api Key"
+      },
+      "backfill_days_on_first_enable": {
+        "default": 0,
+        "maximum": 90,
+        "minimum": 0,
+        "title": "Backfill Days On First Enable",
+        "type": "integer"
+      },
+      "base_url": {
+        "default": "",
+        "maxLength": 256,
+        "title": "Base Url",
+        "type": "string"
+      },
+      "enabled": {
+        "default": false,
+        "title": "Enabled",
+        "type": "boolean"
+      },
+      "poll_seconds": {
+        "default": 30,
+        "maximum": 300,
+        "minimum": 15,
+        "title": "Poll Seconds",
+        "type": "integer"
+      }
+    },
+    "title": "KoitoSettings",
+    "type": "object"
+  },
+  "LastFMSettings": {
+    "additionalProperties": false,
+    "properties": {
+      "api_key": {
+        "anyOf": [
+          {
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Api Key"
+      },
+      "backfill_days_on_first_enable": {
+        "default": 0,
+        "maximum": 365,
+        "minimum": 0,
+        "title": "Backfill Days On First Enable",
+        "type": "integer"
+      },
+      "enabled": {
+        "default": false,
+        "title": "Enabled",
+        "type": "boolean"
+      },
+      "poll_seconds": {
+        "default": 30,
+        "maximum": 300,
+        "minimum": 15,
+        "title": "Poll Seconds",
+        "type": "integer"
+      },
+      "username": {
+        "default": "",
+        "maxLength": 15,
+        "title": "Username",
+        "type": "string"
+      }
+    },
+    "title": "LastFMSettings",
+    "type": "object"
+  },
+  "ListenBrainzSettings": {
+    "additionalProperties": false,
+    "properties": {
+      "backfill_days_on_first_enable": {
+        "default": 0,
+        "maximum": 90,
+        "minimum": 0,
+        "title": "Backfill Days On First Enable",
+        "type": "integer"
+      },
+      "enabled": {
+        "default": false,
+        "title": "Enabled",
+        "type": "boolean"
+      },
+      "poll_seconds": {
+        "default": 30,
+        "maximum": 300,
+        "minimum": 15,
+        "title": "Poll Seconds",
+        "type": "integer"
+      },
+      "user_agent": {
+        "default": "",
+        "maxLength": 256,
+        "title": "User Agent",
+        "type": "string"
+      },
+      "username": {
+        "default": "",
+        "maxLength": 64,
+        "title": "Username",
+        "type": "string"
+      }
+    },
+    "title": "ListenBrainzSettings",
+    "type": "object"
+  },
+  "MalojaSettings": {
+    "additionalProperties": false,
+    "properties": {
+      "api_key": {
+        "anyOf": [
+          {
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Api Key"
+      },
+      "backfill_days_on_first_enable": {
+        "default": 0,
+        "maximum": 90,
+        "minimum": 0,
+        "title": "Backfill Days On First Enable",
+        "type": "integer"
+      },
+      "base_url": {
+        "default": "",
+        "maxLength": 256,
+        "title": "Base Url",
+        "type": "string"
+      },
+      "enabled": {
+        "default": false,
+        "title": "Enabled",
+        "type": "boolean"
+      },
+      "poll_seconds": {
+        "default": 30,
+        "maximum": 300,
+        "minimum": 15,
+        "title": "Poll Seconds",
+        "type": "integer"
+      }
+    },
+    "title": "MalojaSettings",
+    "type": "object"
+  },
+  "MediaConfig": {
+    "additionalProperties": false,
+    "properties": {
+      "music_enabled": {
+        "default": false,
+        "title": "Music Enabled",
+        "type": "boolean"
+      },
+      "tmdb_enabled": {
+        "default": false,
+        "title": "Tmdb Enabled",
+        "type": "boolean"
+      },
+      "user_agent": {
+        "default": "",
+        "maxLength": 256,
+        "title": "User Agent",
+        "type": "string"
+      }
+    },
+    "title": "MediaConfig",
+    "type": "object"
+  },
+  "NowState": {
+    "$defs": {
+      "App": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "since"
+        ],
+        "title": "App",
+        "type": "object"
+      },
+      "Game": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "since"
+        ],
+        "title": "Game",
+        "type": "object"
+      },
+      "Listening": {
+        "additionalProperties": false,
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Album"
+          },
+          "artist": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Artist",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "artist",
+          "since"
+        ],
+        "title": "Listening",
+        "type": "object"
+      },
+      "Watching": {
+        "additionalProperties": false,
+        "properties": {
+          "episode": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Episode"
+          },
+          "episode_number": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Episode Number"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expires At"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Season"
+          },
+          "show": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Show"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Started At"
+          },
+          "title": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "movie",
+                  "episode"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Type"
+          }
+        },
+        "required": [
+          "title",
+          "since"
+        ],
+        "title": "Watching",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "app": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/App"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
+      "game": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Game"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
+      "listening": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Listening"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
+      "updated_at": {
+        "format": "date-time",
+        "title": "Updated At",
+        "type": "string"
+      },
+      "watching": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Watching"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "updated_at"
+    ],
+    "title": "NowState",
+    "type": "object"
+  },
+  "ProductivityDay": {
+    "additionalProperties": false,
+    "properties": {
+      "day": {
+        "title": "Day",
+        "type": "string"
+      },
+      "day_start_hour": {
+        "maximum": 23,
+        "minimum": 0,
+        "title": "Day Start Hour",
+        "type": "integer"
+      },
+      "parent_title": {
+        "anyOf": [
+          {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Parent Title"
+      },
+      "project_id": {
+        "anyOf": [
+          {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Project Id"
+      },
+      "project_title": {
+        "anyOf": [
+          {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Project Title"
+      },
+      "spent_ms": {
+        "exclusiveMinimum": 0,
+        "maximum": 86400000,
+        "title": "Spent Ms",
+        "type": "integer"
+      },
+      "task_id": {
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Task Id",
+        "type": "string"
+      },
+      "timezone": {
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Timezone",
+        "type": "string"
+      },
+      "title": {
+        "maxLength": 500,
+        "minLength": 1,
+        "title": "Title",
+        "type": "string"
+      }
+    },
+    "required": [
+      "title",
+      "task_id",
+      "project_id",
+      "project_title",
+      "parent_title",
+      "day",
+      "spent_ms",
+      "timezone",
+      "day_start_hour"
+    ],
+    "title": "ProductivityDay",
+    "type": "object"
+  },
+  "ProductivityTask": {
+    "additionalProperties": false,
+    "properties": {
+      "due_day": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Due Day"
+      },
+      "is_current": {
+        "title": "Is Current",
+        "type": "boolean"
+      },
+      "is_done": {
+        "title": "Is Done",
+        "type": "boolean"
+      },
+      "is_parent": {
+        "title": "Is Parent",
+        "type": "boolean"
+      },
+      "parent_id": {
+        "anyOf": [
+          {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Parent Id"
+      },
+      "parent_title": {
+        "anyOf": [
+          {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Parent Title"
+      },
+      "project_id": {
+        "anyOf": [
+          {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Project Id"
+      },
+      "project_title": {
+        "anyOf": [
+          {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Project Title"
+      },
+      "task_id": {
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Task Id",
+        "type": "string"
+      },
+      "time_estimate_ms": {
+        "anyOf": [
+          {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Time Estimate Ms"
+      },
+      "title": {
+        "maxLength": 500,
+        "minLength": 1,
+        "title": "Title",
+        "type": "string"
+      }
+    },
+    "required": [
+      "title",
+      "task_id",
+      "project_id",
+      "project_title",
+      "parent_title",
+      "parent_id",
+      "is_parent",
+      "is_done",
+      "is_current",
+      "due_day",
+      "time_estimate_ms"
+    ],
+    "title": "ProductivityTask",
+    "type": "object"
+  },
+  "SourceStatus": {
+    "$defs": {
+      "WatcherStatus": {
+        "properties": {
+          "last_seen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Last Seen"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "WatcherStatus",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "enabled": {
+        "title": "Enabled",
+        "type": "boolean"
+      },
+      "last_sync": {
+        "anyOf": [
+          {
+            "format": "date-time",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Last Sync"
+      },
+      "name": {
+        "title": "Name",
+        "type": "string"
+      },
+      "reason": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Reason"
+      },
+      "state": {
+        "enum": [
+          "off",
+          "ok",
+          "degraded",
+          "unreachable",
+          "error"
+        ],
+        "title": "State",
+        "type": "string"
+      },
+      "watchers": {
+        "additionalProperties": {
+          "$ref": "#/$defs/WatcherStatus"
+        },
+        "title": "Watchers",
+        "type": "object"
+      }
+    },
+    "required": [
+      "name",
+      "enabled",
+      "state"
+    ],
+    "title": "SourceStatus",
+    "type": "object"
+  },
+  "SteamSettings": {
+    "additionalProperties": false,
+    "properties": {
+      "api_key": {
+        "anyOf": [
+          {
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Api Key"
+      },
+      "enabled": {
+        "default": false,
+        "title": "Enabled",
+        "type": "boolean"
+      },
+      "poll_seconds": {
+        "default": 300,
+        "maximum": 3600,
+        "minimum": 60,
+        "title": "Poll Seconds",
+        "type": "integer"
+      },
+      "steamid64": {
+        "anyOf": [
+          {
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Steamid64"
+      }
+    },
+    "title": "SteamSettings",
+    "type": "object"
+  },
+  "SuperProductivitySettings": {
+    "additionalProperties": false,
+    "properties": {
+      "base_url": {
+        "default": "http://127.0.0.1:3876",
+        "title": "Base Url",
+        "type": "string"
+      },
+      "day_start_hour": {
+        "default": 0,
+        "maximum": 23,
+        "minimum": 0,
+        "title": "Day Start Hour",
+        "type": "integer"
+      },
+      "enabled": {
+        "default": false,
+        "title": "Enabled",
+        "type": "boolean"
+      },
+      "poll_seconds": {
+        "default": 60,
+        "maximum": 3600,
+        "minimum": 15,
+        "title": "Poll Seconds",
+        "type": "integer"
+      },
+      "timezone": {
+        "default": "UTC",
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Timezone",
+        "type": "string"
+      },
+      "token": {
+        "anyOf": [
+          {
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Token"
+      }
+    },
+    "title": "SuperProductivitySettings",
+    "type": "object"
+  },
+  "TraktSettings": {
+    "additionalProperties": false,
+    "properties": {
+      "backfill_days_on_first_enable": {
+        "default": 0,
+        "maximum": 3650,
+        "minimum": 0,
+        "title": "Backfill Days On First Enable",
+        "type": "integer"
+      },
+      "enabled": {
+        "default": false,
+        "title": "Enabled",
+        "type": "boolean"
+      },
+      "poll_seconds": {
+        "default": 60,
+        "maximum": 600,
+        "minimum": 30,
+        "title": "Poll Seconds",
+        "type": "integer"
+      }
+    },
+    "title": "TraktSettings",
+    "type": "object"
+  },
+  "UsageHour": {
+    "additionalProperties": false,
+    "properties": {
+      "device_id": {
+        "minLength": 1,
+        "title": "Device Id",
+        "type": "string"
+      },
+      "hour": {
+        "format": "date-time",
+        "title": "Hour",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "app",
+          "domain"
+        ],
+        "title": "Kind",
+        "type": "string"
+      },
+      "name": {
+        "maxLength": 255,
+        "minLength": 1,
+        "title": "Name",
+        "type": "string"
+      },
+      "seconds": {
+        "maximum": 3600,
+        "minimum": 0,
+        "title": "Seconds",
+        "type": "integer"
+      },
+      "source": {
+        "const": "activitywatch",
+        "default": "activitywatch",
+        "title": "Source",
+        "type": "string"
+      }
+    },
+    "required": [
+      "hour",
+      "kind",
+      "name",
+      "seconds",
+      "device_id"
+    ],
+    "title": "UsageHour",
+    "type": "object"
+  }
+}

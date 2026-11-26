@@ -1,0 +1,1022 @@
+//! HTTPS push (roadmap step 6.4, SENKRON-PROTOKOL §8): the receiver and the sender driver.
+//!
+//! The wire carries nothing new. A push is **one existing sync packet** (or one owner-signed
+//! control document); the signature of the packet from a known, active device is the only
+//! authentication, and the same [`Importer`] as the folder transport verifies, decrypts and
+//! applies it. This module only adds the framing around that:
+//!
+//! * [`receive_packet`] / [`receive_control`]: admission (size, rate), identity (fixed
+//!   `401`/`403`), the importer, and an ACK that is the receiver's **signed [`ReceiptDoc`]**
+//!   (the folder transport's receipt), produced only after the importer committed (SQLCipher
+//!   `synchronous = FULL`), so a lost response is answered by a `duplicate` ACK on retry.
+//! * [`PushGate`]: in-memory limits (per device and server wide); nothing is persisted.
+//! * [`PushTransport`] + [`deliver_packets`] / [`push_controls`]: the sender. A packet counts
+//!   as delivered only when the answer is `200` with a receipt signed by the pinned server
+//!   key that covers it; only then are the outbox records released (same
+//!   `store_receipt` + `release` as the folder path).
+//!
+//! Every failure is a fixed code; no content, key, path or URL is ever put into an error.
+use crate::clock::Clock;
+use crate::error::{Error, Result};
+use crate::folder::{release_acknowledged, store_receipt, ReceiptDoc, MAX_CONTROL_BYTES};
+use crate::importer::{Importer, Outcome, Wait};
+use crate::stored_trust::StoredTrust;
+use crate::trust::{DeviceStatus, Trust};
+use kapi_store::sync_control as control;
+use kapi_store::sync_control::ControlOutcome;
+use kapi_store::sync_outbox::MAX_PACKET_BYTES;
+use kapi_store::sync_state::PushTarget;
+use kapi_store::Database;
+use kapi_sync::canonical::{decode_b64url, encode_b64url};
+use kapi_sync::packet::{packet_sha256, Frame};
+use rusqlite::params;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+pub const PACKET_PATH: &str = "/v1/sync/packets";
+pub const CONTROL_PATH: &str = "/v1/sync/control";
+pub const PACKET_CONTENT_TYPE: &str = "application/vnd.kapi.sync-packet";
+pub const CONTROL_CONTENT_TYPE: &str = "application/vnd.kapi.sync-control";
+/// A receipt, an ACK body and every error body are far smaller than this.
+pub const MAX_REPLY_BYTES: usize = 16 * 1024;
+
+// ---- receiver: limits -------------------------------------------------------------------
+
+/// §8 numbers (the defaults); tests shrink them.
+#[derive(Debug, Clone, Copy)]
+pub struct PushLimits {
+    /// One packet on the wire.
+    pub max_packet_bytes: usize,
+    /// Per device: refill rate (requests/s) and burst.
+    pub device_rate: f64,
+    pub device_burst: f64,
+    /// Per device: bytes per minute.
+    pub device_bytes_per_min: u64,
+    /// Server wide: bodies being processed at once (counted before authentication) and bytes
+    /// per minute (counted only for requests whose signature was verified).
+    pub global_in_flight: u32,
+    pub global_bytes_per_min: u64,
+    /// Before authentication, per client address: refill rate (requests/s) and burst.
+    pub anon_rate: f64,
+    pub anon_burst: f64,
+    /// `Retry-After` of every `429` (seconds).
+    pub retry_after: u64,
+}
+impl Default for PushLimits {
+    fn default() -> Self {
+        Self {
+            max_packet_bytes: MAX_PACKET_BYTES,
+            device_rate: 2.0,
+            device_burst: 4.0,
+            device_bytes_per_min: 8 << 20,
+            global_in_flight: 2,
+            global_bytes_per_min: 32 << 20,
+            anon_rate: 10.0,
+            anon_burst: 30.0,
+            retry_after: 5,
+        }
+    }
+}
+
+const WINDOW_US: i64 = 60_000_000;
+
+#[derive(Default)]
+struct DeviceState {
+    in_flight: bool,
+    tokens: f64,
+    refilled_at: i64,
+    window_start: i64,
+    window_bytes: u64,
+}
+/// Most distinct client addresses tracked; further ones share one overflow bucket.
+const MAX_CLIENTS: usize = 4096;
+const OVERFLOW_CLIENT: &str = "*";
+
+#[derive(Default)]
+struct ClientBucket {
+    tokens: f64,
+    refilled_at: i64,
+}
+#[derive(Default)]
+struct GateState {
+    clients: HashMap<String, ClientBucket>,
+    in_flight: u32,
+    window_start: i64,
+    window_bytes: u64,
+    devices: HashMap<String, DeviceState>,
+    /// Devices that asked for a key capsule and found none (device id -> unix seconds).
+    wanted: HashMap<String, i64>,
+}
+
+/// Process-wide admission state of the receiver. Cheap to clone (shared state).
+#[derive(Clone)]
+pub struct PushGate {
+    limits: PushLimits,
+    state: Arc<Mutex<GateState>>,
+}
+impl Default for PushGate {
+    fn default() -> Self {
+        Self::new(PushLimits::default())
+    }
+}
+impl std::fmt::Debug for PushGate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PushGate")
+            .field("limits", &self.limits)
+            .finish()
+    }
+}
+
+/// Releases one server-wide in-flight slot when dropped.
+pub struct GlobalPermit(Arc<Mutex<GateState>>);
+impl std::fmt::Debug for GlobalPermit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GlobalPermit")
+    }
+}
+impl Drop for GlobalPermit {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.0.lock() {
+            state.in_flight = state.in_flight.saturating_sub(1);
+        }
+    }
+}
+/// Releases one device's single in-flight slot when dropped.
+pub struct DevicePermit(Arc<Mutex<GateState>>, String);
+impl std::fmt::Debug for DevicePermit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DevicePermit")
+    }
+}
+impl Drop for DevicePermit {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.0.lock() {
+            if let Some(device) = state.devices.get_mut(&self.1) {
+                device.in_flight = false;
+            }
+        }
+    }
+}
+
+impl PushGate {
+    pub fn new(limits: PushLimits) -> Self {
+        Self {
+            limits,
+            state: Arc::default(),
+        }
+    }
+    pub fn limits(&self) -> &PushLimits {
+        &self.limits
+    }
+    fn busy(&self) -> Reject {
+        let mut reject = Reject::new(429, "RATE_LIMITED");
+        reject.retry_after = Some(self.limits.retry_after);
+        reject
+    }
+    fn lock(&self) -> std::result::Result<std::sync::MutexGuard<'_, GateState>, Reject> {
+        self.state.lock().map_err(|_| Reject::new(503, "SYNC_BUSY"))
+    }
+
+    /// Before anything is parsed or verified: a server-wide concurrency cap and a small
+    /// per-client-address token bucket. **No byte budget is spent here**: an unauthenticated
+    /// stranger must not be able to use up the budget of the real devices.
+    pub fn admit_anonymous(
+        &self,
+        client: &str,
+        now_us: i64,
+    ) -> std::result::Result<GlobalPermit, Reject> {
+        let mut state = self.lock()?;
+        if state.in_flight >= self.limits.global_in_flight {
+            return Err(self.busy());
+        }
+        let key = if state.clients.contains_key(client) || state.clients.len() < MAX_CLIENTS {
+            client
+        } else {
+            state
+                .clients
+                .retain(|_, b| now_us - b.refilled_at < WINDOW_US && now_us >= b.refilled_at);
+            if state.clients.len() < MAX_CLIENTS {
+                client
+            } else {
+                OVERFLOW_CLIENT
+            }
+        };
+        let burst = self.limits.anon_burst;
+        let bucket = state
+            .clients
+            .entry(key.to_owned())
+            .or_insert_with(|| ClientBucket {
+                tokens: burst,
+                refilled_at: now_us,
+            });
+        if now_us >= bucket.refilled_at {
+            let gained = (now_us - bucket.refilled_at) as f64 / 1e6 * self.limits.anon_rate;
+            bucket.tokens = (bucket.tokens + gained).min(burst);
+            bucket.refilled_at = now_us;
+        } else {
+            bucket.refilled_at = now_us;
+        }
+        if bucket.tokens < 1.0 {
+            return Err(self.busy());
+        }
+        bucket.tokens -= 1.0;
+        state.in_flight += 1;
+        Ok(GlobalPermit(Arc::clone(&self.state)))
+    }
+
+    fn roll_window(state: &mut GateState, now_us: i64) {
+        if now_us - state.window_start >= WINDOW_US || now_us < state.window_start {
+            state.window_start = now_us;
+            state.window_bytes = 0;
+        }
+    }
+
+    /// Whether `bytes` still fit the server-wide per-minute budget (nothing is spent).
+    pub fn global_room(&self, now_us: i64, bytes: usize) -> std::result::Result<(), Reject> {
+        let mut state = self.lock()?;
+        Self::roll_window(&mut state, now_us);
+        if state.window_bytes + bytes as u64 > self.limits.global_bytes_per_min {
+            return Err(self.busy());
+        }
+        Ok(())
+    }
+
+    /// Spend `bytes` of the server-wide per-minute budget. Only for a request whose
+    /// signature was verified.
+    pub fn charge_global(&self, now_us: i64, bytes: usize) -> std::result::Result<(), Reject> {
+        let mut state = self.lock()?;
+        Self::roll_window(&mut state, now_us);
+        if state.window_bytes + bytes as u64 > self.limits.global_bytes_per_min {
+            return Err(self.busy());
+        }
+        state.window_bytes += bytes as u64;
+        Ok(())
+    }
+
+    /// After the signature of a known, active device was verified (so a stranger cannot
+    /// spend somebody else's budget): one request in flight, request rate, bytes per minute.
+    pub fn admit_device(
+        &self,
+        device_id: &str,
+        now_us: i64,
+        bytes: usize,
+    ) -> std::result::Result<DevicePermit, Reject> {
+        let mut state = self.lock()?;
+        let device = state
+            .devices
+            .entry(device_id.to_owned())
+            .or_insert_with(|| DeviceState {
+                tokens: self.limits.device_burst,
+                refilled_at: now_us,
+                window_start: now_us,
+                ..DeviceState::default()
+            });
+        if now_us >= device.refilled_at {
+            let gained = (now_us - device.refilled_at) as f64 / 1e6 * self.limits.device_rate;
+            device.tokens = (device.tokens + gained).min(self.limits.device_burst);
+            device.refilled_at = now_us;
+        }
+        if now_us - device.window_start >= WINDOW_US || now_us < device.window_start {
+            device.window_start = now_us;
+            device.window_bytes = 0;
+        }
+        if device.in_flight
+            || device.tokens < 1.0
+            || device.window_bytes + bytes as u64 > self.limits.device_bytes_per_min
+        {
+            return Err(self.busy());
+        }
+        device.in_flight = true;
+        device.tokens -= 1.0;
+        device.window_bytes += bytes as u64;
+        Ok(DevicePermit(Arc::clone(&self.state), device_id.to_owned()))
+    }
+}
+
+impl PushGate {
+    /// Remember (in memory only) that `device` found no capsule; the owner learns it from
+    /// `heads`. At most 64 devices, entries live 10 minutes.
+    pub(crate) fn note_key_wanted(&self, device: &str, now_s: i64) {
+        if let Ok(mut state) = self.state.lock() {
+            state.wanted.retain(|_, at| now_s - *at <= 600);
+            if state.wanted.len() < 64 || state.wanted.contains_key(device) {
+                state.wanted.insert(device.to_owned(), now_s);
+            }
+        }
+    }
+    pub(crate) fn clear_key_wanted(&self, device: &str) {
+        if let Ok(mut state) = self.state.lock() {
+            state.wanted.remove(device);
+        }
+    }
+    pub(crate) fn keys_wanted(&self, now_s: i64) -> Vec<String> {
+        let Ok(state) = self.state.lock() else {
+            return Vec::new();
+        };
+        let mut ids: Vec<String> = state
+            .wanted
+            .iter()
+            .filter(|(_, at)| now_s - **at <= 600)
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.sort();
+        ids
+    }
+}
+
+// ---- receiver: results ------------------------------------------------------------------
+
+/// The single code of every pre-authentication refusal (see [`Reject::auth`]).
+pub const AUTH_CODE: &str = "SYNC_AUTH";
+
+/// A refusal: HTTP status plus a fixed code. Never carries content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reject {
+    pub status: u16,
+    pub code: &'static str,
+    /// `GAP`: the next sequence number the receiver expects from this author.
+    pub expected_seq: Option<u64>,
+    /// Control `WAIT_CONTROL`: the next revision the receiver expects.
+    pub expected_revision: Option<u64>,
+    pub retry_after: Option<u64>,
+}
+impl Reject {
+    pub fn new(status: u16, code: &'static str) -> Self {
+        Self {
+            status,
+            code,
+            expected_seq: None,
+            expected_revision: None,
+            retry_after: None,
+        }
+    }
+    /// P.2 / V11: every refusal that happens before the caller's signature is proven (unknown
+    /// device, revoked device, wrong group, own or server id, bad signature, malformed or stale
+    /// `x-kapi-auth`) is this one answer, so a stranger learns nothing about the trust set.
+    pub fn auth() -> Self {
+        Self::new(401, AUTH_CODE)
+    }
+    pub fn body(&self) -> Value {
+        let mut body = json!({ "code": self.code });
+        if let Some(seq) = self.expected_seq {
+            body["expected_seq"] = json!(seq);
+        }
+        if let Some(revision) = self.expected_revision {
+            body["expected_revision"] = json!(revision);
+        }
+        body
+    }
+}
+
+/// The acknowledgement of a durably applied packet. `receipt` is the receiver's signed
+/// [`ReceiptDoc`]; `ack_seq`/`ack_id` repeat its position (highest applied seq and the hash
+/// of that packet) for readers that do not parse it. A sender trusts only the receipt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ack {
+    pub duplicate: bool,
+    pub ack_seq: u64,
+    pub ack_id: String,
+    pub receipt: Vec<u8>,
+}
+impl Ack {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "status": if self.duplicate { "duplicate" } else { "applied" },
+            "ack_seq": self.ack_seq,
+            "ack_id": self.ack_id,
+            "receipt": encode_b64url(&self.receipt),
+        })
+    }
+}
+
+pub(crate) fn reject_of(error: &Error) -> Reject {
+    use kapi_sync::Error as Wire;
+    match error {
+        Error::Store(kapi_store::Error::Locked) => Reject::new(503, "SYNC_LOCKED"),
+        Error::Store(_) => Reject::new(503, "SYNC_STORE"),
+        Error::Quota => Reject {
+            retry_after: Some(5),
+            ..Reject::new(429, "QUOTA")
+        },
+        Error::Sync(Wire::UpgradeRequired) => Reject::new(426, "UPGRADE_REQUIRED"),
+        Error::Sync(Wire::BadSignature) => Reject::new(401, "BAD_SIGNATURE"),
+        Error::Sync(e) => Reject::new(400, e.code()),
+        Error::WrongGroup => Reject::new(401, "WRONG_GROUP"),
+        Error::Revoked => Reject::new(403, "DEVICE_REVOKED"),
+        Error::DeviceLeft => Reject::new(403, "DEVICE_LEFT"),
+        Error::Unauthorized => Reject::new(403, "NOT_AUTHORIZED"),
+        Error::NotEnabled => Reject::new(409, "SYNC_NOT_ENABLED"),
+        Error::ChainFork
+        | Error::Overlap
+        | Error::ReplayOrFork
+        | Error::AuthorHalted
+        | Error::OpConflict
+        | Error::EventConflict
+        | Error::SnapshotConflict
+        | Error::HandoffConflict
+        | Error::PurgeConflict => Reject::new(409, error.code()),
+        _ => Reject::new(500, "SYNC_FAILED"),
+    }
+}
+
+pub(crate) fn wait_reject(wait: Wait) -> Reject {
+    match wait {
+        Wait::Upgrade => Reject::new(426, "UPGRADE_REQUIRED"),
+        other => Reject::new(409, other.code()),
+    }
+}
+
+/// Receive one packet. Order: size, concurrency + client bucket, vault/trust, frame, group, known and
+/// active device, signature, server-wide byte budget, per-device budget, importer. The returned [`Ack`] exists only
+/// after the importer committed the packet (or recognized it as already applied).
+pub fn receive_packet(
+    db: &Database,
+    importer: &Importer,
+    clock: &dyn Clock,
+    gate: &PushGate,
+    bytes: &[u8],
+) -> std::result::Result<Ack, Reject> {
+    receive_packet_from(db, importer, clock, gate, IN_PROCESS_CLIENT, bytes)
+}
+
+/// Client label of in-process callers (tests, tools) that have no network peer.
+pub const IN_PROCESS_CLIENT: &str = "in-process";
+
+/// [`receive_packet`] for the request of network client `client` (the resolved client
+/// address; it keys the pre-authentication token bucket).
+pub fn receive_packet_from(
+    db: &Database,
+    importer: &Importer,
+    clock: &dyn Clock,
+    gate: &PushGate,
+    client: &str,
+    bytes: &[u8],
+) -> std::result::Result<Ack, Reject> {
+    if bytes.is_empty() || bytes.len() > gate.limits().max_packet_bytes {
+        return Err(Reject::new(413, "PACKET_TOO_LARGE"));
+    }
+    let now = clock.now().micros();
+    let _global = gate.admit_anonymous(client, now)?;
+    let trust = StoredTrust::load(db)
+        .map_err(|e| reject_of(&e))?
+        .ok_or_else(|| Reject::new(409, "SYNC_NOT_ENABLED"))?;
+    let (me, keys) = db
+        .read(|c| {
+            Ok((
+                kapi_store::device::device_id_in(c)?,
+                control::device_keys(c)?,
+            ))
+        })
+        .map_err(|_| Reject::new(503, "SYNC_STORE"))?;
+    let keys = keys.ok_or_else(|| Reject::new(409, "SYNC_NOT_ENABLED"))?;
+    let frame = Frame::parse(bytes).map_err(|e| reject_of(&Error::from(e)))?;
+    let header = frame.header().clone();
+    if header.group_id != trust.group_id() {
+        return Err(Reject::auth());
+    }
+    let Some(device) = trust.device(&header.device_id) else {
+        return Err(Reject::auth());
+    };
+    if device.status == DeviceStatus::Revoked || header.device_id == me {
+        return Err(Reject::auth());
+    }
+    frame.verify(&device.sign_pk).map_err(|_| Reject::auth())?;
+    // Authenticated from here on: only now is the server-wide byte budget spent.
+    gate.charge_global(now, bytes.len())?;
+    let _device = gate.admit_device(&header.device_id, now, bytes.len())?;
+
+    let outcome = importer
+        .accept(db, &trust, bytes)
+        .map_err(|e| reject_of(&e))?;
+    let (receipt, duplicate) = match outcome {
+        Outcome::Applied(r) => (r, false),
+        Outcome::Duplicate(r) => (r, true),
+        Outcome::Gap { expected } => {
+            return Err(Reject {
+                expected_seq: Some(expected),
+                ..Reject::new(409, "SEQUENCE_GAP")
+            })
+        }
+        Outcome::Waiting(wait) => return Err(wait_reject(wait)),
+    };
+    // Importing may have advanced the chain (a waiting packet unblocked): sign with the
+    // revision the receiver holds now.
+    let revision = StoredTrust::load(db)
+        .ok()
+        .flatten()
+        .map_or_else(|| trust.control_revision(), |t| t.control_revision());
+    let doc = ReceiptDoc {
+        group_id: trust.group_id(),
+        receiver: me,
+        control_revision: revision.max(1),
+        author: receipt.author.clone(),
+        applied_seq: receipt.applied_seq,
+        hash: receipt.hash.clone(),
+    };
+    let signed = doc
+        .sign(&keys.sign_seed)
+        .map_err(|_| Reject::new(500, "SYNC_FAILED"))?;
+    Ok(Ack {
+        duplicate,
+        ack_seq: receipt.applied_seq,
+        ack_id: receipt.hash,
+        receipt: signed,
+    })
+}
+
+/// What a control document did at the receiver.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlAck {
+    pub duplicate: bool,
+    pub revision: u64,
+}
+impl ControlAck {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "status": if self.duplicate { "duplicate" } else { "applied" },
+            "revision": self.revision,
+        })
+    }
+}
+
+/// Receive one owner-signed control document. No session or device is involved: the root
+/// signature (checked by the pinned anchor) and the chain rules decide. A document that
+/// advanced the chain also retries waiting packets and applies authorized purges.
+pub fn receive_control(
+    db: &Database,
+    importer: &Importer,
+    clock: &Arc<dyn Clock>,
+    gate: &PushGate,
+    bytes: &[u8],
+) -> std::result::Result<ControlAck, Reject> {
+    receive_control_from(db, importer, clock, gate, IN_PROCESS_CLIENT, bytes)
+}
+
+/// [`receive_control`] for the request of network client `client`.
+pub fn receive_control_from(
+    db: &Database,
+    importer: &Importer,
+    clock: &Arc<dyn Clock>,
+    gate: &PushGate,
+    client: &str,
+    bytes: &[u8],
+) -> std::result::Result<ControlAck, Reject> {
+    if bytes.is_empty() || bytes.len() > MAX_CONTROL_BYTES {
+        return Err(Reject::new(413, "CONTROL_TOO_LARGE"));
+    }
+    let now = clock.now();
+    let _global = gate.admit_anonymous(client, now.micros())?;
+    // The owner signature is checked inside `accept_control`; refuse early when the budget
+    // is already used up, but spend it only for a document that advanced the chain.
+    gate.global_room(now.micros(), bytes.len())?;
+    let trust = StoredTrust::load(db)
+        .map_err(|e| reject_of(&e))?
+        .ok_or_else(|| Reject::new(409, "SYNC_NOT_ENABLED"))?;
+    let outcome = db
+        .transaction(|c| control::accept_control(c, bytes, now))
+        .map_err(|e| match e {
+            kapi_store::Error::Locked => Reject::new(503, "SYNC_LOCKED"),
+            kapi_store::Error::Value(_) | kapi_store::Error::Invalid => {
+                Reject::new(400, "CONTROL_INVALID")
+            }
+            _ => Reject::new(503, "SYNC_STORE"),
+        })?;
+    match outcome {
+        ControlOutcome::Advanced { revision } => {
+            // Only a fresh, owner-signed advance spends the budget (replays of the stored
+            // head, forks and gaps are no proof of the owner's hand).
+            let _ = gate.charge_global(now.micros(), bytes.len());
+            if let Ok(Some(fresh)) = StoredTrust::load(db) {
+                let _ = importer.drain_pending(db, &fresh);
+            }
+            let _ = crate::worker::apply_control_purges(db, clock);
+            Ok(ControlAck {
+                duplicate: false,
+                revision,
+            })
+        }
+        ControlOutcome::Duplicate | ControlOutcome::Stale => Ok(ControlAck {
+            duplicate: true,
+            revision: trust.control_revision(),
+        }),
+        ControlOutcome::Fork => Err(Reject::new(409, "CONTROL_FORK")),
+        ControlOutcome::WaitControl => Err(Reject {
+            expected_revision: Some(trust.control_revision() + 1),
+            ..Reject::new(409, "WAIT_CONTROL")
+        }),
+    }
+}
+
+// ---- sender -----------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushKind {
+    Packet,
+    Control,
+    /// Owner only: a key capsule for the server's mailbox (`POST /v1/sync/keys`).
+    Capsule,
+}
+impl PushKind {
+    pub const fn path(self) -> &'static str {
+        match self {
+            Self::Packet => PACKET_PATH,
+            Self::Control => CONTROL_PATH,
+            Self::Capsule => crate::pull::KEYS_PATH,
+        }
+    }
+    pub const fn content_type(self) -> &'static str {
+        match self {
+            Self::Packet => PACKET_CONTENT_TYPE,
+            Self::Control => CONTROL_CONTENT_TYPE,
+            Self::Capsule => crate::pull::CAPSULE_CONTENT_TYPE,
+        }
+    }
+}
+
+/// What came back. `body` is at most [`MAX_REPLY_BYTES`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushReply {
+    pub status: u16,
+    pub body: Vec<u8>,
+    pub retry_after: Option<u64>,
+}
+
+/// A failure before an answer existed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushFail {
+    /// The target URL is not acceptable (not `https`, no host, query, ...).
+    Url,
+    Network,
+    Timeout,
+    /// The answer was larger than [`MAX_REPLY_BYTES`] or compressed.
+    Reply,
+}
+impl PushFail {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Url => "PUSH_URL",
+            Self::Network => "PUSH_NETWORK",
+            Self::Timeout => "PUSH_TIMEOUT",
+            Self::Reply => "PUSH_REPLY",
+        }
+    }
+}
+
+/// Blocking transport of the sender. `base_url` is the target as configured; the
+/// implementation appends [`PushKind::path`], sends `body` with [`PushKind::content_type`]
+/// and must not follow redirects, fall back to plain HTTP (loopback excepted) or read more
+/// than [`MAX_REPLY_BYTES`].
+pub trait PushTransport: Send + Sync {
+    fn post(
+        &self,
+        base_url: &str,
+        kind: PushKind,
+        body: &[u8],
+    ) -> std::result::Result<PushReply, PushFail>;
+
+    /// `GET` of a pull endpoint (6.4b): `path` is the fixed `/v1/sync/...` path, `auth` the
+    /// value of the `x-kapi-auth` header, the answer at most `max_bytes`. Same hardening as
+    /// [`Self::post`]. The default (a transport without pull support) answers `404`, which the
+    /// worker treats like a server without the pull endpoints.
+    fn get(
+        &self,
+        _base_url: &str,
+        _path: &str,
+        _auth: &str,
+        _max_bytes: usize,
+    ) -> std::result::Result<PushReply, PushFail> {
+        Ok(PushReply {
+            status: 404,
+            body: Vec::new(),
+            retry_after: None,
+        })
+    }
+}
+
+/// Delay before attempt number `failures` (1-based): 1, 2, 4, 8, 16, 32, then 60 seconds,
+/// with up to +-20 % jitter. `jitter_permille` is in `-1000..=1000`.
+pub fn retry_delay(failures: u32, jitter_permille: i64) -> Duration {
+    let base_ms = (1000u64 << failures.saturating_sub(1).min(6)).min(60_000);
+    let jitter = jitter_permille.clamp(-1000, 1000);
+    let ms = base_ms as i64 + base_ms as i64 * jitter / 5000;
+    Duration::from_millis(ms.max(0) as u64)
+}
+
+/// How a round ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Halt {
+    /// Everything pending was delivered (or nothing was pending).
+    None,
+    /// Network error, `429`, `503`, an answer that is not a valid ACK: retry with backoff.
+    Retry(Option<u64>),
+    /// `400/401/403/404/409/413/426...`: not retried quickly; the owner has to look.
+    Rejected,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliverReport {
+    pub delivered: usize,
+    pub released_records: u64,
+    pub error: Option<&'static str>,
+    pub halt: Halt,
+}
+impl DeliverReport {
+    fn new() -> Self {
+        Self {
+            delivered: 0,
+            released_records: 0,
+            error: None,
+            halt: Halt::None,
+        }
+    }
+    fn stop(mut self, error: &'static str, halt: Halt) -> Self {
+        self.error = Some(error);
+        self.halt = halt;
+        self
+    }
+}
+
+pub(crate) fn status_code(status: u16) -> &'static str {
+    match status {
+        400 => "PUSH_400",
+        401 => "PUSH_401",
+        403 => "PUSH_403",
+        404 => "PUSH_404",
+        409 => "PUSH_409",
+        413 => "PUSH_413",
+        426 => "PUSH_426",
+        429 => "PUSH_429",
+        500..=599 => "PUSH_5XX",
+        _ => "PUSH_HTTP",
+    }
+}
+pub(crate) fn classify(reply: &PushReply) -> Halt {
+    match reply.status {
+        429 | 500..=599 => Halt::Retry(reply.retry_after),
+        _ => Halt::Rejected,
+    }
+}
+
+/// Verify the `200` answer to the packet `[first, last]` with hash `hash`. The receipt must
+/// carry the pinned server's signature, name this device as author and this group, and cover
+/// the packet: at least `last`, and the packet's own hash when it ends exactly there.
+fn verify_ack(
+    body: &[u8],
+    server: &str,
+    server_pk: &[u8; 32],
+    me: &str,
+    group_id: &str,
+    last: u64,
+    hash: &str,
+) -> Option<(ReceiptDoc, Vec<u8>)> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    if !matches!(value["status"].as_str(), Some("applied" | "duplicate")) {
+        return None;
+    }
+    let signed = decode_b64url(value["receipt"].as_str()?)?;
+    let doc = ReceiptDoc::open(&signed, server_pk).ok()?;
+    if doc.receiver != server
+        || doc.author != me
+        || doc.group_id != group_id
+        || doc.applied_seq < last
+        || (doc.applied_seq == last && doc.hash != hash)
+    {
+        return None;
+    }
+    // The informational copies may not contradict the signed receipt.
+    if value.get("ack_seq").and_then(Value::as_u64) != Some(doc.applied_seq)
+        || value.get("ack_id").and_then(Value::as_str) != Some(doc.hash.as_str())
+    {
+        return None;
+    }
+    Some((doc, signed))
+}
+
+/// Deliver this device's sealed packets that the server has not acknowledged, oldest first,
+/// at most `max_packets`. Stops at the first packet that is not acknowledged.
+pub fn deliver_packets(
+    db: &Database,
+    clock: &dyn Clock,
+    transport: &dyn PushTransport,
+    target: &PushTarget,
+    max_packets: usize,
+) -> Result<DeliverReport> {
+    let mut report = DeliverReport::new();
+    let Some(trust) = StoredTrust::load(db)? else {
+        return Err(Error::NotEnabled);
+    };
+    let me = kapi_store::device::device_id(db)?;
+    let server_pk = match trust.device(&target.server_device_id) {
+        Some(d) if d.status == DeviceStatus::Active => d.sign_pk,
+        _ => return Ok(report.stop("PUSH_SERVER_UNKNOWN", Halt::Rejected)),
+    };
+    let group_id = trust.group_id();
+    let acked = |db: &Database| -> Result<u64> {
+        Ok(db
+            .read(|c| {
+                c.one(
+                    "SELECT applied_seq FROM sync_receipts WHERE receiver = ? AND author = ?",
+                    params![target.server_device_id, me],
+                    |r| r.get::<_, i64>(0),
+                )
+            })?
+            .unwrap_or(0) as u64)
+    };
+    let mut from = acked(db)? as i64;
+    let mut budget = max_packets;
+    let mut rewinds = 0;
+    'round: loop {
+        let rows: Vec<(u64, u64, String, Vec<u8>)> = db.read(|c| {
+            c.all(
+                "SELECT first_seq, last_seq, hash, packet FROM sync_packets \
+                 WHERE author = ?1 AND last_seq > ?2 ORDER BY first_seq LIMIT ?3",
+                params![me, from, budget as i64],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)? as u64,
+                        r.get::<_, i64>(1)? as u64,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Vec<u8>>(3)?,
+                    ))
+                },
+            )
+        })?;
+        for (first, last, hash, bytes) in rows {
+            if packet_sha256(&bytes) != hash {
+                return Err(Error::BadPacket("stored bytes do not match stored hash"));
+            }
+            budget = budget.saturating_sub(1);
+            let reply = match transport.post(&target.url, PushKind::Packet, &bytes) {
+                Ok(reply) => reply,
+                Err(fail) => {
+                    let halt = if fail == PushFail::Url {
+                        Halt::Rejected
+                    } else {
+                        Halt::Retry(None)
+                    };
+                    return Ok(report.stop(fail.code(), halt));
+                }
+            };
+            if reply.status == 409 {
+                // The server expects an earlier position than our receipt says (restored
+                // backup): rewind once to its position and resend from there (bounded by the
+                // round's packet budget). Our packets are never deleted, so they exist.
+                if let Some(expected) = gap_position(&reply.body, first) {
+                    if rewinds == 0
+                        && budget > 0
+                        && rewind_receipt(db, &target.server_device_id, &me, expected)?
+                    {
+                        rewinds += 1;
+                        from = expected as i64 - 1;
+                        continue 'round;
+                    }
+                    return Ok(report.stop("PUSH_GAP", Halt::Rejected));
+                }
+            }
+            if reply.status != 200 {
+                let halt = classify(&reply);
+                return Ok(report.stop(status_code(reply.status), halt));
+            }
+            let Some((doc, signed)) = verify_ack(
+                &reply.body,
+                &target.server_device_id,
+                &server_pk,
+                &me,
+                &group_id,
+                last,
+                &hash,
+            ) else {
+                return Ok(report.stop("PUSH_BAD_ACK", Halt::Retry(None)));
+            };
+            store_receipt(db, clock, &me, &doc, &signed)?;
+            if acked(db)? < last {
+                // The receipt names a position that is not one of our packet boundaries.
+                return Ok(report.stop("PUSH_BAD_ACK", Halt::Retry(None)));
+            }
+            let through = acked(db)?;
+            db.transaction(|c| {
+                c.execute(
+                    "UPDATE sync_packets SET publication_state = 'published' \
+                     WHERE author = ?1 AND last_seq <= ?2",
+                    params![me, through as i64],
+                )
+            })?;
+            report.released_records +=
+                release_acknowledged(db, &me, &trust, Some(&target.server_device_id))?;
+            report.delivered += 1;
+        }
+        break;
+    }
+    Ok(report)
+}
+
+/// `SEQUENCE_GAP` answer: the position the server expects, if it is a plausible rewind (at
+/// least 1 and before the packet that was refused).
+fn gap_position(body: &[u8], refused_first: u64) -> Option<u64> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    if value["code"].as_str() != Some("SEQUENCE_GAP") {
+        return None;
+    }
+    value["expected_seq"]
+        .as_u64()
+        .filter(|e| *e >= 1 && *e < refused_first)
+}
+
+/// Lower the stored server receipt to the packet boundary just before `expected` (or remove
+/// it for 1), so the resend starts where the server really is. `false` when one of our own
+/// packets does not start at `expected` (nothing sensible to resend).
+fn rewind_receipt(db: &Database, server: &str, me: &str, expected: u64) -> Result<bool> {
+    Ok(db.transaction(|c| {
+        let starts = c
+            .one(
+                "SELECT 1 FROM sync_packets WHERE author = ? AND first_seq = ?",
+                params![me, expected as i64],
+                |_| Ok(()),
+            )?
+            .is_some();
+        if !starts {
+            return Ok(false);
+        }
+        if expected == 1 {
+            c.execute(
+                "DELETE FROM sync_receipts WHERE receiver = ? AND author = ?",
+                params![server, me],
+            )?;
+            return Ok(true);
+        }
+        let before = c.one(
+            "SELECT last_seq, hash FROM sync_packets WHERE author = ? AND last_seq = ?",
+            params![me, expected as i64 - 1],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )?;
+        let Some((seq, hash)) = before else {
+            return Ok(false);
+        };
+        c.execute(
+            "UPDATE sync_receipts SET applied_seq = ?, hash = ?, signed = NULL \
+             WHERE receiver = ? AND author = ?",
+            params![seq, hash, server, me],
+        )?;
+        Ok(true)
+    })?)
+}
+
+/// Owner only: push every control revision after `*pushed` (in order); `*pushed` advances
+/// with each accepted one. A `409 WAIT_CONTROL` rewinds to what the receiver asks for.
+pub fn push_controls(
+    db: &Database,
+    transport: &dyn PushTransport,
+    target: &PushTarget,
+    pushed: &mut u64,
+    max_documents: usize,
+) -> Result<DeliverReport> {
+    let mut report = DeliverReport::new();
+    let (owner, docs) = db.read(|c| Ok((control::is_owner(c)?, control::documents(c)?)))?;
+    if !owner {
+        return Ok(report);
+    }
+    let mut sent = 0;
+    let mut index = *pushed as usize;
+    while index < docs.len() && sent < max_documents {
+        let revision = index as u64 + 1;
+        let reply = match transport.post(&target.url, PushKind::Control, &docs[index]) {
+            Ok(reply) => reply,
+            Err(fail) => {
+                let halt = if fail == PushFail::Url {
+                    Halt::Rejected
+                } else {
+                    Halt::Retry(None)
+                };
+                return Ok(report.stop(fail.code(), halt));
+            }
+        };
+        sent += 1;
+        match reply.status {
+            200 => {
+                *pushed = revision;
+                index += 1;
+            }
+            409 => {
+                let expected = serde_json::from_slice::<Value>(&reply.body)
+                    .ok()
+                    .and_then(|v| v["expected_revision"].as_u64())
+                    .filter(|e| *e >= 1 && *e <= revision);
+                match expected {
+                    Some(expected) if expected < revision => {
+                        *pushed = expected - 1;
+                        index = *pushed as usize;
+                    }
+                    _ => return Ok(report.stop("PUSH_409", Halt::Rejected)),
+                }
+            }
+            _ => {
+                let halt = classify(&reply);
+                return Ok(report.stop(status_code(reply.status), halt));
+            }
+        }
+    }
+    report.delivered = sent;
+    Ok(report)
+}

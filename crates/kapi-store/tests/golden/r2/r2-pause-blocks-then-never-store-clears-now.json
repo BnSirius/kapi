@@ -1,0 +1,345 @@
+{
+  "adapter": "ingest-operations",
+  "beklenen": [
+    {
+      "hata": null,
+      "sonuc": true,
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [],
+        "now_state": [
+          {
+            "payload_json": {
+              "album": null,
+              "artist": "Örnek Grup",
+              "since": "2026-11-15T12:30:00Z",
+              "title": "Track"
+            },
+            "slot": "listening",
+            "source": "lastfm",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": null,
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [],
+        "now_state": [],
+        "pause_intervals": [
+          {
+            "ended_at": null,
+            "id": 1,
+            "started_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "privacy_pause",
+            "value_json": {
+              "until": "2026-11-15T12:35:00.000000Z"
+            }
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": false,
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [],
+        "now_state": [],
+        "pause_intervals": [
+          {
+            "ended_at": null,
+            "id": 1,
+            "started_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "privacy_pause",
+            "value_json": {
+              "until": "2026-11-15T12:35:00.000000Z"
+            }
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": true,
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [],
+        "now_state": [],
+        "pause_intervals": [
+          {
+            "ended_at": null,
+            "id": 1,
+            "started_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "privacy_pause",
+            "value_json": {
+              "until": "2026-11-15T12:35:00.000000Z"
+            }
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [
+          {
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "field": "title",
+            "id": 1,
+            "value_key": "track"
+          }
+        ],
+        "usage_hours": []
+      }
+    }
+  ],
+  "faz": "R2",
+  "girdi": {
+    "clock": "2026-11-15T12:30:00+00:00",
+    "device_id": "00000000-0000-4000-8000-000000000001",
+    "operations": [
+      {
+        "op": "now",
+        "payload": {
+          "artist": "Örnek Grup",
+          "since": "2026-11-15T12:30:00+00:00",
+          "title": "Track"
+        },
+        "slot": "listening",
+        "source": "lastfm"
+      },
+      {
+        "minutes": 5,
+        "op": "pause"
+      },
+      {
+        "op": "now",
+        "payload": {
+          "artist": "X",
+          "since": "2026-11-15T12:30:00+00:00",
+          "title": "Paused"
+        },
+        "slot": "listening",
+        "source": "lastfm"
+      },
+      {
+        "field": "title",
+        "op": "never_store",
+        "value": "TRACK"
+      }
+    ]
+  },
+  "id": "r2-pause-blocks-then-never-store-clears-now"
+}

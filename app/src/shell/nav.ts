@@ -1,0 +1,46 @@
+import { Compass, LayoutDashboard, ScrollText, type LucideIcon } from 'lucide-react';
+import type { PeriodKind } from '../lib/period';
+import { SOURCES, type SourceKey } from '../lib/sources';
+import { L } from '../lib/i18n';
+
+export interface NavItem {
+  path: string;
+  label: string;
+  icon: LucideIcon;
+  source?: SourceKey;
+  /** Üst çubukta dönem seçici gösterilsin mi? */
+  period: boolean;
+  /** Sayfa için kısa açıklama (yer tutucu ve üst çubuk için). */
+  blurb: string;
+  /**
+   * Sayfanın gösterdiği dönem türleri (yoksa hepsi). Genel bakış ay özetidir (gün/hafta/ay), Yıl özeti yalnız yıl;
+   * URL'deki dönem başka türdeyse sayfa onu kendi türüne çevirir.
+   */
+  kinds?: readonly PeriodKind[];
+}
+
+// `label`/`blurb` getter'dır: okunduğu anda geçerli dilde döner.
+const src = (k: SourceKey, tr: string, en: string): NavItem => ({
+  path: SOURCES[k].path, get label() { return SOURCES[k].label; }, icon: SOURCES[k].icon, source: k, period: true, get blurb() { return L(tr, en); },
+});
+
+/** Menü sırası. Yeni sayfa: buraya satır ekle ve `App.tsx`'te rota tanımla. */
+export const NAV: readonly NavItem[] = [
+  { path: '/', get label() { return L('Genel bakış', 'Overview'); }, icon: LayoutDashboard, period: true, kinds: ['day', 'week', 'month'], get blurb() { return L('Ayın (ya da günün, haftanın) tüm kaynaklardan özeti.', 'Your month (or day, week) across all sources.'); } },
+  src('music', 'Dinlediklerin: sanatçılar, parçalar, albümler.', 'What you listened to: artists, tracks, albums.'),
+  src('watch', 'Film ve dizi izleme geçmişin.', 'Your movie and TV history.'),
+  src('games', 'Oyun süreleri ve başarımlar.', 'Play time and achievements.'),
+  src('books', 'Bitirdiğin kitaplar.', 'Books you finished.'),
+  src('usage', 'Uygulama ve site kullanımı.', 'App and website usage.'),
+  src('work', 'Görevler ve projelerde çalışma süresi.', 'Time spent on tasks and projects.'),
+  { path: '/kesif', get label() { return L('Keşif', 'Discover'); }, icon: Compass, period: false, get blurb() { return L('Devam et, takvim ve öneriler.', 'Continue watching, calendar and picks.'); } },
+  { path: '/ozetler', get label() { return L('Yıl özeti', 'Year in review'); }, icon: ScrollText, period: true, kinds: ['year'], get blurb() { return L('Yılın hikâyesi ve Wrapped sunumu.', 'Your year’s story and Wrapped.'); } },
+];
+
+/** Mobil alt çubukta görünenler; kalanlar "Daha" menüsüne düşer. */
+export const TAB_PATHS = ['/', '/muzik', '/izleme', '/oyunlar'] as const;
+
+export function findNav(pathname: string): NavItem | undefined {
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  return NAV.find((n) => n.path === clean);
+}

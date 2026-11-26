@@ -1,0 +1,198 @@
+{
+  "adapter": "ownership-checkpoint",
+  "beklenen": {
+    "claim": {
+      "generation": 1,
+      "local": true,
+      "owner": "00000000-0000-4000-8000-000000000002",
+      "owner_label": "Bu cihazda toplanıyor"
+    },
+    "issuer": {
+      "sir_sayisi": 0,
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:superproductivity",
+            "value_json": {
+              "enabled": false
+            }
+          },
+          {
+            "key": "source:superproductivity:state",
+            "value_json": {
+              "unknown": "synthetic-never-export-secret"
+            }
+          }
+        ],
+        "source_handoffs": [
+          {
+            "generation": 1,
+            "payload_json": {
+              "cursor": {},
+              "generation": 1,
+              "issuer": "00000000-0000-4000-8000-000000000001",
+              "source": "superproductivity",
+              "target": "00000000-0000-4000-8000-000000000002",
+              "version": 1
+            },
+            "source": "superproductivity"
+          }
+        ],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          },
+          {
+            "generation": 1,
+            "owner": null,
+            "source": "superproductivity"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    },
+    "record": {
+      "cursor": {},
+      "generation": 1,
+      "issuer": "00000000-0000-4000-8000-000000000001",
+      "source": "superproductivity",
+      "target": "00000000-0000-4000-8000-000000000002",
+      "version": 1
+    },
+    "target": {
+      "sir_sayisi": 0,
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000002"
+          },
+          {
+            "key": "source:superproductivity",
+            "value_json": {
+              "enabled": false
+            }
+          },
+          {
+            "key": "source:superproductivity:resume",
+            "value_json": {}
+          },
+          {
+            "key": "source:superproductivity:state",
+            "value_json": {}
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000002",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000002",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000002",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000002",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000002",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000002",
+            "source": "trakt"
+          },
+          {
+            "generation": 1,
+            "owner": "00000000-0000-4000-8000-000000000002",
+            "source": "superproductivity"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    }
+  },
+  "faz": "R2",
+  "girdi": {
+    "issuer": "00000000-0000-4000-8000-000000000001",
+    "operations": [
+      "seed",
+      "release",
+      "claim"
+    ],
+    "settings": {
+      "source:superproductivity:state": {
+        "unknown": "synthetic-never-export-secret"
+      }
+    },
+    "source": "superproductivity",
+    "synthetic_secret": "synthetic-never-export-secret",
+    "target": "00000000-0000-4000-8000-000000000002"
+  },
+  "id": "r2-checkpoint-superproductivity"
+}

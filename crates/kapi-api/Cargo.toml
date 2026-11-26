@@ -1,0 +1,33 @@
+[package]
+name = "kapi-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kapi-crypto = { path = "../kapi-crypto" }
+kapi-model = { path = "../kapi-model" }
+kapi-store = { path = "../kapi-store" }
+kapi-sync-io = { path = "../kapi-sync-io" }
+kapi-views = { path = "../kapi-views" }
+axum = { version = "=0.8.9", default-features = false, features = ["http1"] }
+bytes = "=1.12.1"
+http-body = "=1.1.0"
+http-body-util = "=0.1.5"
+hyper = { version = "=1.12.0", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util"] }
+tower = { version = "=0.5.3", default-features = false, features = ["util"] }
+serde_json.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+libc.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "test-util"] }

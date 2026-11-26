@@ -1,0 +1,105 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [],
+      "hata": {
+        "durum": "error",
+        "dusuk": false,
+        "neden": "aw_invalid_response",
+        "ulasilamaz": false
+      },
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": false,
+            "kapandi": true
+          },
+          "yol": "/api/0/info",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:activitywatch",
+            "value_json": {
+              "backfill_days_on_first_enable": 0,
+              "base_url": "http://127.0.0.1:5600",
+              "browser_apps": [
+                "firefox",
+                "Firefox",
+                "firefox-esr",
+                "librewolf",
+                "LibreWolf",
+                "zen",
+                "zen-alpha",
+                "floorp"
+              ],
+              "enabled": true,
+              "hostname": null,
+              "hyprland_listener": false,
+              "poll_seconds": 5
+            }
+          },
+          {
+            "key": "source:activitywatch:state",
+            "value_json": {
+              "collect_since": "2026-11-14T12:00:00.000000Z",
+              "watermark": "2026-11-14T12:00:00.000000Z"
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": []
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "backfill_days_on_first_enable": 1,
+      "enabled": true,
+      "hyprland_listener": false
+    },
+    "kaynak": "activitywatch",
+    "rotalar": [
+      {
+        "eslesme": {},
+        "yanitlar": [
+          {
+            "basliklar": {
+              "Content-Encoding": "zstd"
+            },
+            "durum": 200,
+            "json": {}
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      }
+    ]
+  },
+  "id": "r5-activitywatch-budget-encoding-zstd"
+}

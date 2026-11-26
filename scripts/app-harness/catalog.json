@@ -1,0 +1,93 @@
+{
+  "music": [
+    {"id": "m01", "track": "Gece Treni", "artist": "Mavi Kıyı Orkestrası", "album": "Liman Işıkları", "dur": 247},
+    {"id": "m02", "track": "Cam Kuşlar", "artist": "Mavi Kıyı Orkestrası", "album": "Liman Işıkları", "dur": 201},
+    {"id": "m03", "track": "Sessiz Pazar", "artist": "Ece Doruk Üçlüsü", "album": "Uzun Hava", "dur": 312},
+    {"id": "m04", "track": "Yağmur Ölçer", "artist": "Ece Doruk Üçlüsü", "album": "Uzun Hava", "dur": 188},
+    {"id": "m05", "track": "Kuzey Tarafı", "artist": "Pembe Kuyruklu", "album": "Kuzey Tarafı", "dur": 226},
+    {"id": "m06", "track": "Bakır Şehir", "artist": "Pembe Kuyruklu", "album": "Bakır Şehir EP", "dur": 259},
+    {"id": "m07", "track": "Eski Radyo", "artist": "Sarı Bulut Kolektifi", "album": "Eski Radyo", "dur": 194},
+    {"id": "m08", "track": "Gümüş Saat", "artist": "Sarı Bulut Kolektifi", "album": "Gümüş Saat", "dur": 273},
+    {"id": "m09", "track": "Dalgakıran", "artist": "Deniz Altı Dersleri", "album": "Dalgakıran", "dur": 330},
+    {"id": "m10", "track": "Mor Harita", "artist": "Deniz Altı Dersleri", "album": "Mor Harita", "dur": 215},
+    {"id": "m11", "track": "Üçüncü Sokak", "artist": "Karanfil Sokağı", "album": "Üçüncü Sokak", "dur": 238},
+    {"id": "m12", "track": "Işık Hızıyla Ağır", "artist": "Karanfil Sokağı", "album": "Üçüncü Sokak", "dur": 281},
+    {"id": "m13", "track": "Boş Tren Vagonu", "artist": "Ece Doruk Üçlüsü", "album": "Boş Vagon", "dur": 205},
+    {"id": "m14", "track": "Küçük Fırtına", "artist": "Pembe Kuyruklu", "album": "Bakır Şehir EP", "dur": 177},
+    {"id": "m15", "track": "Kül Rengi", "artist": "Sarı Bulut Kolektifi", "album": "Gümüş Saat", "dur": 244},
+    {"id": "m16", "track": "Son Feribot", "artist": "Mavi Kıyı Orkestrası", "album": "Son Feribot", "dur": 296}
+  ],
+  "movies": [
+    {"id": "w01", "title": "Kırık Pusula", "year": 2021, "dur": 6900},
+    {"id": "w02", "title": "Yalnız Fener", "year": 2019, "dur": 6300},
+    {"id": "w03", "title": "Altıncı Kat", "year": 2023, "dur": 7500},
+    {"id": "w04", "title": "Toz Fırtınası", "year": 2018, "dur": 8100},
+    {"id": "w05", "title": "Gümüş Orman", "year": 2024, "dur": 7200},
+    {"id": "w06", "title": "Kayıp Frekans", "year": 2020, "dur": 5700},
+    {"id": "w07", "title": "Bir Yaz Gecesi Kadar", "year": 2022, "dur": 6600},
+    {"id": "w08", "title": "Hayalet Liman", "year": 2017, "dur": 7800}
+  ],
+  "shows": [
+    {"id": "s01", "name": "Karanlık Yamaç", "episodes": ["Eşik", "Kırık Ayna", "Sessiz Misafir"]},
+    {"id": "s02", "name": "Dördüncü Perde", "episodes": ["Prova", "Gösteri Öncesi", "Alkış"]},
+    {"id": "s03", "name": "Soğuk Sahil", "episodes": ["Tuz", "Kar Fırtınası", "Balıkçı Teknesi"]},
+    {"id": "s04", "name": "Mühür", "episodes": ["Mum", "Kıvrım", "Yeminli Kâtip"]},
+    {"id": "s05", "name": "Eski Mahalle Hikayeleri", "episodes": ["Bakkal", "Bayram Sabahı", "Çınar Altı"]}
+  ],
+  "games": [
+    {"id": "g01", "name": "Sis Adası"},
+    {"id": "g02", "name": "Demir Vadi"},
+    {"id": "g03", "name": "Gökkubbe Savaşçıları"},
+    {"id": "g04", "name": "Çınar Hanı"},
+    {"id": "g05", "name": "Kırmızı Menzil"},
+    {"id": "g06", "name": "Derin Fener"},
+    {"id": "g07", "name": "Taş Kule Savunması"},
+    {"id": "g08", "name": "Gece Pazarı"}
+  ],
+  "books": [
+    {"id": "b01", "title": "Yarım Kalan Harita", "author": "Nehir Alkan"},
+    {"id": "b02", "title": "Kırk Gün Sessizlik", "author": "Taner Eryıldız"},
+    {"id": "b03", "title": "Cam Şehrin Kapıları", "author": "Defne Karahan"},
+    {"id": "b04", "title": "Ödünç Zaman", "author": "Orhun Bilgiç"},
+    {"id": "b05", "title": "Rüzgârın Hesabı", "author": "Nehir Alkan"},
+    {"id": "b06", "title": "Son Sınıf Mektupları", "author": "Gül Tekin"},
+    {"id": "b07", "title": "Tuz ve Yıldız", "author": "Taner Eryıldız"},
+    {"id": "b08", "title": "Uzak Yakın", "author": "Ayşe Kandemir"},
+    {"id": "b09", "title": "Bir Kış Defteri", "author": "Orhun Bilgiç"}
+  ],
+  "apps": ["Kod Düzenleyici", "Uçbirim", "Tarayıcı", "Not Defteri", "Tasarım Aracı", "Posta İstemcisi", "Müzik Çalar", "Görüntülü Görüşme", "Tablo Programı", "Dosya Yöneticisi"],
+  "domains": ["ornek-haber.test", "wiki-ornek.test", "kod-deposu.test", "video-ornek.test", "forum-ornek.test", "harita-ornek.test", "alisveris-ornek.test", "dokuman-ornek.test"],
+  "projects": [
+    {"id": "p01", "name": "Liman Arayüzü"},
+    {"id": "p02", "name": "Belge Düzeni"},
+    {"id": "p03", "name": "Mavi Defter"},
+    {"id": "p04", "name": "Küçük Araçlar"}
+  ],
+  "tasks": [
+    {"id": "t01", "name": "Giriş ekranını sadeleştir", "project": "p01"},
+    {"id": "t02", "name": "Renk paletini gözden geçir", "project": "p01"},
+    {"id": "t03", "name": "Aylık raporu yaz", "project": "p02"},
+    {"id": "t04", "name": "Arşivi etiketle", "project": "p02"},
+    {"id": "t05", "name": "Toplantı notlarını derle", "project": "p03"},
+    {"id": "t06", "name": "Yedekleme betiği", "project": "p04"},
+    {"id": "t07", "name": "Komut satırı yardımcısı", "project": "p04"},
+    {"id": "t08", "name": "Erişilebilirlik denetimi", "project": "p01"},
+    {"id": "t09", "name": "Sunum taslağı", "project": "p03"},
+    {"id": "t10", "name": "Takvim eşitleme hatası", "project": "p04"}
+  ],
+  "devices": [
+    {"id": "d01", "name": "Masaüstü"},
+    {"id": "d02", "name": "Dizüstü"},
+    {"id": "d03", "name": "Çalışma Odası Bilgisayarı"}
+  ],
+  "recommendations": [
+    {"tmdb_id": 9001, "kind": "movie", "title": "Mercan Sokağı", "year": 2022, "genres": ["Drama", "Gizem"], "overview": "Kıyı kasabasında kaybolan bir fotoğrafçının izini süren genç bir arşivcinin hikâyesi."},
+    {"tmdb_id": 9002, "kind": "show", "title": "Demirci Kızı", "year": 2023, "genres": ["Tarih", "Drama"], "overview": "Küçük bir kasabada üç kuşak boyunca süren bir atölyenin öyküsü."},
+    {"tmdb_id": 9003, "kind": "movie", "title": "Ağır Çekim Ağıt", "year": 2019, "genres": ["Dram"], "overview": "Bir bestecinin son konserine hazırlanırken geçmişiyle yüzleşmesi."},
+    {"tmdb_id": 9004, "kind": "show", "title": "Gri Liman", "year": 2024, "genres": ["Gerilim", "Suç"], "overview": "Liman müfettişi, kayıp konteynerlerin ardındaki ağı çözmeye çalışır."},
+    {"tmdb_id": 9005, "kind": "movie", "title": "Üç Kapılı Oda", "year": 2021, "genres": ["Gizem"], "overview": "Üç yabancı, aynı otel odasında farklı günlerde uyanır."},
+    {"tmdb_id": 9006, "kind": "show", "title": "Zeytin Yolu", "year": 2020, "genres": ["Komedi", "Drama"], "overview": "Bir köy otobüsü şoförünün günlük yolculukları ve yolcularının sırları."},
+    {"tmdb_id": 9007, "kind": "movie", "title": "Ayın Öteki Yüzü Kahvesi", "year": 2018, "genres": ["Romantik"], "overview": "Gece açık kalan bir kahvede kesişen iki yalnız."},
+    {"tmdb_id": 9008, "kind": "show", "title": "Rüzgâr Gülü", "year": 2025, "genres": ["Bilim Kurgu"], "overview": "Hava durumunu değiştirebilen bir istasyonun son çalışanları."}
+  ]
+}

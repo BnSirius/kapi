@@ -1,0 +1,2406 @@
+{
+  "bicim": 1,
+  "vaka_sayisi": 300,
+  "vakalar": [
+    {
+      "adapter": "ingest-operations",
+      "bayt": 21464,
+      "dosya": "r2/r2-dedup-correction.json",
+      "faz": "R2",
+      "id": "r2-dedup-correction",
+      "sha256": "05a162d0bee076117fe56ded8eba963cbd9f7526ea20036516697e93a3bc7556"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 11485,
+      "dosya": "r2/r2-aw-hour-replace.json",
+      "faz": "R2",
+      "id": "r2-aw-hour-replace",
+      "sha256": "6c39d3e4b4df7f487c07a7fde3e5ca460fb2396182255f70bf53ba53e01666bc"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 18428,
+      "dosya": "r2/r2-pause-history.json",
+      "faz": "R2",
+      "id": "r2-pause-history",
+      "sha256": "567bb6e48c189bb2a3a1895717317e438ffa0ab75b89087010d8c11f24b442e8"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 10129,
+      "dosya": "r2/r2-pause-indefinite.json",
+      "faz": "R2",
+      "id": "r2-pause-indefinite",
+      "sha256": "0dec221bea4fc2ad822dde08aaea362507d13e029ce2d1cd8d4aa367509503e7"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 2093,
+      "dosya": "r2/r2-device-name.json",
+      "faz": "R2",
+      "id": "r2-device-name",
+      "sha256": "5f727362582bc43984da10af13f3961ddad8b32a19b08f5cb17bf38e9c8387a5"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 9526,
+      "dosya": "r2/r2-snapshot-generations.json",
+      "faz": "R2",
+      "id": "r2-snapshot-generations",
+      "sha256": "9c68053442bbb3ffdd57dc0f7f2ec4141dc0ad1336ef6ee5bf91718ea6cba8be"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 22564,
+      "dosya": "r2/r2-validation-errors.json",
+      "faz": "R2",
+      "id": "r2-validation-errors",
+      "sha256": "cc32da1803d308c41d1143252f844310f5df707d2dd24d64bcbfd1f74b843e33"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 9631,
+      "dosya": "r2/r2-usage-case-fold-and-bounds.json",
+      "faz": "R2",
+      "id": "r2-usage-case-fold-and-bounds",
+      "sha256": "fc3b198c338385ff19696ca544748d2ffe291b0c3a2bc1220c31ff8c7dc1d20f"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 8934,
+      "dosya": "r2/r2-pause-blocks-then-never-store-clears-now.json",
+      "faz": "R2",
+      "id": "r2-pause-blocks-then-never-store-clears-now",
+      "sha256": "5457b76fc91af27197a1e7ba4f7acb6e0a997f0381d1a91a2154829297aea705"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 4638,
+      "dosya": "r2/r2-never-store-artist.json",
+      "faz": "R2",
+      "id": "r2-never-store-artist",
+      "sha256": "25591df84126abe31d697d3e800fabea979808f670ff34ad4d931425189f3062"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 4689,
+      "dosya": "r2/r2-never-store-title.json",
+      "faz": "R2",
+      "id": "r2-never-store-title",
+      "sha256": "6d8cd4a22ad39787e1ecfeb35947fbd522d27383680c93e96952f52d53bf5446"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 4618,
+      "dosya": "r2/r2-never-store-show.json",
+      "faz": "R2",
+      "id": "r2-never-store-show",
+      "sha256": "f4222fb0607b537a99d2ae88016c78e39bc078e3fdef109657d11b64caa77720"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 4405,
+      "dosya": "r2/r2-never-store-app.json",
+      "faz": "R2",
+      "id": "r2-never-store-app",
+      "sha256": "59855f41090372de18c86bf3124906ce69d72504b5f75ae220ccc3b0e9e1deb3"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 4451,
+      "dosya": "r2/r2-never-store-domain.json",
+      "faz": "R2",
+      "id": "r2-never-store-domain",
+      "sha256": "cdbbe73e073dd768733d0d9ddd78e06c3530e98dcac0f6581ffa31ecf9885ade"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 4659,
+      "dosya": "r2/r2-never-store-game.json",
+      "faz": "R2",
+      "id": "r2-never-store-game",
+      "sha256": "beb25ef645a7da08583b244b33a45304b02cf3544ae04f8bb66ba2e33f0a2745"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 4406,
+      "dosya": "r2/r2-f02-now-cleared.json",
+      "faz": "R2",
+      "id": "r2-f02-now-cleared",
+      "sha256": "92c6ddb89ac038599e1860713514ea53c09de40c05e9717f2aa0e1c49c3c1361"
+    },
+    {
+      "adapter": "ingest-operations",
+      "bayt": 8956,
+      "dosya": "r2/r2-f06-source-title.json",
+      "faz": "R2",
+      "id": "r2-f06-source-title",
+      "sha256": "bb4e2446fc1a9012e18b9ebbcb0c56c8019b70f6c4a6047445d8225a16e8a748"
+    },
+    {
+      "adapter": "ownership-handoff",
+      "bayt": 4458,
+      "dosya": "r2/r2-handoff-lastfm.json",
+      "faz": "R2",
+      "id": "r2-handoff-lastfm",
+      "sha256": "01cd00fef0ebd97a60c8feed2e3071e45c5d375be3fc3b4ecec6a3320eee7e58"
+    },
+    {
+      "adapter": "ownership-handoff",
+      "bayt": 4506,
+      "dosya": "r2/r2-handoff-listenbrainz.json",
+      "faz": "R2",
+      "id": "r2-handoff-listenbrainz",
+      "sha256": "4eabb3a6fcf2dc6b9889ef583b451d9d91a72449febcd8600ecde12ae0bde0f6"
+    },
+    {
+      "adapter": "ownership-handoff",
+      "bayt": 4537,
+      "dosya": "r2/r2-handoff-trakt.json",
+      "faz": "R2",
+      "id": "r2-handoff-trakt",
+      "sha256": "770605b692996d79902f8c4ee84ccece3ad0e78247b069cadb8609c8af2e3fff"
+    },
+    {
+      "adapter": "ownership-handoff",
+      "bayt": 4714,
+      "dosya": "r2/r2-handoff-steam.json",
+      "faz": "R2",
+      "id": "r2-handoff-steam",
+      "sha256": "822f48ae2dcc42f6e6a9022290fd723012e93621eecaa0f05d8151989c0d320e"
+    },
+    {
+      "adapter": "ownership-handoff",
+      "bayt": 4573,
+      "dosya": "r2/r2-handoff-hardcover.json",
+      "faz": "R2",
+      "id": "r2-handoff-hardcover",
+      "sha256": "cb0862745840a71e2969524c46877b4df57bf590ad19ce9267172d33a256e3b2"
+    },
+    {
+      "adapter": "ownership-handoff",
+      "bayt": 4645,
+      "dosya": "r2/r2-handoff-superproductivity.json",
+      "faz": "R2",
+      "id": "r2-handoff-superproductivity",
+      "sha256": "bb3a4628dcc2e52c91624ba60e013b0bb4d23dc5f9febd4f98612d6ea5ab08c1"
+    },
+    {
+      "adapter": "ownership-checkpoint",
+      "bayt": 6309,
+      "dosya": "r2/r2-checkpoint-lastfm.json",
+      "faz": "R2",
+      "id": "r2-checkpoint-lastfm",
+      "sha256": "a6621c383bc5cc85b6c428f8ca903a8b7dc19c05bf3641721f3b5b6d6b0c75ea"
+    },
+    {
+      "adapter": "ownership-checkpoint",
+      "bayt": 6381,
+      "dosya": "r2/r2-checkpoint-listenbrainz.json",
+      "faz": "R2",
+      "id": "r2-checkpoint-listenbrainz",
+      "sha256": "c14b425cd530ab05829a85197f113a2cdc87c6487b860c98e042b1b3202327e6"
+    },
+    {
+      "adapter": "ownership-checkpoint",
+      "bayt": 5516,
+      "dosya": "r2/r2-checkpoint-trakt.json",
+      "faz": "R2",
+      "id": "r2-checkpoint-trakt",
+      "sha256": "8a57ca2a67fc021e11123acf8c2b636b33ca669a609a21dc8de19b427b570b83"
+    },
+    {
+      "adapter": "ownership-checkpoint",
+      "bayt": 6475,
+      "dosya": "r2/r2-checkpoint-steam.json",
+      "faz": "R2",
+      "id": "r2-checkpoint-steam",
+      "sha256": "9ed1ca3235d891ab6bfd8eec9284db3554a4c055014a7a19d346a0cbb21834bb"
+    },
+    {
+      "adapter": "ownership-checkpoint",
+      "bayt": 6751,
+      "dosya": "r2/r2-checkpoint-hardcover.json",
+      "faz": "R2",
+      "id": "r2-checkpoint-hardcover",
+      "sha256": "bbe3a7158cab37ab3cb3ced28a25bc0eddb4928e49f12537166af1ebd52dc337"
+    },
+    {
+      "adapter": "ownership-checkpoint",
+      "bayt": 5292,
+      "dosya": "r2/r2-checkpoint-superproductivity.json",
+      "faz": "R2",
+      "id": "r2-checkpoint-superproductivity",
+      "sha256": "d4b7a203579bdad1bf4d49fde081537c1fc55e3f86ea69ad9d0ae9c39411b5a4"
+    },
+    {
+      "adapter": "ownership-rejections",
+      "bayt": 34709,
+      "dosya": "r2/r2-handoff-rejections.json",
+      "faz": "R2",
+      "id": "r2-handoff-rejections",
+      "sha256": "29f193a1d93bba4d65332a95e6e341e0aa5a18ff7da99e8d77ada523e26a32cc"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7924,
+      "dosya": "r3/r3-00-owner.json",
+      "faz": "R3",
+      "id": "r3-00-owner",
+      "sha256": "822049350910ba158f8f7a6112b5b3c83f89c92ccda0983a66efeee1337cc760"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7295,
+      "dosya": "r3/r3-01-public.json",
+      "faz": "R3",
+      "id": "r3-01-public",
+      "sha256": "f589bace4f8aaa4f4bb5fa50ac740b8914e3b60c354c954e1c848e2c7fe6538e"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7959,
+      "dosya": "r3/r3-02-private.json",
+      "faz": "R3",
+      "id": "r3-02-private",
+      "sha256": "1134072912a39a0da034f1ae87bb8985b29d453209ccbdade50ae77bc87b7668"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7753,
+      "dosya": "r3/r3-03-device-names-off.json",
+      "faz": "R3",
+      "id": "r3-03-device-names-off",
+      "sha256": "e8f063e2861e7bb0ebd4c5cb875fff26bc9f050796e48cd1e1cf62f4fe467cfc"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 6402,
+      "dosya": "r3/r3-04-hide-artist.json",
+      "faz": "R3",
+      "id": "r3-04-hide-artist",
+      "sha256": "939dc51d322a0f34bdd4e1d3f3354f6a7f1ae8ad052c6e0a9c0ccd35a95b63ad"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 6884,
+      "dosya": "r3/r3-05-hide-title.json",
+      "faz": "R3",
+      "id": "r3-05-hide-title",
+      "sha256": "f73c758de36dd88414ea9e08c762a26a3eecbcbe766f79d270fc72246a07eeba"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7315,
+      "dosya": "r3/r3-06-hide-show.json",
+      "faz": "R3",
+      "id": "r3-06-hide-show",
+      "sha256": "9d9bc0248954dc8b15d3cacf6c34eecd3584090cb988e9133e1ef23055e6263d"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7375,
+      "dosya": "r3/r3-07-hide-app.json",
+      "faz": "R3",
+      "id": "r3-07-hide-app",
+      "sha256": "79649377f42caa6dac7fa8dff8955407be0a8b6c2fb05a68dae78e92592fbafe"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7450,
+      "dosya": "r3/r3-08-hide-domain.json",
+      "faz": "R3",
+      "id": "r3-08-hide-domain",
+      "sha256": "3e7204e733a49f2f75c2d4ef018030d1e522fb7689203cf2428fbe73a7ffc78b"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7038,
+      "dosya": "r3/r3-09-hide-game.json",
+      "faz": "R3",
+      "id": "r3-09-hide-game",
+      "sha256": "63abd634c1c0516b76337572091d057ce01a38a16717749d5cf5945f24d4bc90"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7516,
+      "dosya": "r3/r3-10-hide-artist.json",
+      "faz": "R3",
+      "id": "r3-10-hide-artist",
+      "sha256": "0747d5d7072dae49486bb6a6f0419fca7167e7ad89dec74c046f319841316cf2"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7580,
+      "dosya": "r3/r3-11-hide-title.json",
+      "faz": "R3",
+      "id": "r3-11-hide-title",
+      "sha256": "b0fda0201b4a596ae34090f494e0eae043873868a36a48baf01d2a531849f71a"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 5819,
+      "dosya": "r3/r3-allowlist-event_types.json",
+      "faz": "R3",
+      "id": "r3-allowlist-event_types",
+      "sha256": "a739c67348ad784a59da40fe76663ff877ba6b69f6adb58e0f4ff43f8aa49c88"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7132,
+      "dosya": "r3/r3-allowlist-now_slots.json",
+      "faz": "R3",
+      "id": "r3-allowlist-now_slots",
+      "sha256": "603dcd19e4dd8352781fa3f94026778993f14740e3313dcb79c2388481f1df05"
+    },
+    {
+      "adapter": "view-projection",
+      "bayt": 7574,
+      "dosya": "r3/r3-allowlist-usage_kinds.json",
+      "faz": "R3",
+      "id": "r3-allowlist-usage_kinds",
+      "sha256": "6379cce26fb7a0b19ac1ec4a4aa499fd2ce493ba30e3a57bddebcdd64bdcccd1"
+    },
+    {
+      "adapter": "normalize-text",
+      "bayt": 384,
+      "dosya": "r3/r3-unicode-normalization.json",
+      "faz": "R3",
+      "id": "r3-unicode-normalization",
+      "sha256": "3118c1a9f46729750e6408d46b6aa8812c13bf31194b9f8d7502df4497a3355f"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 887,
+      "dosya": "r4/r4-locked-timeline.json",
+      "faz": "R4",
+      "id": "r4-locked-timeline",
+      "sha256": "41e229777bc1862e938c56e6d1cd5d3165d87a006c74d410f0468de67c9e5334"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 869,
+      "dosya": "r4/r4-locked-now.json",
+      "faz": "R4",
+      "id": "r4-locked-now",
+      "sha256": "48df0f435f1be526540184b609ccc0712007f302a196c553cbb1452609507295"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 925,
+      "dosya": "r4/r4-locked-usage.json",
+      "faz": "R4",
+      "id": "r4-locked-usage",
+      "sha256": "3be2b12ba65dfa2cce649d437300b09afc725ba591b01f2240875226fff5b929"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 896,
+      "dosya": "r4/r4-locked-summary.json",
+      "faz": "R4",
+      "id": "r4-locked-summary",
+      "sha256": "10a85cf022850352b3eff8141cf40594bf283b597ba31941d8b38a15ad010bd4"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 885,
+      "dosya": "r4/r4-locked-overview.json",
+      "faz": "R4",
+      "id": "r4-locked-overview",
+      "sha256": "98c90369c41cb0a9de172e27104183e0cb87f651f5c64d5432eef7d8cd32003a"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 901,
+      "dosya": "r4/r4-locked-timeline-invalid.json",
+      "faz": "R4",
+      "id": "r4-locked-timeline-invalid",
+      "sha256": "ce0c145d6f1f6e490cc394c164b86d6da6fe18bca6dd0673b7cb44d321f8696b"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 875,
+      "dosya": "r4/r4-locked-tokens.json",
+      "faz": "R4",
+      "id": "r4-locked-tokens",
+      "sha256": "6bf6764303ed588e7c39569770f97be94473ab0d76b45f9305f6543f525c9b92"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 873,
+      "dosya": "r4/r4-locked-views.json",
+      "faz": "R4",
+      "id": "r4-locked-views",
+      "sha256": "501d7989b084a3ff8d6981777b8ebe069d8810e5c048eb4f30372f21b88ccd0f"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 879,
+      "dosya": "r4/r4-locked-openapi.json",
+      "faz": "R4",
+      "id": "r4-locked-openapi",
+      "sha256": "1d2002b6be3210f71251a401b8fbaefe85ac3c14f4f30b3e92553698867c0de1"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 778,
+      "dosya": "r4/r4-locked-lock.json",
+      "faz": "R4",
+      "id": "r4-locked-lock",
+      "sha256": "81f5e19b5694a5989d6cc9db443ac8c9c9ab5e5284011f98dc7cc4789d945162"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 826,
+      "dosya": "r4/r4-locked-health.json",
+      "faz": "R4",
+      "id": "r4-locked-health",
+      "sha256": "ad986d42a42021b063dc6a297a89d0b4206c6dbd96fc0e5b3c844f7d65ae35f6"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 785,
+      "dosya": "r4/r4-public-locked-now.json",
+      "faz": "R4",
+      "id": "r4-public-locked-now",
+      "sha256": "e0cf347b29beecd99b02273c7ef38a66baaccf0af59d3abfaa2dfc9992b604bc"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 795,
+      "dosya": "r4/r4-public-locked-timeline.json",
+      "faz": "R4",
+      "id": "r4-public-locked-timeline",
+      "sha256": "af28322d6d9e9f19086bc1712d5f0b286bcc75fd6a4a1c697d9bd42452702971"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 789,
+      "dosya": "r4/r4-public-locked-usage.json",
+      "faz": "R4",
+      "id": "r4-public-locked-usage",
+      "sha256": "a8540f09ffc8ef230f03726ee12c8a091fc52100cb0514f37565350f45a82b1d"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3817,
+      "dosya": "r4/r4-health-unlocked.json",
+      "faz": "R4",
+      "id": "r4-health-unlocked",
+      "sha256": "eb294abf943904187bac719a396df76c70f04e3f36c5fa49d78c3a0519ff310e"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3823,
+      "dosya": "r4/r4-timeline-none.json",
+      "faz": "R4",
+      "id": "r4-timeline-none",
+      "sha256": "44afbbbc8a9fc7bbbe656def7790d16d203bfbd822138da40d3ded9f7cb3e0ee"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 5039,
+      "dosya": "r4/r4-timeline-read.json",
+      "faz": "R4",
+      "id": "r4-timeline-read",
+      "sha256": "bbfe109da4cf3b088a027e100e979f617ae0aa54991e440f01baa106b3f3f63b"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3791,
+      "dosya": "r4/r4-timeline-control.json",
+      "faz": "R4",
+      "id": "r4-timeline-control",
+      "sha256": "47c4f73c4335db5db001aec3dd32bf5cd4aada6c0150dbda7f7bbac6d6ec0063"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4376,
+      "dosya": "r4/r4-timeline-private.json",
+      "faz": "R4",
+      "id": "r4-timeline-private",
+      "sha256": "6485e726da1659dbf6857c8d2e3b5c1f9d9947ea2ec0f12054b3d7cb7505ff18"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 5041,
+      "dosya": "r4/r4-timeline-admin.json",
+      "faz": "R4",
+      "id": "r4-timeline-admin",
+      "sha256": "412e1fd76fbb2815660bcbd104ec35f91041b09f047d16b537c15963f3586ddf"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3805,
+      "dosya": "r4/r4-now-none.json",
+      "faz": "R4",
+      "id": "r4-now-none",
+      "sha256": "ebdef7ab42ccb28e6b8d89a61cb6c64ba41a464262e3324b2d4adc7042fa9bff"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4034,
+      "dosya": "r4/r4-now-read.json",
+      "faz": "R4",
+      "id": "r4-now-read",
+      "sha256": "cad8311a3eb1270596b7299cfeb48cf451b886f60c2e0eb28b0ec47d4234631a"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3773,
+      "dosya": "r4/r4-now-control.json",
+      "faz": "R4",
+      "id": "r4-now-control",
+      "sha256": "733f6c2316a8319c82a0553d2ab73f7653310181b7b7e3e68868b16bb3cef4b9"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4040,
+      "dosya": "r4/r4-now-private.json",
+      "faz": "R4",
+      "id": "r4-now-private",
+      "sha256": "4d1e3ea6fc380f947bf877fecc8fc58ec9569d358d8272580a994b584001199d"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4036,
+      "dosya": "r4/r4-now-admin.json",
+      "faz": "R4",
+      "id": "r4-now-admin",
+      "sha256": "096fa30270a54462db0c4e6945c16232196c5130377ec868d035f7a18de5bf90"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3861,
+      "dosya": "r4/r4-usage-none.json",
+      "faz": "R4",
+      "id": "r4-usage-none",
+      "sha256": "b6d15399994fd37ecd79aaac6c32e5dfa3fccebc9162854f06175f99f02c8dae"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4020,
+      "dosya": "r4/r4-usage-read.json",
+      "faz": "R4",
+      "id": "r4-usage-read",
+      "sha256": "6001c24965329bcd256e8ac7a3024c722ba2a0aede2ef653a662a22654de59ca"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3829,
+      "dosya": "r4/r4-usage-control.json",
+      "faz": "R4",
+      "id": "r4-usage-control",
+      "sha256": "778162a9a841ec945b5542ea6ca70bceb1fbb5238e82d890555aa142bab1f9d2"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3905,
+      "dosya": "r4/r4-usage-private.json",
+      "faz": "R4",
+      "id": "r4-usage-private",
+      "sha256": "b9fb5344e8b9584c76775d3f9d9f3fc2f128f69a248b125bc7c0cf4500f5a427"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4022,
+      "dosya": "r4/r4-usage-admin.json",
+      "faz": "R4",
+      "id": "r4-usage-admin",
+      "sha256": "a81dcc2792a14735c3e8f744b8d498bb192008eb5bd06a687e2c1eb407977381"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3832,
+      "dosya": "r4/r4-summary-none.json",
+      "faz": "R4",
+      "id": "r4-summary-none",
+      "sha256": "53d504385e48c13f37ec4ff5551a5c8f5bf6c00d4cb83d386e1c6f30b917237d"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 25342,
+      "dosya": "r4/r4-summary-read.json",
+      "faz": "R4",
+      "id": "r4-summary-read",
+      "sha256": "062c462f01e85cba7fe2071806f62ad04bec0dbbf42b1846567ca00f87616d42"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3800,
+      "dosya": "r4/r4-summary-control.json",
+      "faz": "R4",
+      "id": "r4-summary-control",
+      "sha256": "62ced90b4b99f966fe8c494260153601f1bf596c1cd960be45fd8a1061efd1c4"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 24813,
+      "dosya": "r4/r4-summary-private.json",
+      "faz": "R4",
+      "id": "r4-summary-private",
+      "sha256": "be3241b8d4e523ce3909575c4f82af3ba127e9597e54b83723fe7256a0fd5829"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 25344,
+      "dosya": "r4/r4-summary-admin.json",
+      "faz": "R4",
+      "id": "r4-summary-admin",
+      "sha256": "d3fa9db0ccd16c85f92a0a0dbc825925fa2b4d98f40b1b5721c838c9b445af62"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3821,
+      "dosya": "r4/r4-overview-none.json",
+      "faz": "R4",
+      "id": "r4-overview-none",
+      "sha256": "68e72acf0010e483ae0e954e9cdbb095d916581607d3b54fa5ddfb69d1fc4a81"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4719,
+      "dosya": "r4/r4-overview-read.json",
+      "faz": "R4",
+      "id": "r4-overview-read",
+      "sha256": "b4a7c8fc4a6765553df7a77caf6c6842ae8aa83d7993899f43fc3d4f46e68115"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3789,
+      "dosya": "r4/r4-overview-control.json",
+      "faz": "R4",
+      "id": "r4-overview-control",
+      "sha256": "1b0927c838e5bd9fe0a12f6cbeec27ed45e9810dc46f3709c1fa862f747c836a"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4572,
+      "dosya": "r4/r4-overview-private.json",
+      "faz": "R4",
+      "id": "r4-overview-private",
+      "sha256": "4681af2e8bd1ce62f21856334519f8ac0811a54347f4107fc41e0bfd9b0cd53c"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4721,
+      "dosya": "r4/r4-overview-admin.json",
+      "faz": "R4",
+      "id": "r4-overview-admin",
+      "sha256": "c84ccdd1a6fd833992f52be07099cfe9fc63fde22bc559f68dea03ba8e09a91e"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3778,
+      "dosya": "r4/r4-bad-limit.json",
+      "faz": "R4",
+      "id": "r4-bad-limit",
+      "sha256": "1b3443038be913c684538b6e11bdd6a0b69ca24dc99be722e8a1ef7cdb01e3e1"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3791,
+      "dosya": "r4/r4-bad-cursor.json",
+      "faz": "R4",
+      "id": "r4-bad-cursor",
+      "sha256": "36483bb33a64ba933d95c64d80cd2a9f20baff7ab7ebbc98fc2bd006eec58ce7"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3775,
+      "dosya": "r4/r4-bad-year.json",
+      "faz": "R4",
+      "id": "r4-bad-year",
+      "sha256": "a7fe42758e2fbf16a1dbe0e0ceaedda676ef405a68370a017f11a15024633009"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3788,
+      "dosya": "r4/r4-bad-month.json",
+      "faz": "R4",
+      "id": "r4-bad-month",
+      "sha256": "530af37026c4387d988f6a90d495a413e24f36c700314df505ac53a22e86d285"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3825,
+      "dosya": "r4/r4-bad-usage-range.json",
+      "faz": "R4",
+      "id": "r4-bad-usage-range",
+      "sha256": "87ab961c0b729fcef3117d3904735dd3c66653569f0d79df4f3cd42fb14a925f"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3798,
+      "dosya": "r4/r4-bad-usage-time.json",
+      "faz": "R4",
+      "id": "r4-bad-usage-time",
+      "sha256": "41cc80b2e23e170749cf0af797d1b1b0cc80fe7fccf90f23b37b4769148761ac"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 5759,
+      "dosya": "r4/r4-timeline-cursor-pages.json",
+      "faz": "R4",
+      "id": "r4-timeline-cursor-pages",
+      "sha256": "dcc17008b3d280c9c9361ede8398f484ba1911a0fcc9d9786c9c8ed85e843eb1"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4365,
+      "dosya": "r4/r4-pause-none.json",
+      "faz": "R4",
+      "id": "r4-pause-none",
+      "sha256": "b5cb123bbc506ea5080cd919b21368b8c85a05637f9d6dddf7796d7087ac3253"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4289,
+      "dosya": "r4/r4-pause-read.json",
+      "faz": "R4",
+      "id": "r4-pause-read",
+      "sha256": "a543a7b15fa43df0a4650bf3da6acc9e65dfd94fa666a77331093a6458d1c419"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4110,
+      "dosya": "r4/r4-pause-control.json",
+      "faz": "R4",
+      "id": "r4-pause-control",
+      "sha256": "0f509f15895e3b908c4d285697480f4fa928c7cd1fd12f4b42150913e14284fc"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4104,
+      "dosya": "r4/r4-pause-admin.json",
+      "faz": "R4",
+      "id": "r4-pause-admin",
+      "sha256": "b6e0804c018b37f15d89835ab7e6a9109c0d9e83de4dcf241a738c7e952e507b"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3778,
+      "dosya": "r4/r4-tokens-list-read.json",
+      "faz": "R4",
+      "id": "r4-tokens-list-read",
+      "sha256": "de25f9abab360fa63d2c185ed50986d1a647770e1dae0c0cf8ff54712365be45"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3776,
+      "dosya": "r4/r4-views-list-read.json",
+      "faz": "R4",
+      "id": "r4-views-list-read",
+      "sha256": "031ae97fed3eb8c4a7f56e8d3984c222a594392ecb55acf50c4378ce4b0ddc23"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3784,
+      "dosya": "r4/r4-tokens-list-control.json",
+      "faz": "R4",
+      "id": "r4-tokens-list-control",
+      "sha256": "f9b426658d0ed2705b9f6f39d045655800450f75fc556638511339e0d4b462f4"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3782,
+      "dosya": "r4/r4-views-list-control.json",
+      "faz": "R4",
+      "id": "r4-views-list-control",
+      "sha256": "e4534fc1612d6668a026da10daa222f36446a2330b44fc41a4d308da71d67f73"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 5027,
+      "dosya": "r4/r4-tokens-list-admin.json",
+      "faz": "R4",
+      "id": "r4-tokens-list-admin",
+      "sha256": "79242241cdb6ea1c78639aa64587aef943ad1c0f8313d31d772870850265f566"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 5399,
+      "dosya": "r4/r4-views-list-admin.json",
+      "faz": "R4",
+      "id": "r4-views-list-admin",
+      "sha256": "b24343f2d612674fede897fcb15a8f6c7bfa0450226df0eecb95ddf2fb55066d"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3849,
+      "dosya": "r4/r4-public-disabled-now.json",
+      "faz": "R4",
+      "id": "r4-public-disabled-now",
+      "sha256": "32e44b7a5407fb14daf92890d5b3ed071a2ff06a61e33733050065b6ce690ca4"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4201,
+      "dosya": "r4/r4-public-enabled-now.json",
+      "faz": "R4",
+      "id": "r4-public-enabled-now",
+      "sha256": "f7fece8178438ee0c178fefc050f75d691ae8eef299fe4c3602f5f57bc23f4ad"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4214,
+      "dosya": "r4/r4-public-enabled-with-bearer-now.json",
+      "faz": "R4",
+      "id": "r4-public-enabled-with-bearer-now",
+      "sha256": "05ed570a6c2ab29cb34752d633355532b3b96e3de67dd6d27031b690b3d4d30d"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3859,
+      "dosya": "r4/r4-public-disabled-timeline.json",
+      "faz": "R4",
+      "id": "r4-public-disabled-timeline",
+      "sha256": "ad3ebe4e88762c266fb5c07aab503e24a451eb25af512987b601693d870f6a80"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 5071,
+      "dosya": "r4/r4-public-enabled-timeline.json",
+      "faz": "R4",
+      "id": "r4-public-enabled-timeline",
+      "sha256": "9fed30aa723eb73c97d44d7aa30b7ebe166fd3cbca80e0adc0dd8ad378d0dbf1"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 5084,
+      "dosya": "r4/r4-public-enabled-with-bearer-timeline.json",
+      "faz": "R4",
+      "id": "r4-public-enabled-with-bearer-timeline",
+      "sha256": "5b4d0473a2d5f8f1cef8a3b99501bd8a56357e0407347f46745d4bc148e4fbfe"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3853,
+      "dosya": "r4/r4-public-disabled-usage.json",
+      "faz": "R4",
+      "id": "r4-public-disabled-usage",
+      "sha256": "f9d4e29c4a767cda38853b0dd349c164d0e30d94d84892a3cc610148c138d8b8"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4135,
+      "dosya": "r4/r4-public-enabled-usage.json",
+      "faz": "R4",
+      "id": "r4-public-enabled-usage",
+      "sha256": "8a73b400662d825328d6f9038ef17f77a62836d66423f1dd77503c3a23c88ece"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4148,
+      "dosya": "r4/r4-public-enabled-with-bearer-usage.json",
+      "faz": "R4",
+      "id": "r4-public-enabled-with-bearer-usage",
+      "sha256": "7a00a6b77d5a72aef473286bf755d16510e44738407cd131e73babfecd6faf32"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3972,
+      "dosya": "r4/r4-public-method-not-allowed.json",
+      "faz": "R4",
+      "id": "r4-public-method-not-allowed",
+      "sha256": "453abd781683a073c700732d841a02722788ef461d110818e6967237c32ec89e"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4091,
+      "dosya": "r4/r4-foreign-host-bearer-api.json",
+      "faz": "R4",
+      "id": "r4-foreign-host-bearer-api",
+      "sha256": "a043591cc7a62d68e93ac2e349c4255341d9fa57068bfdaaf852aea81ad76e35"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3974,
+      "dosya": "r4/r4-foreign-host-public.json",
+      "faz": "R4",
+      "id": "r4-foreign-host-public",
+      "sha256": "ead6314f2b6372ac282115254b32d95d4cd8be0146c6089f877ba0ff72a96b3f"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3834,
+      "dosya": "r4/r4-foreign-host-panel-session.json",
+      "faz": "R4",
+      "id": "r4-foreign-host-panel-session",
+      "sha256": "04c6a5b5a17f746eb7c0ea64ff1813f0633f5b8f519c0b953a1606a5fb1aa02d"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4057,
+      "dosya": "r4/r4-foreign-host-panel.json",
+      "faz": "R4",
+      "id": "r4-foreign-host-panel",
+      "sha256": "3440f82e94cb31e1160b4aaaa79cd4905326b57d7a92873927bd191456d498dd"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 3846,
+      "dosya": "r4/r4-ipv6-and-port-host.json",
+      "faz": "R4",
+      "id": "r4-ipv6-and-port-host",
+      "sha256": "2b68ec66c799e0cb870499976d8d77bf3da092141d39218842433ab653a43cee"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4067,
+      "dosya": "r4/r4-panel-html.json",
+      "faz": "R4",
+      "id": "r4-panel-html",
+      "sha256": "719d98c16534dd3d0a2e8530b389ce1e6eaa85f14c66db38c7efbd6cfbb69f50"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 8632,
+      "dosya": "r4/r4-panel-session-csrf.json",
+      "faz": "R4",
+      "id": "r4-panel-session-csrf",
+      "sha256": "3795f702b59046379b4a0ccf5a989700e1b81485c2e8e9953748656361ff66ad"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4144,
+      "dosya": "r4/r4-unlock-limiter.json",
+      "faz": "R4",
+      "id": "r4-unlock-limiter",
+      "sha256": "5fb53cc9e6e9b4953216ff573edb9cfbc140bcda3547ee61c2021f204ef12392"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 4642,
+      "dosya": "r4/r4-revoked-token.json",
+      "faz": "R4",
+      "id": "r4-revoked-token",
+      "sha256": "e5965c5dfb3a3bfdee82aae90134a9aaa51c6ba914f2522fb51e58b73fbb83b0"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 6112,
+      "dosya": "r4/r4-lock-and-reopen.json",
+      "faz": "R4",
+      "id": "r4-lock-and-reopen",
+      "sha256": "47a86bc3ee219b6cc6660f29a25993e3d205c8e15dd45fa88e036bb224ef563d"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 30478,
+      "dosya": "r4/r4-summary-job-lifecycle.json",
+      "faz": "R4",
+      "id": "r4-summary-job-lifecycle",
+      "sha256": "558dc6aabb0b8d81895a9d7ea002d40d15cbe2b36a2709b66a526f36b14792f2"
+    },
+    {
+      "adapter": "http-testclient",
+      "bayt": 5701,
+      "dosya": "r4/r4-summary-job-cancel.json",
+      "faz": "R4",
+      "id": "r4-summary-job-cancel",
+      "sha256": "a4484f93536d4704f4d39bd25826ecc06ddd7b2087132166648b1fa3363b161a"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 20807,
+      "dosya": "r5/r5-lastfm-scrobble-dedup-now.json",
+      "faz": "R5",
+      "id": "r5-lastfm-scrobble-dedup-now",
+      "sha256": "7b3dad9f521cc21b8852c22d6fa40ee17848f1c92eb14b816c261100d8ceaede"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 28554,
+      "dosya": "r5/r5-lastfm-pagination-budget-resume.json",
+      "faz": "R5",
+      "id": "r5-lastfm-pagination-budget-resume",
+      "sha256": "a6e773f2fe7d4aee2ffbaa7f7fbb287e0a5b9a90e3fc3832de559c46b2cd325f"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 5116,
+      "dosya": "r5/r5-lastfm-single-object-and-empty-history.json",
+      "faz": "R5",
+      "id": "r5-lastfm-single-object-and-empty-history",
+      "sha256": "399880aff52740158d13a1b25fa52cdcfc14a7c001e50c0d720bde2ea7a59847"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2593,
+      "dosya": "r5/r5-lastfm-api-error-10.json",
+      "faz": "R5",
+      "id": "r5-lastfm-api-error-10",
+      "sha256": "d3495b253238d49bfc22b12f679593a4bb45f21772afb343e33378d73c9a26a2"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2594,
+      "dosya": "r5/r5-lastfm-api-error-6.json",
+      "faz": "R5",
+      "id": "r5-lastfm-api-error-6",
+      "sha256": "27babf6a72e885d657669b019f21455efb97a646927af3a5fb3ebe1d82cee842"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2596,
+      "dosya": "r5/r5-lastfm-api-error-29.json",
+      "faz": "R5",
+      "id": "r5-lastfm-api-error-29",
+      "sha256": "22027fe58dbf0fa0266e652a84444e3be7b7432894343fb6c4bfae8c24bd894e"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2596,
+      "dosya": "r5/r5-lastfm-api-error-8.json",
+      "faz": "R5",
+      "id": "r5-lastfm-api-error-8",
+      "sha256": "2d8c4d2d4175b87568540b6b124afd40b81e168109bb5e639c49172b3ef40ef3"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2598,
+      "dosya": "r5/r5-lastfm-api-error-16.json",
+      "faz": "R5",
+      "id": "r5-lastfm-api-error-16",
+      "sha256": "fde51503c01f11986d700c43c8cffadbebae0641b866390bec51ffb85a83dfe5"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2593,
+      "dosya": "r5/r5-lastfm-api-error-999.json",
+      "faz": "R5",
+      "id": "r5-lastfm-api-error-999",
+      "sha256": "5f3a6f3cc1e04369c61cd99c0a89c5dc040816d8b272d42a37497731f432c397"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3901,
+      "dosya": "r5/r5-lastfm-identity-encoding-accepted.json",
+      "faz": "R5",
+      "id": "r5-lastfm-identity-encoding-accepted",
+      "sha256": "6e72bb916c808d8c756a19bc262ea5829bae0b94c5eb11e7a42515504ab2f2b2"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 22096,
+      "dosya": "r5/r5-listenbrainz-history-dedup-now.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-history-dedup-now",
+      "sha256": "e121e73e3be8a4f5814a53db12c36ab259ac8c3afafb0acc29727f8bce08ec55"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 14349,
+      "dosya": "r5/r5-listenbrainz-history-two-pages.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-history-two-pages",
+      "sha256": "0cd22de507d86217d279bec552ca0a6b22cb8001d12c51a347938dfa62a2c095"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 24925,
+      "dosya": "r5/r5-trakt-history-and-progress.json",
+      "faz": "R5",
+      "id": "r5-trakt-history-and-progress",
+      "sha256": "57719ed3d2b8447b851f6829423feceac8865b6dd2e22233565f20370dc16328"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 20004,
+      "dosya": "r5/r5-trakt-watching-now-then-idle.json",
+      "faz": "R5",
+      "id": "r5-trakt-watching-now-then-idle",
+      "sha256": "a77c3cd200ba2e206aedfe3d20019eccb340436c4d1a2f4174dcb7166c71350e"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 14310,
+      "dosya": "r5/r5-trakt-token-refresh.json",
+      "faz": "R5",
+      "id": "r5-trakt-token-refresh",
+      "sha256": "b7deef55fa836940229402c2d2550b9a7d14b1ed95364be849d518fe91e81f00"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4862,
+      "dosya": "r5/r5-trakt-no-token-degraded.json",
+      "faz": "R5",
+      "id": "r5-trakt-no-token-degraded",
+      "sha256": "747a778830a2a35162df41c3a1960860133671102b2a6854aa2370707765ee90"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 23146,
+      "dosya": "r5/r5-steam-baseline-delta-dedup.json",
+      "faz": "R5",
+      "id": "r5-steam-baseline-delta-dedup",
+      "sha256": "5652d2af1fa7822bc6f99d218c111a24ccc90eebb26fa26388096456ec49d670"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3390,
+      "dosya": "r5/r5-steam-not-playing-private-profile.json",
+      "faz": "R5",
+      "id": "r5-steam-not-playing-private-profile",
+      "sha256": "0cb01d9c1daeaef5a0e84f83037f16e4950f058185b4b46db0ecd44ff9b18c6d"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3213,
+      "dosya": "r5/r5-steam-no-player.json",
+      "faz": "R5",
+      "id": "r5-steam-no-player",
+      "sha256": "62fa9ecc75f4c939fd4f002271bbb5ec32f077baefc53f3a92f30a541d2f67c5"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 30207,
+      "dosya": "r5/r5-steam-f07-never-store-game-rebaseline.json",
+      "faz": "R5",
+      "id": "r5-steam-f07-never-store-game-rebaseline",
+      "sha256": "f33e25628aced0b069d50937b88aa14a99f606762b72176becb079d46fe172cc"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 30762,
+      "dosya": "r5/r5-steam-f07-never-store-title-rebaseline.json",
+      "faz": "R5",
+      "id": "r5-steam-f07-never-store-title-rebaseline",
+      "sha256": "60431a83e0b7941546284857fd6e84118e92850a5c1c72c8ca8b3ea95aeaf845"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 23316,
+      "dosya": "r5/r5-hardcover-library-scan-and-dedup.json",
+      "faz": "R5",
+      "id": "r5-hardcover-library-scan-and-dedup",
+      "sha256": "439cff09ac97d94912adf31018b230c45dde552faa9c9ba0d184bd11976f17dc"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2404,
+      "dosya": "r5/r5-hardcover-empty-library.json",
+      "faz": "R5",
+      "id": "r5-hardcover-empty-library",
+      "sha256": "7a8492672285be61af6085e072460a2f2615d1d3953812a377752ac97b9503d8"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2093,
+      "dosya": "r5/r5-hardcover-graphql-errors.json",
+      "faz": "R5",
+      "id": "r5-hardcover-graphql-errors",
+      "sha256": "1eb31eef03f337cde85741255285900741f52647bb3258105b9a5bc736af0ed3"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 1166,
+      "dosya": "r5/r5-hardcover-no-token.json",
+      "faz": "R5",
+      "id": "r5-hardcover-no-token",
+      "sha256": "d9c58a0afdf05fc4093d46f040784580c73d63d9e7323fed169835fb32d8f286"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 12366,
+      "dosya": "r5/r5-superproductivity-snapshot-then-invalid-keeps-last-good.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-snapshot-then-invalid-keeps-last-good",
+      "sha256": "25ee1b4aee4dfc88491783fc33f47068c7d9bd42c9923df76cfe8e22fac15fb4"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 11263,
+      "dosya": "r5/r5-superproductivity-snapshot-generations-replace.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-snapshot-generations-replace",
+      "sha256": "ae8fae572befd50d07a6be3987b7c3ecde28ea30e893ea0910bd101231cc5403"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2079,
+      "dosya": "r5/r5-superproductivity-api-not-ok.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-api-not-ok",
+      "sha256": "f8452fe2d935cdcd8a2e28df978c03c35b7549599293644ac79dbc5322ac3e54"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 225946,
+      "dosya": "r5/r5-activitywatch-discovery-hourly-growth-now.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-discovery-hourly-growth-now",
+      "sha256": "4cd131f21ecef600f1c8416cc7d85e1d5a13bcd6d3950191ee8fdfc1ff3111a8"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 188393,
+      "dosya": "r5/r5-activitywatch-stale-web-watcher-degraded.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-stale-web-watcher-degraded",
+      "sha256": "73fdb937ca3c43954f6958fe5bf561ed0d4ef6609e3c66e51375acf985974dee"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 20571,
+      "dosya": "r5/r5-activitywatch-first-enable-no-backfill-clips-partial-hour.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-first-enable-no-backfill-clips-partial-hour",
+      "sha256": "1edb0fee14444eb57f88951d490da867698ed7ca4a493f8c70530f585d94c17b"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 7487,
+      "dosya": "r5/r5-activitywatch-malformed-query-response.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-malformed-query-response",
+      "sha256": "e561c913e844b6537ec8a6322536410132ebbabb4cad1e9c01e099568757eb50"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 148967,
+      "dosya": "r5/r5-activitywatch-pause-skips-requests.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-pause-skips-requests",
+      "sha256": "5ca2d04297b53b5434c37886930daa059c4bb98cd118d456f4c0570494d18018"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4476,
+      "dosya": "r5/r5-lastfm-http-401.json",
+      "faz": "R5",
+      "id": "r5-lastfm-http-401",
+      "sha256": "02e665cb2a48a80cd76999f7ff2594650dc25df19842e2154815fd0a9b03d317"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4476,
+      "dosya": "r5/r5-lastfm-http-403.json",
+      "faz": "R5",
+      "id": "r5-lastfm-http-403",
+      "sha256": "4f2b8bb728e61f23c2925e6bcbdaedb9ad7348871d2659b53d608be895183900"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4476,
+      "dosya": "r5/r5-lastfm-http-418.json",
+      "faz": "R5",
+      "id": "r5-lastfm-http-418",
+      "sha256": "4cb62730e5e46d3c09c310deb52c3150979ff158035ce3939e5373149e7ca759"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4530,
+      "dosya": "r5/r5-lastfm-http-429.json",
+      "faz": "R5",
+      "id": "r5-lastfm-http-429",
+      "sha256": "38e780729583c2a0a24982dbe58a5a34c6f29fe58b3147e79477b7477c2da768"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4488,
+      "dosya": "r5/r5-lastfm-http-500.json",
+      "faz": "R5",
+      "id": "r5-lastfm-http-500",
+      "sha256": "96fd600dd0bf2fe62a369c1e1dfcd141b0f1e01a7d1ee6718b7fd3f488947483"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4488,
+      "dosya": "r5/r5-lastfm-http-503.json",
+      "faz": "R5",
+      "id": "r5-lastfm-http-503",
+      "sha256": "6199e049014362c800e2f3c164a314e6798018e78f7648167cbd61f11b0c29b3"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4543,
+      "dosya": "r5/r5-lastfm-http-302.json",
+      "faz": "R5",
+      "id": "r5-lastfm-http-302",
+      "sha256": "76b22e7a6ac6a5b7ab392874e0e223b4b498cb0349167ac7999f111e1ea77434"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4296,
+      "dosya": "r5/r5-lastfm-wire-failure.json",
+      "faz": "R5",
+      "id": "r5-lastfm-wire-failure",
+      "sha256": "9aac82a03d64d9ac6fd70e89b7ab205c52429fbd559fce13dc01c59587082845"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2704,
+      "dosya": "r5/r5-lastfm-budget-gzip-bomb.json",
+      "faz": "R5",
+      "id": "r5-lastfm-budget-gzip-bomb",
+      "sha256": "b8ce95907d6c71887fcc060a2f8d45103064f47a75be8f2703eef198cf2d146c"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2567,
+      "dosya": "r5/r5-lastfm-budget-encoding-deflate.json",
+      "faz": "R5",
+      "id": "r5-lastfm-budget-encoding-deflate",
+      "sha256": "157064c5684086d20f5a2a525dc45034c6df9f661e99d1adf417ad446fce0f9c"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2557,
+      "dosya": "r5/r5-lastfm-budget-encoding-br.json",
+      "faz": "R5",
+      "id": "r5-lastfm-budget-encoding-br",
+      "sha256": "e434e5dc98c973b25065afb3f40be0e73079fad453a1428e30b9fee81c47a445"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2561,
+      "dosya": "r5/r5-lastfm-budget-encoding-zstd.json",
+      "faz": "R5",
+      "id": "r5-lastfm-budget-encoding-zstd",
+      "sha256": "6cd15d360916c9c7fd9e022c9e6e8808db84341077ab2dabf92cc09aa6e216fe"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2580,
+      "dosya": "r5/r5-lastfm-budget-encoding-gzip-identity.json",
+      "faz": "R5",
+      "id": "r5-lastfm-budget-encoding-gzip-identity",
+      "sha256": "01e7d0d51f1af47fec539988b981761cf2ea0ca390b0cedb0bfaaab562b60ff4"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2567,
+      "dosya": "r5/r5-lastfm-budget-encoding-unknown.json",
+      "faz": "R5",
+      "id": "r5-lastfm-budget-encoding-unknown",
+      "sha256": "082f4ae32b0fbef683256d1ebf601ec76ceb441cc565affe9ecaad1166b567d6"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2661,
+      "dosya": "r5/r5-lastfm-budget-declared-oversize.json",
+      "faz": "R5",
+      "id": "r5-lastfm-budget-declared-oversize",
+      "sha256": "359f452201c04101e62b7734c83fe3ed2054710935807af249c8c60339620c68"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2619,
+      "dosya": "r5/r5-lastfm-budget-overflow-without-length.json",
+      "faz": "R5",
+      "id": "r5-lastfm-budget-overflow-without-length",
+      "sha256": "d6cdaf5efa13a2a2a731c2f5818681737cffe4f3a623c562db38e264028b4743"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2557,
+      "dosya": "r5/r5-lastfm-budget-bad-length--1.json",
+      "faz": "R5",
+      "id": "r5-lastfm-budget-bad-length--1",
+      "sha256": "23e3b458f419ee9db947b5d81d5413380f1cf6224f3cc1ae23bd728c0391afd3"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2567,
+      "dosya": "r5/r5-lastfm-budget-bad-length-invalid.json",
+      "faz": "R5",
+      "id": "r5-lastfm-budget-bad-length-invalid",
+      "sha256": "b284fea85b2134faa224eabf1085dd0f36dc622197f655fb345f579912b5c643"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2518,
+      "dosya": "r5/r5-lastfm-budget-malformed-json.json",
+      "faz": "R5",
+      "id": "r5-lastfm-budget-malformed-json",
+      "sha256": "0688fb75e2a072741e2caa22f1151d6501f5f978a412c309381d7ef3d42f0f7d"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3959,
+      "dosya": "r5/r5-listenbrainz-http-401.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-http-401",
+      "sha256": "11df6279014e86042a7dfe8cc564a2daa706c2fc09dec7cf5a3e40a6456f3686"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3959,
+      "dosya": "r5/r5-listenbrainz-http-403.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-http-403",
+      "sha256": "a5c70a3d2903b67790f1afba50ed3445b43433a46183a1d3046bca83488c8142"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3959,
+      "dosya": "r5/r5-listenbrainz-http-418.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-http-418",
+      "sha256": "086ddff1d98c90a0d70e6a13de439ee4f2049fee5e46a6d63b6f18f562b8e240"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3492,
+      "dosya": "r5/r5-listenbrainz-http-429.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-http-429",
+      "sha256": "d865dec198741227f91eeb626b9c0fd3cfff6bd0952877ac7c16df9579d3a2a5"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3971,
+      "dosya": "r5/r5-listenbrainz-http-500.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-http-500",
+      "sha256": "6864ff8cf1ce7029b8f94885e893a1fcb438dcc8986150137937721ec6f5d934"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3971,
+      "dosya": "r5/r5-listenbrainz-http-503.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-http-503",
+      "sha256": "3701767f50bf9f33735d31e73abaa5fc0e43890a449e898ae8db86133b4cc9b3"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4026,
+      "dosya": "r5/r5-listenbrainz-http-302.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-http-302",
+      "sha256": "1c80dd8564057fdd49297d6db5e94da56b95429f3e658f27e308c77672d8af03"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3779,
+      "dosya": "r5/r5-listenbrainz-wire-failure.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-wire-failure",
+      "sha256": "3c20ac47e02406d5adc344bffd1ee0f425c216f2985ee638d5ed94a5e0fff452"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2457,
+      "dosya": "r5/r5-listenbrainz-budget-gzip-bomb.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-budget-gzip-bomb",
+      "sha256": "8d7a160a45952c230b8f1dcfab02cf01d62f2cc6a6acaf31d129b96b5b136eab"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2320,
+      "dosya": "r5/r5-listenbrainz-budget-encoding-deflate.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-budget-encoding-deflate",
+      "sha256": "2191f1d64d855d3e11ab95584c0cc4a9eeb03cad8db7a18994d188ca1b6849d3"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2310,
+      "dosya": "r5/r5-listenbrainz-budget-encoding-br.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-budget-encoding-br",
+      "sha256": "8882818754218d71b6f26a06ecde2bb859b6536ae329c313987a234cf57fef69"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2314,
+      "dosya": "r5/r5-listenbrainz-budget-encoding-zstd.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-budget-encoding-zstd",
+      "sha256": "b3a4195f8bb2104d3919ecfbfd2a7d503b900ee5f2cd0c75af30738e9e0ced84"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2333,
+      "dosya": "r5/r5-listenbrainz-budget-encoding-gzip-identity.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-budget-encoding-gzip-identity",
+      "sha256": "d589ab0c16615b1ff246d8bcf03e731a69854a5f2746b61f636ce9831fa081fa"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2320,
+      "dosya": "r5/r5-listenbrainz-budget-encoding-unknown.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-budget-encoding-unknown",
+      "sha256": "fcc5d28669311fbb6860cecd3d87ad5c3ec487f074358c6997dd265833afbf10"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2414,
+      "dosya": "r5/r5-listenbrainz-budget-declared-oversize.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-budget-declared-oversize",
+      "sha256": "a56802ff29f12255142af8c2022253017b04e366bfc7ea9acdd328e06bb4c2a8"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2372,
+      "dosya": "r5/r5-listenbrainz-budget-overflow-without-length.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-budget-overflow-without-length",
+      "sha256": "c89de68d1d63fb29db5c5afc63ac4d43d7caef5d3b1f46a7975f8e42fc68ea9e"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2310,
+      "dosya": "r5/r5-listenbrainz-budget-bad-length--1.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-budget-bad-length--1",
+      "sha256": "903dc8bc4e038d6476383054a029d9aa6ea60b04b576fafcee72c00030c6389d"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2320,
+      "dosya": "r5/r5-listenbrainz-budget-bad-length-invalid.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-budget-bad-length-invalid",
+      "sha256": "788237468818db62ed13a660a543144d3170126ef0c8b8c19907316539213531"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2271,
+      "dosya": "r5/r5-listenbrainz-budget-malformed-json.json",
+      "faz": "R5",
+      "id": "r5-listenbrainz-budget-malformed-json",
+      "sha256": "341a36574eb6fca746397e757805a0a1c2ce053abb60719d90268fb007211dd0"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4320,
+      "dosya": "r5/r5-trakt-http-401.json",
+      "faz": "R5",
+      "id": "r5-trakt-http-401",
+      "sha256": "a69c5ec45f4a36883fc7524e35722a666b63809a56575223eb3ff0211319ee55"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4316,
+      "dosya": "r5/r5-trakt-http-403.json",
+      "faz": "R5",
+      "id": "r5-trakt-http-403",
+      "sha256": "29450c4725d609cb7c13b11e1f94627adbfca30e92384a8df679eed73409d66b"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4310,
+      "dosya": "r5/r5-trakt-http-418.json",
+      "faz": "R5",
+      "id": "r5-trakt-http-418",
+      "sha256": "342b01f2cbad242cd037f800f5870963bcddc59a6b3ac952d6763fcdc2c0829b"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3701,
+      "dosya": "r5/r5-trakt-http-429.json",
+      "faz": "R5",
+      "id": "r5-trakt-http-429",
+      "sha256": "86d1ea4f856461aa92993dc0fcb252c53951b53bcae99661785005c0e7834139"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4322,
+      "dosya": "r5/r5-trakt-http-500.json",
+      "faz": "R5",
+      "id": "r5-trakt-http-500",
+      "sha256": "892095cc31d08a88a299183c90315a346ab5c20d4aa56831ff10dea176c5ddbb"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4322,
+      "dosya": "r5/r5-trakt-http-503.json",
+      "faz": "R5",
+      "id": "r5-trakt-http-503",
+      "sha256": "9f533324491a44e0066b694d22a1752ec3be97a2c1eb83b3ba452d283bb11d30"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4377,
+      "dosya": "r5/r5-trakt-http-302.json",
+      "faz": "R5",
+      "id": "r5-trakt-http-302",
+      "sha256": "08d6571ed555fe1b2196f5c4dc470eea4bcc3a65775c4fb3229080b7cb27ffd8"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4130,
+      "dosya": "r5/r5-trakt-wire-failure.json",
+      "faz": "R5",
+      "id": "r5-trakt-wire-failure",
+      "sha256": "0e42ccb860364735e7075465927587b76f0a1e5e01c49bb175cd6c01c72dda13"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2702,
+      "dosya": "r5/r5-trakt-budget-gzip-bomb.json",
+      "faz": "R5",
+      "id": "r5-trakt-budget-gzip-bomb",
+      "sha256": "21c4cd2bc3f43af92ce13f8bd2359ef7b5c9d9197aad8d61a6931e559128ffc7"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2565,
+      "dosya": "r5/r5-trakt-budget-encoding-deflate.json",
+      "faz": "R5",
+      "id": "r5-trakt-budget-encoding-deflate",
+      "sha256": "d16f90e80bbf3ca5f0ca1c5ae510d8d71383f03bf49db7f17b34032087fd55f3"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2555,
+      "dosya": "r5/r5-trakt-budget-encoding-br.json",
+      "faz": "R5",
+      "id": "r5-trakt-budget-encoding-br",
+      "sha256": "a6e481d76513f45b82952a3e7aa5b1f393a2180b87b44b8a4948afa91fc33287"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2559,
+      "dosya": "r5/r5-trakt-budget-encoding-zstd.json",
+      "faz": "R5",
+      "id": "r5-trakt-budget-encoding-zstd",
+      "sha256": "9480f14bc2bcd433a4f8f1c1a2a96de7d93d2f021b0cfe6de0d04d3f5fbe0d87"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2578,
+      "dosya": "r5/r5-trakt-budget-encoding-gzip-identity.json",
+      "faz": "R5",
+      "id": "r5-trakt-budget-encoding-gzip-identity",
+      "sha256": "c0757ff0c280c7f194bda36651e4d71365714fb2001a766442824727c4104fd1"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2565,
+      "dosya": "r5/r5-trakt-budget-encoding-unknown.json",
+      "faz": "R5",
+      "id": "r5-trakt-budget-encoding-unknown",
+      "sha256": "24bb14878c854335723796401095e46a3ad90322ff8cb7d2098bbc1af58ecb89"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2659,
+      "dosya": "r5/r5-trakt-budget-declared-oversize.json",
+      "faz": "R5",
+      "id": "r5-trakt-budget-declared-oversize",
+      "sha256": "1161685589113f6eddaf5a918a278a422734541e1774db58026559aa0e297f58"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2617,
+      "dosya": "r5/r5-trakt-budget-overflow-without-length.json",
+      "faz": "R5",
+      "id": "r5-trakt-budget-overflow-without-length",
+      "sha256": "818633745958225d2fc4b8be39328f12f14aefbc66e80c6d87e2bf6d22a98675"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2555,
+      "dosya": "r5/r5-trakt-budget-bad-length--1.json",
+      "faz": "R5",
+      "id": "r5-trakt-budget-bad-length--1",
+      "sha256": "4ce5ceb30a04a5f970bd0125fed78047dfe9d57cf667a419e6cfe8c0e2f5a57d"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2565,
+      "dosya": "r5/r5-trakt-budget-bad-length-invalid.json",
+      "faz": "R5",
+      "id": "r5-trakt-budget-bad-length-invalid",
+      "sha256": "109376643d5d0caf48cc4e0d9747df4f42ed61dac69f7197b6b2074b2fd19dae"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2516,
+      "dosya": "r5/r5-trakt-budget-malformed-json.json",
+      "faz": "R5",
+      "id": "r5-trakt-budget-malformed-json",
+      "sha256": "b5e4e3331f91c0b0e056a776a4c65dbf79add1ae5c3c4ee37832eef16199be89"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3872,
+      "dosya": "r5/r5-steam-http-401.json",
+      "faz": "R5",
+      "id": "r5-steam-http-401",
+      "sha256": "f34051ca1bcdd86fd5d9c3e0399d69da1d41e8bd3562b16b1915f4c2519657e2"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3872,
+      "dosya": "r5/r5-steam-http-403.json",
+      "faz": "R5",
+      "id": "r5-steam-http-403",
+      "sha256": "f24ea684e863df9657c040df6c7c120d24895866000da2aec2c72ca4132bc564"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3866,
+      "dosya": "r5/r5-steam-http-418.json",
+      "faz": "R5",
+      "id": "r5-steam-http-418",
+      "sha256": "4f2fd13eec35b8dfb8a0d9c81dd6db0b1b150803279d11dc33984facc9d4363c"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3194,
+      "dosya": "r5/r5-steam-http-429.json",
+      "faz": "R5",
+      "id": "r5-steam-http-429",
+      "sha256": "5bf0bb0532bb289260a633e29b72c70de793f92bf12e7e5268b0241cb52b1d65"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3150,
+      "dosya": "r5/r5-steam-http-500.json",
+      "faz": "R5",
+      "id": "r5-steam-http-500",
+      "sha256": "de4d9b5b0f4922ab458678c7ab4085383536abadd74392e5014aee1e7129b33b"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3150,
+      "dosya": "r5/r5-steam-http-503.json",
+      "faz": "R5",
+      "id": "r5-steam-http-503",
+      "sha256": "784dd087ffec974633153ec804cc51a291fc67d4aa68483c0ead6955dd066adb"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3933,
+      "dosya": "r5/r5-steam-http-302.json",
+      "faz": "R5",
+      "id": "r5-steam-http-302",
+      "sha256": "70acfd14ff0c4777b4efb1a9e00f01fa7b8827fa0030fb0ff7a2bd00c0ceaaba"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3017,
+      "dosya": "r5/r5-steam-wire-failure.json",
+      "faz": "R5",
+      "id": "r5-steam-wire-failure",
+      "sha256": "d3732689491520c706ad2dc71a0742346ffb9e2e0cf8716f263d6ca37b037689"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2380,
+      "dosya": "r5/r5-steam-budget-gzip-bomb.json",
+      "faz": "R5",
+      "id": "r5-steam-budget-gzip-bomb",
+      "sha256": "f0b57ed052ecd92dcb1dc70dbc891ec6f4cf14eeab64cd0b500a7782d29c2d21"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2243,
+      "dosya": "r5/r5-steam-budget-encoding-deflate.json",
+      "faz": "R5",
+      "id": "r5-steam-budget-encoding-deflate",
+      "sha256": "384d06232c90279b07f526b3d9bb8662bf8f98d6dd500bac745f94287c7d4676"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2233,
+      "dosya": "r5/r5-steam-budget-encoding-br.json",
+      "faz": "R5",
+      "id": "r5-steam-budget-encoding-br",
+      "sha256": "61585de8044d2612b1e3b0a045988cdcdb13da040d258f9d452c6e7b68d54609"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2237,
+      "dosya": "r5/r5-steam-budget-encoding-zstd.json",
+      "faz": "R5",
+      "id": "r5-steam-budget-encoding-zstd",
+      "sha256": "3b3a0ee7b6d49b572408b564090ff68c971a5c09dcee15cb4d35e62a68b6a250"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2256,
+      "dosya": "r5/r5-steam-budget-encoding-gzip-identity.json",
+      "faz": "R5",
+      "id": "r5-steam-budget-encoding-gzip-identity",
+      "sha256": "f9007c3fe10dc1612417b1a15335d5b358213df9385486ce50e8d16055127924"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2243,
+      "dosya": "r5/r5-steam-budget-encoding-unknown.json",
+      "faz": "R5",
+      "id": "r5-steam-budget-encoding-unknown",
+      "sha256": "1d6ae33dc0680927af66495c551e9844414dd20405131316b92afc91b311176c"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2337,
+      "dosya": "r5/r5-steam-budget-declared-oversize.json",
+      "faz": "R5",
+      "id": "r5-steam-budget-declared-oversize",
+      "sha256": "c34c892cd3c829a54a8c27f8711cb105e45acaf9976cd2c99374ff263f359f5c"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2295,
+      "dosya": "r5/r5-steam-budget-overflow-without-length.json",
+      "faz": "R5",
+      "id": "r5-steam-budget-overflow-without-length",
+      "sha256": "d9d2f278d5dd0de446bbdcacaed4884c3a4addae4e344eff403306e12431a06c"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2233,
+      "dosya": "r5/r5-steam-budget-bad-length--1.json",
+      "faz": "R5",
+      "id": "r5-steam-budget-bad-length--1",
+      "sha256": "ae5f8dea39a13a34f24976df838a6c35dab0211fe80fab9a0ce1c85d56dc3f4a"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2243,
+      "dosya": "r5/r5-steam-budget-bad-length-invalid.json",
+      "faz": "R5",
+      "id": "r5-steam-budget-bad-length-invalid",
+      "sha256": "ea9959227e8ac68f3f3a213d018c9c01ad4f9808b82f03791e8dc7a9a82d9f55"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2194,
+      "dosya": "r5/r5-steam-budget-malformed-json.json",
+      "faz": "R5",
+      "id": "r5-steam-budget-malformed-json",
+      "sha256": "c7e51ba50dbdd63ba746f67c071a216a3ec6bdba2ba6b9e0b8a0d174ffe41728"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3508,
+      "dosya": "r5/r5-hardcover-http-401.json",
+      "faz": "R5",
+      "id": "r5-hardcover-http-401",
+      "sha256": "10bccfaf910631aed31964be982509f5484426da088f140bb4db3c6a48d93ce4"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3500,
+      "dosya": "r5/r5-hardcover-http-403.json",
+      "faz": "R5",
+      "id": "r5-hardcover-http-403",
+      "sha256": "c0c22c5b2c8d584d2595c3ab0b863eb4b726c30c4ba19d75e4011cacd4c9fa52"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3498,
+      "dosya": "r5/r5-hardcover-http-418.json",
+      "faz": "R5",
+      "id": "r5-hardcover-http-418",
+      "sha256": "20d7e45f8a7db3d04e02e67144fc0f865626df2e1b5259c71b5f973ea247bb66"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2812,
+      "dosya": "r5/r5-hardcover-http-429.json",
+      "faz": "R5",
+      "id": "r5-hardcover-http-429",
+      "sha256": "5f4342593cf25d3f153b6d7bb176e6eea44e9e0ec9ca43453214e1925cf8303c"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3508,
+      "dosya": "r5/r5-hardcover-http-500.json",
+      "faz": "R5",
+      "id": "r5-hardcover-http-500",
+      "sha256": "cdab53c571d102b07263b2d272ff461a19d019e9bb2df99cdbbb28c5c09735cf"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3508,
+      "dosya": "r5/r5-hardcover-http-503.json",
+      "faz": "R5",
+      "id": "r5-hardcover-http-503",
+      "sha256": "4e5badefdd543807bc76a8cd9cfcc5f0a03303be22c72886008e74065c642ef0"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3565,
+      "dosya": "r5/r5-hardcover-http-302.json",
+      "faz": "R5",
+      "id": "r5-hardcover-http-302",
+      "sha256": "7897d4b6d334ed3d03346d171cd01ab96e7fa02b51475074bc721130d9d6e75b"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3318,
+      "dosya": "r5/r5-hardcover-wire-failure.json",
+      "faz": "R5",
+      "id": "r5-hardcover-wire-failure",
+      "sha256": "6e853479131db4bee11c0165f9bc3345a41346fc819922c1136dcd90ec34d53b"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2162,
+      "dosya": "r5/r5-hardcover-budget-gzip-bomb.json",
+      "faz": "R5",
+      "id": "r5-hardcover-budget-gzip-bomb",
+      "sha256": "02f3b8418686ea5b39c6563b2efcb915c2d21f4e36eefecce7f5ea5fb8f56e0c"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2025,
+      "dosya": "r5/r5-hardcover-budget-encoding-deflate.json",
+      "faz": "R5",
+      "id": "r5-hardcover-budget-encoding-deflate",
+      "sha256": "f320b82dbed72e3db633d03f16f72602ff8e54533a05c436accd7e81e010007b"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2015,
+      "dosya": "r5/r5-hardcover-budget-encoding-br.json",
+      "faz": "R5",
+      "id": "r5-hardcover-budget-encoding-br",
+      "sha256": "dc62eebc70957ce3bba24b7a92dbdea391f570fed3a39390988f85e965bf2ddd"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2019,
+      "dosya": "r5/r5-hardcover-budget-encoding-zstd.json",
+      "faz": "R5",
+      "id": "r5-hardcover-budget-encoding-zstd",
+      "sha256": "dd9a21d6c0dff3d4c1ac130418219185871454d6fc639fec6f05b4baf172b8fd"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2038,
+      "dosya": "r5/r5-hardcover-budget-encoding-gzip-identity.json",
+      "faz": "R5",
+      "id": "r5-hardcover-budget-encoding-gzip-identity",
+      "sha256": "7cb745d86091ed34a485fd8daff0833e545ff4ec74277596b00133a7b14334e9"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2025,
+      "dosya": "r5/r5-hardcover-budget-encoding-unknown.json",
+      "faz": "R5",
+      "id": "r5-hardcover-budget-encoding-unknown",
+      "sha256": "e2359cae4920da3d9b15ab8436463a7a8f0eb1b730d9891be0c71e8faf2531f5"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2119,
+      "dosya": "r5/r5-hardcover-budget-declared-oversize.json",
+      "faz": "R5",
+      "id": "r5-hardcover-budget-declared-oversize",
+      "sha256": "8c82ee10ecb1dd6ac1bcea8ed9860bde4c74b93015e19a80b84656b61358a305"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2077,
+      "dosya": "r5/r5-hardcover-budget-overflow-without-length.json",
+      "faz": "R5",
+      "id": "r5-hardcover-budget-overflow-without-length",
+      "sha256": "05f964227222493664fc3405bacfca205a79d92d8324fb9e322f89d53ebc0378"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2015,
+      "dosya": "r5/r5-hardcover-budget-bad-length--1.json",
+      "faz": "R5",
+      "id": "r5-hardcover-budget-bad-length--1",
+      "sha256": "acc75d2d9e350b3939c6e26de325bb4d817a23a437705efbc7e2e536727ae204"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2025,
+      "dosya": "r5/r5-hardcover-budget-bad-length-invalid.json",
+      "faz": "R5",
+      "id": "r5-hardcover-budget-bad-length-invalid",
+      "sha256": "023c81c2377f37028469bdf93a614a75eacf1841fb2a81a1a614acd7efdffe2a"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 1976,
+      "dosya": "r5/r5-hardcover-budget-malformed-json.json",
+      "faz": "R5",
+      "id": "r5-hardcover-budget-malformed-json",
+      "sha256": "3e5c9ae4afcfcf3cffa5701d13cec89f607312c9df8b17cdd0b5d32ccbf75285"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3589,
+      "dosya": "r5/r5-superproductivity-http-401.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-http-401",
+      "sha256": "ef5f3c8af80eaf036c4868007c2b05c1181f665111eea412bdbee04977814390"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3589,
+      "dosya": "r5/r5-superproductivity-http-403.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-http-403",
+      "sha256": "e6fbbcf9159d192005070656b8ff131c3fc5efa2597b89b612d6463b3c0d21f7"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3583,
+      "dosya": "r5/r5-superproductivity-http-418.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-http-418",
+      "sha256": "fed181bd67c8efe08a90adc6fb9fdddff75cd366785b418c31c3d9616f69236c"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3003,
+      "dosya": "r5/r5-superproductivity-http-429.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-http-429",
+      "sha256": "de9869925592ae30e97c2b944a90d0e60123688bf46acbd0f726826ceb75b5e4"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3583,
+      "dosya": "r5/r5-superproductivity-http-500.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-http-500",
+      "sha256": "34bc2ec701416be22d028b793af3bd309c55dc8ce375e0587d27cda395cdb97b"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2957,
+      "dosya": "r5/r5-superproductivity-http-503.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-http-503",
+      "sha256": "a04fec751cccbac3c32c6164241dcc66f24860842113f702492a2e60fce08187"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3650,
+      "dosya": "r5/r5-superproductivity-http-302.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-http-302",
+      "sha256": "1d224c10631911440575063b7e94f127442cf44a5c1048e9c4678ef30381d9a1"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 3403,
+      "dosya": "r5/r5-superproductivity-wire-failure.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-wire-failure",
+      "sha256": "7ad20391192859abc4937a088577ef4336861d35138a2ffdad7d572c0b1db41f"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2221,
+      "dosya": "r5/r5-superproductivity-budget-gzip-bomb.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-budget-gzip-bomb",
+      "sha256": "472d2ed4f098a6e4e9f53b3c3b6e3076ce6bec57b21943e95fe3d41bb1262f6e"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2084,
+      "dosya": "r5/r5-superproductivity-budget-encoding-deflate.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-budget-encoding-deflate",
+      "sha256": "828538d966c0422faaa7b66d13861bf9b372f037ffe0276f692d896c3939210e"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2074,
+      "dosya": "r5/r5-superproductivity-budget-encoding-br.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-budget-encoding-br",
+      "sha256": "6589efd57edca2e5ca2a3c8987c85fe12d9db331d170bd73c89c47706fbb6928"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2078,
+      "dosya": "r5/r5-superproductivity-budget-encoding-zstd.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-budget-encoding-zstd",
+      "sha256": "d577413725626eff2436dd705bdec0483780e8e2e1eac1e9284a301817a06f5a"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2097,
+      "dosya": "r5/r5-superproductivity-budget-encoding-gzip-identity.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-budget-encoding-gzip-identity",
+      "sha256": "05b986c931e161f1478356aab51e2622f4c751b1bb606673d4eac7a37f9b7fc3"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2084,
+      "dosya": "r5/r5-superproductivity-budget-encoding-unknown.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-budget-encoding-unknown",
+      "sha256": "5fd85abfab8aaabc75dbe495583c5e91aec1b6306bf44c5d744a04f52b53ff5d"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2178,
+      "dosya": "r5/r5-superproductivity-budget-declared-oversize.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-budget-declared-oversize",
+      "sha256": "83566bea1ddc08f0823eb10ed10c8d55a6fd61d274da30691d60c8ef203a35b0"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2136,
+      "dosya": "r5/r5-superproductivity-budget-overflow-without-length.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-budget-overflow-without-length",
+      "sha256": "3de301f120f849b737f19af9c42e99a6bc68aa6b2b7d99802b0c5f775c01e972"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2074,
+      "dosya": "r5/r5-superproductivity-budget-bad-length--1.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-budget-bad-length--1",
+      "sha256": "be8339a7d35f7a6deab5c4f01f59eff971d6cc30e9cdde486897be3811467425"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2084,
+      "dosya": "r5/r5-superproductivity-budget-bad-length-invalid.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-budget-bad-length-invalid",
+      "sha256": "e7f1ceb76ba95efbf5375d180267799f01e6d8ba9c7e7f9670ff4016f14b7d53"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2035,
+      "dosya": "r5/r5-superproductivity-budget-malformed-json.json",
+      "faz": "R5",
+      "id": "r5-superproductivity-budget-malformed-json",
+      "sha256": "f0b42f46ef2839dfe96417a3692b3dc3ddb920f09e85d92cfc0944e733de58ea"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4321,
+      "dosya": "r5/r5-activitywatch-http-401.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-http-401",
+      "sha256": "94e0ebf717bd71052a78cf6c9e42a3e8cdbd57408a2ae7025e75e77ebce957bd"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4321,
+      "dosya": "r5/r5-activitywatch-http-403.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-http-403",
+      "sha256": "832013e9e55a18f5572cf6fa281b88e60143a41ab0489d1e0153040ccdb40d04"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4315,
+      "dosya": "r5/r5-activitywatch-http-418.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-http-418",
+      "sha256": "5a816f9fd186c0e19556d721f0f3ebf070e45dc6498644566f0433d65ec293f7"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4361,
+      "dosya": "r5/r5-activitywatch-http-429.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-http-429",
+      "sha256": "3869550aa08bfbf259bd82e8ed555a222ddf245a9c4f727bcc34823f5d36a986"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4315,
+      "dosya": "r5/r5-activitywatch-http-500.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-http-500",
+      "sha256": "4d72488c5e4a321608ea70bbac6e09deadbacddc1ac3c6ab8f4992ca07fe4099"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4315,
+      "dosya": "r5/r5-activitywatch-http-503.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-http-503",
+      "sha256": "204d59e149b049c6651206b286fede45b4c164d0b5921d6400c8c5a860894321"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4382,
+      "dosya": "r5/r5-activitywatch-http-302.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-http-302",
+      "sha256": "900f50f3cab485daafd7fee197fa8e8dea6dfea82b4f32f2aa32ad5af03fedeb"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 4135,
+      "dosya": "r5/r5-activitywatch-wire-failure.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-wire-failure",
+      "sha256": "6277421a94488b8f238dfe8f2e034232975e3d2a478a1165c50dcdd9369c79ee"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2604,
+      "dosya": "r5/r5-activitywatch-budget-gzip-bomb.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-budget-gzip-bomb",
+      "sha256": "7f4186976fd24512f834fc3fbd64d15505c513588d4d7eb0979cb93d130ccc02"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2467,
+      "dosya": "r5/r5-activitywatch-budget-encoding-deflate.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-budget-encoding-deflate",
+      "sha256": "6a24f9ca33714a91f3d729d81c2c7fb506ba53fe37746b506fc9572b38566200"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2457,
+      "dosya": "r5/r5-activitywatch-budget-encoding-br.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-budget-encoding-br",
+      "sha256": "835796b841915d18cfdc39f1bc3a87a6c4e4eeb901de5660869c561e5cfafdb0"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2461,
+      "dosya": "r5/r5-activitywatch-budget-encoding-zstd.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-budget-encoding-zstd",
+      "sha256": "cecf69a4e4442db1ed551be08143efc82259e86d93436ff6122b1d6ddd37c4c0"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2480,
+      "dosya": "r5/r5-activitywatch-budget-encoding-gzip-identity.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-budget-encoding-gzip-identity",
+      "sha256": "88fb1c15f71e8c5f31d15a84bdc4382ea8176c79f391de75603193402cb80cd8"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2467,
+      "dosya": "r5/r5-activitywatch-budget-encoding-unknown.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-budget-encoding-unknown",
+      "sha256": "450c0800a1b99153ebd054bb3c047cf6359b0d33c2b5d136ba488e52bc0358f9"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2561,
+      "dosya": "r5/r5-activitywatch-budget-declared-oversize.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-budget-declared-oversize",
+      "sha256": "9ed27b4cbda459c951900b5a1b9d3d1babed5249eba02c7c78841c6441723ac6"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2519,
+      "dosya": "r5/r5-activitywatch-budget-overflow-without-length.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-budget-overflow-without-length",
+      "sha256": "a5463395eabf5df11e8e419d6ef95365556d70e4c1bdbe669451823188133b79"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2457,
+      "dosya": "r5/r5-activitywatch-budget-bad-length--1.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-budget-bad-length--1",
+      "sha256": "7bafa4a62d4e80603199fb915d05a59f2d37707d72d690a1e53eb3cf7d873188"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2467,
+      "dosya": "r5/r5-activitywatch-budget-bad-length-invalid.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-budget-bad-length-invalid",
+      "sha256": "e52b523ee325002f943650d616887d84f9d092bc257085ed65021db5417c955d"
+    },
+    {
+      "adapter": "source-round",
+      "bayt": 2418,
+      "dosya": "r5/r5-activitywatch-budget-malformed-json.json",
+      "faz": "R5",
+      "id": "r5-activitywatch-budget-malformed-json",
+      "sha256": "09d9258fe2fd7d74cd8a996a45d7786d75e5bd77150646aa79d39ce7ad886664"
+    },
+    {
+      "adapter": "summary-queries",
+      "bayt": 379362,
+      "dosya": "r6/r6-small-year-owner.json",
+      "faz": "R6",
+      "id": "r6-small-year-owner",
+      "sha256": "55112abf1e76fba1a10544f0d74e1dd632bde9de6b72df1c5719a1494ac58bde"
+    },
+    {
+      "adapter": "summary-queries",
+      "bayt": 378037,
+      "dosya": "r6/r6-small-year-hide-title-app.json",
+      "faz": "R6",
+      "id": "r6-small-year-hide-title-app",
+      "sha256": "b3c8ff24319042fc4539d86a897bdcc3545a9369c1de8c03104d3a731fdb8a72"
+    },
+    {
+      "adapter": "summary-queries",
+      "bayt": 371137,
+      "dosya": "r6/r6-small-year-listen-only.json",
+      "faz": "R6",
+      "id": "r6-small-year-listen-only",
+      "sha256": "d175667b240171e0f795a7c8ca4d187527006a92ccb46fb6e6d8bea0fa89a5fc"
+    },
+    {
+      "adapter": "summary-queries",
+      "bayt": 1201390,
+      "dosya": "r6/r6-medium-year-owner.json",
+      "faz": "R6",
+      "id": "r6-medium-year-owner",
+      "sha256": "63bd76ed6d935bbbf1cd8002ba885f0e6e68237619ea819a6ffc20b6c18a117e"
+    },
+    {
+      "adapter": "summary-queries",
+      "bayt": 1199515,
+      "dosya": "r6/r6-medium-year-hide-title-app.json",
+      "faz": "R6",
+      "id": "r6-medium-year-hide-title-app",
+      "sha256": "a00b836bcde815f5de082bee142c79cc195ca9e6ccd3885386d27818469a3622"
+    },
+    {
+      "adapter": "summary-queries-hashed",
+      "bayt": 20315,
+      "dosya": "r6/r6-large-year-generator.json",
+      "faz": "R6",
+      "id": "r6-large-year-generator",
+      "sha256": "dbf8704ca999e5e93f97afe918f9fb1f870514f285e35dbd622f8bf6c623d944"
+    },
+    {
+      "adapter": "summary-queries",
+      "bayt": 282176,
+      "dosya": "r6/r6-boundaries-work-owner.json",
+      "faz": "R6",
+      "id": "r6-boundaries-work-owner",
+      "sha256": "9851b44232dd0017560720fa3d5f2d06dd9865972fbd8cb99bedfaf7dcc57a43"
+    },
+    {
+      "adapter": "summary-queries",
+      "bayt": 281878,
+      "dosya": "r6/r6-boundaries-work-restricted.json",
+      "faz": "R6",
+      "id": "r6-boundaries-work-restricted",
+      "sha256": "c22fe7c5d254f4bcdc6799ba6eb7f4c2bf7f50e81b7832c2f62fb2c5d7704063"
+    },
+    {
+      "adapter": "summary-queries",
+      "bayt": 279817,
+      "dosya": "r6/r6-boundaries-work-no-work.json",
+      "faz": "R6",
+      "id": "r6-boundaries-work-no-work",
+      "sha256": "b02e790e4cf5cdc99ff8d467cd47d08463d0748c8bdfe993ba030962591cfd12"
+    }
+  ]
+}

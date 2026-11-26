@@ -1,0 +1,1152 @@
+{
+  "adapter": "http-testclient",
+  "beklenen": {
+    "adimlar": [
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 202,
+        "govde": {
+          "job_id": "<is-kimligi>",
+          "status": "pending"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 202,
+        "govde": {
+          "job_id": "<is-kimligi>",
+          "status": "pending"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 202,
+        "govde": {
+          "job_id": "<is-kimligi>",
+          "status": "pending"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 202,
+        "govde": {
+          "job_id": "<is-kimligi>",
+          "status": "pending"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 202,
+        "govde": {
+          "job_id": "<is-kimligi>",
+          "status": "pending"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 200,
+        "govde": {
+          "comparison": {
+            "period": {
+              "end": "2026-01-01T00:00:00Z",
+              "month": null,
+              "start": "2025-01-01T00:00:00Z",
+              "timezone": "UTC",
+              "year": 2025
+            },
+            "totals": {
+              "achievement": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "game": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "listen": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "rating": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "read": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "watch": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "work": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              }
+            },
+            "usage": {
+              "app": 0,
+              "domain": 0
+            }
+          },
+          "period": {
+            "end": "2027-01-01T00:00:00Z",
+            "month": null,
+            "start": "2026-01-01T00:00:00Z",
+            "timezone": "UTC",
+            "year": 2026
+          },
+          "rankings": {
+            "albums": [
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Örnek Albüm · Örnek Grup",
+                "seconds": 30
+              }
+            ],
+            "apps": [
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Örnek Uygulama",
+                "seconds": 300
+              }
+            ],
+            "artists": [
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Gizli Grup",
+                "seconds": 30
+              },
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Örnek Grup",
+                "seconds": 30
+              }
+            ],
+            "books": [],
+            "domains": [
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "example.invalid",
+                "seconds": 300
+              }
+            ],
+            "games": [],
+            "movies": [],
+            "projects": [],
+            "shows": [],
+            "tasks": [],
+            "tracks": [
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Bakır Rüzgâr · Örnek Grup",
+                "seconds": 30
+              },
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Gizli Parça · Gizli Grup",
+                "seconds": 30
+              }
+            ]
+          },
+          "series": [
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-01-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-02-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-03-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-04-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-05-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-06-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-07-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-08-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-09-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-10-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 2,
+                "rating": 0,
+                "read": 0,
+                "watch": 1,
+                "work": 0
+              },
+              "date": "2026-11-01",
+              "seconds": {
+                "app": 300,
+                "domain": 300,
+                "game": null,
+                "listen": 60,
+                "read": null,
+                "watch": 30,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-12-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            }
+          ],
+          "totals": {
+            "achievement": {
+              "count": 0,
+              "duration_known_count": 0,
+              "duration_s": null,
+              "estimated_count": 0
+            },
+            "game": {
+              "count": 0,
+              "duration_known_count": 0,
+              "duration_s": null,
+              "estimated_count": 0
+            },
+            "listen": {
+              "count": 2,
+              "duration_known_count": 2,
+              "duration_s": 60,
+              "estimated_count": 0
+            },
+            "rating": {
+              "count": 0,
+              "duration_known_count": 0,
+              "duration_s": null,
+              "estimated_count": 0
+            },
+            "read": {
+              "count": 0,
+              "duration_known_count": 0,
+              "duration_s": null,
+              "estimated_count": 0
+            },
+            "watch": {
+              "count": 1,
+              "duration_known_count": 1,
+              "duration_s": 30,
+              "estimated_count": 0
+            },
+            "work": {
+              "count": 0,
+              "duration_known_count": 0,
+              "duration_s": null,
+              "estimated_count": 0
+            }
+          },
+          "usage": {
+            "app": 300,
+            "domain": 300
+          }
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 200,
+        "govde": {
+          "comparison": {
+            "period": {
+              "end": "2026-01-01T00:00:00Z",
+              "month": null,
+              "start": "2025-01-01T00:00:00Z",
+              "timezone": "UTC",
+              "year": 2025
+            },
+            "totals": {
+              "achievement": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "game": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "listen": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "rating": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "read": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "watch": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              },
+              "work": {
+                "count": 0,
+                "duration_known_count": 0,
+                "duration_s": null,
+                "estimated_count": 0
+              }
+            },
+            "usage": {
+              "app": 0,
+              "domain": 0
+            }
+          },
+          "period": {
+            "end": "2027-01-01T00:00:00Z",
+            "month": null,
+            "start": "2026-01-01T00:00:00Z",
+            "timezone": "UTC",
+            "year": 2026
+          },
+          "rankings": {
+            "albums": [
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Örnek Albüm · Örnek Grup",
+                "seconds": 30
+              }
+            ],
+            "apps": [
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Örnek Uygulama",
+                "seconds": 300
+              }
+            ],
+            "artists": [
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Gizli Grup",
+                "seconds": 30
+              },
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Örnek Grup",
+                "seconds": 30
+              }
+            ],
+            "books": [],
+            "domains": [
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "example.invalid",
+                "seconds": 300
+              }
+            ],
+            "games": [],
+            "movies": [],
+            "projects": [],
+            "shows": [],
+            "tasks": [],
+            "tracks": [
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Bakır Rüzgâr · Örnek Grup",
+                "seconds": 30
+              },
+              {
+                "count": 1,
+                "estimated_count": 0,
+                "name": "Gizli Parça · Gizli Grup",
+                "seconds": 30
+              }
+            ]
+          },
+          "series": [
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-01-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-02-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-03-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-04-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-05-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-06-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-07-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-08-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-09-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-10-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 2,
+                "rating": 0,
+                "read": 0,
+                "watch": 1,
+                "work": 0
+              },
+              "date": "2026-11-01",
+              "seconds": {
+                "app": 300,
+                "domain": 300,
+                "game": null,
+                "listen": 60,
+                "read": null,
+                "watch": 30,
+                "work": 0.0
+              }
+            },
+            {
+              "counts": {
+                "achievement": 0,
+                "game": 0,
+                "listen": 0,
+                "rating": 0,
+                "read": 0,
+                "watch": 0,
+                "work": 0
+              },
+              "date": "2026-12-01",
+              "seconds": {
+                "app": 0,
+                "domain": 0,
+                "game": null,
+                "listen": null,
+                "read": null,
+                "watch": null,
+                "work": 0.0
+              }
+            }
+          ],
+          "totals": {
+            "achievement": {
+              "count": 0,
+              "duration_known_count": 0,
+              "duration_s": null,
+              "estimated_count": 0
+            },
+            "game": {
+              "count": 0,
+              "duration_known_count": 0,
+              "duration_s": null,
+              "estimated_count": 0
+            },
+            "listen": {
+              "count": 2,
+              "duration_known_count": 2,
+              "duration_s": 60,
+              "estimated_count": 0
+            },
+            "rating": {
+              "count": 0,
+              "duration_known_count": 0,
+              "duration_s": null,
+              "estimated_count": 0
+            },
+            "read": {
+              "count": 0,
+              "duration_known_count": 0,
+              "duration_s": null,
+              "estimated_count": 0
+            },
+            "watch": {
+              "count": 1,
+              "duration_known_count": 1,
+              "duration_s": 30,
+              "estimated_count": 0
+            },
+            "work": {
+              "count": 0,
+              "duration_known_count": 0,
+              "duration_s": null,
+              "estimated_count": 0
+            }
+          },
+          "usage": {
+            "app": 300,
+            "domain": 300
+          }
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 202,
+        "govde": {
+          "job_id": "<is-kimligi>",
+          "status": "pending"
+        }
+      }
+    ]
+  },
+  "faz": "R4",
+  "girdi": {
+    "adimlar": [
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "read",
+        "yol": "/v1/summary?year=2026",
+        "yontem": "GET"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "read",
+        "yol": "/v1/summary/jobs/{is}",
+        "yontem": "GET"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "read",
+        "yol": "/v1/summary/jobs/{is}",
+        "yontem": "GET"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "read",
+        "yol": "/v1/summary/jobs/{is}",
+        "yontem": "GET"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "read",
+        "yol": "/v1/summary/jobs/{is}",
+        "yontem": "GET"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "read",
+        "yol": "/v1/summary/jobs/{is}",
+        "yontem": "GET"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "read",
+        "yol": "/v1/summary?year=2026",
+        "yontem": "GET"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "private",
+        "yol": "/v1/summary?year=2026",
+        "yontem": "GET"
+      }
+    ],
+    "cihaz": "00000000-0000-4000-8000-000000000001",
+    "kurulum": {
+      "jetonlar": {
+        "admin": {
+          "gorunum": "owner",
+          "kapsam": [
+            "admin"
+          ]
+        },
+        "control": {
+          "gorunum": "owner",
+          "kapsam": [
+            "control"
+          ]
+        },
+        "private": {
+          "gorunum": "ozel",
+          "kapsam": [
+            "read"
+          ]
+        },
+        "read": {
+          "gorunum": "owner",
+          "kapsam": [
+            "read"
+          ]
+        }
+      },
+      "kilitli": false,
+      "kullanim": [
+        {
+          "device_id": "00000000-0000-4000-8000-000000000001",
+          "hour": "2026-11-15T12:00:00Z",
+          "kind": "app",
+          "name": "Örnek Uygulama",
+          "seconds": 300,
+          "source": "activitywatch"
+        },
+        {
+          "device_id": "00000000-0000-4000-8000-000000000001",
+          "hour": "2026-11-15T12:00:00Z",
+          "kind": "domain",
+          "name": "example.invalid",
+          "seconds": 300,
+          "source": "activitywatch"
+        }
+      ],
+      "olaylar": [
+        {
+          "dedup_key": "lastfm:golden-1",
+          "device_id": "00000000-0000-4000-8000-000000000001",
+          "duration_s": 30,
+          "id": "event-000001",
+          "kind": "span",
+          "meta": {
+            "album": "Örnek Albüm",
+            "artist": "Örnek Grup"
+          },
+          "source": "lastfm",
+          "started_at": "2026-11-15T12:30:00Z",
+          "subtitle": "Örnek Grup",
+          "title": "Bakır Rüzgâr",
+          "type": "listen"
+        },
+        {
+          "dedup_key": "lastfm:golden-2",
+          "device_id": "00000000-0000-4000-8000-000000000001",
+          "duration_s": 30,
+          "id": "event-000002",
+          "kind": "span",
+          "meta": {
+            "artist": "Gizli Grup"
+          },
+          "source": "lastfm",
+          "started_at": "2026-11-15T12:30:00Z",
+          "subtitle": "Gizli Grup",
+          "title": "Gizli Parça",
+          "type": "listen"
+        },
+        {
+          "dedup_key": "trakt:3",
+          "device_id": "00000000-0000-4000-8000-000000000001",
+          "duration_s": 30,
+          "id": "event-000003",
+          "kind": "span",
+          "meta": {
+            "album": "Örnek Albüm",
+            "artist": "Örnek Grup"
+          },
+          "source": "trakt",
+          "started_at": "2026-11-15T12:30:00Z",
+          "subtitle": "Örnek Grup",
+          "title": "Film",
+          "type": "watch"
+        }
+      ],
+      "ozel_gorunum": {
+        "adi": "Golden reader",
+        "event_types": [
+          "listen"
+        ],
+        "kurallar": [
+          [
+            "artist",
+            "Gizli Grup"
+          ]
+        ],
+        "now_slots": [
+          "listening"
+        ],
+        "usage_kinds": [
+          "app"
+        ]
+      },
+      "simdi": {
+        "listening": {
+          "artist": "Örnek Grup",
+          "since": "2026-11-15T12:30:00+00:00",
+          "title": "Bakır Rüzgâr"
+        }
+      }
+    },
+    "saat": "2026-11-15T12:30:00+00:00"
+  },
+  "id": "r4-summary-job-lifecycle"
+}

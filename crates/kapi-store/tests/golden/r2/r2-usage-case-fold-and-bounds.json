@@ -1,0 +1,341 @@
+{
+  "adapter": "ingest-operations",
+  "beklenen": [
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 1,
+        "skipped": 0,
+        "updated": 1
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00.000000Z",
+            "kind": "app",
+            "name": "istanbul",
+            "name_key": "istanbul",
+            "seconds": 60,
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ]
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 2,
+        "skipped": 0,
+        "updated": 0
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00.000000Z",
+            "kind": "app",
+            "name": "istanbul",
+            "name_key": "istanbul",
+            "seconds": 60,
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00.000000Z",
+            "kind": "app",
+            "name": "Örnek Uygulama",
+            "name_key": "örnek uygulama",
+            "seconds": 3600,
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00.000000Z",
+            "kind": "domain",
+            "name": "Örnek Uygulama",
+            "name_key": "örnek uygulama",
+            "seconds": 3600,
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ]
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 1,
+        "skipped": 0,
+        "updated": 0
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00.000000Z",
+            "kind": "app",
+            "name": "istanbul",
+            "name_key": "istanbul",
+            "seconds": 60,
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00.000000Z",
+            "kind": "app",
+            "name": "Örnek Uygulama",
+            "name_key": "örnek uygulama",
+            "seconds": 3600,
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00.000000Z",
+            "kind": "domain",
+            "name": "Örnek Uygulama",
+            "name_key": "örnek uygulama",
+            "seconds": 3600,
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2037-10-28T12:00:00.000000Z",
+            "kind": "app",
+            "name": "Örnek Uygulama",
+            "name_key": "örnek uygulama",
+            "seconds": 300,
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ]
+      }
+    }
+  ],
+  "faz": "R2",
+  "girdi": {
+    "clock": "2026-11-15T12:30:00+00:00",
+    "device_id": "00000000-0000-4000-8000-000000000001",
+    "operations": [
+      {
+        "items": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00Z",
+            "kind": "app",
+            "name": "İSTANBUL",
+            "seconds": 300,
+            "source": "activitywatch"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00Z",
+            "kind": "app",
+            "name": "istanbul",
+            "seconds": 60,
+            "source": "activitywatch"
+          }
+        ],
+        "op": "usage"
+      },
+      {
+        "items": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00Z",
+            "kind": "app",
+            "name": "Örnek Uygulama",
+            "seconds": 3600,
+            "source": "activitywatch"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00Z",
+            "kind": "domain",
+            "name": "Örnek Uygulama",
+            "seconds": 3600,
+            "source": "activitywatch"
+          }
+        ],
+        "op": "usage"
+      },
+      {
+        "items": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2037-10-28T12:00:00Z",
+            "kind": "app",
+            "name": "Örnek Uygulama",
+            "seconds": 300,
+            "source": "activitywatch"
+          }
+        ],
+        "op": "usage"
+      }
+    ]
+  },
+  "id": "r2-usage-case-fold-and-bounds"
+}

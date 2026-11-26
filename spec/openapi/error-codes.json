@@ -1,0 +1,736 @@
+{
+  "ACCOUNT_INPUT": {
+    "meaning": "Hesap girdisi geçersiz",
+    "routes": "POST /v1/account/password, /v1/account/recovery-key",
+    "status": 400
+  },
+  "ACCOUNT_PASSWORD_SHORT": {
+    "meaning": "Parola çok kısa",
+    "routes": "POST /v1/account/password",
+    "status": 400
+  },
+  "ACCOUNT_PASSWORD_WRONG": {
+    "meaning": "Parola yanlış (sınırlayıcıya sayılır)",
+    "routes": "POST /v1/account/password, /v1/account/recovery-key",
+    "status": 400
+  },
+  "AUTHOR_HALTED": {
+    "meaning": "Yazar durdurulmuş (alıcı)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "BAD_CONTENT_TYPE": {
+    "meaning": "Gövdeli uçta Content-Type yok ya da beklenen tür değil (415 yerine; P.3)",
+    "routes": "gövde okuyan tüm uçlar (senkron alıcılarında kendi vendor türü)",
+    "status": 400
+  },
+  "BAD_JSON": {
+    "meaning": "Gövde (UTF-8) JSON değil ya da boş (P.3)",
+    "routes": "gövde okuyan tüm JSON uçları (ListenBrainz uyumlu uçlar ve ikili senkron alıcıları hariç)",
+    "status": 400
+  },
+  "BAD_MAGIC": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "BAD_REQUEST": {
+    "meaning": "Başka kodu olmayan geçersiz istek: Host denetimi, bozuk Content-Length ve kalan tekil durumlar. Girdi hataları P.3 kodlarını (BAD_JSON, FIELD_*, QUERY_INVALID, BAD_CONTENT_TYPE) kullanır",
+    "routes": "tüm uçlar (başka kod yoksa)",
+    "status": 400
+  },
+  "BAD_REVISION": {
+    "meaning": "Geçersiz kontrol revizyonu",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 400
+  },
+  "BAD_SIGNATURE": {
+    "meaning": "Yalnız kimlik DOĞRULANDIKTAN sonra (içe aktarıcı) görülür; anonim imza hatası SYNC_AUTH",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 401
+  },
+  "CAPSULE_INVALID": {
+    "meaning": "Kapsül geçersiz",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 400
+  },
+  "CAPSULE_TOO_LARGE": {
+    "meaning": "Kapsül çok büyük",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 413
+  },
+  "CHAIN_FORK": {
+    "meaning": "Zincir çatalı (alıcı)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "CONFLICT": {
+    "meaning": "İşlem çakışması / durum uygun değil",
+    "routes": "tüm uçlar (başka kod yoksa)",
+    "status": 409
+  },
+  "CONTROL_DEVICE_NOT_ACTIVE": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "CONTROL_FORK": {
+    "meaning": "Kontrol zinciri çatallandı",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "CONTROL_INVALID": {
+    "meaning": "Kontrol belgesi geçersiz",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 400
+  },
+  "CONTROL_TOO_LARGE": {
+    "meaning": "Kontrol belgesi çok büyük",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 413
+  },
+  "CONTROL_UNKNOWN": {
+    "meaning": "Kontrol revizyonu yok",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 404
+  },
+  "DEVICE_LEFT": {
+    "meaning": "Gruptan ayrıldığını duyuran cihazın (device.leave) sonrasındaki paketi; yalnız doğrulanmış kimlikte (içe aktarıcı), anonim istekte SYNC_AUTH",
+    "routes": "POST /v1/sync/packets (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 403
+  },
+  "DEVICE_REVOKED": {
+    "meaning": "Yalnız doğrulanmış kapsül hedefi/içe aktarıcı yolunda; anonim istekte SYNC_AUTH",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 403
+  },
+  "DEVICE_UNKNOWN": {
+    "meaning": "Yalnız doğrulanmış kapsül hedefi yolunda; anonim istekte SYNC_AUTH",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 401
+  },
+  "DISCOVER_BUDGET": {
+    "meaning": "Keşif bütçesi doldu (Retry-After)",
+    "routes": "GET /v1/discover/*",
+    "status": 429
+  },
+  "DISCOVER_BUSY": {
+    "meaning": "Keşif arka ucu meşgul (Retry-After 1)",
+    "routes": "GET /v1/discover/*",
+    "status": 429
+  },
+  "DISCOVER_UPSTREAM": {
+    "meaning": "TMDB yanıtı alınamadı",
+    "routes": "GET /v1/discover/*",
+    "status": 502
+  },
+  "EVENT_CONFLICT": {
+    "meaning": "Olay çakışması (alıcı)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "EXPORT_BUSY": {
+    "meaning": "Başka bir dışa aktarma sürüyor (aynı anda tek dışa aktarma)",
+    "routes": "GET /v1/export",
+    "status": 409
+  },
+  "EXPORT_FORMAT": {
+    "meaning": "`format` ndjson ya da csv değil",
+    "routes": "GET /v1/export",
+    "status": 400
+  },
+  "EXPORT_KIND": {
+    "meaning": "`kind` bilinmeyen bir kayıt türü; csv için tam bir tür gerekir",
+    "routes": "GET /v1/export",
+    "status": 400
+  },
+  "EXPORT_RANGE": {
+    "meaning": "`start`/`end` geçerli bir saat dilimli ISO-8601 değil ya da `start < end` değil",
+    "routes": "GET /v1/export",
+    "status": 400
+  },
+  "FIELD_INVALID": {
+    "meaning": "Alan türü doğru, değer reddedildi: aralık/uzunluk/biçim, kaynak ayarı alanı, devir kaydı değeri (P.3)",
+    "routes": "POST /v1/pause, /v1/identity, /v1/tokens, /v1/rules, /v1/views*, PUT /v1/device, /v1/media/config, /v1/sources/{name}, POST /v1/sources/{name}/test|release|claim",
+    "status": 400
+  },
+  "FIELD_MISSING": {
+    "meaning": "Zorunlu gövde alanı yok (P.3)",
+    "routes": "gövde okuyan tüm JSON uçları (ListenBrainz uyumlu uçlar ve ikili senkron alıcıları hariç)",
+    "status": 400
+  },
+  "FIELD_TYPE": {
+    "meaning": "Gövde nesne değil ya da bir alanın JSON türü yanlış (P.3)",
+    "routes": "gövde okuyan tüm JSON uçları (ListenBrainz uyumlu uçlar ve ikili senkron alıcıları hariç)",
+    "status": 400
+  },
+  "FIELD_UNKNOWN": {
+    "meaning": "Bilinmeyen gövde alanı; yazım hatası sessizce yok sayılmaz (P.3)",
+    "routes": "gövde okuyan tüm JSON uçları (ListenBrainz uyumlu uçlar ve ikili senkron alıcıları hariç); kaynak ayarı uçları hariç (FIELD_INVALID)",
+    "status": 400
+  },
+  "FORBIDDEN": {
+    "meaning": "Kimlik var, yetki/kapsam/görünüm/CSRF yok",
+    "routes": "tüm uçlar (başka kod yoksa)",
+    "status": 403
+  },
+  "FRAME_SIZE": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "HANDOFF": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "HANDOFF_CONFLICT": {
+    "meaning": "Devir çakışması (alıcı)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "HEADER_LENGTH": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "HEADER_NOT_CANONICAL": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "INTERNAL": {
+    "meaning": "Beklenmeyen iç hata (sabit metin, içerik yok)",
+    "routes": "tüm uçlar (başka kod yoksa)",
+    "status": 500
+  },
+  "JSONL": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "JSON_BOM": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "JSON_DEPTH": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "JSON_DUPLICATE_KEY": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "JSON_LONE_SURROGATE": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "JSON_NON_FINITE": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "JSON_NUMBER_RANGE": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "JSON_SYNTAX": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "JSON_TOO_LARGE": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "JSON_UTF8": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "KEY_INVALID": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "LEAVE_ACTIVE": {
+    "meaning": "Bu cihaz zaten ayrılıyor",
+    "routes": "POST /v1/sync/leave",
+    "status": 409
+  },
+  "LEAVE_BASELINE": {
+    "meaning": "Geçmiş dışa aktarımı (baseline) bitmeden ayrılınamaz",
+    "routes": "POST /v1/sync/leave",
+    "status": 409
+  },
+  "LEAVE_HANDOFF_PENDING": {
+    "meaning": "Yarım kalmış bir kaynak devri var; tamamlanmadan ayrılınamaz",
+    "routes": "POST /v1/sync/leave",
+    "status": 409
+  },
+  "LEAVE_NOT_REQUESTED": {
+    "meaning": "Cihaz ayrılma duyurmadı ve bekleyen devri yok",
+    "routes": "POST /v1/sync/leave-approve",
+    "status": 409
+  },
+  "LEAVE_OWNER": {
+    "meaning": "Grup sahibi cihaz ayrılamaz (grubu dağıtmak ayrı iş)",
+    "routes": "POST /v1/sync/leave",
+    "status": 409
+  },
+  "LEAVE_SOURCE_PLAN": {
+    "meaning": "Sahip olunan her kaynak için tam olarak bir karar (handoff veya release) gerekir; bilinmeyen/yinelenen kaynak",
+    "routes": "POST /v1/sync/leave",
+    "status": 400
+  },
+  "LEAVE_TARGET": {
+    "meaning": "Devir hedefi grupta etkin başka bir cihaz olmalı",
+    "routes": "POST /v1/sync/leave",
+    "status": 400
+  },
+  "LENGTH": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "LIMIT": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "LOCKED": {
+    "meaning": "Kasa kilitli",
+    "routes": "tüm uçlar (başka kod yoksa)",
+    "status": 503
+  },
+  "MAILBOX_FULL": {
+    "meaning": "Kapsül posta kutusu dolu",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 429
+  },
+  "METHOD_NOT_ALLOWED": {
+    "meaning": "Yöntem desteklenmiyor (Allow başlığı ile)",
+    "routes": "tüm uçlar (başka kod yoksa)",
+    "status": 405
+  },
+  "NOT_AUTHORIZED": {
+    "meaning": "Kaynak yetkisi yok (içe aktarıcı, doğrulanmış cihaz)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 403
+  },
+  "NOT_FOUND": {
+    "meaning": "Bulunamadı; bilinmeyen yol, kapalı kamusal görünüm, public yolda 5xx gizleme",
+    "routes": "tüm uçlar (başka kod yoksa); /public/*",
+    "status": 404
+  },
+  "NO_CAPSULE": {
+    "meaning": "Posta kutusunda kapsül yok",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 404
+  },
+  "OP_CONFLICT": {
+    "meaning": "İşlem çakışması (alıcı)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "OVERLAP": {
+    "meaning": "Paket örtüşmesi (alıcı)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "PACKET_TOO_LARGE": {
+    "meaning": "Paket çok büyük",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 413
+  },
+  "PAIR_ALREADY_GROUPED": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_CHECKSUM": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_CONTROL_FORK": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 409
+  },
+  "PAIR_DEVICE_EXISTS": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_EXPIRED": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_FINGERPRINT": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_FORMAT": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_KEY": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_KEY_CONFLICT": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 409
+  },
+  "PAIR_LIMIT": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_LIVE_EXISTS": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 409
+  },
+  "PAIR_MISMATCH": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_NOT_ACTIVE": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_NOT_OWNER": {
+    "meaning": "Yalnız grup sahibi yapabilir",
+    "routes": "/v1/sync/* panel uçları",
+    "status": 400
+  },
+  "PAIR_NO_JOIN": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_NO_KEY": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_PHASE": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_REPLAY": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_SIGNATURE": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_STALE": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_STATE": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PAIR_UNKNOWN": {
+    "meaning": "Eşleşme isteği bilinmiyor",
+    "routes": "/v1/sync/approve, /v1/sync/reject",
+    "status": 409
+  },
+  "PASSWORD_REQUIRED": {
+    "meaning": "Parolasız, salt okunur yerel masaüstü oturumu yönetim uçlarına giremez; parolayla giriş gerekir (7.3)",
+    "routes": "okuma uçları dışındaki tüm uçlar (oturum `kapi_app` çerezi, `GET /app/local-login` ile açılmış)",
+    "status": 403
+  },
+  "PATH": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "PAYLOAD_TOO_LARGE": {
+    "meaning": "İstek gövdesi uç sınırını aşıyor",
+    "routes": "tüm uçlar (başka kod yoksa) (gövde sınırı olan uçlar)",
+    "status": 413
+  },
+  "PURGE_CONFLICT": {
+    "meaning": "Silme çakışması (alıcı)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "QUERY_INVALID": {
+    "meaning": "Sorgu parametresi geçersiz: sayı/tarih/liste/imleç, start >= end, sınır dışı limit; bilinmeyen parametre yalnız /v1/stats/*, /v1/discover/*, /v1/image/events/* uçlarında (P.3)",
+    "routes": "sorgu parametresi alan tüm GET uçları",
+    "status": 400
+  },
+  "QUOTA": {
+    "meaning": "Cihaz kotası (Retry-After)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 429
+  },
+  "RATE_LIMITED": {
+    "meaning": "Çok fazla deneme/istek (Retry-After ile)",
+    "routes": "tüm uçlar (başka kod yoksa); POST /v1/unlock, /v1/panel/login, /v1/app/login",
+    "status": 429
+  },
+  "RECOVERY_WRONG": {
+    "meaning": "Kurtarma anahtarı yanlış",
+    "routes": "/v1/sync/* panel uçları",
+    "status": 400
+  },
+  "REPLAY_OR_FORK": {
+    "meaning": "Tekrar veya çatal (alıcı)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "SCHEMA": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "SEAL": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "SEQUENCE": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "SEQUENCE_GAP": {
+    "meaning": "Sıra boşluğu; expected_seq ile (kimlikli istek)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "SERVER_ROLE_LOCAL_SOURCE": {
+    "meaning": "Sunucu rolünde yerel kaynak (ActivityWatch/Spotify) başlatılamaz",
+    "routes": "PUT/POST /v1/sources/{name}*",
+    "status": 409
+  },
+  "SETUP_CODE_VOID": {
+    "meaning": "Kurulum kodu geçersiz kılındı (toplam deneme tavanı aşıldı); sunucuyu yeniden başlatıp günlükten yeni kodu al",
+    "routes": "POST /v1/setup",
+    "status": 403
+  },
+  "SETUP_CODE_WRONG": {
+    "meaning": "Kurulum kodu yanlış (üst üste denemeler bekleme süresi ve toplam tavanla sınırlanır)",
+    "routes": "POST /v1/setup",
+    "status": 403
+  },
+  "SETUP_FAILED": {
+    "meaning": "Kasa oluşturulamadı (500; kurulum geri alınır, kod geçerli kalır) ya da kasa bu arada başka yoldan oluşturuldu (409)",
+    "routes": "POST /v1/setup",
+    "status": [
+      409,
+      500
+    ]
+  },
+  "SETUP_INSECURE_TRANSPORT": {
+    "meaning": "Kod ve parola yalnız HTTPS ile ya da başlıksız doğrudan loopback eşinden kabul edilir",
+    "routes": "POST /v1/setup",
+    "status": 403
+  },
+  "SETUP_REQUIRED": {
+    "meaning": "Kurulum modu: kasa henüz oluşturulmadı; yalnız panel dosyaları, /health ve /v1/setup çalışır (`kapi serve --setup`)",
+    "routes": "tüm /v1/* ve /public/* uçları (kurulum modunda; /v1/setup hariç)",
+    "status": 503
+  },
+  "SNAPSHOT": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "SNAPSHOT_CONFLICT": {
+    "meaning": "Anlık görüntü çakışması (alıcı)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "SOURCE_SUSPENDED": {
+    "meaning": "Toplama duraklatıldı (detail aynen 'Toplama duraklatıldı')",
+    "routes": "POST/GET/DELETE /v1/sources/trakt/auth",
+    "status": 409
+  },
+  "SYNC_AUTH": {
+    "meaning": "V11: imza kanıtlanmadan önceki TÜM senkron reddi (bilinmeyen/iptal/yanlış grup/yanlış imza/bayat zaman/eksik başlık/sunucunun kendi kimliği) tek yanıt",
+    "routes": "POST /v1/sync/packets, /v1/sync/keys; GET /v1/sync/heads, /v1/sync/control/{n}, /v1/sync/keys",
+    "status": 401
+  },
+  "SYNC_BUSY": {
+    "meaning": "Alıcı meşgul",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 503
+  },
+  "SYNC_FAILED": {
+    "meaning": "Senkron işlemi başarısız (içeriksiz genel kod)",
+    "routes": "/v1/sync/* panel uçları; alıcı iç hatası",
+    "status": [
+      400,
+      500
+    ]
+  },
+  "SYNC_FOLDER": {
+    "meaning": "Senkron klasörü kabul edilemez",
+    "routes": "POST /v1/sync/enable, /v1/sync/folder",
+    "status": 400
+  },
+  "SYNC_FOLDER_MISSING": {
+    "meaning": "Senkron klasörü yok",
+    "routes": "/v1/sync/* panel uçları",
+    "status": 409
+  },
+  "SYNC_INPUT": {
+    "meaning": "Senkron girdisi geçersiz",
+    "routes": "/v1/sync/* panel uçları",
+    "status": 400
+  },
+  "SYNC_LOCKED": {
+    "meaning": "Kasa kilitli (alıcı)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 503
+  },
+  "SYNC_NOT_ENABLED": {
+    "meaning": "Sunucuda senkron etkin değil",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "SYNC_OFF": {
+    "meaning": "Senkron kapalı",
+    "routes": "/v1/sync/* panel uçları",
+    "status": 409
+  },
+  "SYNC_PUSH_SERVER": {
+    "meaning": "HTTPS hedefi için sunucu cihaz belirlenemedi (grupta tam bir etkin sunucu yok ya da verilen kimlik etkin bir üye değil)",
+    "routes": "PUT /v1/sync/push-target",
+    "status": 409
+  },
+  "SYNC_PUSH_URL": {
+    "meaning": "HTTPS hedef adresi kabul edilemez (yalnız https; kullanıcı bilgisi, sorgu, parça ve metadata adresleri yok)",
+    "routes": "PUT /v1/sync/push-target",
+    "status": 400
+  },
+  "SYNC_STORE": {
+    "meaning": "Depo hatası (alıcı)",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 503
+  },
+  "TAMPERED": {
+    "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
+    "routes": "POST /v1/sync/packets",
+    "status": 400
+  },
+  "TIMEZONE_INVALID": {
+    "meaning": "Geçersiz ya da bu sunucunun saat dilimi veritabanında bulunmayan IANA adı (sessizce UTC'ye düşülmez)",
+    "routes": "PUT /v1/settings; ?tz= alan GET /v1/summary, /v1/stats/*",
+    "status": 400
+  },
+  "TIMEZONE_UNAVAILABLE": {
+    "meaning": "Kasada kayıtlı saat dilimi bu sunucuda yüklenemiyor (tzdata eksik); dönem uçları bu durumda hata verir, ?tz=UTC ile geçici olarak aşılabilir",
+    "routes": "GET /v1/summary, /v1/stats/*, /v1/usage, /v1/panel/overview",
+    "status": 500
+  },
+  "TMDB_NOT_CONFIGURED": {
+    "meaning": "TMDB anahtarı yapılandırılmamış",
+    "routes": "GET /v1/discover/*",
+    "status": 409
+  },
+  "TRAKT_AUTH_DENIED": {
+    "meaning": "Trakt yetkiyi reddetti; detail panelin okuduğu makine nedeni (trakt_*) olarak kalır",
+    "routes": "POST/GET/DELETE /v1/sources/trakt/auth",
+    "status": 400
+  },
+  "TRAKT_AUTH_REQUIRED": {
+    "meaning": "Trakt oturumu gerekli; detail panelin okuduğu makine nedeni (trakt_*) olarak kalır",
+    "routes": "POST/GET/DELETE /v1/sources/trakt/auth",
+    "status": 400
+  },
+  "TRAKT_INVALID_CLIENT": {
+    "meaning": "Trakt istemci kimliği geçersiz; detail panelin okuduğu makine nedeni (trakt_*) olarak kalır",
+    "routes": "POST/GET/DELETE /v1/sources/trakt/auth",
+    "status": 400
+  },
+  "TRAKT_RATE_LIMITED": {
+    "meaning": "Trakt hız sınırı; detail panelin okuduğu makine nedeni (trakt_*) olarak kalır",
+    "routes": "POST/GET/DELETE /v1/sources/trakt/auth",
+    "status": 400
+  },
+  "TRAKT_TOKEN_EXPIRED": {
+    "meaning": "Trakt jetonu süresi doldu; detail panelin okuduğu makine nedeni (trakt_*) olarak kalır",
+    "routes": "POST/GET/DELETE /v1/sources/trakt/auth",
+    "status": 400
+  },
+  "TRAKT_UNAVAILABLE": {
+    "meaning": "Trakt ulaşılamıyor (bilinmeyen neden de buna iner); detail panelin okuduğu makine nedeni (trakt_*) olarak kalır",
+    "routes": "POST/GET/DELETE /v1/sources/trakt/auth",
+    "status": 400
+  },
+  "UNAUTHORIZED": {
+    "meaning": "Kimlik doğrulanmadı veya kilit açılamadı (kilit açma yolunda detail 'kilit açılamadı')",
+    "routes": "tüm uçlar (başka kod yoksa); POST /v1/unlock",
+    "status": 401
+  },
+  "UPGRADE_REQUIRED": {
+    "meaning": "Alıcı daha yeni sürüm ister",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 426
+  },
+  "UPSTREAM": {
+    "meaning": "Üst servis hatası (görsel vekili)",
+    "routes": "GET /v1/image/*",
+    "status": 502
+  },
+  "UPSTREAM_TIMEOUT": {
+    "meaning": "Kaynak zaman aşımı",
+    "routes": "POST /v1/sources/{name}/test",
+    "status": 504
+  },
+  "VALIDATION": {
+    "meaning": "Sorgu bütçesi aşıldı (tek 422 kaynağı)",
+    "routes": "GET /v1/timeline, /v1/stats/*, /public/timeline",
+    "status": 422
+  },
+  "WAIT_CONTROL": {
+    "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": [
+      400,
+      409
+    ]
+  },
+  "WAIT_HANDOFF": {
+    "meaning": "Devir bekleniyor",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "WAIT_KEY": {
+    "meaning": "Anahtar bekleniyor",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 409
+  },
+  "WRONG_GROUP": {
+    "meaning": "İçe aktarıcı düzeyi; HTTP anonim yolunda SYNC_AUTH",
+    "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
+    "status": 401
+  }
+}

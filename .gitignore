@@ -1,0 +1,38 @@
+# Python and build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+# 7.0.4: the built web app is embedded into the binary and hashed in spec/openapi/app-assets.json
+!/app/dist/
+# Tauri shell placeholder page (frontendDist; the real UI is loaded by URL)
+!/shell/tauri/dist/
+node_modules/
+.venv/
+venv/
+
+# Tool caches and coverage
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage*
+htmlcov/
+
+# Local data and secrets
+*.sqlite3*
+*.db
+# Synthetic Python-written vaults for db_compat (the generator lives only at the python-referans tag).
+!crates/kapi-store/tests/fixtures/python/*/kapi.db
+secrets/
+.env
+.env.*
+data/
+local-data/
+.kapi/
+
+# Rust sources are locked; generated dependencies and build output stay local.
+/vendor/
+/target/
+/shell/tauri/vendor/
+/shell/tauri/target/

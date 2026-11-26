@@ -1,0 +1,2429 @@
+{
+ "aead_open": [
+  {
+   "error": null,
+   "plain": "66697874757265"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Invalid"
+  },
+  {
+   "error": "Invalid"
+  },
+  {
+   "error": "Invalid"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Invalid"
+  },
+  {
+   "error": "Invalid"
+  }
+ ],
+ "day_bounds": {
+  "bounds": [
+   [
+    "2026-11-15T00:00:00.000000Z",
+    "2026-11-16T00:00:00.000000Z"
+   ],
+   [
+    "2026-11-15T01:00:00.000000Z",
+    "2026-11-16T01:00:00.000000Z"
+   ],
+   [
+    "2026-03-08T07:00:00.000000Z",
+    "2026-03-09T06:00:00.000000Z"
+   ],
+   [
+    "2026-11-01T05:00:00.000000Z",
+    "2026-11-02T06:00:00.000000Z"
+   ],
+   [
+    "2026-03-07T07:00:00.000000Z",
+    "2026-03-08T07:00:00.000000Z"
+   ],
+   [
+    "2026-03-29T01:00:00.000000Z",
+    "2026-03-30T00:00:00.000000Z"
+   ],
+   [
+    "2026-10-25T00:00:00.000000Z",
+    "2026-10-26T01:00:00.000000Z"
+   ],
+   [
+    "2026-06-01T17:30:00.000000Z",
+    "2026-06-02T17:30:00.000000Z"
+   ],
+   [
+    "2026-10-03T15:30:00.000000Z",
+    "2026-10-04T15:00:00.000000Z"
+   ],
+   [
+    "2026-12-29T23:00:00.000000Z",
+    "2026-12-30T23:00:00.000000Z"
+   ]
+  ]
+ },
+ "fresh": {
+  "results": [],
+  "schema": [
+   [
+    "index",
+    "events_book_finished",
+    "events",
+    "CREATE INDEX events_book_finished ON events (json_extract(meta_json, '$.source_finished_at'), id) WHERE source = 'hardcover' AND type = 'read'"
+   ],
+   [
+    "index",
+    "events_device_time",
+    "events",
+    "CREATE INDEX events_device_time ON events (device_id, started_at)"
+   ],
+   [
+    "index",
+    "events_source",
+    "events",
+    "CREATE INDEX events_source ON events (source)"
+   ],
+   [
+    "index",
+    "events_span_end",
+    "events",
+    "CREATE INDEX events_span_end ON events (ended_at, id) WHERE ended_at IS NOT NULL"
+   ],
+   [
+    "index",
+    "events_time",
+    "events",
+    "CREATE INDEX events_time ON events (started_at DESC, id DESC)"
+   ],
+   [
+    "index",
+    "events_type_time",
+    "events",
+    "CREATE INDEX events_type_time ON events (type, started_at DESC)"
+   ],
+   [
+    "index",
+    "pause_intervals_time",
+    "pause_intervals",
+    "CREATE INDEX pause_intervals_time ON pause_intervals (started_at, ended_at)"
+   ],
+   [
+    "index",
+    "snapshots_workday_day",
+    "source_snapshots",
+    "CREATE INDEX snapshots_workday_day ON source_snapshots (json_extract(payload_json, '$.day'), item_key) WHERE source = 'superproductivity' AND kind = 'workday'"
+   ],
+   [
+    "index",
+    "tokens_view_active",
+    "tokens",
+    "CREATE INDEX tokens_view_active ON tokens (view, revoked_at)"
+   ],
+   [
+    "index",
+    "usage_device_time",
+    "usage_hours",
+    "CREATE INDEX usage_device_time ON usage_hours (device_id, hour)"
+   ],
+   [
+    "table",
+    "devices",
+    "devices",
+    "CREATE TABLE devices (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 48))"
+   ],
+   [
+    "table",
+    "events",
+    "events",
+    "CREATE TABLE events (id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('span', 'instant')), type TEXT NOT NULL, source TEXT NOT NULL, device_id TEXT NOT NULL, dedup_key TEXT UNIQUE NOT NULL, content_key TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT, started_at TEXT NOT NULL, duration_s INTEGER, ended_at TEXT, meta_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK ((kind = 'span' AND duration_s IS NOT NULL AND duration_s >= 0 AND ended_at IS NOT NULL) OR (kind = 'instant' AND duration_s IS NULL AND ended_at IS NULL)))"
+   ],
+   [
+    "table",
+    "media_cache",
+    "media_cache",
+    "CREATE TABLE media_cache (content_id TEXT PRIMARY KEY NOT NULL, metadata_json TEXT NOT NULL CHECK (length(metadata_json) <= 8192), image BLOB CHECK (length(image) <= 524288), width INTEGER, height INTEGER, retry_at REAL NOT NULL DEFAULT 0, CHECK ((image IS NULL AND width IS NULL AND height IS NULL) OR (image IS NOT NULL AND width BETWEEN 1 AND 1000 AND height BETWEEN 1 AND 1000)))"
+   ],
+   [
+    "table",
+    "now_state",
+    "now_state",
+    "CREATE TABLE now_state (slot TEXT PRIMARY KEY NOT NULL CHECK (slot IN ('listening', 'watching', 'app', 'game')), source TEXT NOT NULL, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "pause_intervals",
+    "pause_intervals",
+    "CREATE TABLE pause_intervals (id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT, CHECK (ended_at IS NULL OR ended_at >= started_at))"
+   ],
+   [
+    "table",
+    "schema_version",
+    "schema_version",
+    "CREATE TABLE schema_version (version INTEGER NOT NULL PRIMARY KEY CHECK (version > 0))"
+   ],
+   [
+    "table",
+    "secrets",
+    "secrets",
+    "CREATE TABLE secrets (name TEXT PRIMARY KEY NOT NULL, nonce BLOB NOT NULL, ciphertext BLOB NOT NULL, updated_at TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "settings",
+    "settings",
+    "CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value_json TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "source_handoffs",
+    "source_handoffs",
+    "CREATE TABLE source_handoffs (source TEXT PRIMARY KEY NOT NULL, generation INTEGER NOT NULL, payload_json TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "source_owners",
+    "source_owners",
+    "CREATE TABLE source_owners (source TEXT PRIMARY KEY NOT NULL, owner TEXT, generation INTEGER NOT NULL DEFAULT 0 CHECK (generation >= 0))"
+   ],
+   [
+    "table",
+    "source_snapshots",
+    "source_snapshots",
+    "CREATE TABLE source_snapshots (source TEXT NOT NULL, kind TEXT NOT NULL, item_key TEXT NOT NULL, payload_json TEXT NOT NULL, generation TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '', PRIMARY KEY (source, kind, item_key))"
+   ],
+   [
+    "table",
+    "store_rules",
+    "store_rules",
+    "CREATE TABLE store_rules (id INTEGER PRIMARY KEY, field TEXT NOT NULL CHECK (field IN ('artist', 'title', 'show', 'app', 'domain', 'game')), value_key TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (field, value_key))"
+   ],
+   [
+    "table",
+    "summary_groups",
+    "summary_groups",
+    "CREATE TABLE summary_groups (job_id TEXT NOT NULL REFERENCES summary_work(id) ON DELETE CASCADE, kind TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, count INTEGER NOT NULL, seconds INTEGER, estimated INTEGER NOT NULL, item_id TEXT, PRIMARY KEY (job_id, kind, key))"
+   ],
+   [
+    "table",
+    "summary_revision",
+    "summary_revision",
+    "CREATE TABLE summary_revision (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL)"
+   ],
+   [
+    "table",
+    "summary_work",
+    "summary_work",
+    "CREATE TABLE summary_work (id TEXT PRIMARY KEY, groups_count INTEGER NOT NULL DEFAULT 0, bytes_count INTEGER NOT NULL DEFAULT 0)"
+   ],
+   [
+    "table",
+    "tokens",
+    "tokens",
+    "CREATE TABLE tokens (id TEXT PRIMARY KEY NOT NULL, name TEXT UNIQUE NOT NULL, hash TEXT UNIQUE NOT NULL, scopes_json TEXT NOT NULL, view TEXT NOT NULL DEFAULT 'owner', created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT)"
+   ],
+   [
+    "table",
+    "usage_hours",
+    "usage_hours",
+    "CREATE TABLE usage_hours (hour TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('app', 'domain')), name_key TEXT NOT NULL, name TEXT NOT NULL, device_id TEXT NOT NULL, seconds INTEGER NOT NULL CHECK (seconds BETWEEN 0 AND 3600), updated_at TEXT NOT NULL, PRIMARY KEY (hour, kind, name_key, device_id))"
+   ],
+   [
+    "table",
+    "view_rules",
+    "view_rules",
+    "CREATE TABLE view_rules (view_id TEXT NOT NULL REFERENCES views(id) ON DELETE CASCADE, field TEXT NOT NULL CHECK (field IN ('artist', 'title', 'show', 'app', 'domain', 'game')), value_key TEXT NOT NULL, PRIMARY KEY (view_id, field, value_key))"
+   ],
+   [
+    "table",
+    "views",
+    "views",
+    "CREATE TABLE views (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, event_types_json TEXT NOT NULL, now_slots_json TEXT NOT NULL, usage_kinds_json TEXT NOT NULL, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), builtin INTEGER NOT NULL CHECK (builtin IN (0, 1)), revision INTEGER NOT NULL DEFAULT 1, show_device_names INTEGER NOT NULL DEFAULT 0 CHECK (show_device_names IN (0, 1)))"
+   ],
+   [
+    "trigger",
+    "snapshot_device_insert",
+    "source_snapshots",
+    "CREATE TRIGGER snapshot_device_insert AFTER INSERT ON source_snapshots WHEN NEW.device_id = '' BEGIN UPDATE source_snapshots SET device_id = (SELECT json_extract(value_json, '$') FROM settings WHERE key = 'device_id') WHERE source = NEW.source AND kind = NEW.kind AND item_key = NEW.item_key; END"
+   ],
+   [
+    "trigger",
+    "summary_events_delete",
+    "events",
+    "CREATE TRIGGER summary_events_delete AFTER DELETE ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_events_insert",
+    "events",
+    "CREATE TRIGGER summary_events_insert AFTER INSERT ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_events_update",
+    "events",
+    "CREATE TRIGGER summary_events_update AFTER UPDATE ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_group_insert",
+    "summary_groups",
+    "CREATE TRIGGER summary_group_insert AFTER INSERT ON summary_groups BEGIN UPDATE summary_work SET groups_count = groups_count + 1, bytes_count = bytes_count + length(CAST(NEW.key AS BLOB)) + length(CAST(NEW.name AS BLOB)) + length(CAST(NEW.name_key AS BLOB)) + 128 WHERE id = NEW.job_id; END"
+   ],
+   [
+    "trigger",
+    "summary_group_update",
+    "summary_groups",
+    "CREATE TRIGGER summary_group_update AFTER UPDATE ON summary_groups BEGIN UPDATE summary_work SET bytes_count = bytes_count + length(CAST(NEW.name AS BLOB)) + length(CAST(NEW.name_key AS BLOB)) - length(CAST(OLD.name AS BLOB)) - length(CAST(OLD.name_key AS BLOB)) WHERE id = NEW.job_id; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_delete",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_delete AFTER DELETE ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_insert",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_insert AFTER INSERT ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_update",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_update AFTER UPDATE ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_delete",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_delete AFTER DELETE ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_insert",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_insert AFTER INSERT ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_update",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_update AFTER UPDATE ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_delete",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_delete AFTER DELETE ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_insert",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_insert AFTER INSERT ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_update",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_update AFTER UPDATE ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_delete",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_delete AFTER DELETE ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_insert",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_insert AFTER INSERT ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_update",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_update AFTER UPDATE ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_delete",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_delete AFTER DELETE ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_insert",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_insert AFTER INSERT ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_update",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_update AFTER UPDATE ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_delete",
+    "views",
+    "CREATE TRIGGER summary_views_delete AFTER DELETE ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_insert",
+    "views",
+    "CREATE TRIGGER summary_views_insert AFTER INSERT ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_update",
+    "views",
+    "CREATE TRIGGER summary_views_update AFTER UPDATE ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ]
+  ],
+  "tables": {
+   "devices": [
+    {
+     "id": "00000000-0000-4000-8000-000000000001",
+     "name": "Bu cihaz"
+    }
+   ],
+   "events": [],
+   "media_cache": [],
+   "now_state": [],
+   "pause_intervals": [],
+   "schema_version": [
+    {
+     "version": 11
+    }
+   ],
+   "secrets": [],
+   "settings": [
+    {
+     "key": "device_id",
+     "value_json": "\"00000000-0000-4000-8000-000000000001\""
+    }
+   ],
+   "source_handoffs": [],
+   "source_owners": [
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "activitywatch"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "hardcover"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "lastfm"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "listenbrainz"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "steam"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "superproductivity"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "trakt"
+    }
+   ],
+   "source_snapshots": [],
+   "store_rules": [],
+   "summary_groups": [],
+   "summary_revision": [
+    {
+     "id": 1,
+     "revision": 1
+    }
+   ],
+   "summary_work": [],
+   "tokens": [],
+   "usage_hours": [],
+   "view_rules": [],
+   "views": [
+    {
+     "builtin": 1,
+     "enabled": 0,
+     "event_types_json": "[\"listen\",\"watch\",\"read\",\"rating\"]",
+     "id": "public",
+     "name": "Public",
+     "now_slots_json": "[\"listening\",\"watching\"]",
+     "revision": 1,
+     "show_device_names": 0,
+     "usage_kinds_json": "[]"
+    },
+    {
+     "builtin": 1,
+     "enabled": 1,
+     "event_types_json": "[\"listen\",\"watch\",\"read\",\"game\",\"achievement\",\"rating\",\"work\"]",
+     "id": "owner",
+     "name": "Owner",
+     "now_slots_json": "[\"listening\",\"watching\",\"app\",\"game\"]",
+     "revision": 1,
+     "show_device_names": 1,
+     "usage_kinds_json": "[\"app\",\"domain\"]"
+    }
+   ]
+  }
+ },
+ "id_sequence": {
+  "results": [
+   "01a3185c-5000-7000-8000-00000000002a",
+   "01a3185c-5000-7000-8000-00000000002b",
+   "01a3185c-5001-7000-8000-000000000007",
+   "01a3185c-5001-7000-8000-000000000008",
+   "01a3185c-5001-7fff-bfff-ffffffffffff",
+   "01a3185c-5002-7000-8000-000000000000",
+   "01a3185c-5005-7000-8000-000000000000"
+  ]
+ },
+ "json": {
+  "results": [
+   [
+    "{\"a\":[true,null,-5,\"x\"],\"b\":1}",
+    "{\"a\": [true, null, -5, \"x\"], \"b\": 1}"
+   ],
+   [
+    "{\"kdf\":{\"name\":\"argon2id\",\"salt\":\"AAEC\"},\"t\\u00fcr\":\"\\u015f\\ud83d\\udd12\\u007f\\u0001\\n\\r\\t\\b\\f\\\"\\\\/\"}",
+    "{\"kdf\": {\"name\": \"argon2id\", \"salt\": \"AAEC\"}, \"t\\u00fcr\": \"\\u015f\\ud83d\\udd12\\u007f\\u0001\\n\\r\\t\\b\\f\\\"\\\\/\"}"
+   ],
+   [
+    "{\"\":{},\"[]\":[],\"z\":9007199254740993,\"\\u00e9\":0,\"\\udbff\\udfff\":\"\\ue000\\uffff\"}",
+    "{\"\": {}, \"[]\": [], \"z\": 9007199254740993, \"\\u00e9\": 0, \"\\udbff\\udfff\": \"\\ue000\\uffff\"}"
+   ]
+  ]
+ },
+ "later_rounds": {
+  "results": [
+   {
+    "events": [
+     1,
+     1,
+     2
+    ],
+    "usage": [
+     0,
+     1,
+     1
+    ]
+   },
+   {
+    "events": [
+     1,
+     0,
+     1
+    ],
+    "productivity": true,
+    "usage": [
+     1,
+     0,
+     1
+    ]
+   }
+  ],
+  "schema": [
+   [
+    "index",
+    "events_book_finished",
+    "events",
+    "CREATE INDEX events_book_finished ON events (json_extract(meta_json, '$.source_finished_at'), id) WHERE source = 'hardcover' AND type = 'read'"
+   ],
+   [
+    "index",
+    "events_device_time",
+    "events",
+    "CREATE INDEX events_device_time ON events (device_id, started_at)"
+   ],
+   [
+    "index",
+    "events_source",
+    "events",
+    "CREATE INDEX events_source ON events (source)"
+   ],
+   [
+    "index",
+    "events_span_end",
+    "events",
+    "CREATE INDEX events_span_end ON events (ended_at, id) WHERE ended_at IS NOT NULL"
+   ],
+   [
+    "index",
+    "events_time",
+    "events",
+    "CREATE INDEX events_time ON events (started_at DESC, id DESC)"
+   ],
+   [
+    "index",
+    "events_type_time",
+    "events",
+    "CREATE INDEX events_type_time ON events (type, started_at DESC)"
+   ],
+   [
+    "index",
+    "pause_intervals_time",
+    "pause_intervals",
+    "CREATE INDEX pause_intervals_time ON pause_intervals (started_at, ended_at)"
+   ],
+   [
+    "index",
+    "snapshots_workday_day",
+    "source_snapshots",
+    "CREATE INDEX snapshots_workday_day ON source_snapshots (json_extract(payload_json, '$.day'), item_key) WHERE source = 'superproductivity' AND kind = 'workday'"
+   ],
+   [
+    "index",
+    "tokens_view_active",
+    "tokens",
+    "CREATE INDEX tokens_view_active ON tokens (view, revoked_at)"
+   ],
+   [
+    "index",
+    "usage_device_time",
+    "usage_hours",
+    "CREATE INDEX usage_device_time ON usage_hours (device_id, hour)"
+   ],
+   [
+    "table",
+    "devices",
+    "devices",
+    "CREATE TABLE devices (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 48))"
+   ],
+   [
+    "table",
+    "events",
+    "events",
+    "CREATE TABLE events (id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('span', 'instant')), type TEXT NOT NULL, source TEXT NOT NULL, device_id TEXT NOT NULL, dedup_key TEXT UNIQUE NOT NULL, content_key TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT, started_at TEXT NOT NULL, duration_s INTEGER, ended_at TEXT, meta_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK ((kind = 'span' AND duration_s IS NOT NULL AND duration_s >= 0 AND ended_at IS NOT NULL) OR (kind = 'instant' AND duration_s IS NULL AND ended_at IS NULL)))"
+   ],
+   [
+    "table",
+    "media_cache",
+    "media_cache",
+    "CREATE TABLE media_cache (content_id TEXT PRIMARY KEY NOT NULL, metadata_json TEXT NOT NULL CHECK (length(metadata_json) <= 8192), image BLOB CHECK (length(image) <= 524288), width INTEGER, height INTEGER, retry_at REAL NOT NULL DEFAULT 0, CHECK ((image IS NULL AND width IS NULL AND height IS NULL) OR (image IS NOT NULL AND width BETWEEN 1 AND 1000 AND height BETWEEN 1 AND 1000)))"
+   ],
+   [
+    "table",
+    "now_state",
+    "now_state",
+    "CREATE TABLE now_state (slot TEXT PRIMARY KEY NOT NULL CHECK (slot IN ('listening', 'watching', 'app', 'game')), source TEXT NOT NULL, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "pause_intervals",
+    "pause_intervals",
+    "CREATE TABLE pause_intervals (id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT, CHECK (ended_at IS NULL OR ended_at >= started_at))"
+   ],
+   [
+    "table",
+    "schema_version",
+    "schema_version",
+    "CREATE TABLE schema_version (version INTEGER NOT NULL PRIMARY KEY CHECK (version > 0))"
+   ],
+   [
+    "table",
+    "secrets",
+    "secrets",
+    "CREATE TABLE secrets (name TEXT PRIMARY KEY NOT NULL, nonce BLOB NOT NULL, ciphertext BLOB NOT NULL, updated_at TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "settings",
+    "settings",
+    "CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value_json TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "source_handoffs",
+    "source_handoffs",
+    "CREATE TABLE source_handoffs (source TEXT PRIMARY KEY NOT NULL, generation INTEGER NOT NULL, payload_json TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "source_owners",
+    "source_owners",
+    "CREATE TABLE source_owners (source TEXT PRIMARY KEY NOT NULL, owner TEXT, generation INTEGER NOT NULL DEFAULT 0 CHECK (generation >= 0))"
+   ],
+   [
+    "table",
+    "source_snapshots",
+    "source_snapshots",
+    "CREATE TABLE source_snapshots (source TEXT NOT NULL, kind TEXT NOT NULL, item_key TEXT NOT NULL, payload_json TEXT NOT NULL, generation TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '', PRIMARY KEY (source, kind, item_key))"
+   ],
+   [
+    "table",
+    "store_rules",
+    "store_rules",
+    "CREATE TABLE store_rules (id INTEGER PRIMARY KEY, field TEXT NOT NULL CHECK (field IN ('artist', 'title', 'show', 'app', 'domain', 'game')), value_key TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (field, value_key))"
+   ],
+   [
+    "table",
+    "summary_groups",
+    "summary_groups",
+    "CREATE TABLE summary_groups (job_id TEXT NOT NULL REFERENCES summary_work(id) ON DELETE CASCADE, kind TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, count INTEGER NOT NULL, seconds INTEGER, estimated INTEGER NOT NULL, item_id TEXT, PRIMARY KEY (job_id, kind, key))"
+   ],
+   [
+    "table",
+    "summary_revision",
+    "summary_revision",
+    "CREATE TABLE summary_revision (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL)"
+   ],
+   [
+    "table",
+    "summary_work",
+    "summary_work",
+    "CREATE TABLE summary_work (id TEXT PRIMARY KEY, groups_count INTEGER NOT NULL DEFAULT 0, bytes_count INTEGER NOT NULL DEFAULT 0)"
+   ],
+   [
+    "table",
+    "tokens",
+    "tokens",
+    "CREATE TABLE tokens (id TEXT PRIMARY KEY NOT NULL, name TEXT UNIQUE NOT NULL, hash TEXT UNIQUE NOT NULL, scopes_json TEXT NOT NULL, view TEXT NOT NULL DEFAULT 'owner', created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT)"
+   ],
+   [
+    "table",
+    "usage_hours",
+    "usage_hours",
+    "CREATE TABLE usage_hours (hour TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('app', 'domain')), name_key TEXT NOT NULL, name TEXT NOT NULL, device_id TEXT NOT NULL, seconds INTEGER NOT NULL CHECK (seconds BETWEEN 0 AND 3600), updated_at TEXT NOT NULL, PRIMARY KEY (hour, kind, name_key, device_id))"
+   ],
+   [
+    "table",
+    "view_rules",
+    "view_rules",
+    "CREATE TABLE view_rules (view_id TEXT NOT NULL REFERENCES views(id) ON DELETE CASCADE, field TEXT NOT NULL CHECK (field IN ('artist', 'title', 'show', 'app', 'domain', 'game')), value_key TEXT NOT NULL, PRIMARY KEY (view_id, field, value_key))"
+   ],
+   [
+    "table",
+    "views",
+    "views",
+    "CREATE TABLE views (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, event_types_json TEXT NOT NULL, now_slots_json TEXT NOT NULL, usage_kinds_json TEXT NOT NULL, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), builtin INTEGER NOT NULL CHECK (builtin IN (0, 1)), revision INTEGER NOT NULL DEFAULT 1, show_device_names INTEGER NOT NULL DEFAULT 0 CHECK (show_device_names IN (0, 1)))"
+   ],
+   [
+    "trigger",
+    "snapshot_device_insert",
+    "source_snapshots",
+    "CREATE TRIGGER snapshot_device_insert AFTER INSERT ON source_snapshots WHEN NEW.device_id = '' BEGIN UPDATE source_snapshots SET device_id = (SELECT json_extract(value_json, '$') FROM settings WHERE key = 'device_id') WHERE source = NEW.source AND kind = NEW.kind AND item_key = NEW.item_key; END"
+   ],
+   [
+    "trigger",
+    "summary_events_delete",
+    "events",
+    "CREATE TRIGGER summary_events_delete AFTER DELETE ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_events_insert",
+    "events",
+    "CREATE TRIGGER summary_events_insert AFTER INSERT ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_events_update",
+    "events",
+    "CREATE TRIGGER summary_events_update AFTER UPDATE ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_group_insert",
+    "summary_groups",
+    "CREATE TRIGGER summary_group_insert AFTER INSERT ON summary_groups BEGIN UPDATE summary_work SET groups_count = groups_count + 1, bytes_count = bytes_count + length(CAST(NEW.key AS BLOB)) + length(CAST(NEW.name AS BLOB)) + length(CAST(NEW.name_key AS BLOB)) + 128 WHERE id = NEW.job_id; END"
+   ],
+   [
+    "trigger",
+    "summary_group_update",
+    "summary_groups",
+    "CREATE TRIGGER summary_group_update AFTER UPDATE ON summary_groups BEGIN UPDATE summary_work SET bytes_count = bytes_count + length(CAST(NEW.name AS BLOB)) + length(CAST(NEW.name_key AS BLOB)) - length(CAST(OLD.name AS BLOB)) - length(CAST(OLD.name_key AS BLOB)) WHERE id = NEW.job_id; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_delete",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_delete AFTER DELETE ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_insert",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_insert AFTER INSERT ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_update",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_update AFTER UPDATE ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_delete",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_delete AFTER DELETE ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_insert",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_insert AFTER INSERT ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_update",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_update AFTER UPDATE ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_delete",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_delete AFTER DELETE ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_insert",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_insert AFTER INSERT ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_update",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_update AFTER UPDATE ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_delete",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_delete AFTER DELETE ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_insert",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_insert AFTER INSERT ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_update",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_update AFTER UPDATE ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_delete",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_delete AFTER DELETE ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_insert",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_insert AFTER INSERT ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_update",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_update AFTER UPDATE ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_delete",
+    "views",
+    "CREATE TRIGGER summary_views_delete AFTER DELETE ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_insert",
+    "views",
+    "CREATE TRIGGER summary_views_insert AFTER INSERT ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_update",
+    "views",
+    "CREATE TRIGGER summary_views_update AFTER UPDATE ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ]
+  ],
+  "tables": {
+   "devices": [
+    {
+     "id": "00000000-0000-4000-8000-000000000001",
+     "name": "Çalışma Bilgisayarı"
+    }
+   ],
+   "events": [
+    {
+     "content_key": "07573a65d19069a3284ef4f7e277526d29f3289db30187d2abc5b99ca3b8722e",
+     "created_at": "2026-11-15T12:30:00.000000Z",
+     "dedup_key": "lastfm:compat-2",
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "duration_s": null,
+     "ended_at": null,
+     "id": "event-000002",
+     "kind": "instant",
+     "meta_json": "{}",
+     "source": "lastfm",
+     "started_at": "2026-11-15T12:31:00.000000Z",
+     "subtitle": "Örnek Grup",
+     "title": "Bakır Rüzgâr",
+     "type": "rating",
+     "updated_at": "2026-11-15T12:30:00.000000Z"
+    },
+    {
+     "content_key": "69b37dce2ffb2ea01c6ab00d7f440777fad5d026a4ed5334f5632863e3773600",
+     "created_at": "2026-11-15T12:40:00.000000Z",
+     "dedup_key": "lastfm:compat-3",
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "duration_s": 30,
+     "ended_at": "2026-11-15T12:35:30.000000Z",
+     "id": "event-000003",
+     "kind": "span",
+     "meta_json": "{\"album\":\"Albüm\",\"artist\":\"Örnek Grup\",\"ratio\":1.5}",
+     "source": "lastfm",
+     "started_at": "2026-11-15T12:35:00.000000Z",
+     "subtitle": "Örnek Grup",
+     "title": "Yeni şarkı",
+     "type": "listen",
+     "updated_at": "2026-11-15T12:40:00.000000Z"
+    },
+    {
+     "content_key": "bb6a224665c59cd5c915286b6b39a7d0c22c472ca59623153ec3f69db352076e",
+     "created_at": "2026-11-15T12:30:00.000000Z",
+     "dedup_key": "lastfm:compat-1",
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "duration_s": 90,
+     "ended_at": "2026-11-15T12:31:30.000000Z",
+     "id": "event-000001",
+     "kind": "span",
+     "meta_json": "{\"artist\":\"Örnek Grup\",\"v\":2}",
+     "source": "lastfm",
+     "started_at": "2026-11-15T12:30:00.000000Z",
+     "subtitle": "Örnek Grup",
+     "title": "Bakır Rüzgâr",
+     "type": "listen",
+     "updated_at": "2026-11-15T12:40:00.000000Z"
+    },
+    {
+     "content_key": "e659dada30e845a198e5ad70192a2c348e4159e7bb33dc6730b4a9076c8b8c78",
+     "created_at": "2026-11-15T13:10:00.000000Z",
+     "dedup_key": "lastfm:compat-6",
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "duration_s": 30,
+     "ended_at": "2026-11-15T13:10:30.000000Z",
+     "id": "event-000006",
+     "kind": "span",
+     "meta_json": "{\"album\":\"Albüm\",\"artist\":\"Örnek Grup\",\"ratio\":1.5}",
+     "source": "lastfm",
+     "started_at": "2026-11-15T13:10:00.000000Z",
+     "subtitle": "Örnek Grup",
+     "title": "Sonraki",
+     "type": "listen",
+     "updated_at": "2026-11-15T13:10:00.000000Z"
+    }
+   ],
+   "media_cache": [],
+   "now_state": [],
+   "pause_intervals": [
+    {
+     "ended_at": "2026-11-15T12:50:00.000000Z",
+     "id": 1,
+     "started_at": "2026-11-15T12:40:00.000000Z"
+    }
+   ],
+   "schema_version": [
+    {
+     "version": 11
+    }
+   ],
+   "secrets": [],
+   "settings": [
+    {
+     "key": "device_id",
+     "value_json": "\"00000000-0000-4000-8000-000000000001\""
+    }
+   ],
+   "source_handoffs": [],
+   "source_owners": [
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "activitywatch"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "hardcover"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "lastfm"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "listenbrainz"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "steam"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "superproductivity"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "trakt"
+    }
+   ],
+   "source_snapshots": [
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "generation": "current",
+     "item_key": "c",
+     "kind": "task",
+     "payload_json": "{\"due_day\":null,\"is_current\":false,\"is_done\":false,\"is_parent\":false,\"parent_id\":\"p\",\"parent_title\":\"Üst görev\",\"project_id\":\"proj\",\"project_title\":\"Proje\",\"task_id\":\"c\",\"time_estimate_ms\":60000,\"title\":\"Alt görev\"}",
+     "source": "superproductivity"
+    },
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "generation": "current",
+     "item_key": "c:2026-11-13",
+     "kind": "workday",
+     "payload_json": "{\"day\":\"2026-11-13\",\"day_start_hour\":5,\"parent_title\":\"Üst görev\",\"project_id\":\"proj\",\"project_title\":\"Proje\",\"spent_ms\":3600000,\"task_id\":\"c\",\"timezone\":\"America/New_York\",\"title\":\"Alt görev\"}",
+     "source": "superproductivity"
+    },
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "generation": "current",
+     "item_key": "p",
+     "kind": "task",
+     "payload_json": "{\"due_day\":null,\"is_current\":false,\"is_done\":false,\"is_parent\":true,\"parent_id\":null,\"parent_title\":null,\"project_id\":\"proj\",\"project_title\":\"Proje\",\"task_id\":\"p\",\"time_estimate_ms\":null,\"title\":\"Üst görev\"}",
+     "source": "superproductivity"
+    },
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "generation": "current",
+     "item_key": "t",
+     "kind": "task",
+     "payload_json": "{\"due_day\":null,\"is_current\":true,\"is_done\":false,\"is_parent\":false,\"parent_id\":null,\"parent_title\":null,\"project_id\":\"proj\",\"project_title\":\"Proje\",\"task_id\":\"t\",\"time_estimate_ms\":60000,\"title\":\"Tekil görev\"}",
+     "source": "superproductivity"
+    },
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "generation": "current",
+     "item_key": "t:2026-11-14",
+     "kind": "workday",
+     "payload_json": "{\"day\":\"2026-11-14\",\"day_start_hour\":0,\"parent_title\":null,\"project_id\":\"proj\",\"project_title\":\"Proje\",\"spent_ms\":3600000,\"task_id\":\"t\",\"timezone\":\"UTC\",\"title\":\"Tekil görev\"}",
+     "source": "superproductivity"
+    }
+   ],
+   "store_rules": [
+    {
+     "created_at": "2026-11-15T12:30:00.000000Z",
+     "field": "app",
+     "id": 1,
+     "value_key": "gizli uygulama"
+    }
+   ],
+   "summary_groups": [],
+   "summary_revision": [
+    {
+     "id": 1,
+     "revision": 42
+    }
+   ],
+   "summary_work": [],
+   "tokens": [],
+   "usage_hours": [
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "hour": "2026-11-15T12:00:00.000000Z",
+     "kind": "app",
+     "name": "EDİTÖR",
+     "name_key": "editör",
+     "seconds": 400,
+     "updated_at": "2026-11-15T12:40:00.000000Z"
+    },
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "hour": "2026-11-15T14:00:00.000000Z",
+     "kind": "app",
+     "name": "Sonraki saat",
+     "name_key": "sonraki saat",
+     "seconds": 99,
+     "updated_at": "2026-11-15T13:10:00.000000Z"
+    }
+   ],
+   "view_rules": [],
+   "views": [
+    {
+     "builtin": 1,
+     "enabled": 0,
+     "event_types_json": "[\"listen\",\"watch\",\"read\",\"rating\"]",
+     "id": "public",
+     "name": "Public",
+     "now_slots_json": "[\"listening\",\"watching\"]",
+     "revision": 1,
+     "show_device_names": 0,
+     "usage_kinds_json": "[]"
+    },
+    {
+     "builtin": 1,
+     "enabled": 1,
+     "event_types_json": "[\"listen\",\"watch\",\"read\",\"game\",\"achievement\",\"rating\",\"work\"]",
+     "id": "owner",
+     "name": "Owner",
+     "now_slots_json": "[\"listening\",\"watching\",\"app\",\"game\"]",
+     "revision": 1,
+     "show_device_names": 1,
+     "usage_kinds_json": "[\"app\",\"domain\"]"
+    }
+   ]
+  }
+ },
+ "lock_behavior": {
+  "db_after_lock": "LockedError",
+  "db_closed_after_relock": "LockedError",
+  "db_readable_before_lock": true,
+  "dek_wiped": true,
+  "double_lock": null,
+  "enroll_locked": "LockedError",
+  "failed_change": "UnlockError",
+  "failed_password": "UnlockError",
+  "failed_recovery": "UnlockError",
+  "locked_after_lock": true,
+  "locked_initially": true,
+  "locked_verify_password": false,
+  "open_db_locked": "LockedError",
+  "revoke_locked": "LockedError",
+  "secret_after_lock": "LockedError",
+  "short_new_password": "Invalid",
+  "subkey_locked": "LockedError",
+  "unlocked_after_failed_password": true,
+  "unlocked_after_failed_recovery": true,
+  "unlocked_again": true,
+  "verify_locked": false,
+  "verify_right": true,
+  "verify_wrong": false
+ },
+ "migrations": {
+  "migrations": [
+   [
+    "CREATE TABLE schema_version (version INTEGER NOT NULL PRIMARY KEY CHECK (version > 0))",
+    "CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value_json TEXT NOT NULL)",
+    "CREATE TABLE secrets (name TEXT PRIMARY KEY NOT NULL, nonce BLOB NOT NULL, ciphertext BLOB NOT NULL, updated_at TEXT NOT NULL)"
+   ],
+   [
+    "CREATE TABLE events (id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('span', 'instant')), type TEXT NOT NULL, source TEXT NOT NULL, device_id TEXT NOT NULL, dedup_key TEXT UNIQUE NOT NULL, content_key TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT, started_at TEXT NOT NULL, duration_s INTEGER, ended_at TEXT, meta_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK ((kind = 'span' AND duration_s IS NOT NULL AND duration_s >= 0 AND ended_at IS NOT NULL) OR (kind = 'instant' AND duration_s IS NULL AND ended_at IS NULL)))",
+    "CREATE INDEX events_time ON events (started_at DESC, id DESC)",
+    "CREATE INDEX events_type_time ON events (type, started_at DESC)",
+    "CREATE INDEX events_source ON events (source)",
+    "CREATE TABLE usage_hours (hour TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('app', 'domain')), name_key TEXT NOT NULL, name TEXT NOT NULL, device_id TEXT NOT NULL, seconds INTEGER NOT NULL CHECK (seconds BETWEEN 0 AND 3600), updated_at TEXT NOT NULL, PRIMARY KEY (hour, kind, name_key, device_id))",
+    "CREATE TABLE now_state (slot TEXT PRIMARY KEY NOT NULL CHECK (slot IN ('listening', 'watching', 'app', 'game')), source TEXT NOT NULL, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)",
+    "CREATE TABLE store_rules (id INTEGER PRIMARY KEY, field TEXT NOT NULL CHECK (field IN ('artist', 'title', 'show', 'app', 'domain', 'game')), value_key TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (field, value_key))"
+   ],
+   [
+    "CREATE TABLE tokens (id TEXT PRIMARY KEY NOT NULL, name TEXT UNIQUE NOT NULL, hash TEXT UNIQUE NOT NULL, scopes_json TEXT NOT NULL, view TEXT NOT NULL DEFAULT 'owner', created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT)"
+   ],
+   [
+    "CREATE TABLE pause_intervals (id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT, CHECK (ended_at IS NULL OR ended_at >= started_at))",
+    "CREATE INDEX pause_intervals_time ON pause_intervals (started_at, ended_at)"
+   ],
+   [
+    "CREATE TABLE source_snapshots (source TEXT NOT NULL, kind TEXT NOT NULL, item_key TEXT NOT NULL, payload_json TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY (source, kind, item_key))"
+   ],
+   [
+    "CREATE TABLE views (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, event_types_json TEXT NOT NULL, now_slots_json TEXT NOT NULL, usage_kinds_json TEXT NOT NULL, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), builtin INTEGER NOT NULL CHECK (builtin IN (0, 1)), revision INTEGER NOT NULL DEFAULT 1)",
+    "CREATE TABLE view_rules (view_id TEXT NOT NULL REFERENCES views(id) ON DELETE CASCADE, field TEXT NOT NULL CHECK (field IN ('artist', 'title', 'show', 'app', 'domain', 'game')), value_key TEXT NOT NULL, PRIMARY KEY (view_id, field, value_key))",
+    "INSERT INTO views VALUES ('owner', 'Owner', '[\"listen\",\"watch\",\"read\",\"game\",\"achievement\",\"rating\"]', '[\"listening\",\"watching\",\"app\",\"game\"]', '[\"app\",\"domain\"]', 1, 1, 1)",
+    "INSERT INTO views VALUES ('public', 'Public', '[\"listen\",\"watch\",\"read\",\"rating\"]', '[\"listening\",\"watching\"]', '[]', 0, 1, 1)",
+    "CREATE INDEX tokens_view_active ON tokens (view, revoked_at)"
+   ],
+   [
+    "CREATE TABLE media_cache (content_id TEXT PRIMARY KEY NOT NULL, metadata_json TEXT NOT NULL CHECK (length(metadata_json) <= 8192), image BLOB CHECK (length(image) <= 524288), width INTEGER, height INTEGER, retry_at REAL NOT NULL DEFAULT 0, CHECK ((image IS NULL AND width IS NULL AND height IS NULL) OR (image IS NOT NULL AND width BETWEEN 1 AND 1000 AND height BETWEEN 1 AND 1000)))"
+   ],
+   [
+    "CREATE INDEX events_span_end ON events (ended_at, id) WHERE ended_at IS NOT NULL",
+    "CREATE INDEX events_book_finished ON events (json_extract(meta_json, '$.source_finished_at'), id) WHERE source = 'hardcover' AND type = 'read'"
+   ],
+   [
+    "UPDATE views SET event_types_json = json_insert(event_types_json, '$[#]', 'work') WHERE id = 'owner' AND NOT EXISTS (SELECT 1 FROM json_each(event_types_json) WHERE value = 'work')",
+    "CREATE INDEX snapshots_workday_day ON source_snapshots (json_extract(payload_json, '$.day'), item_key) WHERE source = 'superproductivity' AND kind = 'workday'"
+   ],
+   [
+    "CREATE TABLE summary_revision (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL)",
+    "INSERT INTO summary_revision VALUES (1, 0)",
+    "CREATE TABLE summary_work (id TEXT PRIMARY KEY, groups_count INTEGER NOT NULL DEFAULT 0, bytes_count INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE summary_groups (job_id TEXT NOT NULL REFERENCES summary_work(id) ON DELETE CASCADE, kind TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, count INTEGER NOT NULL, seconds INTEGER, estimated INTEGER NOT NULL, item_id TEXT, PRIMARY KEY (job_id, kind, key))",
+    "CREATE TRIGGER summary_group_insert AFTER INSERT ON summary_groups BEGIN UPDATE summary_work SET groups_count = groups_count + 1, bytes_count = bytes_count + length(CAST(NEW.key AS BLOB)) + length(CAST(NEW.name AS BLOB)) + length(CAST(NEW.name_key AS BLOB)) + 128 WHERE id = NEW.job_id; END",
+    "CREATE TRIGGER summary_group_update AFTER UPDATE ON summary_groups BEGIN UPDATE summary_work SET bytes_count = bytes_count + length(CAST(NEW.name AS BLOB)) + length(CAST(NEW.name_key AS BLOB)) - length(CAST(OLD.name AS BLOB)) - length(CAST(OLD.name_key AS BLOB)) WHERE id = NEW.job_id; END",
+    "CREATE TRIGGER summary_events_insert AFTER INSERT ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_events_update AFTER UPDATE ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_events_delete AFTER DELETE ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_usage_hours_insert AFTER INSERT ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_usage_hours_update AFTER UPDATE ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_usage_hours_delete AFTER DELETE ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_source_snapshots_insert AFTER INSERT ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_source_snapshots_update AFTER UPDATE ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_source_snapshots_delete AFTER DELETE ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_pause_intervals_insert AFTER INSERT ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_pause_intervals_update AFTER UPDATE ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_pause_intervals_delete AFTER DELETE ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_store_rules_insert AFTER INSERT ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_store_rules_update AFTER UPDATE ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_store_rules_delete AFTER DELETE ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_views_insert AFTER INSERT ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_views_update AFTER UPDATE ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_views_delete AFTER DELETE ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_view_rules_insert AFTER INSERT ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_view_rules_update AFTER UPDATE ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END",
+    "CREATE TRIGGER summary_view_rules_delete AFTER DELETE ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "CREATE TABLE devices (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 48))",
+    "INSERT INTO devices SELECT json_extract(value_json, '$'), 'Bu cihaz' FROM settings WHERE key = 'device_id'",
+    "INSERT OR IGNORE INTO devices SELECT DISTINCT device_id, 'Cihaz' FROM events",
+    "INSERT OR IGNORE INTO devices SELECT DISTINCT device_id, 'Cihaz' FROM usage_hours",
+    "ALTER TABLE source_snapshots ADD COLUMN device_id TEXT NOT NULL DEFAULT ''",
+    "UPDATE source_snapshots SET device_id = (SELECT json_extract(value_json, '$') FROM settings WHERE key = 'device_id')",
+    "CREATE TRIGGER snapshot_device_insert AFTER INSERT ON source_snapshots WHEN NEW.device_id = '' BEGIN UPDATE source_snapshots SET device_id = (SELECT json_extract(value_json, '$') FROM settings WHERE key = 'device_id') WHERE source = NEW.source AND kind = NEW.kind AND item_key = NEW.item_key; END",
+    "CREATE TABLE source_owners (source TEXT PRIMARY KEY NOT NULL, owner TEXT, generation INTEGER NOT NULL DEFAULT 0 CHECK (generation >= 0))",
+    "INSERT INTO source_owners SELECT 'activitywatch', id, 0 FROM devices WHERE name = 'Bu cihaz'",
+    "INSERT INTO source_owners SELECT 'superproductivity', owner, 0 FROM source_owners",
+    "INSERT INTO source_owners SELECT 'lastfm', owner, 0 FROM source_owners WHERE source = 'activitywatch'",
+    "INSERT INTO source_owners SELECT 'listenbrainz', owner, 0 FROM source_owners WHERE source = 'activitywatch'",
+    "INSERT INTO source_owners SELECT 'trakt', owner, 0 FROM source_owners WHERE source = 'activitywatch'",
+    "INSERT INTO source_owners SELECT 'steam', owner, 0 FROM source_owners WHERE source = 'activitywatch'",
+    "INSERT INTO source_owners SELECT 'hardcover', owner, 0 FROM source_owners WHERE source = 'activitywatch'",
+    "CREATE TABLE source_handoffs (source TEXT PRIMARY KEY NOT NULL, generation INTEGER NOT NULL, payload_json TEXT NOT NULL)",
+    "ALTER TABLE views ADD COLUMN show_device_names INTEGER NOT NULL DEFAULT 0 CHECK (show_device_names IN (0, 1))",
+    "UPDATE views SET show_device_names = 1 WHERE id = 'owner'",
+    "CREATE INDEX events_device_time ON events (device_id, started_at)",
+    "CREATE INDEX usage_device_time ON usage_hours (device_id, hour)"
+   ]
+  ]
+ },
+ "recovery_parse": {
+  "results": [
+   "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   null,
+   "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   null,
+   null,
+   null,
+   null
+  ]
+ },
+ "segment_open": [
+  {
+   "error": null,
+   "plain": "66697874757265"
+  },
+  {
+   "error": "Invalid"
+  },
+  {
+   "error": "Invalid"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Invalid"
+  },
+  {
+   "error": "Invalid"
+  },
+  {
+   "error": "Invalid"
+  },
+  {
+   "error": "Invalid"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Authentication"
+  },
+  {
+   "error": "Authentication"
+  }
+ ],
+ "v10_dump": {
+  "schema": [
+   [
+    "index",
+    "events_book_finished",
+    "events",
+    "CREATE INDEX events_book_finished ON events (json_extract(meta_json, '$.source_finished_at'), id) WHERE source = 'hardcover' AND type = 'read'"
+   ],
+   [
+    "index",
+    "events_device_time",
+    "events",
+    "CREATE INDEX events_device_time ON events (device_id, started_at)"
+   ],
+   [
+    "index",
+    "events_source",
+    "events",
+    "CREATE INDEX events_source ON events (source)"
+   ],
+   [
+    "index",
+    "events_span_end",
+    "events",
+    "CREATE INDEX events_span_end ON events (ended_at, id) WHERE ended_at IS NOT NULL"
+   ],
+   [
+    "index",
+    "events_time",
+    "events",
+    "CREATE INDEX events_time ON events (started_at DESC, id DESC)"
+   ],
+   [
+    "index",
+    "events_type_time",
+    "events",
+    "CREATE INDEX events_type_time ON events (type, started_at DESC)"
+   ],
+   [
+    "index",
+    "pause_intervals_time",
+    "pause_intervals",
+    "CREATE INDEX pause_intervals_time ON pause_intervals (started_at, ended_at)"
+   ],
+   [
+    "index",
+    "snapshots_workday_day",
+    "source_snapshots",
+    "CREATE INDEX snapshots_workday_day ON source_snapshots (json_extract(payload_json, '$.day'), item_key) WHERE source = 'superproductivity' AND kind = 'workday'"
+   ],
+   [
+    "index",
+    "tokens_view_active",
+    "tokens",
+    "CREATE INDEX tokens_view_active ON tokens (view, revoked_at)"
+   ],
+   [
+    "index",
+    "usage_device_time",
+    "usage_hours",
+    "CREATE INDEX usage_device_time ON usage_hours (device_id, hour)"
+   ],
+   [
+    "table",
+    "devices",
+    "devices",
+    "CREATE TABLE devices (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 48))"
+   ],
+   [
+    "table",
+    "events",
+    "events",
+    "CREATE TABLE events (id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('span', 'instant')), type TEXT NOT NULL, source TEXT NOT NULL, device_id TEXT NOT NULL, dedup_key TEXT UNIQUE NOT NULL, content_key TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT, started_at TEXT NOT NULL, duration_s INTEGER, ended_at TEXT, meta_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK ((kind = 'span' AND duration_s IS NOT NULL AND duration_s >= 0 AND ended_at IS NOT NULL) OR (kind = 'instant' AND duration_s IS NULL AND ended_at IS NULL)))"
+   ],
+   [
+    "table",
+    "media_cache",
+    "media_cache",
+    "CREATE TABLE media_cache (content_id TEXT PRIMARY KEY NOT NULL, metadata_json TEXT NOT NULL CHECK (length(metadata_json) <= 8192), image BLOB CHECK (length(image) <= 524288), width INTEGER, height INTEGER, retry_at REAL NOT NULL DEFAULT 0, CHECK ((image IS NULL AND width IS NULL AND height IS NULL) OR (image IS NOT NULL AND width BETWEEN 1 AND 1000 AND height BETWEEN 1 AND 1000)))"
+   ],
+   [
+    "table",
+    "now_state",
+    "now_state",
+    "CREATE TABLE now_state (slot TEXT PRIMARY KEY NOT NULL CHECK (slot IN ('listening', 'watching', 'app', 'game')), source TEXT NOT NULL, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "pause_intervals",
+    "pause_intervals",
+    "CREATE TABLE pause_intervals (id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT, CHECK (ended_at IS NULL OR ended_at >= started_at))"
+   ],
+   [
+    "table",
+    "schema_version",
+    "schema_version",
+    "CREATE TABLE schema_version (version INTEGER NOT NULL PRIMARY KEY CHECK (version > 0))"
+   ],
+   [
+    "table",
+    "secrets",
+    "secrets",
+    "CREATE TABLE secrets (name TEXT PRIMARY KEY NOT NULL, nonce BLOB NOT NULL, ciphertext BLOB NOT NULL, updated_at TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "settings",
+    "settings",
+    "CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value_json TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "source_handoffs",
+    "source_handoffs",
+    "CREATE TABLE source_handoffs (source TEXT PRIMARY KEY NOT NULL, generation INTEGER NOT NULL, payload_json TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "source_owners",
+    "source_owners",
+    "CREATE TABLE source_owners (source TEXT PRIMARY KEY NOT NULL, owner TEXT, generation INTEGER NOT NULL DEFAULT 0 CHECK (generation >= 0))"
+   ],
+   [
+    "table",
+    "source_snapshots",
+    "source_snapshots",
+    "CREATE TABLE source_snapshots (source TEXT NOT NULL, kind TEXT NOT NULL, item_key TEXT NOT NULL, payload_json TEXT NOT NULL, generation TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '', PRIMARY KEY (source, kind, item_key))"
+   ],
+   [
+    "table",
+    "store_rules",
+    "store_rules",
+    "CREATE TABLE store_rules (id INTEGER PRIMARY KEY, field TEXT NOT NULL CHECK (field IN ('artist', 'title', 'show', 'app', 'domain', 'game')), value_key TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (field, value_key))"
+   ],
+   [
+    "table",
+    "summary_groups",
+    "summary_groups",
+    "CREATE TABLE summary_groups (job_id TEXT NOT NULL REFERENCES summary_work(id) ON DELETE CASCADE, kind TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, count INTEGER NOT NULL, seconds INTEGER, estimated INTEGER NOT NULL, item_id TEXT, PRIMARY KEY (job_id, kind, key))"
+   ],
+   [
+    "table",
+    "summary_revision",
+    "summary_revision",
+    "CREATE TABLE summary_revision (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL)"
+   ],
+   [
+    "table",
+    "summary_work",
+    "summary_work",
+    "CREATE TABLE summary_work (id TEXT PRIMARY KEY, groups_count INTEGER NOT NULL DEFAULT 0, bytes_count INTEGER NOT NULL DEFAULT 0)"
+   ],
+   [
+    "table",
+    "tokens",
+    "tokens",
+    "CREATE TABLE tokens (id TEXT PRIMARY KEY NOT NULL, name TEXT UNIQUE NOT NULL, hash TEXT UNIQUE NOT NULL, scopes_json TEXT NOT NULL, view TEXT NOT NULL DEFAULT 'owner', created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT)"
+   ],
+   [
+    "table",
+    "usage_hours",
+    "usage_hours",
+    "CREATE TABLE usage_hours (hour TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('app', 'domain')), name_key TEXT NOT NULL, name TEXT NOT NULL, device_id TEXT NOT NULL, seconds INTEGER NOT NULL CHECK (seconds BETWEEN 0 AND 3600), updated_at TEXT NOT NULL, PRIMARY KEY (hour, kind, name_key, device_id))"
+   ],
+   [
+    "table",
+    "view_rules",
+    "view_rules",
+    "CREATE TABLE view_rules (view_id TEXT NOT NULL REFERENCES views(id) ON DELETE CASCADE, field TEXT NOT NULL CHECK (field IN ('artist', 'title', 'show', 'app', 'domain', 'game')), value_key TEXT NOT NULL, PRIMARY KEY (view_id, field, value_key))"
+   ],
+   [
+    "table",
+    "views",
+    "views",
+    "CREATE TABLE views (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, event_types_json TEXT NOT NULL, now_slots_json TEXT NOT NULL, usage_kinds_json TEXT NOT NULL, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), builtin INTEGER NOT NULL CHECK (builtin IN (0, 1)), revision INTEGER NOT NULL DEFAULT 1, show_device_names INTEGER NOT NULL DEFAULT 0 CHECK (show_device_names IN (0, 1)))"
+   ],
+   [
+    "trigger",
+    "snapshot_device_insert",
+    "source_snapshots",
+    "CREATE TRIGGER snapshot_device_insert AFTER INSERT ON source_snapshots WHEN NEW.device_id = '' BEGIN UPDATE source_snapshots SET device_id = (SELECT json_extract(value_json, '$') FROM settings WHERE key = 'device_id') WHERE source = NEW.source AND kind = NEW.kind AND item_key = NEW.item_key; END"
+   ],
+   [
+    "trigger",
+    "summary_events_delete",
+    "events",
+    "CREATE TRIGGER summary_events_delete AFTER DELETE ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_events_insert",
+    "events",
+    "CREATE TRIGGER summary_events_insert AFTER INSERT ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_events_update",
+    "events",
+    "CREATE TRIGGER summary_events_update AFTER UPDATE ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_group_insert",
+    "summary_groups",
+    "CREATE TRIGGER summary_group_insert AFTER INSERT ON summary_groups BEGIN UPDATE summary_work SET groups_count = groups_count + 1, bytes_count = bytes_count + length(CAST(NEW.key AS BLOB)) + length(CAST(NEW.name AS BLOB)) + length(CAST(NEW.name_key AS BLOB)) + 128 WHERE id = NEW.job_id; END"
+   ],
+   [
+    "trigger",
+    "summary_group_update",
+    "summary_groups",
+    "CREATE TRIGGER summary_group_update AFTER UPDATE ON summary_groups BEGIN UPDATE summary_work SET bytes_count = bytes_count + length(CAST(NEW.name AS BLOB)) + length(CAST(NEW.name_key AS BLOB)) - length(CAST(OLD.name AS BLOB)) - length(CAST(OLD.name_key AS BLOB)) WHERE id = NEW.job_id; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_delete",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_delete AFTER DELETE ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_insert",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_insert AFTER INSERT ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_update",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_update AFTER UPDATE ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_delete",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_delete AFTER DELETE ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_insert",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_insert AFTER INSERT ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_update",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_update AFTER UPDATE ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_delete",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_delete AFTER DELETE ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_insert",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_insert AFTER INSERT ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_update",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_update AFTER UPDATE ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_delete",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_delete AFTER DELETE ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_insert",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_insert AFTER INSERT ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_update",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_update AFTER UPDATE ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_delete",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_delete AFTER DELETE ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_insert",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_insert AFTER INSERT ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_update",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_update AFTER UPDATE ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_delete",
+    "views",
+    "CREATE TRIGGER summary_views_delete AFTER DELETE ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_insert",
+    "views",
+    "CREATE TRIGGER summary_views_insert AFTER INSERT ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_update",
+    "views",
+    "CREATE TRIGGER summary_views_update AFTER UPDATE ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ]
+  ],
+  "tables": {
+   "devices": [
+    {
+     "id": "00000000-0000-4000-8000-000000000001",
+     "name": "Bu cihaz"
+    },
+    {
+     "id": "dev-a",
+     "name": "Cihaz"
+    },
+    {
+     "id": "dev-b",
+     "name": "Cihaz"
+    }
+   ],
+   "events": [
+    {
+     "content_key": "ck",
+     "created_at": "2026-11-15T12:30:00.000000Z",
+     "dedup_key": "lastfm:old-1",
+     "device_id": "dev-a",
+     "duration_s": 30,
+     "ended_at": "2026-11-15T12:30:30.000000Z",
+     "id": "event-1",
+     "kind": "span",
+     "meta_json": "{}",
+     "source": "lastfm",
+     "started_at": "2026-11-15T12:30:00.000000Z",
+     "subtitle": null,
+     "title": "T",
+     "type": "listen",
+     "updated_at": "2026-11-15T12:30:00.000000Z"
+    },
+    {
+     "content_key": "ck",
+     "created_at": "2026-11-15T12:30:00.000000Z",
+     "dedup_key": "lastfm:old-2",
+     "device_id": "dev-b",
+     "duration_s": 30,
+     "ended_at": "2026-11-15T12:30:30.000000Z",
+     "id": "event-2",
+     "kind": "span",
+     "meta_json": "{}",
+     "source": "lastfm",
+     "started_at": "2026-11-15T12:30:00.000000Z",
+     "subtitle": null,
+     "title": "T",
+     "type": "listen",
+     "updated_at": "2026-11-15T12:30:00.000000Z"
+    }
+   ],
+   "media_cache": [],
+   "now_state": [],
+   "pause_intervals": [],
+   "schema_version": [
+    {
+     "version": 11
+    }
+   ],
+   "secrets": [],
+   "settings": [
+    {
+     "key": "device_id",
+     "value_json": "\"00000000-0000-4000-8000-000000000001\""
+    }
+   ],
+   "source_handoffs": [],
+   "source_owners": [
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "activitywatch"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "hardcover"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "lastfm"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "listenbrainz"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "steam"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "superproductivity"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "trakt"
+    }
+   ],
+   "source_snapshots": [
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "generation": "g1",
+     "item_key": "t1",
+     "kind": "task",
+     "payload_json": "{\"title\":\"t\"}",
+     "source": "superproductivity"
+    }
+   ],
+   "store_rules": [],
+   "summary_groups": [],
+   "summary_revision": [
+    {
+     "id": 1,
+     "revision": 6
+    }
+   ],
+   "summary_work": [],
+   "tokens": [],
+   "usage_hours": [
+    {
+     "device_id": "dev-b",
+     "hour": "2026-11-15T12:00:00.000000Z",
+     "kind": "app",
+     "name": "Editor",
+     "name_key": "editor",
+     "seconds": 300,
+     "updated_at": "2026-11-15T12:30:00.000000Z"
+    }
+   ],
+   "view_rules": [],
+   "views": [
+    {
+     "builtin": 1,
+     "enabled": 0,
+     "event_types_json": "[\"listen\",\"watch\",\"read\",\"rating\"]",
+     "id": "public",
+     "name": "Public",
+     "now_slots_json": "[\"listening\",\"watching\"]",
+     "revision": 1,
+     "show_device_names": 0,
+     "usage_kinds_json": "[]"
+    },
+    {
+     "builtin": 1,
+     "enabled": 1,
+     "event_types_json": "[\"listen\",\"watch\",\"read\",\"game\",\"achievement\",\"rating\",\"work\"]",
+     "id": "owner",
+     "name": "Owner",
+     "now_slots_json": "[\"listening\",\"watching\",\"app\",\"game\"]",
+     "revision": 1,
+     "show_device_names": 1,
+     "usage_kinds_json": "[\"app\",\"domain\"]"
+    }
+   ]
+  },
+  "version": 11
+ },
+ "v10_version": {
+  "version": 10
+ },
+ "vault_create": {
+  "device_kek": "Ga1vg1i8uXe3DbEZJo7wHPa9BvDvmeWJGfP+0fCsMRU=",
+  "recovery": "AVTS-MMGV-1PWY-XKFQ-BXSR-48GN-7NZ6-3NYE-26TC-MT7W-HXXZ-ZVDP-DKW7-PVZ6-H8",
+  "segment": "4b4150495345470101e4b7d2dc5baf927c3ae457ab41a1838dca397426f691f82b06d936eee1baf91508d7a1453901180993159bb652a2b7127b7154ce873fff62b9"
+ },
+ "vectors": {
+  "aad": "7b22666f726d61745f76657273696f6e223a312c226d65746164617461223a7b226b6466223a7b226d656d6c696d6974223a36373130383836342c226e616d65223a226172676f6e326964222c226f70736c696d6974223a322c2273616c74223a2241414543417751464267634943516f4c4441304f44773d3d227d2c2274797065223a2270617373776f7264227d2c22736c6f745f6964223a226465766963653a5c75303135665c75643833645c75646431325c7530303766227d",
+  "ciphertext": "f8ab770be5a0e8301632155dd7fe00db14564aea19b01f",
+  "kek": "734f730d1ca603d536c50ca457d2932ad720902278ea6c8b4099191cc4cf666c",
+  "public": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+  "recovery": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFS-K3Y6-VW",
+  "signature": "8624cc806c83d573438211eeaad7b1f0a8c903b5c60b0e774e8c8c1040fa9e7322ab908cbe76090ba37391ecf744c6b5c70d5da0d1058ca558d4b75d90ea0f00",
+  "subkeys": {
+   "kapi-db-v1": "79c3a09387ca17eb848bc19ffe027424b824d80ff73cdd14c54210d42f5d7ecb",
+   "kapi-rec-v1": "9a418bca2c2d60a02dbab8808c639e79c65df771964ef1f2cdd6735ac50b34d4",
+   "kapi-sec-v1": "ee6a77a4b0867c4cf065cdb174bf559fdaa191d83c03e15c1e582b69256e53fc",
+   "kapi-seg-v1": "5badaba385e0b438dd85b09095ae1d2ecdbc72e530b2f53f927fbd578d097c62"
+  },
+  "uuid": "01a3185c-5000-7000-8000-00000000002a"
+ },
+ "whole_history": {
+  "results": [
+   {
+    "events": [
+     2,
+     0,
+     0
+    ],
+    "never_store": [
+     true
+    ],
+    "productivity": true,
+    "rename": {
+     "id": "00000000-0000-4000-8000-000000000001",
+     "name": "Çalışma Bilgisayarı"
+    },
+    "usage": [
+     1,
+     0,
+     0
+    ]
+   },
+   {
+    "events": [
+     1,
+     1,
+     2
+    ],
+    "usage": [
+     0,
+     1,
+     1
+    ]
+   },
+   {
+    "events": [
+     1,
+     0,
+     1
+    ],
+    "productivity": true,
+    "usage": [
+     1,
+     0,
+     1
+    ]
+   }
+  ],
+  "schema": [
+   [
+    "index",
+    "events_book_finished",
+    "events",
+    "CREATE INDEX events_book_finished ON events (json_extract(meta_json, '$.source_finished_at'), id) WHERE source = 'hardcover' AND type = 'read'"
+   ],
+   [
+    "index",
+    "events_device_time",
+    "events",
+    "CREATE INDEX events_device_time ON events (device_id, started_at)"
+   ],
+   [
+    "index",
+    "events_source",
+    "events",
+    "CREATE INDEX events_source ON events (source)"
+   ],
+   [
+    "index",
+    "events_span_end",
+    "events",
+    "CREATE INDEX events_span_end ON events (ended_at, id) WHERE ended_at IS NOT NULL"
+   ],
+   [
+    "index",
+    "events_time",
+    "events",
+    "CREATE INDEX events_time ON events (started_at DESC, id DESC)"
+   ],
+   [
+    "index",
+    "events_type_time",
+    "events",
+    "CREATE INDEX events_type_time ON events (type, started_at DESC)"
+   ],
+   [
+    "index",
+    "pause_intervals_time",
+    "pause_intervals",
+    "CREATE INDEX pause_intervals_time ON pause_intervals (started_at, ended_at)"
+   ],
+   [
+    "index",
+    "snapshots_workday_day",
+    "source_snapshots",
+    "CREATE INDEX snapshots_workday_day ON source_snapshots (json_extract(payload_json, '$.day'), item_key) WHERE source = 'superproductivity' AND kind = 'workday'"
+   ],
+   [
+    "index",
+    "tokens_view_active",
+    "tokens",
+    "CREATE INDEX tokens_view_active ON tokens (view, revoked_at)"
+   ],
+   [
+    "index",
+    "usage_device_time",
+    "usage_hours",
+    "CREATE INDEX usage_device_time ON usage_hours (device_id, hour)"
+   ],
+   [
+    "table",
+    "devices",
+    "devices",
+    "CREATE TABLE devices (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 48))"
+   ],
+   [
+    "table",
+    "events",
+    "events",
+    "CREATE TABLE events (id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('span', 'instant')), type TEXT NOT NULL, source TEXT NOT NULL, device_id TEXT NOT NULL, dedup_key TEXT UNIQUE NOT NULL, content_key TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT, started_at TEXT NOT NULL, duration_s INTEGER, ended_at TEXT, meta_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK ((kind = 'span' AND duration_s IS NOT NULL AND duration_s >= 0 AND ended_at IS NOT NULL) OR (kind = 'instant' AND duration_s IS NULL AND ended_at IS NULL)))"
+   ],
+   [
+    "table",
+    "media_cache",
+    "media_cache",
+    "CREATE TABLE media_cache (content_id TEXT PRIMARY KEY NOT NULL, metadata_json TEXT NOT NULL CHECK (length(metadata_json) <= 8192), image BLOB CHECK (length(image) <= 524288), width INTEGER, height INTEGER, retry_at REAL NOT NULL DEFAULT 0, CHECK ((image IS NULL AND width IS NULL AND height IS NULL) OR (image IS NOT NULL AND width BETWEEN 1 AND 1000 AND height BETWEEN 1 AND 1000)))"
+   ],
+   [
+    "table",
+    "now_state",
+    "now_state",
+    "CREATE TABLE now_state (slot TEXT PRIMARY KEY NOT NULL CHECK (slot IN ('listening', 'watching', 'app', 'game')), source TEXT NOT NULL, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "pause_intervals",
+    "pause_intervals",
+    "CREATE TABLE pause_intervals (id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT, CHECK (ended_at IS NULL OR ended_at >= started_at))"
+   ],
+   [
+    "table",
+    "schema_version",
+    "schema_version",
+    "CREATE TABLE schema_version (version INTEGER NOT NULL PRIMARY KEY CHECK (version > 0))"
+   ],
+   [
+    "table",
+    "secrets",
+    "secrets",
+    "CREATE TABLE secrets (name TEXT PRIMARY KEY NOT NULL, nonce BLOB NOT NULL, ciphertext BLOB NOT NULL, updated_at TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "settings",
+    "settings",
+    "CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value_json TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "source_handoffs",
+    "source_handoffs",
+    "CREATE TABLE source_handoffs (source TEXT PRIMARY KEY NOT NULL, generation INTEGER NOT NULL, payload_json TEXT NOT NULL)"
+   ],
+   [
+    "table",
+    "source_owners",
+    "source_owners",
+    "CREATE TABLE source_owners (source TEXT PRIMARY KEY NOT NULL, owner TEXT, generation INTEGER NOT NULL DEFAULT 0 CHECK (generation >= 0))"
+   ],
+   [
+    "table",
+    "source_snapshots",
+    "source_snapshots",
+    "CREATE TABLE source_snapshots (source TEXT NOT NULL, kind TEXT NOT NULL, item_key TEXT NOT NULL, payload_json TEXT NOT NULL, generation TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '', PRIMARY KEY (source, kind, item_key))"
+   ],
+   [
+    "table",
+    "store_rules",
+    "store_rules",
+    "CREATE TABLE store_rules (id INTEGER PRIMARY KEY, field TEXT NOT NULL CHECK (field IN ('artist', 'title', 'show', 'app', 'domain', 'game')), value_key TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (field, value_key))"
+   ],
+   [
+    "table",
+    "summary_groups",
+    "summary_groups",
+    "CREATE TABLE summary_groups (job_id TEXT NOT NULL REFERENCES summary_work(id) ON DELETE CASCADE, kind TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, count INTEGER NOT NULL, seconds INTEGER, estimated INTEGER NOT NULL, item_id TEXT, PRIMARY KEY (job_id, kind, key))"
+   ],
+   [
+    "table",
+    "summary_revision",
+    "summary_revision",
+    "CREATE TABLE summary_revision (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL)"
+   ],
+   [
+    "table",
+    "summary_work",
+    "summary_work",
+    "CREATE TABLE summary_work (id TEXT PRIMARY KEY, groups_count INTEGER NOT NULL DEFAULT 0, bytes_count INTEGER NOT NULL DEFAULT 0)"
+   ],
+   [
+    "table",
+    "tokens",
+    "tokens",
+    "CREATE TABLE tokens (id TEXT PRIMARY KEY NOT NULL, name TEXT UNIQUE NOT NULL, hash TEXT UNIQUE NOT NULL, scopes_json TEXT NOT NULL, view TEXT NOT NULL DEFAULT 'owner', created_at TEXT NOT NULL, last_used_at TEXT, revoked_at TEXT)"
+   ],
+   [
+    "table",
+    "usage_hours",
+    "usage_hours",
+    "CREATE TABLE usage_hours (hour TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('app', 'domain')), name_key TEXT NOT NULL, name TEXT NOT NULL, device_id TEXT NOT NULL, seconds INTEGER NOT NULL CHECK (seconds BETWEEN 0 AND 3600), updated_at TEXT NOT NULL, PRIMARY KEY (hour, kind, name_key, device_id))"
+   ],
+   [
+    "table",
+    "view_rules",
+    "view_rules",
+    "CREATE TABLE view_rules (view_id TEXT NOT NULL REFERENCES views(id) ON DELETE CASCADE, field TEXT NOT NULL CHECK (field IN ('artist', 'title', 'show', 'app', 'domain', 'game')), value_key TEXT NOT NULL, PRIMARY KEY (view_id, field, value_key))"
+   ],
+   [
+    "table",
+    "views",
+    "views",
+    "CREATE TABLE views (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, event_types_json TEXT NOT NULL, now_slots_json TEXT NOT NULL, usage_kinds_json TEXT NOT NULL, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), builtin INTEGER NOT NULL CHECK (builtin IN (0, 1)), revision INTEGER NOT NULL DEFAULT 1, show_device_names INTEGER NOT NULL DEFAULT 0 CHECK (show_device_names IN (0, 1)))"
+   ],
+   [
+    "trigger",
+    "snapshot_device_insert",
+    "source_snapshots",
+    "CREATE TRIGGER snapshot_device_insert AFTER INSERT ON source_snapshots WHEN NEW.device_id = '' BEGIN UPDATE source_snapshots SET device_id = (SELECT json_extract(value_json, '$') FROM settings WHERE key = 'device_id') WHERE source = NEW.source AND kind = NEW.kind AND item_key = NEW.item_key; END"
+   ],
+   [
+    "trigger",
+    "summary_events_delete",
+    "events",
+    "CREATE TRIGGER summary_events_delete AFTER DELETE ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_events_insert",
+    "events",
+    "CREATE TRIGGER summary_events_insert AFTER INSERT ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_events_update",
+    "events",
+    "CREATE TRIGGER summary_events_update AFTER UPDATE ON events BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_group_insert",
+    "summary_groups",
+    "CREATE TRIGGER summary_group_insert AFTER INSERT ON summary_groups BEGIN UPDATE summary_work SET groups_count = groups_count + 1, bytes_count = bytes_count + length(CAST(NEW.key AS BLOB)) + length(CAST(NEW.name AS BLOB)) + length(CAST(NEW.name_key AS BLOB)) + 128 WHERE id = NEW.job_id; END"
+   ],
+   [
+    "trigger",
+    "summary_group_update",
+    "summary_groups",
+    "CREATE TRIGGER summary_group_update AFTER UPDATE ON summary_groups BEGIN UPDATE summary_work SET bytes_count = bytes_count + length(CAST(NEW.name AS BLOB)) + length(CAST(NEW.name_key AS BLOB)) - length(CAST(OLD.name AS BLOB)) - length(CAST(OLD.name_key AS BLOB)) WHERE id = NEW.job_id; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_delete",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_delete AFTER DELETE ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_insert",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_insert AFTER INSERT ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_pause_intervals_update",
+    "pause_intervals",
+    "CREATE TRIGGER summary_pause_intervals_update AFTER UPDATE ON pause_intervals BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_delete",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_delete AFTER DELETE ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_insert",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_insert AFTER INSERT ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_source_snapshots_update",
+    "source_snapshots",
+    "CREATE TRIGGER summary_source_snapshots_update AFTER UPDATE ON source_snapshots BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_delete",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_delete AFTER DELETE ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_insert",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_insert AFTER INSERT ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_store_rules_update",
+    "store_rules",
+    "CREATE TRIGGER summary_store_rules_update AFTER UPDATE ON store_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_delete",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_delete AFTER DELETE ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_insert",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_insert AFTER INSERT ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_usage_hours_update",
+    "usage_hours",
+    "CREATE TRIGGER summary_usage_hours_update AFTER UPDATE ON usage_hours BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_delete",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_delete AFTER DELETE ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_insert",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_insert AFTER INSERT ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_view_rules_update",
+    "view_rules",
+    "CREATE TRIGGER summary_view_rules_update AFTER UPDATE ON view_rules BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_delete",
+    "views",
+    "CREATE TRIGGER summary_views_delete AFTER DELETE ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_insert",
+    "views",
+    "CREATE TRIGGER summary_views_insert AFTER INSERT ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ],
+   [
+    "trigger",
+    "summary_views_update",
+    "views",
+    "CREATE TRIGGER summary_views_update AFTER UPDATE ON views BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"
+   ]
+  ],
+  "tables": {
+   "devices": [
+    {
+     "id": "00000000-0000-4000-8000-000000000001",
+     "name": "Çalışma Bilgisayarı"
+    }
+   ],
+   "events": [
+    {
+     "content_key": "07573a65d19069a3284ef4f7e277526d29f3289db30187d2abc5b99ca3b8722e",
+     "created_at": "2026-11-15T12:30:00.000000Z",
+     "dedup_key": "lastfm:compat-2",
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "duration_s": null,
+     "ended_at": null,
+     "id": "event-000002",
+     "kind": "instant",
+     "meta_json": "{}",
+     "source": "lastfm",
+     "started_at": "2026-11-15T12:31:00.000000Z",
+     "subtitle": "Örnek Grup",
+     "title": "Bakır Rüzgâr",
+     "type": "rating",
+     "updated_at": "2026-11-15T12:30:00.000000Z"
+    },
+    {
+     "content_key": "69b37dce2ffb2ea01c6ab00d7f440777fad5d026a4ed5334f5632863e3773600",
+     "created_at": "2026-11-15T12:40:00.000000Z",
+     "dedup_key": "lastfm:compat-3",
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "duration_s": 30,
+     "ended_at": "2026-11-15T12:35:30.000000Z",
+     "id": "event-000003",
+     "kind": "span",
+     "meta_json": "{\"album\":\"Albüm\",\"artist\":\"Örnek Grup\",\"ratio\":1.5}",
+     "source": "lastfm",
+     "started_at": "2026-11-15T12:35:00.000000Z",
+     "subtitle": "Örnek Grup",
+     "title": "Yeni şarkı",
+     "type": "listen",
+     "updated_at": "2026-11-15T12:40:00.000000Z"
+    },
+    {
+     "content_key": "bb6a224665c59cd5c915286b6b39a7d0c22c472ca59623153ec3f69db352076e",
+     "created_at": "2026-11-15T12:30:00.000000Z",
+     "dedup_key": "lastfm:compat-1",
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "duration_s": 90,
+     "ended_at": "2026-11-15T12:31:30.000000Z",
+     "id": "event-000001",
+     "kind": "span",
+     "meta_json": "{\"artist\":\"Örnek Grup\",\"v\":2}",
+     "source": "lastfm",
+     "started_at": "2026-11-15T12:30:00.000000Z",
+     "subtitle": "Örnek Grup",
+     "title": "Bakır Rüzgâr",
+     "type": "listen",
+     "updated_at": "2026-11-15T12:40:00.000000Z"
+    },
+    {
+     "content_key": "e659dada30e845a198e5ad70192a2c348e4159e7bb33dc6730b4a9076c8b8c78",
+     "created_at": "2026-11-15T13:10:00.000000Z",
+     "dedup_key": "lastfm:compat-6",
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "duration_s": 30,
+     "ended_at": "2026-11-15T13:10:30.000000Z",
+     "id": "event-000006",
+     "kind": "span",
+     "meta_json": "{\"album\":\"Albüm\",\"artist\":\"Örnek Grup\",\"ratio\":1.5}",
+     "source": "lastfm",
+     "started_at": "2026-11-15T13:10:00.000000Z",
+     "subtitle": "Örnek Grup",
+     "title": "Sonraki",
+     "type": "listen",
+     "updated_at": "2026-11-15T13:10:00.000000Z"
+    }
+   ],
+   "media_cache": [],
+   "now_state": [],
+   "pause_intervals": [
+    {
+     "ended_at": "2026-11-15T12:50:00.000000Z",
+     "id": 1,
+     "started_at": "2026-11-15T12:40:00.000000Z"
+    }
+   ],
+   "schema_version": [
+    {
+     "version": 11
+    }
+   ],
+   "secrets": [],
+   "settings": [
+    {
+     "key": "device_id",
+     "value_json": "\"00000000-0000-4000-8000-000000000001\""
+    }
+   ],
+   "source_handoffs": [],
+   "source_owners": [
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "activitywatch"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "hardcover"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "lastfm"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "listenbrainz"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "steam"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "superproductivity"
+    },
+    {
+     "generation": 0,
+     "owner": "00000000-0000-4000-8000-000000000001",
+     "source": "trakt"
+    }
+   ],
+   "source_snapshots": [
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "generation": "current",
+     "item_key": "c",
+     "kind": "task",
+     "payload_json": "{\"due_day\":null,\"is_current\":false,\"is_done\":false,\"is_parent\":false,\"parent_id\":\"p\",\"parent_title\":\"Üst görev\",\"project_id\":\"proj\",\"project_title\":\"Proje\",\"task_id\":\"c\",\"time_estimate_ms\":60000,\"title\":\"Alt görev\"}",
+     "source": "superproductivity"
+    },
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "generation": "current",
+     "item_key": "c:2026-11-13",
+     "kind": "workday",
+     "payload_json": "{\"day\":\"2026-11-13\",\"day_start_hour\":5,\"parent_title\":\"Üst görev\",\"project_id\":\"proj\",\"project_title\":\"Proje\",\"spent_ms\":3600000,\"task_id\":\"c\",\"timezone\":\"America/New_York\",\"title\":\"Alt görev\"}",
+     "source": "superproductivity"
+    },
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "generation": "current",
+     "item_key": "p",
+     "kind": "task",
+     "payload_json": "{\"due_day\":null,\"is_current\":false,\"is_done\":false,\"is_parent\":true,\"parent_id\":null,\"parent_title\":null,\"project_id\":\"proj\",\"project_title\":\"Proje\",\"task_id\":\"p\",\"time_estimate_ms\":null,\"title\":\"Üst görev\"}",
+     "source": "superproductivity"
+    },
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "generation": "current",
+     "item_key": "t",
+     "kind": "task",
+     "payload_json": "{\"due_day\":null,\"is_current\":true,\"is_done\":false,\"is_parent\":false,\"parent_id\":null,\"parent_title\":null,\"project_id\":\"proj\",\"project_title\":\"Proje\",\"task_id\":\"t\",\"time_estimate_ms\":60000,\"title\":\"Tekil görev\"}",
+     "source": "superproductivity"
+    },
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "generation": "current",
+     "item_key": "t:2026-11-14",
+     "kind": "workday",
+     "payload_json": "{\"day\":\"2026-11-14\",\"day_start_hour\":0,\"parent_title\":null,\"project_id\":\"proj\",\"project_title\":\"Proje\",\"spent_ms\":3600000,\"task_id\":\"t\",\"timezone\":\"UTC\",\"title\":\"Tekil görev\"}",
+     "source": "superproductivity"
+    }
+   ],
+   "store_rules": [
+    {
+     "created_at": "2026-11-15T12:30:00.000000Z",
+     "field": "app",
+     "id": 1,
+     "value_key": "gizli uygulama"
+    }
+   ],
+   "summary_groups": [],
+   "summary_revision": [
+    {
+     "id": 1,
+     "revision": 42
+    }
+   ],
+   "summary_work": [],
+   "tokens": [],
+   "usage_hours": [
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "hour": "2026-11-15T12:00:00.000000Z",
+     "kind": "app",
+     "name": "EDİTÖR",
+     "name_key": "editör",
+     "seconds": 400,
+     "updated_at": "2026-11-15T12:40:00.000000Z"
+    },
+    {
+     "device_id": "00000000-0000-4000-8000-000000000001",
+     "hour": "2026-11-15T14:00:00.000000Z",
+     "kind": "app",
+     "name": "Sonraki saat",
+     "name_key": "sonraki saat",
+     "seconds": 99,
+     "updated_at": "2026-11-15T13:10:00.000000Z"
+    }
+   ],
+   "view_rules": [],
+   "views": [
+    {
+     "builtin": 1,
+     "enabled": 0,
+     "event_types_json": "[\"listen\",\"watch\",\"read\",\"rating\"]",
+     "id": "public",
+     "name": "Public",
+     "now_slots_json": "[\"listening\",\"watching\"]",
+     "revision": 1,
+     "show_device_names": 0,
+     "usage_kinds_json": "[]"
+    },
+    {
+     "builtin": 1,
+     "enabled": 1,
+     "event_types_json": "[\"listen\",\"watch\",\"read\",\"game\",\"achievement\",\"rating\",\"work\"]",
+     "id": "owner",
+     "name": "Owner",
+     "now_slots_json": "[\"listening\",\"watching\",\"app\",\"game\"]",
+     "revision": 1,
+     "show_device_names": 1,
+     "usage_kinds_json": "[\"app\",\"domain\"]"
+    }
+   ]
+  }
+ }
+}

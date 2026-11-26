@@ -1,0 +1,47 @@
+//! Sync packet production (roadmap step 5.5, SENKRON-PROTOKOL §3.1, §3.2, §5, §10.4/3).
+//!
+//! * [`exporter`]: seals the next outbox batch into one exact, persisted packet.
+//! * [`publisher`]: atomic, durable, single-writer file publication of stored packets.
+//! * [`probe`]: deterministic failure points for the crash matrix.
+//!
+//! * [`importer`]: the common importer state machine (5.6) over a [`trust::Trust`] seam.
+//!
+//! No keyring, no network, no folder scanning (5.7): keys and trusted control state are
+//! passed in.
+mod apply;
+pub mod clock;
+pub mod error;
+pub mod exporter;
+pub mod folder;
+pub mod https;
+pub mod importer;
+pub mod probe;
+pub mod publisher;
+pub mod pull;
+pub mod stored_trust;
+pub mod trust;
+pub mod worker;
+
+pub use clock::{Clock, SystemClock};
+pub use error::{Error, Result};
+pub use exporter::{ExportConfig, Exporter, Keys, PacketInfo, Produced, RemoteHead};
+pub use folder::{ControlFile, DeviceKeys, FolderConfig, FolderSync, ReceiptDoc, ScanReport};
+pub use https::{
+    deliver_packets, push_controls, receive_control, receive_control_from, receive_packet,
+    receive_packet_from, retry_delay, Ack, ControlAck, DeliverReport, Halt, PushFail, PushGate,
+    PushKind, PushLimits, PushReply, PushTransport, Reject,
+};
+pub use importer::{
+    ImportLimits, ImportPoint, ImportProbe, Importer, Outcome, Receipt, Wait, HANDOFF_WAIT_SECS,
+};
+pub use probe::{Fault, NoProbe, Point, Probe};
+pub use publisher::{PublishOutcome, Publisher};
+pub use pull::{
+    precheck_pull, pull_round, receive_capsule, receive_capsule_from, serve_pull, serve_pull_from,
+    sign_request, PullBody, PullReport,
+};
+pub use stored_trust::StoredTrust;
+pub use trust::{
+    Check, DeviceRole, DeviceStatus, DeviceTrust, GenerationOwner, SourceTrust, Trust,
+};
+pub use worker::{SyncWorker, TickReport, WorkerConfig};

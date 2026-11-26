@@ -1,0 +1,711 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [
+        1,
+        1
+      ],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "content-type": "application/json",
+            "user-agent": "kapi/<surum> (Hardcover source)"
+          },
+          "govde": {
+            "query": "query KapiMe {\n  me(limit: 1) { id user_books(limit: 1, order_by: {id: desc}) { id } }\n}",
+            "variables": {}
+          },
+          "sorgu": {},
+          "sunucu": "api.hardcover.app",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/v1/graphql",
+          "yontem": "POST"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "content-type": "application/json",
+            "user-agent": "kapi/<surum> (Hardcover source)"
+          },
+          "govde": {
+            "query": "query KapiLibrary($user: Int!, $where: user_books_bool_exp!, $read: Int!) {\n  user_books(where: {_and: [{user_id: {_eq: $user}}, $where]},\n             order_by: {id: asc}, limit: 1) {\n    id user_id book_id status_id rating updated_at\n    book { id title }\n    user_book_reads(where: {id: {_gt: $read}}, order_by: {id: asc}, limit: 50) {\n      id user_book_id finished_at finished_at_precision\n    }\n  }\n}",
+            "variables": {
+              "read": 0,
+              "user": 7,
+              "where": {
+                "id": {
+                  "_gt": 0,
+                  "_lte": 2
+                }
+              }
+            }
+          },
+          "sorgu": {},
+          "sunucu": "api.hardcover.app",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/v1/graphql",
+          "yontem": "POST"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "content-type": "application/json",
+            "user-agent": "kapi/<surum> (Hardcover source)"
+          },
+          "govde": {
+            "query": "query KapiLibrary($user: Int!, $where: user_books_bool_exp!, $read: Int!) {\n  user_books(where: {_and: [{user_id: {_eq: $user}}, $where]},\n             order_by: {id: asc}, limit: 1) {\n    id user_id book_id status_id rating updated_at\n    book { id title }\n    user_book_reads(where: {id: {_gt: $read}}, order_by: {id: asc}, limit: 50) {\n      id user_book_id finished_at finished_at_precision\n    }\n  }\n}",
+            "variables": {
+              "read": 0,
+              "user": 7,
+              "where": {
+                "id": {
+                  "_gt": 1,
+                  "_lte": 2
+                }
+              }
+            }
+          },
+          "sorgu": {},
+          "sunucu": "api.hardcover.app",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/v1/graphql",
+          "yontem": "POST"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [
+          {
+            "content_key": "bfaf234fe99f31321ea48d5c66941fab0bcf01f4fd41cc4b9649ac491949cb21",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "hardcover:read:7:11",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:hardcover:read:7:11",
+            "kind": "instant",
+            "meta_json": {
+              "hardcover_book_id": 101,
+              "hardcover_read_id": 11,
+              "hardcover_user_book_id": 1,
+              "hardcover_user_id": 7,
+              "source_completion_current": true,
+              "source_finished_at": "2026-11-13",
+              "source_finished_at_precision": 1,
+              "source_timezone": "unknown",
+              "source_title": "Kurgusal Kitap",
+              "time_precision": "day",
+              "timeline_time_stale": false,
+              "timestamp_basis": "calendar_date_utc_anchor"
+            },
+            "source": "hardcover",
+            "started_at": "2026-11-13T00:00:00.000000Z",
+            "subtitle": null,
+            "title": "Kurgusal Kitap",
+            "type": "read",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "content_key": "bfaf234fe99f31321ea48d5c66941fab0bcf01f4fd41cc4b9649ac491949cb21",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "hardcover:read:7:12",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:hardcover:read:7:12",
+            "kind": "instant",
+            "meta_json": {
+              "hardcover_book_id": 102,
+              "hardcover_read_id": 12,
+              "hardcover_user_book_id": 2,
+              "hardcover_user_id": 7,
+              "source_completion_current": true,
+              "source_finished_at": "2026-11-13",
+              "source_finished_at_precision": 1,
+              "source_timezone": "unknown",
+              "source_title": "Kurgusal Kitap",
+              "time_precision": "day",
+              "timeline_time_stale": false,
+              "timestamp_basis": "calendar_date_utc_anchor"
+            },
+            "source": "hardcover",
+            "started_at": "2026-11-13T00:00:00.000000Z",
+            "subtitle": null,
+            "title": "Kurgusal Kitap",
+            "type": "read",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:hardcover",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 60
+            }
+          },
+          {
+            "key": "source:hardcover:state",
+            "value_json": {
+              "user_id": 7,
+              "watermark": "2026-11-15T12:30:00.000000Z"
+            }
+          }
+        ],
+        "source_snapshots": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "generation": "uuid#1",
+            "item_key": "7:1",
+            "kind": "book",
+            "payload_json": {
+              "hardcover_book_id": 101,
+              "hardcover_user_book_id": 1,
+              "hardcover_user_id": 7,
+              "rating": 4.5,
+              "rating_scale": 5,
+              "rating_time_known": false,
+              "source_updated_at": "2026-11-14T13:00:00.000000Z",
+              "status": "read",
+              "status_id": 3,
+              "title": "Kurgusal Kitap"
+            },
+            "source": "hardcover"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "generation": "uuid#1",
+            "item_key": "7:11",
+            "kind": "book_read",
+            "payload_json": {
+              "hardcover_book_id": 101,
+              "hardcover_read_id": 11,
+              "hardcover_user_book_id": 1,
+              "hardcover_user_id": 7,
+              "source_finished_at": "2026-11-13",
+              "source_finished_at_precision": 1,
+              "time_precision": "day",
+              "title": "Kurgusal Kitap"
+            },
+            "source": "hardcover"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "generation": "uuid#1",
+            "item_key": "7:12",
+            "kind": "book_read",
+            "payload_json": {
+              "hardcover_book_id": 102,
+              "hardcover_read_id": 12,
+              "hardcover_user_book_id": 2,
+              "hardcover_user_id": 7,
+              "source_finished_at": "2026-11-13",
+              "source_finished_at_precision": 1,
+              "time_precision": "day",
+              "title": "Kurgusal Kitap"
+            },
+            "source": "hardcover"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "generation": "uuid#1",
+            "item_key": "7:2",
+            "kind": "book",
+            "payload_json": {
+              "hardcover_book_id": 102,
+              "hardcover_user_book_id": 2,
+              "hardcover_user_id": 7,
+              "rating": null,
+              "rating_scale": 5,
+              "rating_time_known": false,
+              "source_updated_at": "2026-11-14T13:00:00.000000Z",
+              "status": "reading",
+              "status_id": 2,
+              "title": "Kurgusal Kitap"
+            },
+            "source": "hardcover"
+          }
+        ],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:30:00Z",
+          "name": "hardcover",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    },
+    {
+      "bekleme": [
+        1,
+        1
+      ],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "content-type": "application/json",
+            "user-agent": "kapi/<surum> (Hardcover source)"
+          },
+          "govde": {
+            "query": "query KapiMe {\n  me(limit: 1) { id user_books(limit: 1, order_by: {id: desc}) { id } }\n}",
+            "variables": {}
+          },
+          "sorgu": {},
+          "sunucu": "api.hardcover.app",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/v1/graphql",
+          "yontem": "POST"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "content-type": "application/json",
+            "user-agent": "kapi/<surum> (Hardcover source)"
+          },
+          "govde": {
+            "query": "query KapiLibrary($user: Int!, $where: user_books_bool_exp!, $read: Int!) {\n  user_books(where: {_and: [{user_id: {_eq: $user}}, $where]},\n             order_by: {id: asc}, limit: 1) {\n    id user_id book_id status_id rating updated_at\n    book { id title }\n    user_book_reads(where: {id: {_gt: $read}}, order_by: {id: asc}, limit: 50) {\n      id user_book_id finished_at finished_at_precision\n    }\n  }\n}",
+            "variables": {
+              "read": 0,
+              "user": 7,
+              "where": {
+                "id": {
+                  "_gt": 0,
+                  "_lte": 2
+                }
+              }
+            }
+          },
+          "sorgu": {},
+          "sunucu": "api.hardcover.app",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/v1/graphql",
+          "yontem": "POST"
+        }
+      ],
+      "saat": "2026-11-15T12:31:00Z",
+      "tablolar": {
+        "events": [
+          {
+            "content_key": "bfaf234fe99f31321ea48d5c66941fab0bcf01f4fd41cc4b9649ac491949cb21",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "hardcover:read:7:11",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:hardcover:read:7:11",
+            "kind": "instant",
+            "meta_json": {
+              "hardcover_book_id": 101,
+              "hardcover_read_id": 11,
+              "hardcover_user_book_id": 1,
+              "hardcover_user_id": 7,
+              "source_completion_current": true,
+              "source_finished_at": "2026-11-13",
+              "source_finished_at_precision": 1,
+              "source_timezone": "unknown",
+              "source_title": "Kurgusal Kitap",
+              "time_precision": "day",
+              "timeline_time_stale": false,
+              "timestamp_basis": "calendar_date_utc_anchor"
+            },
+            "source": "hardcover",
+            "started_at": "2026-11-13T00:00:00.000000Z",
+            "subtitle": null,
+            "title": "Kurgusal Kitap",
+            "type": "read",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "content_key": "bfaf234fe99f31321ea48d5c66941fab0bcf01f4fd41cc4b9649ac491949cb21",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "hardcover:read:7:12",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:hardcover:read:7:12",
+            "kind": "instant",
+            "meta_json": {
+              "hardcover_book_id": 102,
+              "hardcover_read_id": 12,
+              "hardcover_user_book_id": 2,
+              "hardcover_user_id": 7,
+              "source_completion_current": true,
+              "source_finished_at": "2026-11-13",
+              "source_finished_at_precision": 1,
+              "source_timezone": "unknown",
+              "source_title": "Kurgusal Kitap",
+              "time_precision": "day",
+              "timeline_time_stale": false,
+              "timestamp_basis": "calendar_date_utc_anchor"
+            },
+            "source": "hardcover",
+            "started_at": "2026-11-13T00:00:00.000000Z",
+            "subtitle": null,
+            "title": "Kurgusal Kitap",
+            "type": "read",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:hardcover",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 60
+            }
+          },
+          {
+            "key": "source:hardcover:state",
+            "value_json": {
+              "user_id": 7,
+              "watermark": "2026-11-15T12:31:00.000000Z"
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 1,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:31:00Z",
+          "name": "hardcover",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    },
+    {
+      "bekleme": [
+        1,
+        1
+      ],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "content-type": "application/json",
+            "user-agent": "kapi/<surum> (Hardcover source)"
+          },
+          "govde": {
+            "query": "query KapiMe {\n  me(limit: 1) { id user_books(limit: 1, order_by: {id: desc}) { id } }\n}",
+            "variables": {}
+          },
+          "sorgu": {},
+          "sunucu": "api.hardcover.app",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/v1/graphql",
+          "yontem": "POST"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "content-type": "application/json",
+            "user-agent": "kapi/<surum> (Hardcover source)"
+          },
+          "govde": {
+            "query": "query KapiLibrary($user: Int!, $where: user_books_bool_exp!, $read: Int!) {\n  user_books(where: {_and: [{user_id: {_eq: $user}}, $where]},\n             order_by: {id: asc}, limit: 1) {\n    id user_id book_id status_id rating updated_at\n    book { id title }\n    user_book_reads(where: {id: {_gt: $read}}, order_by: {id: asc}, limit: 50) {\n      id user_book_id finished_at finished_at_precision\n    }\n  }\n}",
+            "variables": {
+              "read": 0,
+              "user": 7,
+              "where": {
+                "id": {
+                  "_gt": 0,
+                  "_lte": 2
+                }
+              }
+            }
+          },
+          "sorgu": {},
+          "sunucu": "api.hardcover.app",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/v1/graphql",
+          "yontem": "POST"
+        }
+      ],
+      "saat": "2026-11-15T12:32:00Z",
+      "tablolar": {
+        "events": [
+          {
+            "content_key": "bfaf234fe99f31321ea48d5c66941fab0bcf01f4fd41cc4b9649ac491949cb21",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "hardcover:read:7:11",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:hardcover:read:7:11",
+            "kind": "instant",
+            "meta_json": {
+              "hardcover_book_id": 101,
+              "hardcover_read_id": 11,
+              "hardcover_user_book_id": 1,
+              "hardcover_user_id": 7,
+              "source_completion_current": true,
+              "source_finished_at": "2026-11-13",
+              "source_finished_at_precision": 1,
+              "source_timezone": "unknown",
+              "source_title": "Kurgusal Kitap",
+              "time_precision": "day",
+              "timeline_time_stale": false,
+              "timestamp_basis": "calendar_date_utc_anchor"
+            },
+            "source": "hardcover",
+            "started_at": "2026-11-13T00:00:00.000000Z",
+            "subtitle": null,
+            "title": "Kurgusal Kitap",
+            "type": "read",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          },
+          {
+            "content_key": "bfaf234fe99f31321ea48d5c66941fab0bcf01f4fd41cc4b9649ac491949cb21",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "hardcover:read:7:12",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:hardcover:read:7:12",
+            "kind": "instant",
+            "meta_json": {
+              "hardcover_book_id": 102,
+              "hardcover_read_id": 12,
+              "hardcover_user_book_id": 2,
+              "hardcover_user_id": 7,
+              "source_completion_current": true,
+              "source_finished_at": "2026-11-13",
+              "source_finished_at_precision": 1,
+              "source_timezone": "unknown",
+              "source_title": "Kurgusal Kitap",
+              "time_precision": "day",
+              "timeline_time_stale": false,
+              "timestamp_basis": "calendar_date_utc_anchor"
+            },
+            "source": "hardcover",
+            "started_at": "2026-11-13T00:00:00.000000Z",
+            "subtitle": null,
+            "title": "Kurgusal Kitap",
+            "type": "read",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:hardcover",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 60
+            }
+          },
+          {
+            "key": "source:hardcover:state",
+            "value_json": {
+              "user_id": 7,
+              "watermark": "2026-11-15T12:32:00.000000Z"
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 2,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:32:00Z",
+          "name": "hardcover",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "enabled": true,
+      "token": "synthetic-token"
+    },
+    "kaynak": "hardcover",
+    "rotalar": [
+      {
+        "eslesme": {
+          "govde_icerir": "KapiMe"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "data": {
+                "me": [
+                  {
+                    "id": 7,
+                    "user_books": [
+                      {
+                        "id": 2
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "govde_icerir": "KapiLibrary"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "data": {
+                "user_books": [
+                  {
+                    "book": {
+                      "id": 101,
+                      "title": "Kurgusal Kitap"
+                    },
+                    "book_id": 101,
+                    "id": 1,
+                    "rating": 4.5,
+                    "status_id": 3,
+                    "updated_at": "2026-11-14T13:00:00Z",
+                    "user_book_reads": [
+                      {
+                        "finished_at": "2026-11-13",
+                        "finished_at_precision": 1,
+                        "id": 11,
+                        "user_book_id": 1
+                      }
+                    ],
+                    "user_id": 7
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "durum": 200,
+            "json": {
+              "data": {
+                "user_books": [
+                  {
+                    "book": {
+                      "id": 102,
+                      "title": "Kurgusal Kitap"
+                    },
+                    "book_id": 102,
+                    "id": 2,
+                    "rating": null,
+                    "status_id": 2,
+                    "updated_at": "2026-11-14T13:00:00Z",
+                    "user_book_reads": [
+                      {
+                        "finished_at": "2026-11-13",
+                        "finished_at_precision": 1,
+                        "id": 12,
+                        "user_book_id": 2
+                      }
+                    ],
+                    "user_id": 7
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "durum": 200,
+            "json": {
+              "data": {
+                "user_books": []
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      },
+      {
+        "saniye": 60
+      },
+      {
+        "saniye": 120
+      }
+    ]
+  },
+  "id": "r5-hardcover-library-scan-and-dedup"
+}

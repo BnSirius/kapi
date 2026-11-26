@@ -1,0 +1,506 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "content-type": "application/json",
+            "trakt-api-key": "fixture-client-id",
+            "trakt-api-version": "2",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": {
+            "client_id": "fixture-client-id",
+            "client_secret": "fixture-client-secret",
+            "grant_type": "refresh_token",
+            "redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+            "refresh_token": "fixture-refresh-token"
+          },
+          "sorgu": {},
+          "sunucu": "auth.trakt.tv",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/oauth/token",
+          "yontem": "POST"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer fixture-access-2",
+            "content-type": "application/json",
+            "trakt-api-key": "fixture-client-id",
+            "trakt-api-version": "2",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "api.trakt.tv",
+          "yanit": {
+            "durum": 204,
+            "govde_okundu": false,
+            "kapandi": true
+          },
+          "yol": "/users/me/watching",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer fixture-access-2",
+            "content-type": "application/json",
+            "trakt-api-key": "fixture-client-id",
+            "trakt-api-version": "2",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "api.trakt.tv",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/sync/last_activities",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer fixture-access-2",
+            "content-type": "application/json",
+            "trakt-api-key": "fixture-client-id",
+            "trakt-api-version": "2",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "end_at": [
+              "2026-11-15T12:31:40.000000Z"
+            ],
+            "extended": [
+              "full"
+            ],
+            "limit": [
+              "100"
+            ],
+            "page": [
+              "1"
+            ],
+            "start_at": [
+              "2026-11-08T12:30:00.000000Z"
+            ]
+          },
+          "sunucu": "api.trakt.tv",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/sync/history",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer fixture-access-2",
+            "content-type": "application/json",
+            "trakt-api-key": "fixture-client-id",
+            "trakt-api-version": "2",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "extended": [
+              "full"
+            ],
+            "limit": [
+              "100"
+            ],
+            "page": [
+              "1"
+            ]
+          },
+          "sunucu": "api.trakt.tv",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/sync/ratings",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer fixture-access-2",
+            "content-type": "application/json",
+            "trakt-api-key": "fixture-client-id",
+            "trakt-api-version": "2",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "extended": [
+              "full"
+            ],
+            "limit": [
+              "100"
+            ],
+            "page": [
+              "1"
+            ]
+          },
+          "sunucu": "api.trakt.tv",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/sync/watchlist",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer fixture-access-2",
+            "content-type": "application/json",
+            "trakt-api-key": "fixture-client-id",
+            "trakt-api-version": "2",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "api.trakt.tv",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/shows/5/progress/watched",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:31:40Z",
+      "tablolar": {
+        "events": [
+          {
+            "content_key": "812886ee039932eaf0de34a546e29f3d440eb2949929cab65c1c3da533e12064",
+            "created_at": "2026-11-15T12:31:40.000000Z",
+            "dedup_key": "trakt:history:1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 5400,
+            "ended_at": "2026-11-15T10:30:00.000000Z",
+            "id": "id:trakt:history:1",
+            "kind": "span",
+            "meta_json": {
+              "duration_basis": "content_runtime",
+              "runtime_s": 5400,
+              "tmdb_id": 101,
+              "trakt_id": 1,
+              "type": "movie",
+              "watched_at": "2026-11-15T10:30:00.000000Z"
+            },
+            "source": "trakt",
+            "started_at": "2026-11-15T09:00:00.000000Z",
+            "subtitle": null,
+            "title": "Film 1",
+            "type": "watch",
+            "updated_at": "2026-11-15T12:31:40.000000Z"
+          },
+          {
+            "content_key": "44d906c2b10389df480ca1ba4d3e2f6b9c8e9c7d2153db85dbe2542063e8189d",
+            "created_at": "2026-11-15T12:31:40.000000Z",
+            "dedup_key": "trakt:history:9",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 2700,
+            "ended_at": "2026-11-15T10:30:00.000000Z",
+            "id": "id:trakt:history:9",
+            "kind": "span",
+            "meta_json": {
+              "duration_basis": "content_runtime",
+              "episode": 2,
+              "runtime_s": 2700,
+              "season": 1,
+              "show": "Dizi",
+              "show_tmdb_id": 105,
+              "show_trakt_id": 5,
+              "tmdb_id": 109,
+              "trakt_id": 9,
+              "type": "episode",
+              "watched_at": "2026-11-15T10:30:00.000000Z"
+            },
+            "source": "trakt",
+            "started_at": "2026-11-15T09:45:00.000000Z",
+            "subtitle": "Dizi",
+            "title": "Bölüm",
+            "type": "watch",
+            "updated_at": "2026-11-15T12:31:40.000000Z"
+          }
+        ],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:trakt",
+            "value_json": {
+              "backfill_days_on_first_enable": 0,
+              "enabled": true,
+              "poll_seconds": 60
+            }
+          },
+          {
+            "key": "source:trakt:state",
+            "value_json": {
+              "collect_since": "2026-11-08T12:30:00.000000Z",
+              "history_activity": {
+                "episodes:watched_at": "2026-11-15T12:30:00.000000Z",
+                "movies:watched_at": "2026-11-15T12:30:00.000000Z"
+              },
+              "progress_pending": [],
+              "ratings_activity": {
+                "episodes:rated_at": "2026-11-15T12:30:00.000000Z",
+                "movies:rated_at": "2026-11-15T12:30:00.000000Z",
+                "seasons:rated_at": "2026-11-15T12:30:00.000000Z",
+                "shows:rated_at": "2026-11-15T12:30:00.000000Z"
+              },
+              "since": "2026-11-14T12:31:40.000000Z",
+              "watchlist_activity": {
+                "episodes:watchlisted_at": "2026-11-15T12:30:00.000000Z",
+                "movies:watchlisted_at": "2026-11-15T12:30:00.000000Z",
+                "seasons:watchlisted_at": "2026-11-15T12:30:00.000000Z",
+                "shows:watchlisted_at": "2026-11-15T12:30:00.000000Z"
+              }
+            }
+          }
+        ],
+        "source_snapshots": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "generation": "2026-11-15T12:31:40.000000Z",
+            "item_key": "5",
+            "kind": "progress",
+            "payload_json": {
+              "aired": 12,
+              "completed": 2,
+              "last_watched_at": "2026-11-15T12:30:00.000000Z",
+              "show": "Dizi",
+              "title": "Dizi",
+              "trakt_id": 5
+            },
+            "source": "trakt"
+          }
+        ],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:31:40Z",
+          "name": "trakt",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "backfill_days_on_first_enable": 7,
+      "client_id": "fixture-client-id",
+      "client_secret": "fixture-client-secret",
+      "enabled": true
+    },
+    "kaynak": "trakt",
+    "rotalar": [
+      {
+        "eslesme": {
+          "path": "/oauth/token"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "access_token": "fixture-access-2",
+              "created_at": 1794745900,
+              "expires_in": 86400,
+              "refresh_token": "fixture-refresh-2"
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/users/me/watching"
+        },
+        "yanitlar": [
+          {
+            "durum": 204
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/sync/last_activities"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "episodes": {
+                "rated_at": "2026-11-15T12:30:00Z",
+                "watched_at": "2026-11-15T12:30:00Z",
+                "watchlisted_at": "2026-11-15T12:30:00Z"
+              },
+              "movies": {
+                "rated_at": "2026-11-15T12:30:00Z",
+                "watched_at": "2026-11-15T12:30:00Z",
+                "watchlisted_at": "2026-11-15T12:30:00Z"
+              },
+              "seasons": {
+                "rated_at": "2026-11-15T12:30:00Z",
+                "watched_at": "2026-11-15T12:30:00Z",
+                "watchlisted_at": "2026-11-15T12:30:00Z"
+              },
+              "shows": {
+                "rated_at": "2026-11-15T12:30:00Z",
+                "watched_at": "2026-11-15T12:30:00Z",
+                "watchlisted_at": "2026-11-15T12:30:00Z"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/sync/history"
+        },
+        "yanitlar": [
+          {
+            "basliklar": {
+              "X-Pagination-Page": "1",
+              "X-Pagination-Page-Count": "1"
+            },
+            "durum": 200,
+            "json": [
+              {
+                "id": 1,
+                "movie": {
+                  "ids": {
+                    "tmdb": 101,
+                    "trakt": 1
+                  },
+                  "runtime": 90,
+                  "title": "Film 1"
+                },
+                "type": "movie",
+                "watched_at": "2026-11-15T10:30:00Z"
+              },
+              {
+                "episode": {
+                  "ids": {
+                    "tmdb": 109,
+                    "trakt": 9
+                  },
+                  "number": 2,
+                  "runtime": 45,
+                  "season": 1,
+                  "title": "Bölüm"
+                },
+                "id": 9,
+                "show": {
+                  "ids": {
+                    "tmdb": 105,
+                    "trakt": 5
+                  },
+                  "title": "Dizi"
+                },
+                "type": "episode",
+                "watched_at": "2026-11-15T10:30:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/sync/watchlist"
+        },
+        "yanitlar": [
+          {
+            "basliklar": {
+              "X-Pagination-Page": "1",
+              "X-Pagination-Page-Count": "1"
+            },
+            "durum": 200,
+            "json": []
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/sync/ratings"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": []
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/shows/5/progress/watched"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "aired": 12,
+              "completed": 2,
+              "last_watched_at": "2026-11-15T12:30:00Z"
+            }
+          }
+        ]
+      }
+    ],
+    "trakt_jeton": {
+      "access_token": "fixture-access-token",
+      "created_at": 1794745800,
+      "expires_in": 60,
+      "refresh_token": "fixture-refresh-token"
+    },
+    "turlar": [
+      {
+        "saniye": 100
+      }
+    ]
+  },
+  "id": "r5-trakt-token-refresh"
+}
