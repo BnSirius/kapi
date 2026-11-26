@@ -1,4 +1,4 @@
-//! Python v1 byte formats. Secret buffers own their zeroization; Debug is redacted.
+//! The reference v1 byte formats. Secret buffers own their zeroization; Debug is redacted.
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::{aead::Aead, aead::Payload, KeyInit, XChaCha20Poly1305, XNonce};
@@ -96,7 +96,7 @@ impl Key {
     pub fn bytes(&self) -> &[u8; 32] {
         &self.0
     }
-    /// Zero the bytes where they are stored (Python: `dek[:] = zeros`). Moving a key out
+    /// Zero the bytes where they are stored (the reference: `dek[:] = zeros`). Moving a key out
     /// of an `Option` zeroizes only the moved copy, so owners call this before dropping.
     pub fn wipe(&mut self) {
         zeroize::Zeroize::zeroize(&mut *self.0);
@@ -194,7 +194,7 @@ pub fn seal_with_nonce(
 }
 
 pub fn unseal(key: &Key, nonce: &[u8], ciphertext: &[u8], aad: &[u8]) -> Result<Secret<Vec<u8>>> {
-    // Python: a wrong-size nonce or a ciphertext shorter than the 16-byte tag is a
+    // The reference: a wrong-size nonce or a ciphertext shorter than the 16-byte tag is a
     // malformed input (TypeError/ValueError), not an authentication failure.
     if nonce.len() != 24 || ciphertext.len() < 16 {
         return Err(Error::Invalid);
@@ -243,7 +243,7 @@ pub fn format_recovery_key(key: &Key) -> Secret<String> {
     }
     Secret::new(std::mem::take(&mut *output))
 }
-/// Python `str.isspace` also treats U+001C..U+001F as whitespace; Rust does not.
+/// The reference `str.isspace` also treats U+001C..U+001F as whitespace; Rust does not.
 pub fn parse_recovery_key(value: &str) -> Result<Key> {
     let cleaned = Zeroizing::new(
         value

@@ -157,7 +157,7 @@ fn device_enroll_status_revoke_roundtrip() {
         assert_eq!(
             key.len(),
             44,
-            "base64 of a 32-byte key, like Python's keyring item"
+            "base64 of a 32-byte key, like the reference's keyring item"
         );
     }
     assert_eq!(run("status").1, "Bu cihaz: kayıtlı.\n");

@@ -1,8 +1,7 @@
 //! kapi-views — R3: output views, hide rules and privacy filtering.
 //!
-//! Pure logic, no database and no HTTP. Port of the Python reference
-//! (`src/kapi/views/filtering.py`, `store/views.py`, the matching half of
-//! `ingest.py`, `core/text.py`). Records are `serde_json::Value` projections;
+//! Pure logic, no database and no HTTP. The privacy filtering, view rules, the matching
+//! half of ingest and text normalisation are specified here. Records are `serde_json::Value` projections;
 //! `kapi-model` types are bound in at R4.
 //!
 //! Safe by default: unknown record types, unknown rule fields, odd shapes and

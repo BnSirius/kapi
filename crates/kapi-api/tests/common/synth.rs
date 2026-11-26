@@ -1,4 +1,4 @@
-//! Rust port of `scripts/golden/synth.py` (SplitMix64 synthetic years). Bit-for-bit normative:
+//! Synthetic-year generator (SplitMix64). Bit-for-bit normative:
 //! `r6-large-year-generator` pins the result through the summary hash. Everything is invented;
 //! nothing here reads a real source.
 #![allow(dead_code)]

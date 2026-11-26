@@ -557,11 +557,11 @@ fn equal_named_task_ties_use_the_id_in_both_paths() {
 }
 
 #[test]
-fn the_memory_and_time_limits_are_the_python_constants() {
+fn the_memory_and_time_limits_are_the_reference_constants() {
     use kapi_store::{summaries as s, summary_jobs as j};
-    // The values of the retired Python modules (summary_jobs.py, summaries.py),
-    // frozen here when the Python archive was removed.
-    for (name, python, rust) in [
+    // The values of the summary modules,
+    // frozen here.
+    for (name, reference, rust) in [
         ("PAGES_PER_TURN", 8, j::PAGES_PER_TURN as i64),
         ("SQL_STEPS_PER_PAGE", 2_000_000, j::SQL_STEPS_PER_PAGE),
         ("JOB_ROWS", 2_000_000, j::JOB_ROWS as i64),
@@ -576,7 +576,7 @@ fn the_memory_and_time_limits_are_the_python_constants() {
         ("SQL_STEPS", 10_000_000, s::SQL_STEPS),
         ("CHUNK", 256, s::CHUNK as i64),
     ] {
-        assert_eq!(python, rust, "{name}");
+        assert_eq!(reference, rust, "{name}");
     }
     let defaults = Limits::default();
     assert_eq!(defaults.pages_per_turn, j::PAGES_PER_TURN);

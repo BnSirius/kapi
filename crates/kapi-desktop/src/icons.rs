@@ -1,7 +1,7 @@
-//! Tray icons, embedded (Python `kapi/tray/icons/*.svg`).
+//! Tray icons, embedded.
 pub const NAMES: [&str; 4] = ["normal", "grey", "paused", "error"];
 
-/// SVG source of a named icon; `None` for an unknown name (Python `ValueError`).
+/// SVG source of a named icon; `None` for an unknown name.
 pub fn svg(name: &str) -> Option<&'static str> {
     match name {
         "normal" => Some(include_str!("../icons/normal.svg")),
@@ -25,14 +25,14 @@ mod tests {
     }
 
     #[test]
-    fn embedded_icons_equal_the_python_originals() {
+    fn embedded_icons_equal_the_reference_originals() {
         for name in NAMES {
-            let python = std::fs::read_to_string(format!(
+            let reference = std::fs::read_to_string(format!(
                 "{}/../icons/{name}.svg",
                 env!("CARGO_MANIFEST_DIR")
             ));
-            if let Ok(python) = python {
-                assert_eq!(python, svg(name).unwrap());
+            if let Ok(reference) = reference {
+                assert_eq!(reference, svg(name).unwrap());
             }
         }
     }

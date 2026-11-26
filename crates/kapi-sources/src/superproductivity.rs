@@ -1,5 +1,5 @@
-//! Read-only, bounded Super Productivity local REST collector
-//! (Python `sources/superproductivity.py`). Loopback only; three GETs per round
+//! Read-only, bounded Super Productivity local REST collector.
+//! Loopback only; three GETs per round
 //! (`/tasks`, `/projects`, `/status`); a round either replaces the whole snapshot
 //! generation or leaves the last good one untouched.
 use crate::common::{load_state, Check, Invalid, Need};
@@ -614,8 +614,7 @@ impl Source for SuperProductivity {
                         return Err(invalid().into());
                     }
                 }
-                // Check and replacement are one critical section against purge/settings/stop
-                // (Python `with vault._mutex`).
+                // Check and replacement are one critical section against purge/settings/stop.
                 ctx.db.exclusive(|| -> PollResult {
                     self.check(&ctx.db, generation, Some(ctx))?;
                     if pause_epoch(&ctx.db)? != epoch {

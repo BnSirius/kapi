@@ -1,7 +1,6 @@
-//! Process-local application ownership and the serialized lock/unlock lifecycle
-//! (Python `api/state.py` + the `authorize`/`read_view` closures of `api/app.py`).
+//! Process-local application ownership and the serialized lock/unlock lifecycle.
 //!
-//! `mutex` is the API-level serialization point (Python's vault `RLock`): handlers hold it
+//! `mutex` is the API-level serialization point (the reference's vault `RLock`): handlers hold it
 //! for their whole synchronous operation and never across an `.await`. It is re-entrant
 //! because ingest callbacks (`changed`) re-enter it from a handler thread. Lock order is
 //! always `mutex` → vault/database locks; nothing takes `mutex` inside a database closure.
@@ -33,7 +32,7 @@ pub type DeviceUnlock = Arc<dyn Fn(&Vault) -> kapi_store::Result<()> + Send + Sy
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Re-entrant mutex (Python `RLock`).
+/// Re-entrant mutex.
 #[derive(Default)]
 pub struct ReMutex {
     state: Mutex<(Option<ThreadId>, usize)>,
@@ -117,9 +116,9 @@ pub struct Config {
     pub runner_factory: Option<RunnerFactory>,
     /// Test seam: replaces the real summary jobs (production leaves it `None`).
     pub summaries: Option<Arc<dyn SummaryBackend>>,
-    /// Python module constants of `summary_jobs.py` (tests shrink them like `monkeypatch`).
+    /// The summary job constants (tests shrink them).
     pub summary_limits: kapi_store::summary_jobs::Limits,
-    /// Job clock (default: monotonic seconds, as Python).
+    /// Job clock (default: monotonic seconds, as the reference).
     pub summary_clock: Option<kapi_store::summary_jobs::JobClock>,
     pub media: Option<Arc<dyn MediaBackend>>,
     /// Background media enrichment (`media_auto`); `None` (the default) runs no task. The
@@ -307,7 +306,7 @@ pub struct AppState {
     sync_task: Mutex<Option<SyncTask>>,
     collectors_paused: AtomicBool,
     pub test_attempts: Mutex<HashMap<String, f64>>,
-    /// Media settings revision (Python `MediaService.revision`).
+    /// Media settings revision.
     pub media_revision: std::sync::atomic::AtomicU64,
     me: Weak<AppState>,
 }
@@ -476,7 +475,7 @@ impl AppState {
         }
     }
 
-    /// Python `authorize`: bearer first (a present `Authorization` header decides alone),
+    /// The reference `authorize`: bearer first (a present `Authorization` header decides alone),
     /// then the panel cookie with CSRF. `scope` or any of `alternatives` must be allowed.
     pub fn authorize(
         &self,
@@ -590,7 +589,7 @@ impl AppState {
         }
     }
 
-    /// Python `policy_valid`: re-read under the mutex, immediately before any send.
+    /// The reference `policy_valid`: re-read under the mutex, immediately before any send.
     pub fn policy_valid(
         &self,
         identity: &str,
@@ -1102,7 +1101,7 @@ impl AppState {
         let _ = tokio::task::spawn_blocking(move || this.lock_storage()).await;
     }
 
-    // ---- startup / shutdown (Python lifespan) -------------------------------------------------
+    // ---- startup / shutdown (the reference lifespan) -------------------------------------------------
 
     /// Starts the identity file and the one-shot, revocable device unlock with bounded retries.
     pub async fn startup(self: &Arc<Self>, unlock_with_device: bool) {

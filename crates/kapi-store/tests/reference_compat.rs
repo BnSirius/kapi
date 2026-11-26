@@ -1,6 +1,6 @@
-//! Byte-level compatibility with the (retired) Python implementation.
-//! Python's answers and the vault it wrote are frozen in `tests/fixtures/python/`
-//! (see `common/reference.rs`); nothing here starts Python.
+//! Byte-level compatibility with the reference implementation.
+//! The reference's answers and the vault it wrote are frozen in `tests/fixtures/reference/`
+//! (see `common/reference.rs`); nothing here starts the reference.
 mod common;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use common::reference::{expected, fixture_copy};
@@ -8,7 +8,7 @@ use common::{bootstrap, FixedKeyring, MemoryKeyring, NEW_PASSWORD, PASSWORD, TES
 use kapi_crypto::{
     derive_subkey, ids::IdGenerator, open_segment, parse_recovery_key, seal_segment, Key,
 };
-use kapi_store::{pyjson, slot_aad, Database, Error, KdfParams, Vault, KEYFILE_NAME};
+use kapi_store::{slot_aad, sorted_json, Database, Error, KdfParams, Vault, KEYFILE_NAME};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -25,7 +25,7 @@ fn sequence_key() -> Key {
 }
 
 #[test]
-fn format_vectors_match_python() {
+fn format_vectors_match_reference() {
     let vectors = expected("vectors");
     let key = sequence_key();
     for (context, expected) in vectors["subkeys"].as_object().unwrap() {
@@ -62,7 +62,7 @@ fn format_vectors_match_python() {
 }
 
 #[test]
-fn json_spelling_matches_python() {
+fn json_spelling_matches_reference() {
     let values = [
         json!({"b": 1, "a": [true, null, -5, "x"]}),
         json!({"kdf": {"salt": "AAEC", "name": "argon2id"}, "tür": "ş🔒\u{7f}\u{1}\n\r\t\u{8}\u{c}\"\\/"}),
@@ -71,18 +71,18 @@ fn json_spelling_matches_python() {
     let expected = expected("json");
     for (value, pair) in values.iter().zip(expected["results"].as_array().unwrap()) {
         assert_eq!(
-            pyjson::dumps(value, ",", ":").unwrap(),
+            sorted_json::dumps(value, ",", ":").unwrap(),
             pair[0].as_str().unwrap()
         );
         assert_eq!(
-            pyjson::dumps(value, ", ", ": ").unwrap(),
+            sorted_json::dumps(value, ", ", ": ").unwrap(),
             pair[1].as_str().unwrap()
         );
     }
 }
 
 #[test]
-fn recovery_parsing_matches_python() {
+fn recovery_parsing_matches_reference() {
     let good = kapi_crypto::format_recovery_key(&sequence_key()).to_string();
     let cases = [
         good.clone(),
@@ -98,16 +98,16 @@ fn recovery_parsing_matches_python() {
         "ı".repeat(58),
     ];
     let expected = expected("recovery_parse");
-    for (case, python) in cases.iter().zip(expected["results"].as_array().unwrap()) {
+    for (case, reference) in cases.iter().zip(expected["results"].as_array().unwrap()) {
         let rust = parse_recovery_key(case)
             .ok()
             .map(|k| hex::encode(k.bytes()));
-        assert_eq!(rust.as_deref(), python.as_str(), "{case:?}");
+        assert_eq!(rust.as_deref(), reference.as_str(), "{case:?}");
     }
 }
 
 #[test]
-fn id_sequences_match_python_fallback() {
+fn id_sequences_match_reference_fallback() {
     let mask = ((1u128 << 74) - 1).to_string();
     let inputs = [
         (1_800_000_000_000_u64, "42".to_string()),
@@ -152,12 +152,12 @@ fn rust_fixture(root: &Path) -> RustFixture {
 }
 
 #[test]
-fn python_and_rust_refuse_the_same_hostile_input() {
+fn reference_and_rust_refuse_the_same_hostile_input() {
     let root = tempfile::tempdir().unwrap();
     let fixture = rust_fixture(root.path());
     let directory = fixture.directory.as_str();
     let vault = Vault::open(directory).unwrap();
-    // Wrong password, wrong and malformed recovery keys (Python refused all of them
+    // Wrong password, wrong and malformed recovery keys (the reference refused all of them
     // with its UnlockError).
     assert!(matches!(
         vault.unlock("wrong-password-xyz"),
@@ -172,7 +172,7 @@ fn python_and_rust_refuse_the_same_hostile_input() {
             Err(Error::Unlock)
         ));
     }
-    // Device KEK spellings: Python's decoder and Rust's accept non-canonical trailing bits, reject the rest.
+    // Device KEK spellings: the reference's decoder and Rust's accept non-canonical trailing bits, reject the rest.
     let kek = fixture.device_kek.clone();
     let (head, last) = kek[..kek.len() - 1].split_at(kek.len() - 2);
     let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -259,10 +259,10 @@ fn read_with_rust(vault: &Arc<Vault>, directory: &Path, segment: &[u8]) {
 }
 
 #[test]
-fn rust_opens_python_vault_in_every_mode() {
+fn rust_opens_reference_vault_in_every_mode() {
     let root = tempfile::tempdir().unwrap();
-    let directory = root.path().join("python");
-    // A vault Python created (production Argon2id cost: 2 passes, 64 MiB), frozen with
+    let directory = root.path().join("reference");
+    // A vault the reference created (production Argon2id cost: 2 passes, 64 MiB), frozen with
     // its recovery key, device KEK and one sealed segment.
     fixture_copy("vault", &directory);
     let created = expected("vault_create");
@@ -294,19 +294,19 @@ fn rust_opens_python_vault_in_every_mode() {
     read_with_rust(&vault, &directory, &segment);
     vault.lock();
     assert!(matches!(vault.unlock(NEW_PASSWORD), Err(Error::Unlock)));
-    // Rewritten by Rust, still canonical Python JSON (json.dumps(sort_keys=True)).
+    // Rewritten by Rust, still canonical the reference JSON (json.dumps(sort_keys=True)).
     let written = fs::read_to_string(directory.join(KEYFILE_NAME)).unwrap();
     let parsed: Value = serde_json::from_str(&written).unwrap();
-    assert_eq!(pyjson::dumps(&parsed, ", ", ": ").unwrap(), written);
+    assert_eq!(sorted_json::dumps(&parsed, ", ", ": ").unwrap(), written);
 }
 
 // ---------------------------------------------------------------------------
 // Corrupt input and lock behaviour: both implementations must land in the same
-// public error class (Python UnlockError/LockedError/ValueError/CryptoError <->
+// public error class (the reference UnlockError/LockedError/ValueError/CryptoError <->
 // Rust Error::Unlock/Locked/Invalid/Authentication). Synthetic fixtures only.
 // ---------------------------------------------------------------------------
 
-fn python_error_name(error: &Error) -> &'static str {
+fn reference_error_name(error: &Error) -> &'static str {
     match error {
         Error::Locked => "LockedError",
         Error::Unlock => "UnlockError",
@@ -316,7 +316,7 @@ fn python_error_name(error: &Error) -> &'static str {
 fn rust_class<T>(result: Result<T, Error>) -> Value {
     result
         .err()
-        .map_or(Value::Null, |e| python_error_name(&e).into())
+        .map_or(Value::Null, |e| reference_error_name(&e).into())
 }
 fn crypto_class(error: &kapi_crypto::Error) -> &'static str {
     match error {
@@ -326,7 +326,7 @@ fn crypto_class(error: &kapi_crypto::Error) -> &'static str {
 }
 
 #[test]
-fn aead_error_classes_match_python() {
+fn aead_error_classes_match_reference() {
     let key = sequence_key();
     let nonce: Vec<u8> = (0..24).collect();
     let aad = b"fixture-aad".to_vec();
@@ -392,23 +392,23 @@ fn aead_error_classes_match_python() {
     ];
     let frozen = expected("aead_open");
     assert_eq!(frozen.as_array().unwrap().len(), cases.len());
-    for ((label, nonce, ciphertext, aad), python) in
+    for ((label, nonce, ciphertext, aad), reference) in
         cases.into_iter().zip(frozen.as_array().unwrap())
     {
         let rust = kapi_crypto::unseal(&key, &nonce, &ciphertext, &aad);
         match &rust {
             Ok(plain) => {
-                assert_eq!(python["error"], Value::Null, "{label}");
-                assert_eq!(python["plain"], hex::encode(&**plain), "{label}");
+                assert_eq!(reference["error"], Value::Null, "{label}");
+                assert_eq!(reference["plain"], hex::encode(&**plain), "{label}");
             }
-            Err(error) => assert_eq!(python["error"], crypto_class(error), "{label}"),
+            Err(error) => assert_eq!(reference["error"], crypto_class(error), "{label}"),
         }
         assert_eq!(rust.is_ok(), label == "valid", "{label}");
     }
 }
 
 #[test]
-fn segment_error_classes_match_python() {
+fn segment_error_classes_match_reference() {
     let key = sequence_key();
     let aad = b"fixture-aad".to_vec();
     let envelope = seal_segment(&key, b"fixture", &aad).unwrap();
@@ -438,11 +438,11 @@ fn segment_error_classes_match_python() {
     let frozen = expected("segment_open");
     let cases_len = cases.len();
     assert_eq!(frozen.as_array().unwrap().len(), cases_len + 1);
-    for ((label, data), python) in cases.into_iter().zip(frozen.as_array().unwrap()) {
+    for ((label, data), reference) in cases.into_iter().zip(frozen.as_array().unwrap()) {
         let rust = open_segment(&key, &data, &aad);
         match &rust {
-            Ok(plain) => assert_eq!(python["plain"], hex::encode(&**plain), "{label}"),
-            Err(error) => assert_eq!(python["error"], crypto_class(error), "{label}"),
+            Ok(plain) => assert_eq!(reference["plain"], hex::encode(&**plain), "{label}"),
+            Err(error) => assert_eq!(reference["error"], crypto_class(error), "{label}"),
         }
         assert_eq!(rust.is_ok(), label == "valid", "{label}");
     }
@@ -686,7 +686,7 @@ fn corrupt_keyfiles_are_refused_identically() {
     let document: Value = serde_json::from_slice(&original).unwrap();
     let variants = keyfile_variants(&document);
     assert!(variants.len() > 80, "matrix shrank: {}", variants.len());
-    // Python refused every one of these variants with its UnlockError.
+    // The reference refused every one of these variants with its UnlockError.
     let wrong_recovery = format!("{}A", &fixture.recovery[..fixture.recovery.len() - 1]);
     for (label, bytes, target) in variants {
         fs::write(&path, &bytes).unwrap();
@@ -710,7 +710,7 @@ fn corrupt_keyfiles_are_refused_identically() {
         // A refused unlock never rewrites the corrupt file (recovery would repair it).
         assert_eq!(fs::read(&path).unwrap(), bytes, "{label}");
     }
-    // A missing keyfile: Rust refuses to open (as Python did); nothing is created.
+    // A missing keyfile: Rust refuses to open (as the reference did); nothing is created.
     fs::remove_file(&path).unwrap();
     assert!(Vault::open(directory).is_err());
     // The untouched file still opens (control); a one-character change of the
@@ -726,13 +726,13 @@ fn corrupt_keyfiles_are_refused_identically() {
 }
 
 #[test]
-fn lock_state_machine_matches_python() {
+fn lock_state_machine_matches_reference() {
     let root = tempfile::tempdir().unwrap();
     let fixture = rust_fixture(root.path());
     let directory_again = Path::new(&fixture.directory);
-    // What Python's lock behaviour produced for the same steps (dek_wiped is Python's
+    // What the reference's lock behaviour produced for the same steps (dek_wiped is the reference's
     // in-place bytearray wipe).
-    let python = expected("lock_behavior");
+    let reference = expected("lock_behavior");
 
     let vault = Vault::open(directory_again).unwrap();
     let mut out = serde_json::Map::new();
@@ -816,9 +816,9 @@ fn lock_state_machine_matches_python() {
     out.insert("unlocked_again".into(), (!vault.is_locked()).into());
     vault.lock();
 
-    // Rust's key wipe is asserted by a unit test next to the vault state; Python's
+    // Rust's key wipe is asserted by a unit test next to the vault state; the reference's
     // in-place bytearray wipe is the equivalent contract.
-    let mut python = python.as_object().unwrap().clone();
-    assert_eq!(python.remove("dek_wiped"), Some(true.into()));
-    assert_eq!(Value::Object(out), Value::Object(python));
+    let mut reference = reference.as_object().unwrap().clone();
+    assert_eq!(reference.remove("dek_wiped"), Some(true.into()));
+    assert_eq!(Value::Object(out), Value::Object(reference));
 }

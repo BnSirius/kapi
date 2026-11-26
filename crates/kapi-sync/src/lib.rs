@@ -3,7 +3,7 @@
 //! Pure library: no database, filesystem or network. The outbox (5.4), exporter (5.5)
 //! and importer (5.6) are built on top of it.
 //!
-//! * [`canonical`]: `CJ(x)` (Python `json.dumps` byte for byte) and the strict parser
+//! * [`canonical`]: `CJ(x)` and the strict parser
 //! * [`model`]: header and record DTOs with their limits and allowlists
 //! * [`packet`]: framing, sealing, Ed25519 signature, hash, open/verify
 //! * [`path`]: the file name `<device-id>/<yyyy-mm>/<first>-<last>.packet`

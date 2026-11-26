@@ -1,4 +1,4 @@
-//! Source failure contract (Python `kapi.sources.base`): content-free, fixed reason codes.
+//! Source failure contract: content-free, fixed reason codes.
 use std::fmt;
 
 /// A content-free source failure. Reasons are chosen by code, never from remote data.
@@ -35,7 +35,7 @@ impl SourceError {
             degraded,
         }
     }
-    /// The state a failed round publishes (Python `Source._run`).
+    /// The state a failed round publishes.
     pub fn state(&self) -> &'static str {
         if self.degraded {
             "degraded"
@@ -56,11 +56,11 @@ impl std::error::Error for SourceError {}
 /// Why a poll round did not complete.
 #[derive(Debug)]
 pub enum PollError {
-    /// Python `SourceError`.
+    /// The reference `SourceError`.
     Source(SourceError),
-    /// Python `SourceSuspended`: pause/disable/lock/purge stopped the round; no error.
+    /// The reference `SourceSuspended`: pause/disable/lock/purge stopped the round; no error.
     Suspended,
-    /// Any other Python exception: published with the source's `failure_reason`.
+    /// Any other the reference exception: published with the source's `failure_reason`.
     /// The text is for tests/diagnostics only and is never published or logged.
     Other(String),
 }
@@ -72,7 +72,7 @@ impl From<SourceError> for PollError {
 impl From<kapi_store::Error> for PollError {
     fn from(error: kapi_store::Error) -> Self {
         match error {
-            // Python checks `vault.is_locked` and raises SourceSuspended.
+            // The reference checks `vault.is_locked` and raises SourceSuspended.
             kapi_store::Error::Locked => Self::Suspended,
             other => Self::Other(format!("{other:?}")),
         }
@@ -86,17 +86,17 @@ impl From<kapi_model::ModelError> for PollError {
 
 pub type PollResult<T = ()> = Result<T, PollError>;
 
-/// Settings/API misuse (Python `ValueError` / `OwnershipConflict`).
+/// Settings/API misuse.
 #[derive(Debug)]
 pub enum RunnerError {
     Value(String),
     Conflict(String),
-    /// Python `asyncio.TimeoutError` out of a connection test.
+    /// The reference timeout error out of a connection test.
     Timeout,
-    /// Python `SourceError(reason)` out of an interactive flow (Trakt device authorization):
+    /// The reference `SourceError(reason)` out of an interactive flow (Trakt device authorization):
     /// the HTTP layer answers `400 {"detail": <reason>}`.
     Reason(String),
-    /// Python `SourceSuspended` out of an interactive flow (paused collector).
+    /// The reference `SourceSuspended` out of an interactive flow (paused collector).
     Suspended,
     Store(kapi_store::Error),
 }
@@ -124,7 +124,7 @@ impl RunnerError {
     pub fn value(message: &str) -> Self {
         Self::Value(message.to_owned())
     }
-    /// Python-visible class name (`type(exc).__name__`).
+    /// reference-visible class name (`type(exc).__name__`).
     pub fn class_name(&self) -> &'static str {
         match self {
             Self::Value(_) => "ValueError",

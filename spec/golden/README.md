@@ -1,9 +1,8 @@
 # Altın vaka seti (golden)
 
-Bu klasör, Rust'a geçişte referans olan Python sürümünün (repodan kaldırıldı; kod `python-referans`
-git etiketinde, `arsiv/python/` altında) **tamamen yapay** girdilerle üretilmiş davranışını
-dondurur; Rust eşdeğerlik testlerinin karşılaştırma kaynağıdır. Üretici de yalnız o etikettedir
-(`python-referans` etiketinde `arsiv/python/scripts/golden/`); repoda çalıştırılamaz. Gerçek kasa, ActivityWatch,
+Bu klasör, **tamamen yapay** girdilerle üretilmiş ve dondurulmuş davranış vakalarını içerir;
+Rust eşdeğerlik testlerinin karşılaştırma kaynağıdır. Üretici repoda yoktur; set yalnız okunur.
+Gerçek kasa, ActivityWatch,
 keyring, hesap veya servis verisi hiçbir vakada yoktur; üretici gerçek ağı,
 keyring'i ve soketleri koruma katmanıyla engeller ve yalnız
 `scripts/agent-safe-run.py` içinde çalışır.
@@ -46,7 +45,7 @@ tek `\n` (kanonik JSON). Üst düzey anahtarlar sabit:
 | `faz` | `R2`…`R6`. |
 | `adapter` | Rust test sürücüsünün seçeceği çalıştırma biçimi (aşağıda). |
 | `girdi` | Sürücünün yeniden oynatacağı tam, kendi kendine yeten girdi. |
-| `beklenen` | Python referansının ürettiği çıktı; Rust birebir (JSON eşitliği) üretmelidir. |
+| `beklenen` | Referans çıktı; Rust birebir (JSON eşitliği) üretmelidir. |
 
 Saat her yerde sabit: `2026-11-15T12:30:00Z`. Cihaz kimlikleri yapay sabitlerdir
 (`00000000-0000-4000-8000-00000000000{1,2}`). UUIDv7 üretimi ve rastgelelik
@@ -78,8 +77,8 @@ paket sürümü `kapi/<surum>` yazılır.
 ### R6 yapay yıl üreticisi
 
 `olaylar` ve `kullanim` ya doğrudan listedir ya da (büyük vaka) `"uretici"`
-değeridir; o zaman `girdi.uretici` parametreleriyle (`python-referans` etiketinde) `arsiv/python/scripts/golden/synth.py`
-SplitMix64 algoritması (bit düzeyinde normatif, docstring'e bakın) yeniden
+değeridir; o zaman `girdi.uretici` parametreleriyle SplitMix64 algoritması (bit düzeyinde normatif; Rust karşılığı
+`crates/kapi-api/tests/common/synth.rs`) yeniden
 çalıştırılır. Dedup anahtarı `<kaynak>:<yıl>:s<tohum>:<n>` biçimindedir; farklı
 yıl/tohum aynı anahtarı **paylaşmaz** (aksi halde ingest sessizce atlar).
 Kullanım satırları `(saat, tür, ad)` anahtarıyla üretici içinde tekilleşir;
@@ -87,19 +86,12 @@ yüklenen satır sayısı bu tekil listenin uzunluğuna eşit olmak zorundadır.
 
 ## Yeniden üretim ve doğrulama
 
-Üretici artık repoda değildir; üretim yalnız `python-referans` etiketi ayrı bir dizine
-çıkartılarak o ağaçta, aşağıdaki yollarla yapılabilir. Repodaki tüketici testleri set'i yalnız okur. Aşağıdaki komutlardaki `arsiv/python/...`
-yolları etiket ağacına göredir:
+Üretici repoda değildir; repodaki tüketici testleri seti yalnız okur. Bütünlük denetimi:
 
 ```sh
-arsiv/python/scripts/golden/regenerate.sh --write   # üret ve spec/golden'a yaz (README dokunulmaz)
-arsiv/python/scripts/golden/regenerate.sh --check   # taze üretim ile klasörü karşılaştır
-arsiv/python/scripts/golden/regenerate.sh --twice   # iki bağımsız koşu, bayt düzeyinde cmp
 (cd spec/golden && sha256sum --check SHA256SUMS)
 ```
 
-Hepsi (etiket ağacında) `/usr/bin/python3 -I -S scripts/agent-safe-run.py .venv/bin/python
-arsiv/python/scripts/golden/generate.py` ile çalışır; güncel `agent-safe-run.py` PYTHONPATH ayarlamaz ve `arsiv/` bağlamaz, bu yüzden bu komutlar mevcut repo kökünden doğrudan çalışmaz; izolasyon kurulamazsa üretim yapılmaz.
 Üretici her vakada yüklenen kayıt sayısını beklenen sayıyla karşılaştırır
 (R6 `load`, R4 `load_checked`); uyuşmazlık üretimi hata ile durdurur. Elle
 düzenleme yok: vaka değişecekse üretici değişir, set yeniden üretilir.

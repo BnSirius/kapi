@@ -1,4 +1,4 @@
-//! Loopback HTTP control client (Python `tray/model.py`, `TrayClient`).
+//! Loopback HTTP control client.
 //!
 //! Every poll and command first verifies the server: `/health` has exactly the expected shape,
 //! then a fresh nonce is answered with an HMAC proof computed from the per-port secret in the
@@ -17,7 +17,7 @@ const TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum TransportError {
-    /// The server could not be reached or the exchange broke (Python `httpx.TransportError`).
+    /// The server could not be reached or the exchange broke.
     Unreachable,
     /// The response was not something the tray understands.
     Invalid,

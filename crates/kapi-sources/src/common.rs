@@ -4,7 +4,7 @@ use kapi_model::{json_text, Event, Utc};
 use kapi_store::{Conn, Database};
 use serde_json::{json, Map, Value};
 
-/// A response that fails validation. Python raises a bare `ValueError`/`KeyError`/
+/// A response that fails validation. The reference raises a bare `ValueError`/`KeyError`/
 /// `TypeError`; the only public effect is the source's `*_invalid_response` code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Invalid;
@@ -30,7 +30,7 @@ impl From<Invalid> for PollError {
 
 pub type Check<T> = Result<T, Invalid>;
 
-/// `Option` → [`Invalid`] (Python `KeyError`/`TypeError`).
+/// `Option` → [`Invalid`].
 pub trait Need<T> {
     fn need(self) -> Check<T>;
 }
@@ -83,7 +83,7 @@ pub fn state_time(map: &Map<String, Value>, key: &str) -> Result<Utc, PollError>
         .ok_or_else(|| PollError::Other(format!("state.{key}")))
 }
 
-/// Build a listen [`Event`] through the same validation Pydantic applies.
+/// Build a listen [`Event`] through the same validation the model applies.
 #[allow(clippy::too_many_arguments)]
 pub fn listen_event(
     source: &str,

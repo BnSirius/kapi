@@ -1,9 +1,9 @@
 //! Driver for `spec/golden/r4` (`http-testclient`): replay each case against the Rust server
 //! in-process (no sockets) and compare status, selected headers, cookies and body with the
-//! Python reference, JSON for JSON. `spec/` is bound read-only into the sandbox.
+//! reference, JSON for JSON. `spec/` is bound read-only into the sandbox.
 //!
 //! All 79 cases must match exactly (R6 removed the provisional `501` exception of the five
-//! summary cases). The two summary-job cases ran in Python with `PAGES_PER_TURN = 1`; the driver
+//! summary cases). The two summary-job cases ran in the reference with `PAGES_PER_TURN = 1`; the driver
 //! sets the same limit through `Config::summary_limits`, and the `{is}` placeholder of their
 //! paths is the job id of the latest `job_id` answer.
 //! Deliberate normalizations (same as the generator'''s own):
@@ -17,7 +17,7 @@
 //! * G3 (`/openapi.json` → 404) has no unlocked case in the set; the locked case (503) matches.
 //! * `r4-panel-html`: the panel page evolves with the panel, so its body hash and size are
 //!   compared with the current `spec/openapi/panel-assets.json` entry for `index.html` (itself
-//!   checked byte-for-byte by `kabul`) instead of the frozen Python value; status and security
+//!   checked byte-for-byte by `kabul`) instead of the frozen reference value; status and security
 //!   headers are still compared with the reference.
 mod common;
 use common::*;
@@ -58,7 +58,7 @@ fn cases() -> Vec<(String, Value)> {
         .collect()
 }
 
-/// Rust-native addition: `totals.watch` carries movies/episodes/other, which the frozen Python
+/// Rust-native addition: `totals.watch` carries movies/episodes/other, which the frozen reference
 /// answers never had. Checks that the three add up to the main total, then removes them so the
 /// rest compares exactly.
 fn strip_watch_split(body: &mut Value) {
@@ -73,7 +73,7 @@ fn strip_watch_split(body: &mut Value) {
         else {
             continue;
         };
-        // the distinct counts are Rust-native too: frozen Python answers never had them
+        // the distinct counts are Rust-native too: frozen reference answers never had them
         watch.remove("shows_count").expect("shows_count");
         let mut split: Vec<Value> = ["movies", "episodes", "other"]
             .iter()
@@ -339,7 +339,7 @@ fn describe(reply: &Reply, path: &str, private_view: &str) -> Value {
         if reply.status >= 400 {
             if let Value::Object(map) = &mut body {
                 let code = map.get("code").and_then(Value::as_str);
-                // P.3 input codes are 400s the Python reference reported as a bare `geçersiz istek`.
+                // P.3 input codes are 400s the reference reported as a bare `geçersiz istek`.
                 let input_code = reply.status == 400
                     && code.is_some_and(|c| {
                         [
@@ -359,7 +359,7 @@ fn describe(reply: &Reply, path: &str, private_view: &str) -> Value {
             }
         }
         // Rust-native addition (docs/API-SOZLESMESI.md §5.3): `/v1/now` slots carry `image_event`,
-        // which the Python reference never had. Only `/v1/now` is stripped: every other path
+        // which the reference never had. Only `/v1/now` is stripped: every other path
         // (`/public/now`, panel overview) must match the reference exactly.
         if path.split('?').next() == Some("/v1/now") {
             for slot in ["listening", "watching", "game"] {
@@ -458,7 +458,7 @@ fn panel_index_manifest() -> (String, u64) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_r4_golden_case_matches_python() {
+async fn every_r4_golden_case_matches_reference() {
     let all = cases();
     assert_eq!(all.len(), 79, "the r4 set has 79 cases");
     let mut matched = 0;

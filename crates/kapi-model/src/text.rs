@@ -1,7 +1,7 @@
-//! Python `str` helpers and `kapi.core.text.normalize`.
+//! The text helpers and `normalize`.
 //!
 //! Gözcü kararı (R3 §10-2): there is exactly one normalisation, the
-//! Python-derived tables in `kapi-views`. Never-store and view rules must agree.
+//! reference-derived tables in `kapi-views`. Never-store and view rules must agree.
 pub use kapi_views::text::{casefold, is_py_space, nfkc, normalize, py_strip};
 
 /// Number of Unicode code points (`len(str)`).

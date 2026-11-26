@@ -1,4 +1,4 @@
-//! The request boundary and the router (Python `_RequestBoundary` + route registration).
+//! The request boundary and the router.
 //!
 //! Order is part of the contract (API §3.1): security headers → Host check → public timeline
 //! admission → lock → media read admission → body limits → routing/handler → policy ACK
@@ -180,7 +180,7 @@ enum Route {
 
 use Route::*;
 
-/// Registration order decides the `Allow` header of a 405 (first path match), as in Starlette.
+/// Registration order decides the `Allow` header of a 405 (first path match), (first path match wins).
 const TABLE: &[(&str, &str, Route)] = &[
     ("POST", "/v1/identity", Identity),
     ("GET", "/health", Health),

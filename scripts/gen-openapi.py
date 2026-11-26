@@ -68,7 +68,7 @@ schemas["SyncReject"] = obj(
 schemas["Timestamp"] = {
     "type": "string",
     "pattern": r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{6})?Z$",
-    "description": "Pydantic biçimi: mikrosaniye yalnız sıfırdan farklıysa yazılır, `Z` ile biter.",
+    "description": "Biçim: mikrosaniye yalnız sıfırdan farklıysa yazılır, `Z` ile biter.",
 }
 schemas["TimestampMicros"] = {
     "type": "string",
@@ -1454,7 +1454,7 @@ doc = {
         "version": "0.1.0",
         "description": (
             "Elle bakımı yapılan makine-okunur sözleşme (P.1). Kaynak: `crates/kapi-api/src/app.rs` yönlendirici tablosu ve handler'lar. "
-            "`crates/kapi-api/tests/contract.rs` yönlendiriciyle birebir eşitliği ve gövde sınırlarını denetler. `openapi.json` Python döneminden dondurulmuştur. "
+            "`crates/kapi-api/tests/contract.rs` yönlendiriciyle birebir eşitliği ve gövde sınırlarını denetler. `openapi.json` ilk sürümün dondurulmuş çıktısıdır. "
             "Genel kurallar: kilitliyken (OPEN yolları, /panel ve /app hariç) her yol 503 `{detail}` (`/public/*` 404); bilinmeyen yol 404; yolun başka yöntemi varsa 405 + `Allow`; "
             "hiçbir uç 415 dönmez (yanlış içerik türü 400 `BAD_CONTENT_TYPE`); `HEAD`/`OPTIONS` yoktur. Her yanıtta `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. "
             "Gövdeli uçlar `Content-Type: application/json` ister (sync alıcıları kendi vendor türünü), aksi 400; gövde sınırı `x-kapi-body-limit` (aşım 413, gövde okunmadan). "
@@ -1489,7 +1489,7 @@ doc = {
         "exceptions": ["/apis/listenbrainz/*: ListenBrainz hata biçimi ve toleransı", "/v1/sync/packets|control|keys: kanonik protokol biçimi (gövde ikili)", "PUT /v1/sources/{name} ve POST /v1/sources/{name}/test: alan kümesi kaynağa bağlı, bilinmeyen/sınır dışı alan FIELD_INVALID"],
     },
     "x-kapi-datetime-formats": {
-        "Timestamp": "Pydantic biçimi (mikrosaniye yalnız ≠0 ise)",
+        "Timestamp": "Biçim (mikrosaniye yalnız ≠0 ise)",
         "TimestampMicros": "depolama biçimi (her zaman 6 hane)",
         "TimestampOffset": "yalnız GET /v1/tokens (+00:00)",
     },

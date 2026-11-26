@@ -27,7 +27,7 @@ const BUDGET_OFF: i64 = i64::MIN;
 /// VM operations between two calls of the progress handler.
 const BUDGET_STEP: i64 = 1000;
 
-/// Re-entrant mutual exclusion over a *sequence* of store calls (Python holds the
+/// Re-entrant mutual exclusion over a *sequence* of store calls (the reference holds the
 /// re-entrant `vault._mutex` across "is the source still ready?" + "write"). It sits
 /// **above** the vault/connection locks in the lock order (gate → vault → connection):
 /// code inside [`Database::exclusive`] may call any other `Database`/`Ingest` method, but
@@ -91,7 +91,7 @@ impl std::fmt::Debug for Database {
 /// Statement runner shared by [`Database::read`] and [`Database::transaction`].
 ///
 /// It exists only inside those closures, which hold the vault state and the
-/// connection for their whole duration (Python: `vault._mutex`). Never call back
+/// connection for their whole duration (the reference: `vault._mutex`). Never call back
 /// into the `Database` from inside a closure: the locks are not reentrant.
 pub struct Conn<'a> {
     connection: &'a Connection,
@@ -163,7 +163,7 @@ impl Conn<'_> {
         .map(|text| serde_json::from_str(&text).map_err(|_| Error::Invalid))
         .transpose()
     }
-    /// Python `INSERT INTO settings ... ON CONFLICT(key) DO UPDATE` with `json_text`.
+    /// The reference `INSERT INTO settings ... ON CONFLICT(key) DO UPDATE` with `json_text`.
     pub fn put_setting_json(&self, key: &str, value: &serde_json::Value) -> Result<()> {
         let encoded = kapi_model::json_text(value)?;
         self.execute(
@@ -173,7 +173,7 @@ impl Conn<'_> {
         )?;
         Ok(())
     }
-    /// Bound cumulative SQLite VM work (Python `read_budget`), including scans and sorts
+    /// Bound cumulative SQLite VM work, including scans and sorts
     /// before `LIMIT`. Exceeding it yields [`Error::QueryBudget`], never a partial result.
     pub fn read_budget<T>(&self, max_steps: i64, f: impl FnOnce() -> Result<T>) -> Result<T> {
         if max_steps < BUDGET_STEP || max_steps % BUDGET_STEP != 0 {
@@ -245,7 +245,7 @@ impl Conn<'_> {
             .one("SELECT 1 FROM secrets WHERE name = ?", [name], |_| Ok(()))?
             .is_some())
     }
-    /// Write a secret inside the surrounding transaction (R5a: Python `SecretStore.set`
+    /// Write a secret inside the surrounding transaction (R5a: the reference `SecretStore.set`
     /// inside `Runner.set_settings`' transaction). Same sealing as [`Database::set_secret`].
     pub fn set_secret(&self, name: &str, value: &str) -> Result<()> {
         let key = derive_subkey(self.dek, "kapi-sec-v1")?;
@@ -279,7 +279,7 @@ impl Drop for Rollback<'_> {
 pub type DeviceIdSource<'a> = &'a dyn Fn() -> Result<String>;
 
 impl Database {
-    /// Open, authenticate and migrate to the latest schema (Python `Database(...)`).
+    /// Open, authenticate and migrate to the latest schema (the reference `Database(...)`).
     pub fn open(vault: Arc<Vault>, path: impl AsRef<Path>) -> Result<Self> {
         Self::open_with(vault, path, &|| Ok(kapi_crypto::ids::new_device_id()?))
     }
@@ -350,7 +350,7 @@ impl Database {
     }
     /// Run `f` while holding the database's exclusion gate (re-entrant, per thread).
     ///
-    /// This is the Rust counterpart of Python's `with vault._mutex:` around a source's
+    /// This is the Rust counterpart of the reference's `with vault._mutex:` around a source's
     /// "still ready?" check and the write that depends on it: a purge, settings change,
     /// credential change or stop takes the same gate, so an in-flight response can never
     /// be written after one of them (the check and the write are one critical section;
@@ -374,7 +374,7 @@ impl Database {
             origin: Origin::Local,
         })
     }
-    /// Atomic `BEGIN IMMEDIATE … COMMIT` write transaction (Python `transaction()`).
+    /// Atomic `BEGIN IMMEDIATE … COMMIT` write transaction (the reference `transaction()`).
     pub fn transaction<T>(&self, f: impl FnOnce(&Conn<'_>) -> Result<T>) -> Result<T> {
         self.transaction_as(Origin::Local, f)
     }
@@ -600,7 +600,7 @@ fn now_micros() -> Result<i64> {
     i64::try_from(elapsed.as_micros()).map_err(|_| Error::Invalid)
 }
 
-/// Python `datetime.now(UTC).isoformat()`: microseconds are omitted when zero.
+/// The reference `datetime.now(UTC).isoformat()`: microseconds are omitted when zero.
 fn utc_isoformat(micros: i64) -> String {
     let (seconds, micro) = (micros.div_euclid(1_000_000), micros.rem_euclid(1_000_000));
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
@@ -631,8 +631,8 @@ mod tests {
     use super::utc_isoformat;
 
     #[test]
-    fn isoformat_matches_python() {
-        // Values generated with Python 3.14 datetime.isoformat().
+    fn isoformat_matches_reference() {
+        // Values generated with the reference datetime.isoformat().
         for (micros, expected) in [
             (0, "1970-01-01T00:00:00+00:00"),
             (1, "1970-01-01T00:00:00.000001+00:00"),

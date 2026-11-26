@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 pub type Resp = Response<Body>;
 
-/// `_DETAILS` of `api/app.py`: the fixed Turkish text per status (never raw error text).
+/// `_DETAILS`: the fixed Turkish text per status (never raw error text).
 pub fn detail(status: u16) -> &'static str {
     match status {
         400 | 422 => "geçersiz istek",
@@ -73,7 +73,7 @@ pub fn error_response(status: u16, extra: &[(&str, &str)]) -> Resp {
     response
 }
 
-/// Python `int(text)` restricted to ASCII `[+]?[0-9]+` (decision G7). Saturates instead of
+/// The reference `int(text)` restricted to ASCII `[+]?[0-9]+` (decision G7). Saturates instead of
 /// overflowing: every caller range-checks, so an enormous value is simply out of range.
 pub fn ascii_int(text: &str) -> Option<i64> {
     let digits = text.strip_prefix('+').unwrap_or(text);
@@ -138,7 +138,7 @@ pub fn percent_encode(text: &str) -> String {
     out
 }
 
-/// Starlette `QueryParams`: blank values kept, a repeated name reads as its **last** value.
+/// Query parameters: blank values kept, a repeated name reads as its **last** value.
 #[derive(Debug, Default, Clone)]
 pub struct Query(pub Vec<(String, String)>);
 
@@ -163,7 +163,7 @@ impl Query {
     }
 }
 
-/// First `Cookie` header, Starlette `cookie_parser` rules (last duplicate name wins).
+/// First `Cookie` header, standard cookie-parser rules (last duplicate name wins).
 pub fn parse_cookies(header_value: Option<&str>) -> Vec<(String, String)> {
     let mut jar: Vec<(String, String)> = Vec::new();
     for chunk in header_value.unwrap_or("").split(';') {
@@ -217,13 +217,13 @@ pub fn token_urlsafe() -> Option<String> {
     Some(b64url(&bytes))
 }
 
-/// Constant-time equality on arbitrary byte strings (length may leak, as in Python).
+/// Constant-time equality on arbitrary byte strings (length may leak, as in the reference).
 pub fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     use subtle::ConstantTimeEq;
     a.len() == b.len() && bool::from(a.ct_eq(b))
 }
 
-/// Latin-1 decoding, as ASGI servers present header values.
+/// Latin-1 decoding, as HTTP servers present header values.
 pub fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| b as char).collect()
 }
@@ -273,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn cookie_parsing_follows_starlette() {
+    fn cookie_parsing_follows_standard_parsing() {
         let jar = parse_cookies(Some("a=1; kapi_session=abc ;b=\"q\"; a=2"));
         let get = |k: &str| jar.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(get("kapi_session"), Some("abc"));

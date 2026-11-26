@@ -1,5 +1,5 @@
 //! The central field map: which JSON path of which record shape is bound to
-//! which hide rule. Port of `src/kapi/views/filtering.py` (`FIELD_PATHS`,
+//! which hide rule (`FIELD_PATHS`,
 //! `fields_for`, `_texts`, `hidden`).
 //!
 //! This table is the **only** place a record field becomes name-bearing. A path
@@ -52,7 +52,7 @@ impl HideField {
 /// A hide rule: field plus the **normalised** value (`view_rules.value_key`).
 ///
 /// Ordered like the SQL `ORDER BY field, value_key` (byte order of the field
-/// name, then of the key), so serialised rule lists match Python.
+/// name, then of the key), so serialised rule lists match the reference.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
     pub field: HideField,
@@ -102,7 +102,7 @@ pub fn field_paths(shape: Shape) -> Paths {
             ("game", &["meta.game"]),
         ],
         // Last.fm listens: the album name is part of the title rule. Gözcü
-        // kararı (R3 §10-3): union with the base paths, stricter than Python.
+        // kararı (R3 §10-3): union with the base paths, stricter than the reference.
         Shape::Listen => &[
             (
                 "title",
@@ -139,7 +139,7 @@ pub fn field_paths(shape: Shape) -> Paths {
 /// Field name → every inspected value (`fields_for` result).
 pub type Fields<'a> = BTreeMap<&'static str, Vec<&'a Value>>;
 
-/// Python truthiness of a JSON value (`if value:`).
+/// The reference truthiness of a JSON value (`if value:`).
 pub fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,

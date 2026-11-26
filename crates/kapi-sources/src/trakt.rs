@@ -1,5 +1,5 @@
 //! Trakt v2: OAuth device flow, token refresh, history/ratings/watchlist sweeps, show
-//! progress and "watching now" (Python `sources/trakt.py`). All HTTP is bounded (F09) and all
+//! progress and "watching now". All HTTP is bounded (F09) and all
 //! collected data passes through [`Ingest`](kapi_store::ingest::Ingest).
 //!
 //! Lifecycle guard: every write that depends on "the source is still current" runs inside
@@ -36,7 +36,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Python `_invalid()`: anything the remote sent that does not validate.
+/// The reference `_invalid()`: anything the remote sent that does not validate.
 fn invalid() -> PollError {
     SourceError::unreachable("trakt_unavailable").into()
 }
@@ -69,7 +69,7 @@ impl From<SourceError> for TraktError {
 }
 type TResult<T> = Result<T, TraktError>;
 
-// ---- validators (Python `_text`, `_integer`, `_date`, `_object`) -----------------------
+// ---- validators -----------------------
 
 fn object(value: Option<&Value>) -> Check<&Map<String, Value>> {
     value.and_then(Value::as_object).need()
@@ -104,7 +104,7 @@ fn credential(value: &Value) -> RunnerResult<String> {
     }
 }
 
-/// Python `_media`: `(title, media object, meta)`.
+/// The reference `_media`: `(title, media object, meta)`.
 type Media<'a> = (String, &'a Map<String, Value>, Map<String, Value>);
 fn media(raw: &Value) -> Check<Media<'_>> {
     let raw = raw.as_object().need()?;
@@ -163,7 +163,7 @@ fn meta_str<'a>(meta: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     meta.get(key).and_then(Value::as_str)
 }
 
-/// `{"group:field": timestamp}` (Python `_activity`).
+/// `{"group:field": timestamp}`.
 fn activity(raw: &Map<String, Value>, field: &str, groups: &[&str]) -> Check<Value> {
     let mut values = Map::new();
     for group in groups {
@@ -181,7 +181,7 @@ fn activity(raw: &Map<String, Value>, field: &str, groups: &[&str]) -> Check<Val
     Ok(Value::Object(values))
 }
 
-/// Python `_retry_after`.
+/// The reference `_retry_after`.
 fn retry_after(now: Utc, header: Option<&str>) -> Utc {
     if let Some(n) = header.and_then(py_int) {
         let seconds = n.clamp(1, i64::MAX as i128) as i64;
@@ -354,7 +354,7 @@ impl Inner {
 
     // -- readiness ---------------------------------------------------------------------
 
-    /// Python `_ready`: still active, not paused, not rate-limit backed off.
+    /// The reference `_ready`: still active, not paused, not rate-limit backed off.
     fn ready(&self, env: &Env<'_>) -> PollResult {
         let Some(ctx) = env.live else {
             return Ok(());
@@ -506,7 +506,7 @@ impl Inner {
 
     // -- tokens ------------------------------------------------------------------------
 
-    /// Python `_store_token`.
+    /// The reference `_store_token`.
     fn store_token(&self, env: &Env<'_>, raw: &Value) -> TResult<()> {
         let raw = object(Some(raw))?;
         let access = text(raw.get("access_token"), 4096)?;

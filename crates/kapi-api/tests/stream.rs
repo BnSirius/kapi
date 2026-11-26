@@ -1,6 +1,5 @@
 //! SSE: F01 (revocation, session end, lock), F10 (privacy generation, close, ACK barrier),
-//! slow readers and the revocation-versus-send race. Ports of `tests/api/test_stream*.py`,
-//! `test_panel_stream.py`, `test_views_stream.py` and `test_f10_stream_privacy.py`.
+//! slow readers and the revocation-versus-send race.
 mod common;
 use common::*;
 use kapi_api::runner::{BoxFuture, SourceHost};

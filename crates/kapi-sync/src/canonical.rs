@@ -3,14 +3,14 @@
 //! `CJ(x)` is exactly `json.dumps(x, ensure_ascii=False, allow_nan=False,
 //! sort_keys=True, separators=(",", ":"))` as UTF-8. It is *not* RFC 8785. The
 //! writer is the one `kapi-model` already uses for every `*_json` column
-//! (`json_text`, Python float `repr` included); this crate does not duplicate it.
+//! (`json_text`, the reference float `repr` included); this crate does not duplicate it.
 //!
 //! The parser is deliberately separate from `serde_json::from_slice`, which accepts
 //! duplicate keys, silently turns `-0` into a float and huge integers into floats.
 //! Rejected here: duplicate keys, invalid UTF-8, BOM, lone surrogates (raw or
 //! escaped), NaN/Infinity/overflowing floats, nesting deeper than 32, integers
 //! outside `i64`/`u64`. Integers stay integers and floats stay floats, so
-//! `parse_strict` followed by [`cj`] reproduces Python's `loads`/`dumps` pair.
+//! `parse_strict` followed by [`cj`] reproduces the reference's `loads`/`dumps` pair.
 use crate::error::{Error, JsonError, Result};
 use serde_json::{Map, Number, Value};
 
@@ -256,7 +256,7 @@ impl Parser<'_> {
                 .map(Value::Number)
                 .ok_or(JsonError::NonFinite)
         } else if text.starts_with('-') {
-            // Python: int("-0") == 0, so "-0" is the integer 0, not -0.0.
+            // The reference: int("-0") == 0, so "-0" is the integer 0, not -0.0.
             text.parse::<i64>()
                 .map(|n| Value::Number(n.into()))
                 .map_err(|_| JsonError::NumberRange)
@@ -330,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn cj_matches_python_spelling() {
+    fn cj_matches_reference_spelling() {
         let value = json!({"b": [1, 2.5, 1e16, 1e-5], "a": "ş🔒\u{7f}\n", "é": null});
         assert_eq!(
             String::from_utf8(cj(&value).unwrap()).unwrap(),

@@ -1,7 +1,7 @@
-//! The tray state machine (Python `tray/qt.py` `TrayController`, minus Qt).
+//! The tray state machine.
 //!
 //! A [`Controller`] owns the client, the login-startup service and a [`Ui`]; it is driven by
-//! [`Event`]s on one thread, so operations are serial exactly like the Python worker. A
+//! [`Event`]s on one thread, so operations are serial exactly like the reference worker. A
 //! StatusNotifierItem backend implements [`Ui`] and feeds events from a channel into
 //! [`Controller::run`]; the controller itself knows no D-Bus.
 use crate::autostart::LoginService;

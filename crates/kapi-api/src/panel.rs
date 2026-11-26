@@ -1,4 +1,4 @@
-//! Panel static entry points (Python `api/panel.py`).
+//! Panel static entry points.
 //!
 //! **The panel is embedded; `--panel-dir` overrides it from disk.**
 //! `panel/` stays the single source of truth (40 files, hashed in
@@ -6,7 +6,7 @@
 //! the binary needs no files next to it. With `Config::panel_dir` set (CLI `--panel-dir`)
 //! the directory is served from disk at request time instead (development override).
 //! Both modes send the same bytes, content types and headers (no ETag/Last-Modified, like
-//! the Python reference after the general `Cache-Control: no-store`).
+//! The reference after the general `Cache-Control: no-store`).
 use crate::http::{Ctx, Fail, R};
 use crate::state::AppState;
 use crate::util::{set_header, Resp};
@@ -63,7 +63,7 @@ pub fn index(state: &Arc<AppState>, _ctx: &Ctx) -> R {
     ))
 }
 
-/// MIME types observed from Starlette's `FileResponse` on the panel assets.
+/// MIME types served for the panel assets.
 fn content_type(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()? {
         "js" | "mjs" => Some("text/javascript; charset=utf-8"),

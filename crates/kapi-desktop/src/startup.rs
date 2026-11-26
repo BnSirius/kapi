@@ -1,4 +1,4 @@
-//! Login startup operations used by the tray worker (Python `tray/startup.py`).
+//! Login startup operations used by the tray worker.
 use crate::autostart::LoginService;
 use std::path::{Path, PathBuf};
 

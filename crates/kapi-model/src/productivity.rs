@@ -1,4 +1,4 @@
-//! Strict Super Productivity snapshot contracts (Python `core/productivity.py`).
+//! Strict Super Productivity snapshot contracts.
 use crate::text::{py_len, py_strip};
 use crate::time::{date_to_days, days_to_date};
 use crate::{ModelError, Result, Utc};
@@ -7,7 +7,7 @@ use serde_json::Value;
 
 const MAX_MS: i64 = (1 << 53) - 1;
 
-/// Required-but-nullable: a missing key is an error, like a Pydantic field without default.
+/// Required-but-nullable: a missing key is an error, like a field without a default.
 fn required<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
@@ -200,7 +200,7 @@ impl ProductivityDay {
         serde_json::to_value(self).unwrap_or(Value::Null)
     }
     /// `[day@start_hour, day+1@start_hour)` in the task's zone, as UTC instants.
-    /// Gaps/folds resolve like Python `datetime.combine(..., tzinfo)` with `fold=0`.
+    /// Gaps/folds resolve like the reference `datetime.combine(..., tzinfo)` with `fold=0`.
     pub fn bounds(&self) -> Result<(Utc, Utc)> {
         let bad = || ModelError::new("Geçersiz saat dilimi");
         let zone = jiff::tz::TimeZone::get(&self.timezone).map_err(|_| bad())?;
@@ -229,7 +229,7 @@ impl ProductivityDay {
 
 impl ProductivityDay {
     /// Calendar date (days since the epoch) of "today" in the task's zone, shifted back
-    /// by `day_start_hour`: Python `(now.astimezone(zone) - timedelta(hours=h)).date()`.
+    /// by `day_start_hour`: the reference `(now.astimezone(zone) - timedelta(hours=h)).date()`.
     pub fn logical_today(&self, now: Utc) -> Result<i64> {
         local_today(&self.timezone, self.day_start_hour, now)
     }
@@ -239,14 +239,14 @@ impl ProductivityDay {
     }
 }
 
-/// Whether `zone` names an IANA zone known to the system tz database (Python
+/// Whether `zone` names an IANA zone known to the system tz database (the reference
 /// `ZoneInfo(name)` succeeding). Empty names and over-long names are not zones.
 pub fn valid_timezone(zone: &str) -> bool {
     !zone.is_empty() && py_len(zone) <= 128 && jiff::tz::TimeZone::get(zone).is_ok()
 }
 
 /// Calendar date (days since the epoch) of `now` in `zone`, shifted back by
-/// `day_start_hour`: Python `(now.astimezone(ZoneInfo(zone)) - timedelta(hours=h)).date()`.
+/// `day_start_hour`: the reference `(now.astimezone(ZoneInfo(zone)) - timedelta(hours=h)).date()`.
 pub fn local_today(zone: &str, day_start_hour: i64, now: Utc) -> Result<i64> {
     let bad = || ModelError::new("Geçersiz saat dilimi");
     let zone = jiff::tz::TimeZone::get(zone).map_err(|_| bad())?;

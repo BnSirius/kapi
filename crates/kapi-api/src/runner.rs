@@ -1,9 +1,8 @@
 //! Seams to the parts R4 does not own: the source runner (R5), the summary jobs (R6) and
-//! media enrichment (R5). Each trait is the minimal surface the HTTP layer calls
-//! (Python `api/runner_protocol.py`, `store/summary_jobs.py`, `media/service.py`).
+//! media enrichment (R5). Each trait is the minimal surface the HTTP layer calls.
 //!
 //! With no implementation wired the endpoints keep their full authorization, validation
-//! and limit chain and then answer exactly what Python answers for a missing runner
+//! and limit chain and then answer exactly what the reference answers for a missing runner
 //! (sources: `404`/`[]`). Summaries are always wired (`summary.rs`).
 use crate::state::Clock;
 use kapi_store::ingest::Ingest;
@@ -15,7 +14,7 @@ use std::sync::Arc;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// How a runner operation failed, mapped by the handlers exactly like Python's exceptions.
+/// How a runner operation failed, mapped by the handlers exactly like the reference's exceptions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceFail {
     /// `ValueError`/`TypeError`/`OverflowError` → 400.
@@ -114,7 +113,7 @@ pub enum SummaryFail {
     Internal,
 }
 
-/// Principal-owned summary continuations (Python `SummaryJobs`); `summary.rs` implements it over
+/// Principal-owned summary continuations; `summary.rs` implements it over
 /// `kapi-store`'s encrypted job tables (R6). Tests may substitute a fake through `Config::summaries`.
 pub trait SummaryBackend: Send + Sync {
     /// Start (or reuse) the job of this (principal, view, parameters); returns its identifier.
@@ -165,7 +164,7 @@ pub enum MediaPlan {
 }
 
 /// Network side of media (TMDB/MusicBrainz): reads never use it. Each job has three
-/// phases so the API mutex is never held over the network (Python `api/media.py`):
+/// phases so the API mutex is never held over the network:
 /// `plan_*` (inputs read under the lock) → `fetch_*` (blocking, no lock, no database) →
 /// `commit_enrich` (under the lock, after the caller re-verified the exact event).
 pub trait MediaBackend: Send + Sync {

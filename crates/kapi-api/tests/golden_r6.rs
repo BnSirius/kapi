@@ -1,8 +1,8 @@
 //! Driver for `spec/golden/r6` (`summary-queries`, `summary-queries-hashed`): every case is
 //! replayed through the Rust store — each query twice, through the synchronous compatibility
 //! path (groups in RAM) and through the 4.1 job path (groups in encrypted `summary_groups`,
-//! the way the API serves them) — and compared with Python's `beklenen`, JSON for JSON (or by
-//! the SHA-256 of Python's canonical text for the large generated year).
+//! the way the API serves them) — and compared with the reference's `beklenen`, JSON for JSON (or by
+//! the SHA-256 of the reference's canonical text for the large generated year).
 //!
 //! `spec/` is bound read-only into the sandbox; the files are also pinned to
 //! `spec/golden/SHA256SUMS` so a silently edited expectation cannot make a test pass.
@@ -183,7 +183,7 @@ fn through_job(jobs: &SummaryJobs, view: &View, q: &SummaryQuery) -> Value {
     panic!("the job never settled");
 }
 
-/// Python `json.dumps(sort_keys=True, indent=2, ensure_ascii=False) + "\n"`.
+/// The reference `json.dumps(sort_keys=True, indent=2, ensure_ascii=False) + "\n"`.
 fn canonical(value: &Value) -> String {
     fn walk(value: &Value, indent: usize, out: &mut String) {
         let pad = |n: usize, out: &mut String| out.push_str(&" ".repeat(n));
@@ -255,7 +255,7 @@ fn first_difference(a: &Value, b: &Value, path: &str) -> Option<String> {
     }
 }
 
-/// Rust-native addition: `totals.watch` carries movies/episodes/other, which the frozen Python
+/// Rust-native addition: `totals.watch` carries movies/episodes/other, which the frozen reference
 /// answers never had. Checks that the three add up to the main total, then removes them so the
 /// rest compares exactly.
 fn strip_watch_split(body: &mut Value) {
@@ -270,7 +270,7 @@ fn strip_watch_split(body: &mut Value) {
         else {
             continue;
         };
-        // the distinct counts are Rust-native too: frozen Python answers never had them
+        // the distinct counts are Rust-native too: frozen reference answers never had them
         watch.remove("shows_count").expect("shows_count");
         let mut split: Vec<Value> = ["movies", "episodes", "other"]
             .iter()

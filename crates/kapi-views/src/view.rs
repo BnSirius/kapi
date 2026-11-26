@@ -1,5 +1,5 @@
 //! View definition, validation and the pure state transitions of
-//! `src/kapi/store/views.py` (everything except SQL).
+//! the encrypted view rules (everything except SQL).
 //!
 //! Unknown things are never "visible by default": an unknown rule field makes
 //! the whole view unusable (`ViewError::Invalid`, i.e. deny-all) because
@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 pub const OWNER_ID: &str = "owner";
 pub const PUBLIC_ID: &str = "public";
 
-/// Maximum characters of a view name / hide-rule value (`views.py`).
+/// Maximum characters of a view name / hide-rule value.
 pub const MAX_NAME_CHARS: usize = 200;
 pub const MAX_RULE_VALUE_CHARS: usize = 500;
 
@@ -57,7 +57,7 @@ macro_rules! token_enum {
 }
 
 token_enum! {
-    /// `EventType` (`core/models.py`). `Work` exists only as a view permission
+    /// `EventType`. `Work` exists only as a view permission
     /// (daily snapshots); work is never an `Event`.
     EventType {
         Listen => "listen", Watch => "watch", Read => "read", Game => "game",
@@ -77,7 +77,7 @@ fn sorted_strings<T: Copy>(set: &BTreeSet<T>, name: impl Fn(T) -> &'static str) 
     json!(names)
 }
 
-/// A named output policy. Field-for-field `kapi.store.views.View`.
+/// A named output policy. Field-for-field the stored view definition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     pub id: String,
@@ -109,7 +109,7 @@ impl ViewSpec {
         now_slots: &[S],
         usage_kinds: &[S],
     ) -> Result<ViewSpec, ViewError> {
-        // Python checks the *unstripped* length, then stores the stripped name.
+        // The reference checks the *unstripped* length, then stores the stripped name.
         if py_strip(name).is_empty() || name.chars().count() > MAX_NAME_CHARS {
             return Err(ViewError::Invalid);
         }
@@ -247,7 +247,7 @@ impl View {
     }
 
     /// `ViewStore.rule` (add). Validation precedes the owner conflict, as in
-    /// Python; adding an existing rule is idempotent but still bumps the revision.
+    /// The reference; adding an existing rule is idempotent but still bumps the revision.
     pub fn with_rule(&self, field: &str, value: &str) -> Result<View, ViewError> {
         let rule = Rule::parse_hide(field, value)?;
         if self.id == OWNER_ID {

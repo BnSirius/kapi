@@ -1,4 +1,4 @@
-//! Client half of the per-port server identity (Python `api/identity.py`): the HMAC proof and
+//! Client half of the per-port server identity: the HMAC proof and
 //! the local-control credential derived from the 32-byte secret in `server-<port>.key`.
 use crate::runtime::{open_in, open_kapi_dir, private_file};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -58,7 +58,7 @@ pub fn same(a: &[u8], b: &[u8]) -> bool {
     bool::from(a.ct_eq(b))
 }
 
-/// Reads `<runtime>/kapi/server-<port>.key` with the same safety checks as Python.
+/// Reads `<runtime>/kapi/server-<port>.key` with the same safety checks as the reference.
 pub fn read_secret(port: u16, runtime: Option<&Path>) -> io::Result<[u8; 32]> {
     if port == 0 {
         return Err(io::Error::other("Geçersiz port"));

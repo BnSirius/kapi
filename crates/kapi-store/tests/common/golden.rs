@@ -6,7 +6,7 @@ use rusqlite::types::Value as Sql;
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
-/// `scripts/golden/common.py::TABLES`.
+/// The golden table list.
 pub const TABLES: [&str; 10] = [
     "events",
     "usage_hours",
@@ -76,13 +76,13 @@ fn table_dump(c: &Conn<'_>, table: &str) -> Vec<Value> {
         })
         .unwrap();
     // Migration 16 seeds `source_owners` rows for the Rust-native sources Maloja and Koito; the
-    // frozen Python goldens know nothing about them (like the `sync_*` tables of migrations 12+).
+    // frozen reference goldens know nothing about them (like the `sync_*` tables of migrations 12+).
     if table == "source_owners" {
         rows.retain(|row| {
             !["maloja", "koito", "scrobble"].contains(&row["source"].as_str().unwrap_or(""))
         });
     }
-    // Python sorts by canonical JSON text; any total order works if both sides use it.
+    // The reference sorts by canonical JSON text; any total order works if both sides use it.
     rows.sort_by_key(|row| serde_json::to_string(row).unwrap());
     rows
 }
@@ -99,7 +99,7 @@ pub fn dump(db: &Database) -> Value {
     .unwrap()
 }
 
-/// Order-insensitive normalization of a dump (expected side comes sorted by Python).
+/// Order-insensitive normalization of a dump (expected side comes sorted by the reference).
 pub fn normalized(mut value: Value) -> Value {
     fn walk(value: &mut Value, in_tables: bool) {
         match value {

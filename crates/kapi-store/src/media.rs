@@ -1,4 +1,4 @@
-//! Bounded SQLCipher metadata/blob cache table (Python `media/service.py`: `cached`, `_put`).
+//! Bounded SQLCipher metadata/blob cache table.
 //! Network enrichment and provider logic are outside R2.
 use crate::{Database, Error, Result};
 use kapi_model::json_text;
@@ -62,7 +62,7 @@ pub fn cached(db: &Database, content_id: &str) -> Result<Option<CacheEntry>> {
     })
 }
 
-/// Store or replace one entry. Python raises `MediaError("response_limit" | "cache_full")`;
+/// Store or replace one entry. The reference raises `MediaError("response_limit" | "cache_full")`;
 /// here those are `Error::Value` with the same reason text.
 pub fn put(
     db: &Database,

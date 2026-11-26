@@ -1,4 +1,4 @@
-//! `kapi-tray` commands (Python `tray/main.py`).
+//! `kapi-tray` commands.
 //!
 //! `kapi-tray [--host H] [--port P] [--parent-pid N] [--data-dir D]` runs the tray;
 //! `kapi-tray autostart enable|disable|status` manages the XDG autostart entry;

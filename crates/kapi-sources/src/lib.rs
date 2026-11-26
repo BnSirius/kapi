@@ -1,4 +1,4 @@
-//! R5a/R5b: source runner and every collector (Python `src/kapi/sources`): ActivityWatch,
+//! R5a/R5b: source runner and every collector: ActivityWatch,
 //! Last.fm, ListenBrainz, Super Productivity (R5a), Trakt, Steam and Hardcover (R5b).
 //!
 //! Sources never write to the store directly: collected data goes through
@@ -37,5 +37,5 @@ pub use source::{
     ConfigureEffects, ConnectionContext, Source, SourceContext, SourceStatus, State, WatcherStatus,
 };
 
-/// `kapi/<version>` User-Agent product token (Python `kapi.__version__`).
+/// `kapi/<version>` User-Agent product token.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

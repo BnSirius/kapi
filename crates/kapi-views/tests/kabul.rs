@@ -376,7 +376,7 @@ fn f06_never_store_sees_the_alias_by_substring_only_for_hardcover_read() {
         Value::Null,
         json!({})
     )));
-    // Subtitle is checked too (Python passes it in the title list).
+    // Subtitle is checked too (the reference passes it in the title list).
     assert!(hit(&event(
         "demo",
         "read",
@@ -427,7 +427,7 @@ fn f07_game_and_achievement_events_expose_the_game_name() {
         Value::Null,
         json!({})
     )));
-    // Python only checks `meta.show`/`meta.artist` besides the title, not meta.game here.
+    // The reference only checks `meta.show`/`meta.artist` besides the title, not meta.game here.
     assert!(!hit(&event(
         "steam",
         "game",
@@ -850,7 +850,7 @@ fn trakt_snapshot_contract_for_watchlist_and_progress() {
 
 #[test]
 fn listen_shape_unions_the_base_title_paths() {
-    // Deliberate, stricter deviation from Python (R3 report §10-3): a listen
+    // Deliberate, stricter deviation from the reference (R3 report §10-3): a listen
     // also checks `meta.show`/`meta.episode_title` for the title rule.
     let e = event(
         "lastfm",
@@ -909,7 +909,7 @@ fn hide_rules_are_equality_never_regex_or_wildcard() {
 }
 
 #[test]
-fn store_rule_fields_and_values_are_validated_like_python() {
+fn store_rule_fields_and_values_are_validated_like_reference() {
     for bad in ["album", "Title", "", "device_name", " artist"] {
         assert!(Rule::parse_store(bad, "x").is_err(), "{bad:?}");
         assert!(Rule::parse_hide(bad, "x").is_err(), "{bad:?}");

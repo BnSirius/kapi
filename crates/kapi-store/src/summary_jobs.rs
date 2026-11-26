@@ -1,5 +1,4 @@
-//! Demand-driven summary jobs: bounded pages, encrypted groups, no background queue
-//! (Python `store/summary_jobs.py`).
+//! Demand-driven summary jobs: bounded pages, encrypted groups, no background queue.
 //!
 //! A job is the [`Steps`] state machine of one (principal, view, parameters). Each
 //! [`SummaryJobs::advance`] runs at most [`Limits::pages_per_turn`] pages, every page in its
@@ -7,7 +6,7 @@
 //! lock is held between them. Data, policy, rule, view or device changes bump the encrypted
 //! `summary_revision` counter (SQL triggers), which makes every unfinished or cached job stale.
 //!
-//! Callers serialize all methods under the vault mutex like Python; the internal mutex only
+//! Callers serialize all methods under the vault mutex like the reference; the internal mutex only
 //! keeps the structure consistent (it is always taken before the connection, never after).
 use crate::queries::ViewPolicy;
 use crate::stats::StatsQuery;
@@ -29,7 +28,7 @@ pub const JOB_SECONDS: f64 = 120.0;
 pub const CACHE_SECONDS: f64 = 30.0;
 pub const MAX_RESULT_BYTES: usize = 256 * 1024;
 
-/// The Python module constants as a value, so tests can shrink them like `monkeypatch`.
+/// The module constants as a value, so tests can shrink them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Limits {
     pub pages_per_turn: usize,
@@ -59,7 +58,7 @@ impl Default for Limits {
     }
 }
 
-/// Monotonic seconds (Python `time.monotonic`); tests inject a manual clock.
+/// Monotonic seconds; tests inject a manual clock.
 pub type JobClock = Arc<dyn Fn() -> f64 + Send + Sync>;
 
 pub fn monotonic_clock() -> JobClock {
@@ -71,11 +70,11 @@ pub type SharedPolicy = Arc<dyn ViewPolicy + Send + Sync>;
 
 #[derive(Debug)]
 pub enum JobError {
-    /// Python `SummaryMissing` → 404.
+    /// The reference `SummaryMissing` → 404.
     Missing,
-    /// Python `SummaryStale` → 409.
+    /// The reference `SummaryStale` → 409.
     Stale,
-    /// Python `SummaryBusy` → 429.
+    /// The reference `SummaryBusy` → 429.
     Busy,
     /// Storage failure, including `QueryBudget` and `Value` (invalid request).
     Store(Error),
@@ -115,7 +114,7 @@ enum JobQuery {
     Stats(StatsQuery),
 }
 
-/// Python `SummaryJobs.key`; the request carries its time zone (P.4), so a result of another
+/// The reference `SummaryJobs.key`; the request carries its time zone (P.4), so a result of another
 /// zone is never reused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct JobKey {

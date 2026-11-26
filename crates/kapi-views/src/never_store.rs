@@ -5,7 +5,7 @@
 //! *substring* of the normalised text, every other field by equality, and only
 //! plain strings (or a flat list of them) are inspected — nested artist
 //! objects are not opened here (view hide rules do open them). These are the
-//! unchanged Python semantics; the golden R2 cases depend on them.
+//! unchanged reference semantics; the golden R2 cases depend on them.
 
 use crate::fields::{HideField, Rule};
 use crate::text::normalize;

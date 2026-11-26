@@ -1,7 +1,7 @@
 //! R1 vault and SQLCipher profile, R2 schema (migrations 1–11, plus the Rust-native
 //! sync outbox migration 12) and store operations.
 //!
-//! Python `src/kapi/store`, `ingest.py` and `media` are the specification; the
+//! The data model, the byte formats and the schema are the specification; the
 //! schema is shared byte-for-byte so either implementation can open the other's file.
 mod database;
 pub mod device;
@@ -10,9 +10,9 @@ pub mod ingest;
 pub mod media;
 pub mod ownership;
 pub mod productivity;
-pub mod pyjson;
 pub mod queries;
 pub mod schema;
+pub mod sorted_json;
 pub mod stats;
 pub mod summaries;
 pub mod summary_jobs;
@@ -31,7 +31,7 @@ pub mod views;
 pub use database::{Conn, Database, DeviceIdSource, Origin};
 pub use kapi_crypto::KdfParams;
 
-/// Fresh time-ordered identifier (Python `kapi.core.ids.new_id`), for snapshot generations.
+/// Fresh time-ordered identifier, for snapshot generations.
 pub fn new_id() -> Result<String> {
     Ok(kapi_crypto::ids::new_id()?)
 }
@@ -48,16 +48,16 @@ pub enum Error {
     KeyfileExists,
     DeviceExists,
     Backend,
-    /// Python `ValueError`: a stable contract message, never user secrets.
+    /// The reference `ValueError`: a stable contract message, never user secrets.
     Value(String),
-    /// Python `OwnershipConflict` (a `ValueError` subclass).
+    /// The reference `OwnershipConflict` (a `ValueError` subclass).
     Conflict(String),
-    /// Python `SchemaVersionError`.
+    /// The reference `SchemaVersionError`.
     SchemaVersion(&'static str),
-    /// Python `ViewMissing` / `ViewConflict`.
+    /// The reference `ViewMissing` / `ViewConflict`.
     ViewMissing,
     ViewConflict,
-    /// Python `QueryBudgetExceeded`.
+    /// The reference `QueryBudgetExceeded`.
     QueryBudget,
     /// Sync outbox contract failure (queue full, privacy block, …); see [`sync_outbox`].
     Outbox(sync_outbox::OutboxError),
@@ -113,7 +113,7 @@ impl fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 impl Error {
-    /// Python-visible class name, for parity tests (`type(exc).__name__`).
+    /// reference-visible class name, for parity tests (`type(exc).__name__`).
     pub fn class_name(&self) -> &'static str {
         match self {
             Self::Conflict(_) => "OwnershipConflict",

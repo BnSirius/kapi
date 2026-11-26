@@ -1,4 +1,4 @@
-# Python and build artifacts
+# Build artifacts
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -22,8 +22,8 @@ htmlcov/
 # Local data and secrets
 *.sqlite3*
 *.db
-# Synthetic Python-written vaults for db_compat (the generator lives only at the python-referans tag).
-!crates/kapi-store/tests/fixtures/python/*/kapi.db
+# Synthetic frozen vaults for db_compat.
+!crates/kapi-store/tests/fixtures/reference/*/kapi.db
 secrets/
 .env
 .env.*

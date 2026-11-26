@@ -832,7 +832,7 @@ fn total(count: i64, seconds: Value, known: i64, estimated: i64) -> Value {
 fn without_watch_split(totals: &Value, label: &str) -> Value {
     let mut totals = totals.clone();
     let watch = totals["watch"].as_object_mut().unwrap();
-    // the distinct counts are Rust-native too (Python never had them)
+    // the distinct counts are Rust-native too (the reference never had them)
     watch.remove("shows_count").unwrap();
     let mut split: Vec<Value> = ["movies", "episodes", "other"]
         .iter()
@@ -2056,7 +2056,7 @@ fn a_dense_year_is_answered_exactly_in_pages_and_over_budget_it_is_refused() {
     assert_eq!(count(&s, "summary_work"), 0);
 }
 
-// ---- equivalence with the frozen Python summaries --------------------------------------------------
+// ---- equivalence with the frozen reference summaries --------------------------------------------------
 
 fn golden_case(id: &str) -> Value {
     use sha2::{Digest, Sha256};
@@ -2116,10 +2116,10 @@ fn golden_view(store: &Store, spec: &Value) -> View {
     views.resolve(&created.id).unwrap()
 }
 
-/// The 7.0.1 month/year summary of a Python-frozen case must be the frozen Python answer for
+/// The 7.0.1 month/year summary of a reference-frozen case must be the frozen reference answer for
 /// everything the old summary reports (the old summary is itself proven against these files in
 /// `golden_r6.rs`).
-fn equals_python(id: &str) {
+fn equals_reference(id: &str) {
     let case = golden_case(id);
     let input = &case["girdi"];
     assert!(
@@ -2167,7 +2167,7 @@ fn equals_python(id: &str) {
         let label = format!("{id} {period} device={}", q["cihaz"]);
         assert_eq!(got["period"]["start"], want["period"]["start"], "{label}");
         assert_eq!(got["period"]["end"], want["period"]["end"], "{label}");
-        // the frozen Python answers predate the movies/episodes/other split
+        // the frozen reference answers predate the movies/episodes/other split
         assert_eq!(
             without_watch_split(&got["totals"], &label),
             want["totals"],
@@ -2208,7 +2208,7 @@ fn equals_python(id: &str) {
 }
 
 #[test]
-fn month_and_year_summaries_equal_the_frozen_python_answers() {
+fn month_and_year_summaries_equal_the_frozen_reference_answers() {
     for id in [
         "r6-small-year-owner",
         "r6-small-year-hide-title-app",
@@ -2219,7 +2219,7 @@ fn month_and_year_summaries_equal_the_frozen_python_answers() {
         "r6-boundaries-work-restricted",
         "r6-boundaries-work-no-work",
     ] {
-        equals_python(id);
+        equals_reference(id);
     }
 }
 

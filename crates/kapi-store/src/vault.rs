@@ -1,4 +1,4 @@
-use crate::{pyjson, Error, Result};
+use crate::{sorted_json, Error, Result};
 use base64::{
     alphabet,
     engine::{
@@ -74,7 +74,7 @@ pub trait KeyringBackend {
     }
 }
 
-/// Python `base64.b64decode(validate=True)`: canonical padding is required, but
+/// The reference `base64.b64decode(validate=True)`: canonical padding is required, but
 /// non-zero trailing bits are accepted (the AEAD tag still authenticates the bytes).
 const STANDARD: GeneralPurpose = GeneralPurpose::new(
     &alphabet::STANDARD,
@@ -122,13 +122,13 @@ fn kek(password: &str, slot: &Value) -> Result<Key> {
     )?)
 }
 
-/// Python json.dumps(sort_keys=True, separators=(',', ':'), ensure_ascii=True).
+/// The reference json.dumps(sort_keys=True, separators=(',', ':'), ensure_ascii=True).
 pub fn slot_aad(id: &str, slot: &Value) -> Result<Vec<u8>> {
     let mut metadata = slot.as_object().ok_or(Error::Invalid)?.clone();
     metadata.remove("nonce");
     metadata.remove("ciphertext");
     let document = json!({"format_version":1,"slot_id":id,"metadata":metadata});
-    Ok(pyjson::dumps(&document, ",", ":")?.into_bytes())
+    Ok(sorted_json::dumps(&document, ",", ":")?.into_bytes())
 }
 fn wrap(id: &str, mut metadata: Value, kek: &Key, dek: &Key) -> Result<Value> {
     let (nonce, ciphertext) = seal(kek, dek.bytes(), &slot_aad(id, &metadata)?)?;
@@ -158,7 +158,7 @@ fn password_slot(password: &str, dek: &Key, p: KdfParams) -> Result<Value> {
 
 impl Vault {
     fn new(directory: &Path) -> Result<Self> {
-        // Python resolves the data directory for the keyring namespace.
+        // The reference resolves the data directory for the keyring namespace.
         let resolved = fs::canonicalize(directory)?;
         let service = format!(
             "kapi:{}",
@@ -208,7 +208,7 @@ impl Vault {
     pub fn create_keys(&self, password: &str, p: KdfParams) -> Result<Secret<String>> {
         validate_password(password)?;
         p.validate()?;
-        // Cheap early refusal like Python; write() repeats it under the directory lock.
+        // Cheap early refusal like the reference; write() repeats it under the directory lock.
         if self.directory.join(KEYFILE_NAME).exists() {
             return Err(Error::KeyfileExists);
         }
@@ -252,8 +252,8 @@ impl Vault {
         Ok(value)
     }
     fn write(&self, document: &Value, create: bool) -> Result<()> {
-        // Python json.dumps(document, sort_keys=True): default separators, ASCII only.
-        let payload = pyjson::dumps(document, ", ", ": ")?.into_bytes();
+        // The reference json.dumps(document, sort_keys=True): default separators, ASCII only.
+        let payload = sorted_json::dumps(document, ", ", ": ")?.into_bytes();
         if payload.len() as u64 > MAX_BYTES {
             return Err(Error::Invalid);
         }
@@ -509,7 +509,7 @@ impl Vault {
 mod tests {
     use super::*;
 
-    /// Python wipes the `bytearray` in place (`self._dek[:] = zeros`). After `lock()` the
+    /// The reference wipes the `bytearray` in place (`self._dek[:] = zeros`). After `lock()` the
     /// key must not survive in the vault's own storage: `Option::take` alone zeroizes
     /// only the moved copy. The slot may later hold other bytes (the `None` payload is
     /// unspecified), so the contract checked is "the key is gone", not "all zero".

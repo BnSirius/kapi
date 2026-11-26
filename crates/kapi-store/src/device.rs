@@ -1,4 +1,4 @@
-//! Persistent identity and display name of this database's local device (Python `device.py`).
+//! Persistent identity and display name of this database's local device.
 use crate::{Conn, Database, Error, Result};
 use kapi_model::{py_len, py_strip};
 use serde_json::{json, Value};
@@ -86,7 +86,7 @@ pub fn rename_device(db: &Database, name: &str) -> Result<Value> {
 
 /// Device filter validation: 1–128 characters, no control/format/private-use characters.
 ///
-/// Python rejects every Unicode `C*` category; Rust has no general-category table, so
+/// The reference rejects every Unicode `C*` category; Rust has no general-category table, so
 /// control (Cc), the format (Cf) and private-use (Co) characters are covered explicitly.
 /// Unassigned code points (Cn) are not rejected — see the R2 report.
 pub fn validate_filter(value: Option<&str>) -> Result<()> {

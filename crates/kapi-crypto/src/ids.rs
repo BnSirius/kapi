@@ -1,4 +1,4 @@
-//! RFC 9562 layout and process-local monotonicity match kapi.core.ids.
+//! RFC 9562 layout and process-local monotonicity match the specification.
 use crate::{random_bytes, Result};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};

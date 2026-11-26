@@ -1,4 +1,4 @@
-//! `kapi` — the Rust port of the Python CLI (`kapi init|serve|token ...`).
+//! `kapi` — the command-line entry point (`kapi init|serve|token ...`).
 use kapi_server::{run, Env};
 
 fn main() {

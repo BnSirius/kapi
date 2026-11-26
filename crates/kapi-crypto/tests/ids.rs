@@ -1,4 +1,4 @@
-//! Counterpart of tests/core/test_ids.py; layout and ordering do not depend on the clock.
+//! Layout and ordering tests for the UUIDv7 generator; they do not depend on the clock.
 use kapi_crypto::ids::{new_device_id, new_id, uuid7, IdGenerator};
 use std::collections::HashSet;
 
@@ -7,7 +7,7 @@ fn number(value: &str) -> u128 {
 }
 
 #[test]
-fn uuid7_layout_matches_python() {
+fn uuid7_layout_matches_reference() {
     assert_eq!(
         uuid7(1_800_000_000_000, 42),
         "01a3185c-5000-7000-8000-00000000002a"

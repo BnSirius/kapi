@@ -1,4 +1,4 @@
-//! Ephemeral per-port server identity for local control clients (Python `api/identity.py`).
+//! Ephemeral per-port server identity for local control clients.
 //!
 //! The private runtime directory is the trust anchor. The secret lives in
 //! `server-<port>.key` (0600, one link, 32 bytes) and only this process's file is

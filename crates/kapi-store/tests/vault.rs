@@ -1,4 +1,4 @@
-//! Rust counterparts of tests/store/test_vault.py.
+//! Vault tests.
 mod common;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use common::{create, MemoryKeyring, NEW_PASSWORD, PASSWORD, TEST_KDF};
@@ -142,7 +142,7 @@ fn minimum_password_length() {
         assert_eq!(error.to_string(), "Parola en az 12 karakter olmalı");
         assert!(!format!("{error:?} {error}").contains(short));
     }
-    // Twelve code points, not bytes: Python len(str).
+    // Twelve code points, not bytes: the reference len(str).
     Vault::create(directory.path().join("unicode"), "şşşşşşşşşşşş", TEST_KDF).unwrap();
 }
 

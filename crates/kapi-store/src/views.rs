@@ -1,4 +1,4 @@
-//! Encrypted output policies — storage layer only (Python `store/views.py`).
+//! Encrypted output policies — storage layer only.
 //! Unknown or disabled views never resolve to owner. Filtering logic is R3.
 use crate::{Conn, Database, Error, Result};
 use kapi_model::{json_text, normalize, EventType};
@@ -29,7 +29,7 @@ pub struct View {
     pub show_device_names: bool,
 }
 impl View {
-    /// Python `View.payload()` (sets are emitted sorted).
+    /// The reference `View.payload()` (sets are emitted sorted).
     pub fn payload(&self) -> Value {
         json!({
             "id": self.id, "name": self.name, "event_types": self.event_types,
@@ -172,7 +172,7 @@ impl<'a> ViewStore<'a> {
     ) -> Result<View> {
         let (name, [events, slots, kinds]) =
             encoded_values(name, event_types, now_slots, usage_kinds)?;
-        let identity = kapi_crypto::ids::new_device_id()?; // random UUIDv4, as Python uuid4()
+        let identity = kapi_crypto::ids::new_device_id()?; // random UUIDv4, as the reference uuid4()
         let view =
             self.db.transaction(|c| {
                 c.execute(

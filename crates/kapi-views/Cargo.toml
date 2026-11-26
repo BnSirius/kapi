@@ -6,8 +6,8 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Bilerek tek bağımlılık: serde_json. NFKC/casefold tabloları Python 3.14'ün
-# (Unicode 16.0) `unicodedata` verisinden üretilir (src/unicode_tables.rs);
+# Bilerek tek bağımlılık: serde_json. NFKC/casefold tabloları Unicode 16.0
+# `unicodedata` verisinden üretilir (tools/gen_unicode_tables.py, src/unicode_tables.rs);
 # Unicode sürümü başka bir crate'in takvimine bağlı değildir.
 [dependencies]
 serde_json.workspace = true

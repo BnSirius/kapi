@@ -1,6 +1,6 @@
 //! Strict wire-JSON helpers shared by the sources.
 //!
-//! Python parses provider bodies with `object_pairs_hook` (duplicate keys are an error)
+//! The reference parses provider bodies with `object_pairs_hook` (duplicate keys are an error)
 //! and `parse_constant` (NaN/Infinity are an error). `serde_json` already rejects the
 //! constants; duplicate keys need this visitor.
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
@@ -82,7 +82,7 @@ pub fn parse_plain(raw: &[u8]) -> Result<Value, ()> {
     serde_json::from_slice(raw).map_err(|_| ())
 }
 
-/// Python `type(value) is int` (JSON number without fraction/exponent, not bool).
+/// The reference `type(value) is int` (JSON number without fraction/exponent, not bool).
 pub fn as_int(value: &Value) -> Option<i64> {
     match value {
         Value::Number(n) => n.as_i64(),

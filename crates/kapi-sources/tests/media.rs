@@ -1,4 +1,4 @@
-//! R5b: media enrichment (Python `media/`): URL allowlist, bounded responses, provider
+//! R5b: media enrichment: URL allowlist, bounded responses, provider
 //! matching, caching/retry, pacing and the TMDB connection test. Fully synthetic: a scripted
 //! transport answers by URL; no socket, no real service.
 #[path = "../../kapi-api/tests/common/contract.rs"]
@@ -352,7 +352,7 @@ async fn episode_uses_the_shows_poster_and_season_uses_its_own() {
 }
 
 #[tokio::test]
-async fn not_found_mismatch_and_unsafe_values_follow_python() {
+async fn not_found_mismatch_and_unsafe_values_follow_reference() {
     let r = rig(true, false);
     // 404 → not_found, cached with no retry.
     r.net
@@ -555,7 +555,7 @@ async fn tmdb_test_reports_ok_reason_and_the_shared_backoff() {
         r.service.test_tmdb(&r.s.db).await.unwrap_err(),
         JobError::RateLimited
     );
-    // enrich during the window is recorded as unavailable/rate_limited (Python: inside the try).
+    // enrich during the window is recorded as unavailable/rate_limited (the reference: inside the try).
     let got = r
         .service
         .enrich(&r.s.db, "z", &tmdb_target("movie", &[1]))

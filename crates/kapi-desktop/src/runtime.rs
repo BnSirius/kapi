@@ -1,4 +1,4 @@
-//! Private runtime directory helpers (Python `api/identity._directory`): pin and validate each
+//! Private runtime directory helpers: pin and validate each
 //! directory by descriptor, never follow a final symlink, never repair an untrusted directory.
 use std::ffi::CString;
 use std::io;

@@ -1,7 +1,7 @@
 //! Synchronous endpoint handlers: lifecycle, status, reads, tokens, rules, views, device,
 //! panel session. Each runs on the blocking pool; `fn(&Arc<AppState>, &Ctx) -> R`.
 //!
-//! Order inside every handler mirrors FastAPI: body/query *validation first* (400), then the
+//! Order inside every handler is: body/query *validation first* (400), then the
 //! mutex and `authorize` (401/403), then the operation (§15.7 of the API contract).
 use crate::bridge::{device_fields, kview, Policy};
 use crate::http::{

@@ -1,4 +1,4 @@
-//! R5a Risk 8 (Python `tests/sources` karşılıkları): AW catch-up/watermark, başarısız tur
+//! R5a Risk 8: AW catch-up/watermark, başarısız tur
 //! watermark'ı ilerletmez, duraklatma sonrası tarihsel saat doldurulmaz, zamanlı duraklatma
 //! bitişi, `usage_hour_paused`, LF/LB tur zaman aşımı. Yapay aktarım; gerçek servis yok.
 mod support;

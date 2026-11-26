@@ -1,11 +1,11 @@
 //! Source settings: the validated, secret-free JSON shape stored under `source:<name>`
-//! plus transient secret inputs (Python Pydantic `strict` + `extra="forbid"` models).
+//! plus transient secret inputs (strict models that forbid extra fields).
 use crate::error::{RunnerError, RunnerResult};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// Validated settings. `values` is exactly Python `model_dump(mode="json")` (secrets are
+/// Validated settings. `values` is exactly the reference `model_dump(mode="json")` (secrets are
 /// `exclude=True`); `secrets` carries `SecretStr` inputs until `configure` persists them.
 #[derive(Clone, Default)]
 pub struct Settings {
@@ -58,7 +58,7 @@ impl Settings {
     pub fn set_int(&mut self, key: &str, value: i64) {
         self.values.insert(key.to_owned(), Value::from(value));
     }
-    /// Python `getattr(settings, "poll_seconds", 5)`.
+    /// The reference `getattr(settings, "poll_seconds", 5)`.
     pub fn poll_seconds(&self) -> u64 {
         self.values
             .get("poll_seconds")
@@ -140,7 +140,7 @@ impl Fields {
     }
 }
 
-// ---- URL parsing (Python `urllib.parse.urlsplit` semantics, only what validators use) ---
+// ---- URL parsing ---
 
 /// `urlsplit` result for the pieces the loopback validators inspect.
 pub(crate) struct Split {
@@ -155,7 +155,7 @@ pub(crate) struct Split {
 
 /// `None` when `urlsplit(...).port` would raise `ValueError` or the authority is malformed.
 pub(crate) fn urlsplit(value: &str) -> Option<Split> {
-    // Python 3.12 strips leading C0/space and removes tab/CR/LF anywhere.
+    // The reference 3.12 strips leading C0/space and removes tab/CR/LF anywhere.
     let cleaned: String = value
         .trim_start_matches(|c: char| c <= ' ')
         .chars()
@@ -232,7 +232,7 @@ pub(crate) fn urlsplit(value: &str) -> Option<Split> {
     Some(split)
 }
 
-/// Python `ipaddress.ip_address(text).is_loopback`; `None` when not an IP literal.
+/// The reference `ipaddress.ip_address(text).is_loopback`; `None` when not an IP literal.
 pub(crate) fn loopback_ip(text: &str) -> Option<bool> {
     use std::net::IpAddr;
     let ip: IpAddr = text.parse().ok()?;

@@ -1,5 +1,4 @@
-//! Local source ownership and addressed, generation-fenced, secret-free handoffs
-//! (Python `store/ownership.py`, steps 5.1–5.2).
+//! Local source ownership and addressed, generation-fenced, secret-free handoffs.
 //!
 //! An internal transport contract, not an authenticated sync importer: only an owner
 //! can supply the record; future sync must authenticate the issuer and account.
@@ -240,7 +239,7 @@ fn checkpoint(c: &Conn<'_>, source: &str) -> Result<Map<String, Value>> {
                 }
             }
             if let Some(start) = object(&state, "history_job")?.and_then(|j| j.get("start")) {
-                // Python compares the raw default with the normalized text as plain strings.
+                // The reference compares the raw default with the normalized text as plain strings.
                 let normalized = date(start)?;
                 let raw = start.as_str().ok_or(Error::Invalid)?.to_owned();
                 let current = match result.get("since") {

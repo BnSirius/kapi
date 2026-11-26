@@ -1,6 +1,5 @@
 //! Media enrichment (owner-triggered or the background job of `kapi-api::media_auto`): TMDB,
-//! MusicBrainz, Cover Art Archive and the Last.fm cover fallback (Python
-//! `media/{network,providers,service,images}.py`). Imports and reads perform no I/O; only an
+//! MusicBrainz, Cover Art Archive and the Last.fm cover fallback. Imports and reads perform no I/O; only an
 //! owner job reaches this module, and it only ever sends content identifiers/names.
 //!
 //! Everything goes through a [`Transport`] (tests inject scripted ones). Hosts and paths are a
@@ -42,7 +41,7 @@ pub const DEFAULT_AGENT: &str = concat!(
 /// A `not_found` answer is asked again after this long (a new provider or key may know it).
 const NOT_FOUND_RETRY_SECONDS: f64 = 7.0 * 86_400.0;
 
-/// Python `MediaError(reason)`: a content-free reason code.
+/// The reference `MediaError(reason)`: a content-free reason code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaError(pub &'static str);
 
@@ -73,7 +72,7 @@ fn alnum(s: &str) -> bool {
 }
 
 /// `mbid-<uuid>-<digits>(-250|-500|-1200)?.(jpg|png|gif)`; returns the leading uuid. The
-/// original (`/front`) keeps its stored format (artwork-redirect `request.py` builds
+/// original (`/front`) keeps its stored format (artwork-redirect builds
 /// `<id>.<image_type.suffix>` from the MIME type), so the extension is not always `jpg`.
 fn cover_file(file: &str) -> Option<&str> {
     let rest = file.strip_prefix("mbid-")?;
@@ -237,7 +236,7 @@ struct Parts {
     path: String,
 }
 
-/// Python `validate_url`: exact https host, exact path pattern, no userinfo/port/query/fragment.
+/// The reference `validate_url`: exact https host, exact path pattern, no userinfo/port/query/fragment.
 fn validate_url(url: &str, redirected: bool) -> Res<Parts> {
     if url.chars().count() > 2048 || url.chars().any(|c| (c as u32) < 33 || c as u32 == 127) {
         return fail("unsafe_url");
@@ -309,7 +308,7 @@ fn join(base: &str, location: &str) -> String {
     format!("{origin}{dir}/{location}")
 }
 
-/// Length of Python's `str(dict)` for a flat `str -> str` mapping (only used for the 1600 cap).
+/// Length of the reference's `str(dict)` for a flat `str -> str` mapping (only used for the 1600 cap).
 fn repr_len(params: &[(&str, &str)]) -> usize {
     fn one(s: &str) -> usize {
         let quote = if s.contains('\'') && !s.contains('"') {
@@ -329,7 +328,7 @@ fn repr_len(params: &[(&str, &str)]) -> usize {
 
 // ---- production transport ----------------------------------------------------------------------
 
-/// Python `ipaddress.is_global` (and not multicast).
+/// The reference `ipaddress.is_global` (and not multicast).
 pub fn is_global(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(a) => v4_global(a),
@@ -422,7 +421,7 @@ impl Transport for PinnedTransport {
 /// `(jpeg bytes, width, height)` of a sanitized image.
 pub type Sanitized = (Vec<u8>, i64, i64);
 
-/// Decode a bounded raster and re-encode it as a metadata-free JPEG (Python `sanitize_image`).
+/// Decode a bounded raster and re-encode it as a metadata-free JPEG.
 pub trait ImageSanitizer: Send + Sync {
     /// `Ok(None)`: no codec is available, so no image is kept. `Err`: the image is invalid.
     fn sanitize(&self, data: &[u8], content_type: &str) -> Res<Option<Sanitized>>;
@@ -436,7 +435,7 @@ impl ImageSanitizer for NoCodec {
     }
 }
 
-/// The codec-independent checks of Python's `sanitize_image`, then the codec.
+/// The codec-independent checks of the reference's `sanitize_image`, then the codec.
 fn sanitize(codec: &dyn ImageSanitizer, data: &[u8], mime: &str) -> Res<Option<Sanitized>> {
     if !matches!(mime, "image/jpeg" | "image/png" | "image/webp")
         || data.is_empty()
@@ -454,7 +453,7 @@ fn sanitize(codec: &dyn ImageSanitizer, data: &[u8], mime: &str) -> Res<Option<S
 
 // ---- network -----------------------------------------------------------------------------------
 
-/// Time and pacing seams (Python `monotonic`, `sleep`, `time.time`).
+/// Time and pacing seams.
 #[derive(Clone)]
 pub struct Clocks {
     pub unix: Arc<dyn Fn() -> f64 + Send + Sync>,
@@ -850,7 +849,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 // ---- providers ---------------------------------------------------------------------------------
 
-/// Content identity of one target (Python `media.models.Target`, fed from the API's `to_value`).
+/// Content identity of one target.
 struct Target {
     provider: String,
     kind: String,
@@ -1057,7 +1056,7 @@ fn artist_matches(item: &Value, expected: &str) -> bool {
     normalize(&joined) == expected
 }
 
-/// Python `str(UUID(value))`; `None` for anything it would reject.
+/// The reference `str(UUID(value))`; `None` for anything it would reject.
 fn canonical_uuid(value: &Value) -> Option<String> {
     let text = value.as_str()?.replace("urn:", "").replace("uuid:", "");
     let hex = text
@@ -1319,7 +1318,7 @@ impl MediaService {
         self
     }
 
-    /// Python `_pace`: MusicBrainz-style 1 request/second (the counter is shared by every paced
+    /// The reference `_pace`: MusicBrainz-style 1 request/second (the counter is shared by every paced
     /// host); refuse rather than wait over 2 s. Back-off windows are checked per host family
     /// by the caller (`Network::blocked`).
     async fn pace(&self) -> Res<()> {
@@ -1513,7 +1512,7 @@ impl MediaService {
     }
 
     /// Phase 2 (no database, no caller lock). A failed fetch becomes an `unavailable`
-    /// record retried after 15 minutes (Python `retry_at`).
+    /// record retried after 15 minutes.
     pub async fn fetch_enrich(&self, task: EnrichTask) -> Fetched {
         let target = task.target;
         let mut rejected = None;

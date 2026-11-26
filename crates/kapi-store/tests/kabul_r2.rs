@@ -1,5 +1,5 @@
 //! spec/security/KABUL.md rows that land in R2, plus the store behaviour around them.
-//! Rust ports of tests/store/test_ingest.py, test_ownership.py, test_tokens.py, test_views.py
+//! Rust ports of the ingest, ownership, token and view tests
 //! and friends, on synthetic data only.
 mod common;
 use common::golden::{storage, Storage};
@@ -1112,7 +1112,7 @@ fn usage_reads_sum_devices_and_filter_through_the_policy() {
         600
     );
     let totals = queries::usage_totals(&f.store.db, &range(None, None), 1, None).unwrap();
-    // SQL MIN(name) is a binary comparison, exactly as in Python.
+    // SQL MIN(name) is a binary comparison, exactly as in the reference.
     assert_eq!(
         totals,
         vec![json!({"kind": "app", "name": "EDİTÖR", "seconds": 660})]

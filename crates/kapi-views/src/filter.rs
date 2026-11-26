@@ -1,6 +1,6 @@
-//! Output filtering: the Rust counterpart of `views/filtering.py`.
+//! Output filtering.
 //!
-//! Records are **projections** (`serde_json::Value`), shaped like the Python
+//! Records are **projections** (`serde_json::Value`), shaped like the reference
 //! `model_dump(mode="json")` of `Event` / `NowState` / usage rows, because the
 //! typed models (`kapi-model`) are wired in at R4. A hidden record is removed
 //! whole — no redaction markers, no counts, no "hidden" flags.
@@ -14,7 +14,7 @@ use crate::fields::{fields_for, hidden, Fields, Shape};
 use crate::view::{EventType, NowSlot, UsageKind, View, OWNER_ID, PUBLIC_ID};
 use serde_json::{Map, Value};
 
-/// Top-level keys of an `Event` payload (`core/models.py:Event`). Anything
+/// Top-level keys of an `Event` payload. Anything
 /// else is dropped from filtered payloads; a new field must be added here on
 /// purpose (and given a hide-rule binding in `fields.rs` if it carries names).
 pub const EVENT_PAYLOAD_KEYS: [&str; 11] = [
@@ -32,8 +32,8 @@ pub const EVENT_PAYLOAD_KEYS: [&str; 11] = [
 ];
 
 fn overlay<'a>(fields: &mut Fields<'a>, shape: Shape, data: &'a Value) {
-    // Python `dict.update`: a shape *replaces* the base binding of the same
-    // field (it does not union). See report §"Python farkları ve riskler".
+    // The reference `dict.update`: a shape *replaces* the base binding of the same
+    // field (it does not union). See report §"farklar ve riskler".
     for (name, values) in fields_for(shape, data) {
         fields.insert(name, values);
     }
@@ -59,7 +59,7 @@ impl View {
         else {
             return false;
         };
-        // `work` is a snapshot permission, never an Event (Python rejects it).
+        // `work` is a snapshot permission, never an Event (the reference rejects it).
         if kind == EventType::Work
             || !self.event_types.contains(&kind)
             || (self.id == PUBLIC_ID && kind == EventType::Achievement)
@@ -179,7 +179,7 @@ impl View {
     }
 
     /// `device_fields`: the device name is shown only when the view opts in.
-    /// An empty name is treated as no name (Python would crash on it).
+    /// An empty name is treated as no name (the reference would crash on it).
     pub fn device_name<'a>(&self, device_name: Option<&'a str>) -> Option<&'a str> {
         device_name.filter(|name| self.show_device_names && !name.is_empty())
     }

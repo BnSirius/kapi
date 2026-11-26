@@ -1,12 +1,12 @@
 # kapi dış API sözleşmesi (Rust R4/R5 için)
 
-> **Rust notu (18 Kasım 2026).** Rust sunucusu bu sözleşmeye uyar ve R4–R6'da karşılaştırmalı testlerle doğrulandı (`crates/kapi-api`; yönlendirici elle, hyper 1; 58 OpenAPI işlemi + panel sayfaları). Metindeki uvicorn/FastAPI/Pydantic anlatımı Python kaynağına aittir; "Rust'ta kaynak" için `crates/kapi-api/src/` (`app.rs`, `handlers*.rs`, `sessions.rs`, `stream.rs`, `bus.rs`, `identity.rs`, `summary.rs`) bak. **Bilinçli sapmalar:** `/openapi.json` Rust'ta **404** (aşağıdaki G3 Python için "açık" der); `Retry-After` yalnız IMF-fixdate biçimini kabul eder; `Content-Length` yalnız ASCII rakam biçiminde; sürüm `0.1.0`; görsel codec olmadığından Rust'ta poster/kapak saklanmaz (`/media/.../image` yalnız görsel varsa döner).
+> **Rust notu (18 Kasım 2026).** Rust sunucusu bu sözleşmeye uyar ve R4–R6'da karşılaştırmalı testlerle doğrulandı (`crates/kapi-api`; yönlendirici elle, hyper 1; 58 OpenAPI işlemi + panel sayfaları). Kaynak için `crates/kapi-api/src/` (`app.rs`, `handlers*.rs`, `sessions.rs`, `stream.rs`, `bus.rs`, `identity.rs`, `summary.rs`) bak. **Bilinçli sapmalar:** `/openapi.json` Rust'ta **404** (aşağıdaki G3 ilk öneride "açık" der); `Retry-After` yalnız IMF-fixdate biçimini kabul eder; `Content-Length` yalnız ASCII rakam biçiminde; sürüm `0.1.0`; görsel codec olmadığından Rust'ta poster/kapak saklanmaz (`/media/.../image` yalnız görsel varsa döner).
 
 > **Makine-okunur şema (P.1).** [spec/openapi/kapi.json](../spec/openapi/kapi.json), Rust sunucusunun
 > **güncel** OpenAPI 3.1 şemasıdır: yönlendiricideki 105 yöntem+yolun her biri için `operationId`, kimlik
 > (`x-kapi-auth` + `security`), parametreler, istek gövdesi şeması ve sınırı (`x-kapi-body-limit`), başarılı yanıt
-> şeması ve dönebilen hata durum kodları vardır; Python sonrası eklenen uçlar (senkron, hesap, scrobble, istatistik,
-> keşif, görsel proxy, `/app`) dahildir. `spec/openapi/openapi.json` Python/FastAPI çıktısından **dondurulmuş** bir
+> şeması ve dönebilen hata durum kodları vardır; sonradan eklenen uçlar (senkron, hesap, scrobble, istatistik,
+> keşif, görsel proxy, `/app`) dahildir. `spec/openapi/openapi.json` ilk sürümden **dondurulmuş** bir
 > kanıt dosyasıdır ve artık güncellenmez (`/openapi.json` ucu sunulmaz). Yeni uç eklerken `kapi.json` da güncellenmezse
 > `cargo test -p kapi-api --test contract` düşer (yönlendirici ↔ şema eşitliği, gövde sınırları, `$ref` bütünlüğü ve
 > temsilî canlı yanıtların şemaya uyumu). Emin olunamayan alanlar `x-kapi-unverified: true` ile işaretlidir. Hata
@@ -15,29 +15,21 @@
 > düzenlenmez, betik düzenlenip `python3 -I -S scripts/gen-openapi.py spec/openapi/kapi.json` ile yeniden üretilir.
 > Aşağıdaki bölümlerde bulunmayan Rust dönemi ayrıntıları için "Rust dönemi ekleri (P.1)" bölümüne bak.
 
-Bu belge ilk yazıldığında Python/FastAPI çekirdeğinin **dışarıdan gözlenen** davranışını
-tanımlıyordu; bugün Rust sunucusunun dış API sözleşmesidir. Python sürümü yalnız
-karşılaştırma kaynağıdır (repodan kaldırıldı; kodu `python-referans` git etiketinde `arsiv/python/` altında durur)
-ve Rust sunucusu paneli, tray'i, CLI'yı ve üçüncü taraf istemcileri değiştirmeden aynı
-davranır. Bir davranış burada yazılı değilse veya Rust kaynağıyla çelişiyorsa **güncel Rust
+Bu belge Rust sunucusunun **dışarıdan gözlenen** davranışını tanımlayan dış API
+sözleşmesidir; panel, tray, CLI ve üçüncü taraf istemciler bu sözleşmeye göre çalışır.
+Bir davranış burada yazılı değilse veya Rust kaynağıyla çelişiyorsa **güncel Rust
 kaynağı geçerlidir** ve burası düzeltilir.
 
-Üretim yöntemi: yalnız repo kaynakları, yapay (sentetik) geçici kasa ve süreç içi ASGI
-taşıyıcısı. Gerçek kasa, ActivityWatch, keyring, hesap, log, masaüstü soketi veya çalışan
+Üretim yöntemi: yalnız repo kaynakları, yapay (sentetik) geçici kasa ve süreç içi
+taşıyıcı. Gerçek kasa, ActivityWatch, keyring, hesap, log, masaüstü soketi veya çalışan
 kapi servisi **hiç** açılmadı/sorgulanmadı. Kanıt dosyaları:
 
 | Dosya | İçerik |
 |---|---|
-| [spec/openapi/openapi.json](../spec/openapi/openapi.json) | FastAPI'nin ürettiği ham OpenAPI 3.1 (deterministik, sıralı anahtar). Üretici: `python-referans` etiketinde `arsiv/python/scripts/dump-openapi.py` (repoda yok) |
-| [spec/openapi/wire-models.json](../spec/openapi/wire-models.json) | OpenAPI'de görünmeyen Pydantic modellerinin JSON Schema'sı (Event, NowState, kaynak ayarları…) |
+| [spec/openapi/openapi.json](../spec/openapi/openapi.json) | İlk sürümün ürettiği ham OpenAPI 3.1 (deterministik, sıralı anahtar; dondurulmuş) |
+| [spec/openapi/wire-models.json](../spec/openapi/wire-models.json) | OpenAPI'de görünmeyen veri modellerinin JSON Schema'sı (Event, NowState, kaynak ayarları…) |
 | [spec/openapi/panel-assets.json](../spec/openapi/panel-assets.json) | Statik panelin 36 dosyası: URL, boyut, sha256, Content-Type |
 | [spec/openapi/app-assets.json](../spec/openapi/app-assets.json) | `/app` için gömülen `app/dist` dosyaları (7.0.4; şimdilik yer tutucu): URL, boyut, sha256, Content-Type |
-
-Kaynak kısaltmaları (hepsi `python-referans` etiketinde `arsiv/python/src/kapi/` altında; bu yollar repoda artık yoktur): **app** = `api/app.py`, **panel** =
-`api/panel.py`, **sess** = `api/sessions.py`, **strm** = `api/stream.py`, **state** =
-`api/state.py`, **ident** = `api/identity.py`, **dev** = `api/devices.py`, **views** =
-`api/views.py`, **media** = `api/media.py`, **summ** = `api/summaries.py`, **prod** =
-`api/productivity.py`, **bus** = `bus.py`, **cli** = `cli.py`. Testler aynı etiketteki `arsiv/python/tests/` altındadır; bu belgede anılan tüm `arsiv/python/...` yolları böyle okunmalıdır.
 
 ## İçindekiler
 
@@ -57,20 +49,16 @@ Kaynak kısaltmaları (hepsi `python-referans` etiketinde `arsiv/python/src/kapi
 14. [Ayarlar, ortam değişkenleri, varsayılanlar](#14-ayarlar-ortam-değişkenleri-varsayılanlar)
 15. [Rust uygulayıcısı için davranış tuzakları](#15-rust-uygulayıcısı-için-davranış-tuzakları)
 16. [Tutarsızlıklar ve Gözcü kararı gereken noktalar](#16-gözcü-kararı-gereken-noktalar)
-17. [Test eşlemesi](#17-test-eşlemesi)
 
 ---
 
 ## 1. Taşıma, adresler, genel kurallar
 
-Kaynak: app `create_app`, `_RequestBoundary`; cli `serve`. Testler: `arsiv/python/tests/api/test_api.py`,
-`arsiv/python/tests/test_health.py`, `arsiv/python/tests/api/test_panel_static.py`.
-
-* **Protokol**: HTTP/1.1 (uvicorn). TLS yok; uzak erişim için HTTPS reverse proxy gerekir
+* **Protokol**: HTTP/1.1. TLS yok; uzak erişim için HTTPS reverse proxy gerekir
   (CLI loopback dışı `--host`'ta stderr'e uyarı basar). Çalıştırıcı ayarları: `access_log=False`,
   `log_level=warning`, `server_header=False`, **`proxy_headers=False`** (X-Forwarded-* yok sayılır).
 * **Varsayılan adres**: `127.0.0.1:8765`. Yol öneki yok, `redirect_slashes=False`
-  (`/v1/status/` → 404, ama `/panel` ve `/panel/` ikisi de panel). FastAPI `docs`/`redoc` kapalı;
+  (`/v1/status/` → 404, ama `/panel` ve `/panel/` ikisi de panel). Etkileşimli API belge sayfaları kapalı;
   `/openapi.json` **açık** (bkz. G3).
 * **Yöntemler**: Yalnızca tabloda yazılı yöntem vardır. Başka yöntem `405` +
   `{"detail":"yöntem desteklenmiyor"}` ve `Allow` başlığı. `HEAD` ve `OPTIONS` hiçbir uçta yoktur
@@ -83,14 +71,14 @@ Kaynak: app `create_app`, `_RequestBoundary`; cli `serve`. Testler: `arsiv/pytho
   olan uçlar `Content-Type: application/json` (parametreler `;` sonrası yok sayılır) ister,
   aksi `400`. Fazla alan (`extra="forbid"` modellerde) `400`. Katı tipler (`StrictStr`,
   `StrictInt`, `StrictBool`): `"5"` bir tamsayı yerine geçmez, `1` bir bool yerine geçmez.
-* **Sorgu parametreleri metindir**: `limit`, `year`, `month` `str` alınıp Python `int()` ile
+* **Sorgu parametreleri metindir**: `limit`, `year`, `month` metin alınıp tamsayıya
   çevrilir (bkz. §15). Geçersiz değer `400`.
 * **Zaman biçimleri (üç ayrı biçim vardır, birbirinin yerine kullanılamaz)**:
-  1. Pydantic modelleri (`Event`, `NowState`, `SourceStatus.last_sync`, medya vb.):
+  1. Veri modelleri (`Event`, `NowState`, `SourceStatus.last_sync`, medya vb.):
      `YYYY-MM-DDTHH:MM:SS[.ffffff]Z`; mikrosaniye **yalnız sıfırdan farklıysa** yazılır.
   2. Depolama/kullanım/imleç/duraklatma (`usage[].hour`, `status.kapi.paused_until`, imleç içeriği):
      `YYYY-MM-DDTHH:MM:SS.ffffffZ` (**her zaman** 6 hane mikrosaniye).
-  3. `GET /v1/tokens` (`created_at`, `last_used_at`, `revoked_at`): FastAPI `datetime` çıktısı,
+  3. `GET /v1/tokens` (`created_at`, `last_used_at`, `revoked_at`): `datetime` çıktısı,
      `YYYY-MM-DDTHH:MM:SS[.ffffff]+00:00` (mikrosaniye yalnız ≠0 ise; `Z` değil).
   Girdi zamanları (`start`, `end`) **saat dilimli** olmalıdır; saat dilimsiz → `400`.
 * **Her yanıtta (hata, SSE, statik dahil)** `Cache-Control: no-store`,
@@ -104,9 +92,6 @@ Kaynak: app `create_app`, `_RequestBoundary`; cli `serve`. Testler: `arsiv/pytho
   (bkz. §6, G1).
 
 ## 2. Kimlik türleri, scope ve görünüm bağlama
-
-Kaynak: app `authorize`, `read_view`; sess; ident; store `tokens.py`. Testler:
-`arsiv/python/tests/api/test_control_scope.py`, `test_panel_auth.py`, `test_identity.py`, `test_controls.py`.
 
 ### 2.1 Kimlik türleri
 
@@ -164,7 +149,7 @@ görünümünü kullanır (`read_view`).
   **çıkarılır** (imleç yalnız dönen olaydan türer). `public` görünümünde `achievement` her zaman gizli.
 * Gizleme kuralı eşleşmesi: kural değeri ve olay alanı `normalize()` edilir (NFKC → casefold →
   `ı`→`i` → `i̇`→`i` → boşlukları teke indir) ve **tam eşitlik** aranır; `[gizlendi]` gibi
-  işaretçi yoktur (`views/filtering.py`). Kural alanları: `artist`, `title`, `show`, `app`,
+  işaretçi yoktur. Kural alanları: `artist`, `title`, `show`, `app`,
   `domain`, `game`.
 * Cihaz adı: `show_device_names` açıksa olay ve kullanım yanıtlarına `device_name` eklenir.
 
@@ -191,10 +176,6 @@ Varsayılan: **CORS yok** (`OPTIONS` bugünkü gibi `405`; hiçbir yanıtta `Acc
 * CORS Host denetimini, kabul kovalarını ya da "kilitli/kapalı → `404`" eşitliğini değiştirmez.
 
 ## 3. İstek sınırları, hız sınırları, kilit davranışı
-
-Kaynak: app `_RequestBoundary` (middleware, tüm yollardan önce çalışır), state. Testler:
-`arsiv/python/tests/api/test_api.py`, `test_stream_backpressure.py`, `test_timeline_budget.py`,
-`arsiv/python/tests/media/test_api.py`.
 
 ### 3.1 Middleware sırası (Rust'ta aynı sıra korunmalı)
 
@@ -350,8 +331,8 @@ ayrıntısı §5'te, gruplanmış ve test referanslıdır. OpenAPI'de **bulunmay
 | Ku2\* | `POST /v1/setup` | A0 (Host denetimli) | — | — | 4096 | 200 / 404 (yalnız kurulum kipinde var) |
 
 OpenAPI'deki işlem sayısı **58** (`spec/openapi/openapi.json`, 45 farklı yol); tablo 1–58 bunlardır.
-Şema dışı kalan üç satır (59–61) toplam **4 kayıtlı rota** ekler: `/openapi.json` (Starlette `GET`
-ve `HEAD` kaydeder), `/panel`, `/panel/` ve `/panel/assets/{path:path}`. Böylece uygulama toplam
+Şema dışı kalan üç satır (59–61) toplam **4 kayıtlı rota** ekler: `/openapi.json` (`GET`
+ve `HEAD` kaydedilir), `/panel`, `/panel/` ve `/panel/assets/{path:path}`. Böylece uygulama toplam
 **62 kayıtlı rota** içerir (`inventory.json: registered_routes`); gerçek davranışta `HEAD /openapi.json`
 da `GET` ile aynı yanıtı verir, ayrıca bkz. G3.
 
@@ -361,9 +342,6 @@ Ortak: hata gövdesi `{"detail": …}`; "422" yalnız sorgu bütçesi aşımıd�
 `400`. "Kilit" satırı her uçta `503` (anılmaz).
 
 ### 5.1 Yaşam döngüsü ve kimlik
-
-Kaynak: app (`health`, `unlock`, `lock`), ident, state. Testler: `arsiv/python/tests/test_health.py`,
-`arsiv/python/tests/api/test_api.py`, `test_identity.py`, `test_control_scope.py`, `test_device_startup.py`.
 
 **`GET /health`** — kilitli/değil her zaman `200`:
 `{"status":"ok"}` (V5: anonim çağırana sürüm ve kilit durumu verilmez; kilit durumu
@@ -386,9 +364,6 @@ kapanır. Panel ile aynı kilit/yaşam döngüsü mutex'i kullanılır (seri).
 kilit açma iznini kalıcı iptal eder. Kilitliyken `503`.
 
 ### 5.2 Durum ve denetim
-
-Kaynak: app, state `status()`/`pause()`. Testler: `arsiv/python/tests/api/test_controls.py`,
-`test_control_scope.py`, `test_stream.py`.
 
 **`GET /v1/status`** (read veya control):
 ```json
@@ -418,9 +393,6 @@ aralığındaki üretkenlik günlerini siler, gizlilik nesli artar ve **tüm SSE
 `400`. `204`; duraklatmayı kaldırır, durum yayımlanır (SSE kapatılmaz).
 
 ### 5.3 Anlık durum, zaman çizelgesi, kullanım
-
-Kaynak: app `current`/`history`, panel `get_usage`/`overview`, store `queries.py`. Testler:
-`arsiv/python/tests/api/test_api.py`, `test_timeline_budget.py`, `test_views.py`, `test_panel_endpoints.py`.
 
 **`GET /v1/now`**, **`GET /public/now`** → `NowState` (görünümle süzülmüş):
 ```json
@@ -489,9 +461,6 @@ verilmişse her öğeye `device_name`. Kilitli/geçersiz → `400`/`404` kuralla
 
 ### 5.4 Üretkenlik (Super Productivity anlık görüntüleri)
 
-Kaynak: prod, store `productivity.py`. Testler: `arsiv/python/tests/api/test_productivity.py`,
-`test_productivity_updates.py`.
-
 * **`GET /v1/productivity?limit=1..100(50)&cursor=`** → `{"items":[ProductivityTask…],"next_cursor"}`.
   Duraklatılmışken her öğede `is_current=false`. Görünümde `work` olay türü yoksa `{"items":[],"next_cursor":null}`.
 * **`GET /v1/productivity/worklog?start=YYYY-MM-DD&end=YYYY-MM-DD&limit=1..100(50)&cursor=`** →
@@ -501,9 +470,6 @@ Kaynak: prod, store `productivity.py`. Testler: `arsiv/python/tests/api/test_pro
 * Bütçe aşımı `422`. Model alanları: `wire-models.json: ProductivityTask/ProductivityDay`.
 
 ### 5.5 Token, saklamama kuralı, görünüm yönetimi
-
-Kaynak: panel `list_tokens`…`delete_rule`, views, store `tokens.py`/`views.py`. Testler:
-`arsiv/python/tests/api/test_panel_endpoints.py`, `test_views.py`, `test_views_producers.py`, `test_views_stream.py`.
 
 **Tokenlar** (admin)
 * `GET /v1/tokens` → `[{"id","name","scopes":[sıralı],"view","created_at","last_used_at","revoked_at"}]`,
@@ -539,7 +505,7 @@ Kaynak: panel `list_tokens`…`delete_rule`, views, store `tokens.py`/`views.py`
 
 ### 5.6 Cihaz (bkz. §11), kaynaklar (bkz. §12), medya (§9), özet (§10)
 
-### 5.7 Senkron ve Hesap uçları (panel sayfaları; Rust'a özgü, Python'da yok)
+### 5.7 Senkron ve Hesap uçları (panel sayfaları; Rust'a özgü)
 
 `kapi sync …`, `kapi password` ve `kapi recovery-key rotate` komutlarının HTTP karşılığı. Hepsi **owner görünümünde
 `admin`** ister (panel oturumu veya admin token; çerezle yazma uçlarında CSRF). Gövde yalnız JSON nesnesi (`{}` bile
@@ -575,7 +541,7 @@ Kodlar: `PAIR_*`, `LEAVE_*`, `WAIT_CONTROL`, `CONTROL_DEVICE_NOT_ACTIVE` (store'
 `ACCOUNT_PASSWORD_SHORT`, `ACCOUNT_INPUT`. Yanlış parola/anahtar `401` değil `400` döner (panel `401`'de oturumu düşürür).
 Cihaz anahtarı ve otomatik başlatma (`kapi device`, `kapi autostart`) bilerek panelde yoktur.
 
-### 5.8 ListenBrainz uyumlu scrobble alma ucu (S.3; Rust'a özgü, Python'da yok)
+### 5.8 ListenBrainz uyumlu scrobble alma ucu (S.3; Rust'a özgü)
 
 multi-scrobbler'ın ListenBrainz hedefi, Navidrome, Web Scrobbler, Pano Scrobbler ve Koito aktarımı kapi'ye
 doğrudan dinleme yazabilsin diye ListenBrainz'in **protokolü** izlenir (kamusal belgeler; sunucu kodu
@@ -624,10 +590,10 @@ devir imleci boştur). Alma ucu yalnız kaynağın sahibi olan cihazda kabul ede
 (`Scrobbles are collected on another device.`). Senkron grubu `scrobble`'dan önce kurulmuşsa sahip cihazın worker'ı
 eksik kaynağın `initial` devrini otomatik verir.
 
-### 5.9 İstatistik uçları (7.0.1; Rust'a özgü, Python'da yok)
+### 5.9 İstatistik uçları (7.0.1; Rust'a özgü)
 
 `/v1/stats/summary`, `/v1/stats/detail/{section}`, `/v1/stats/series`, `/v1/stats/top` (envanter satırları
-İ1–İ4; OpenAPI'de yoktur, `spec/openapi/openapi.json` Python'dan dondurulmuş sürümdür ve Senkron/Hesap uçları gibi bunları da
+İ1–İ4; OpenAPI'de yoktur, `spec/openapi/openapi.json` ilk sürümden dondurulmuş sürümdür ve Senkron/Hesap uçları gibi bunları da
 içermez). Hepsi `GET`, **`read`** scope'u (ya da onu kapsayan `admin`/panel oturumu), token'ın görünümüne bağlı, public karşılığı
 **yok**. Yetki parametreden önce denetlenir (kimliksiz her istek `401`, kapsamsız `403`; geçersiz parametre `400`, bilinmeyen
 sorgu parametresi dahil, `404` yalnız bilinmeyen `{section}`). Dönem `period` = `2026` | `2026-11` | `2026-W47` | `2026-11-19`
@@ -639,7 +605,7 @@ hiçbir şey hiçbir uçta sayıya, sıralamaya, seriye ya da karşılaştırmay
 görünümlerinde vardır (`top?kind=devices` aksi halde `403`). Yanıt şemaları, sıralama türleri ve örnekler:
 ISTATISTIK-API.md.
 
-### 5.10 Görsel proxy (7.0.3; Rust'a özgü, Python'da yok)
+### 5.10 Görsel proxy (7.0.3; Rust'a özgü)
 
 `GET /v1/image/events/{event_id}` (envanter satırı G1; OpenAPI'de yoktur, public karşılığı **yoktur**). Poster, albüm
 kapağı ve oyun görselini **kapi** çeker; istemci dış CDN'e hiç bağlanmaz. İstemci **URL veremez**: yalnız bir olay
@@ -653,7 +619,7 @@ Başarıda `200`, `Content-Type` yalnız `image/jpeg|png|webp|gif`, `Cache-Contr
 Hatalar: `404` (referans yok, dış sunucuda yok, görsel kabul edilmedi), `429`+`Retry-After: 1` (kabul kovası ya da çekim kapısı dolu),
 `502` (dış sunucu hatası/zaman aşımı/boyut ya da yönlendirme ihlali). Ayrıntı: GORSEL-PROXY.md.
 
-### 5.11 Keşif uçları (7.0.2; Rust'a özgü, Python'da yok)
+### 5.11 Keşif uçları (7.0.2; Rust'a özgü)
 
 `GET /v1/discover/{continue,calendar,recommendations,similar}` (envanter satırları K1–K4; OpenAPI'de yoktur, public
 karşılığı **yoktur**). `read` scope'u, token'ın görünümüne bağlı; yetki parametreden, parametre yapılandırma durumundan önce
@@ -664,7 +630,7 @@ token yok ya da arka uç kurulu değil) `409` `{"detail":…,"code":"TMDB_NOT_CO
 TMDB anahtarı sunucuda kalır (yanıta, hataya, loga girmez). Dış istek bütçesi, RAM önbelleği ve hata kodları
 (`429 DISCOVER_BUDGET/DISCOVER_BUSY` + `Retry-After`, `502 DISCOVER_UPSTREAM`) için: KESIF-API.md.
 
-### 5.12 `/app` sunumu ve oturumu (7.0.4; Rust'a özgü, Python'da yok)
+### 5.12 `/app` sunumu ve oturumu (7.0.4; Rust'a özgü)
 
 `GET /app`, `/app/`, `/app/{yol}` (gömülü `app/dist`; SPA geri düşüşü, uzantılı bilinmeyen yol `404`), `POST /v1/app/login`,
 `POST /v1/app/logout`, `GET /v1/app/session` (envanter dışı, OpenAPI'de yoktur; public karşılığı **yoktur**). Sayfa ve dosya isteği
@@ -703,7 +669,7 @@ listesinde hiç yoksa her `/app` ucu gibi `400`.
   yeni bir yetki vermez, yalnız okuma oturumu açar. Kod URL'de yolculuk ettiği için tek kullanımlık ve 30 sn'dir: tarayıcı geçmişinde/yönlendirmede yeniden kullanılamaz.
   Kabul edilen risk: bilgisayarı kullanan biri özetleri görebilir; yönetim yine parola ister. Kimlik dosyası yoksa (çalışma dizini güvenli değilse) uç `401` verir (kapalı kalır).
 
-### 5.13 İlk kurulum (6.9; Rust'a özgü, Python'da yok)
+### 5.13 İlk kurulum (6.9; Rust'a özgü)
 
 `GET /v1/setup` ve `POST /v1/setup` yalnız `kapi serve --setup` (sunucu rolü, kasa yok) kipinde vardır; başka her durumda,
 her yöntemle ve her başlıkla `404 NOT_FOUND`. Ayrıntı, deneme sınırları ve gerekçeler: SUNUCU-ROLU.md.
@@ -721,7 +687,7 @@ her yöntemle ve her başlıkla `404 NOT_FOUND`. Ayrıntı, deneme sınırları 
 
 ## 6. Hata kodu kataloğu
 
-### 6.1 HTTP durumu → `detail` metni (`_DETAILS`, app.py)
+### 6.1 HTTP durumu → `detail` metni (`_DETAILS`)
 
 | Durum | `detail` | Ek |
 |---|---|---|
@@ -738,7 +704,7 @@ her yöntemle ve her başlıkla `404 NOT_FOUND`. Ayrıntı, deneme sınırları 
 | 503 | `kapi kilitli` | |
 | diğer (ör. 504) | `işlem tamamlanamadı` | `POST …/test` zaman aşımı 504 |
 
-Önemli: FastAPI'nin varsayılan `422 HTTPValidationError` **hiçbir yerde dönmez**; her
+Önemli: Çerçevelerin varsayılan `422 HTTPValidationError` yanıtı **hiçbir yerde dönmez**; her
 `RequestValidationError` → `400`/`geçersiz istek`. OpenAPI'deki `422` açıklamaları yanlıştır (G2).
 
 ### 6.2 Uca özgü durum matrisi (kısa)
@@ -772,10 +738,6 @@ her yöntemle ve her başlıkla `404 NOT_FOUND`. Ayrıntı, deneme sınırları 
   `{"detail":"Toplama duraklatıldı"}` (tek Türkçe-metinli özel gövde).
 
 ## 7. SSE `/v1/stream`
-
-Kaynak: app `stream`, strm (`LiveResponse`, `PolicySends`, `frame`), bus, state `_changed`/`stream_valid`.
-Testler: `arsiv/python/tests/api/test_stream.py`, `test_panel_stream.py`, `test_f10_stream_privacy.py`,
-`test_stream_backpressure.py`, `test_views_stream.py`, `test_bus.py`, `test_productivity_updates.py`.
 
 ### 7.1 Kabul ve yanıt başlıkları
 
@@ -836,7 +798,7 @@ Doğrulama çerçeve **kodlandıktan sonra, ağa yazmadan hemen önce** tekrar y
 * İlke değiştiren çağrılar (§3.1 madde 7) önce **çalışır**, sonra yanıtın ilk baytı yazılmadan
   önce uçuştaki **tüm** SSE yazmaları (eşzamanlı) beklenir; böylece ACK dönen çağrıdan sonra eski
   içerik hiçbir akışa gitmez. `DELETE /v1/summary/jobs/{id}` yanıt sonrası aynı şekilde bekler.
-* Sabitler: `SEND_TIMEOUT = 2.0 sn` (tek ASGI `send`; aşılırsa bağlantı **koparılır**, yeniden
+* Sabitler: `SEND_TIMEOUT = 2.0 sn` (tek gönderim; aşılırsa bağlantı **koparılır**, yeniden
   deneme/boş son gövde yok), `POLICY_BARRIER_TIMEOUT = 4.0 sn` (bariyer; aşılırsa bağlantı
   koparılır, ACK gönderilmez — "kapalı kal" davranışı).
 * Medya/özet yanıtları da aynı `PolicySends` ile yazılır (başlık öncesi ve sonrası yeniden doğrulama;
@@ -847,10 +809,6 @@ Doğrulama çerçeve **kodlandıktan sonra, ağa yazmadan hemen önce** tekrar y
   olayları 650 ms ertelemeli (debounce) yeniden çekmeyi tetikler.
 
 ## 8. Panel
-
-Kaynak: panel (`register_panel`, `PANEL_HEADERS`), sess, app (`_RequestBoundary`), `api/static/panel/`.
-Testler: `arsiv/python/tests/api/test_panel_static.py`, `test_panel_auth.py`, `test_panel_endpoints.py`,
-`test_panel_stream.py`, `arsiv/python/tests/panel_frontend/*` (`behaviour.mjs`, `test_static.py`, `source-card.mjs` …).
 
 ### 8.1 Statik sunum
 
@@ -927,9 +885,7 @@ bekleme üst sınırı 120 sn, `job_id` `^[a-f0-9-]{36}$`. Tek tarayıcı verisi
 
 ## 9. Medya uçları
 
-Kaynak: media, `media/service.py`, `media/models.py`. Testler: `arsiv/python/tests/media/test_api.py`,
-`test_cache.py`, `test_images.py`, `test_lifecycle.py`, `test_network.py`, `test_models.py`;
-ayrıntı: MEDYA.md.
+Ayrıntı: MEDYA.md.
 
 Okuma uçları **asla ağa çıkmaz**; yalnızca önbelleği okur. Yönetim uçları yalnız `admin` kapsamlı,
 **`owner` görünümüne bağlı** token/oturumla çalışır (diğerleri `404`).
@@ -940,7 +896,7 @@ Okuma uçları **asla ağa çıkmaz**; yalnızca önbelleği okur. Yönetim uçl
   "provider":"tmdb"|"musicbrainz","kind":…,"attribution":…,"reason":…}`; üstte ≤8 KiB) + görsel varsa
   `"image":{"url":"/v1|/public/media/events/<kodlanmış id>/image","content_type":"image/jpeg",
   "width":int,"height":int}`.
-* `GET …/image` → `200 image/jpeg` (önbellekteki bayt'lar; sunucu üst sınırı 512 KiB ve ≤4096×4096, ≤12 000 000 piksel — `media/images.py`; görsel yoksa `404`). Ek başlıklar:
+* `GET …/image` → `200 image/jpeg` (önbellekteki bayt'lar; sunucu üst sınırı 512 KiB ve ≤4096×4096, ≤12 000 000 piksel; görsel yoksa `404`). Ek başlıklar:
   `Content-Security-Policy: default-src 'none'; sandbox`, `Content-Disposition: inline; filename="cover.jpg"`,
   `Cross-Origin-Resource-Policy: same-origin`.
 * `GET /v1/media/config` → `{"tmdb_enabled","music_enabled","user_agent","default_user_agent","tmdb_token_set","artist_image_supported":false,"auto_enabled":bool,"auto":{"last_round_at":float|null,"last_round_processed":int,"total_processed":int,"last_error":str|null,"last_results":{ready,ready_no_cover,not_found,unavailable:{<sebep>:int}},"total_results":{…},"last_rejected_host":str|null,"last_limited":{host,status,wait_seconds,at}|null}}`
@@ -958,14 +914,12 @@ Okuma uçları **asla ağa çıkmaz**; yalnızca önbelleği okur. Yönetim uçl
 * Yanıtlar `MediaResponse` ile yazılır: yazmadan önce ve başlıktan sonra politika yeniden doğrulanır;
   doğrulama başarısızsa gövde `{"detail":…}` (401/403/503 dışında `bulunamadı` metni, **durum kodu
   özgün** — bkz. G9). Dışa çıkan ağ: yalnız `https://api.themoviedb.org/3/…` ve MusicBrainz/Cover Art
-  (kesin ana bilgisayar/yol listesi, DNS sabitleme, proxy/çerez yok; `media/network.py`). Önbellek
+  (kesin ana bilgisayar/yol listesi, DNS sabitleme, proxy/çerez yok). Önbellek
   üst sınırları: 2048 kayıt, 128 MiB.
 
 ## 10. Özet işleri
 
-Kaynak: summ, `store/summary_jobs.py`, `store/summaries.py`. Testler:
-`arsiv/python/tests/api/test_summaries.py`, `test_summary_jobs.py`, `arsiv/python/tests/panel_frontend/test_summary_frontend.py`;
-anlam: OZETLER.md.
+Anlam: OZETLER.md.
 
 * **`GET /v1/summary?year=&month=&limit=&device_id=`**: `year` zorunlu 1970–9998; `month` 1–12
   (yoksa yıllık); `limit` 1–20 (varsayılan 10); `device_id` §5.3. Dönem kasa/`?tz=` saat diliminde (varsayılan **UTC**; bkz. Rust dönemi ekleri, P.4). Aynı
@@ -991,9 +945,7 @@ anlam: OZETLER.md.
 
 ## 11. Cihaz ve kaynak sahipliği
 
-Kaynak: dev, `store/device.py`, `store/ownership.py`; `sources/base.py Runner`. Testler:
-`arsiv/python/tests/api/test_devices.py`, `test_device_startup.py`; sync yol haritası:
-SENKRON-PROTOKOL.md, MIMARI.md. Hepsi `admin` + **owner görünümüne
+Sync yol haritası: SENKRON-PROTOKOL.md, MIMARI.md. Hepsi `admin` + **owner görünümüne
 bağlı kimlik** ister; aksi `403` (token `view != owner`).
 
 * **`GET /v1/device`** → `{"id":"<uuid>","name":"Bu cihaz"}` (ad yoksa `Cihaz`).
@@ -1025,11 +977,7 @@ bağlı kimlik** ister; aksi `403` (token `view != owner`).
 
 ## 12. Kaynaklar
 
-Kaynak: app (`sources`, `get_source`, `put_source`, `delete_source`, `test_source`, `trakt_auth`),
-`sources/*.py`, `sources/base.py Runner`. Testler: `arsiv/python/tests/api/test_source_connection.py`,
-`test_lastfm.py`, `test_listenbrainz.py`, `test_trakt.py`, `test_steam.py`, `test_hardcover.py`,
-`test_superproductivity_*.py`, `test_f06_hardcover_privacy.py`, `arsiv/python/tests/panel_frontend/*`;
-belgeler: ACTIVITYWATCH.md, LASTFM.md, LISTENBRAINZ.md, MALOJA.md, KOITO.md,
+Belgeler: ACTIVITYWATCH.md, LASTFM.md, LISTENBRAINZ.md, MALOJA.md, KOITO.md,
 TRAKT.md, STEAM.md, HARDCOVER.md,
 SUPER-PRODUCTIVITY.md.
 
@@ -1041,7 +989,7 @@ SUPER-PRODUCTIVITY.md.
   `client_id_set`, `client_secret_set`, `steamid64_set`, `token_set`). Sırlar hiçbir yanıtta geri dönmez.
 * **`PUT /v1/sources/{ad}`** gövde: ayar nesnesi (kısmi; mevcut değerlerin üzerine yazılır). Yaşam döngüsü
   mutex'i altında ayarlar yazılır → `runner.reload(ad)` → durum yayımlanır → yeni `GET` yanıtı. Hatalar:
-  `400` (model doğrulaması dahil Pydantic `ValidationError`, sahiplik çatışması, "aynı anda yalnız bir müzik
+  `400` (model doğrulaması dahil doğrulama hatası, sahiplik çatışması, "aynı anda yalnız bir müzik
   kaynağı etkin olabilir" ve aşağıdaki geçmiş çekme/`replace_music_source` hataları), `404`. Sırlar yazma-yalnızdır (`api_key`, `token`, `client_id`, `client_secret`,
   `steamid64`; ayar sonrası yanıtta yalnız `*_set`).
 * **Atomik müzik kaynağı geçişi (`replace_music_source`).** Müzik kaynaklarının `PUT` gövdesinde isteğe
@@ -1140,15 +1088,12 @@ devredilebilir; başka cihazdaysa `PUT`/`test` `400`).
 
 ### 13.1 Tray süreci
 
-Kaynak: `desktop/tray.py`, `tray/main.py`, `tray/model.py`, `tray/qt.py`, `tray/lifecycle.py`,
-`tray/startup.py`, `tray/autostart.py`. Testler: `arsiv/python/tests/tray/*`, `arsiv/python/tests/desktop/test_tray.py`; belge:
-TRAY.md.
+Belge: TRAY.md.
 
 * **Başlatma**: sunucu yaşam döngüsünün başında, yalnız yerel kontrol kimliği (§13.2) oluşturulabildiyse
   `launch_tray(host, port, data_dir, enabled)`. Koşullar: `--no-tray` değil, adres loopback, `WAYLAND_DISPLAY`
-  veya `DISPLAY` var, `PySide6` kurulu (Rust'ta PySide6 yok: aynı dizindeki `kapi-tray` ikilisi başlatılır, `crates/kapi-desktop/src/lifecycle.rs`; alt süreç `kapi-tray --host H --port P --parent-pid <pid> --data-dir <mutlak>`). Aksi sessizce başlatılmaz (günlük: "Tray başlatılmadı: …").
-  Alt süreç: `python -m kapi.tray.main --host H --port P --parent-pid <pid> --data-dir <mutlak>`;
-  stdin/stdout/stderr `DEVNULL`. Sunucu kapanırken `terminate()`, 3 sn sonra `kill()`.
+  veya `DISPLAY` var, aynı dizinde `kapi-tray` ikilisi var (başlatılır, `crates/kapi-desktop/src/lifecycle.rs`; alt süreç `kapi-tray --host H --port P --parent-pid <pid> --data-dir <mutlak>`). Aksi sessizce başlatılmaz (günlük: "Tray başlatılmadı: …").
+  Stdin/stdout/stderr `DEVNULL`. Sunucu kapanırken `terminate()`, 3 sn sonra `kill()`.
 * **Tek örnek**: `$XDG_RUNTIME_DIR/kapi/tray-<port>.lock` (`flock` LOCK_EX|LOCK_NB, 0600, kök dizin 0700 ve
   kullanıcıya ait olmalı); kilit alınamazsa süreç `0` ile çıkar. Ebeveyn (`getppid`) değişirse tray çıkar.
 * **İstemci**: `TrayClient` yalnız loopback `http(s)` taban adresi kabul eder (kullanıcı adı/parola/yol/sorgu
@@ -1160,15 +1105,12 @@ TRAY.md.
   `locked|paused|degraded|active`.
 * **Komutlar**: `pause` (`{"minutes":15|60|null}`), `resume`, `lock` → ilgili `POST /v1/{pause|resume|lock}` (L kimliği),
   beklenen `204`; ardından yeniden yoklama. "Paneli aç" `http://H:P/panel`.
-* Tray UI metinleri ve simge adları (`normal|grey|paused|error`) `model.py`'dedir; uygulama dışı API
+* Tray UI metinleri ve simge adları (`normal|grey|paused|error`) tray kaynağındadır; uygulama dışı API
   değildir ama Rust tray (varsa) aynı durum→simge/metin tablosunu korumalıdır.
 * **Oturum açılışı** (tray menüsü ↔ sunucu): XDG `autostart/kapi-tray.desktop` (tray) ve systemd kullanıcı
   servisi `kapi.service` (sunucu, §13.3).
 
 ### 13.2 Yerel kontrol kanalı (loopback)
-
-Kaynak: ident, app `authorize`/lifespan, `tray/model.py _verify`. Testler: `arsiv/python/tests/api/test_identity.py`,
-`test_control_scope.py`, `arsiv/python/tests/tray/test_tray_identity.py`, `test_commands.py`.
 
 * **Güven çapası** `$XDG_RUNTIME_DIR/kapi/` (kullanıcıya ait, 0700, `O_NOFOLLOW`). Sunucu başlarken
   32 rastgele bayt üretir, `server-<port>.key` dosyasına atomik yazar (geçici ad `.identity-<hex>` →
@@ -1186,8 +1128,7 @@ Kaynak: ident, app `authorize`/lifespan, `tray/model.py _verify`. Testler: `arsi
 
 ### 13.3 CLI
 
-Kaynak: cli, `desktop/autostart.py`. Testler: `arsiv/python/tests/test_cli.py`, `arsiv/python/tests/desktop/test_autostart.py`,
-`test_device_cli.py`. Betik adları: `kapi` (= `kapi.cli:main`), `kapi-tray` (= `kapi.tray.main:main`).
+Betik adları: `kapi`, `kapi-tray`.
 
 Çıkış kodları: başarı `0`; `CliError`/`DesktopError` ve diğer tüm hatalar `2` (mesaj stderr'e sabit
 Türkçe); geçersiz komut hatası `Geçersiz komut`. Parola **yalnız** gizli istemden (`getpass`) okunur.
@@ -1204,7 +1145,7 @@ Türkçe); geçersiz komut hatası `Geçersiz komut`. Parola **yalnız** gizli i
 | `kapi token revoke NAME --data-dir D` | | ad veya id ile iptal |
 | `kapi-tray [--host H] [--port P]` ve `kapi-tray autostart {enable\|disable\|status}` | | tray süreci / XDG autostart girdisi (`Etkin`/`Kapalı`) |
 
-Systemd birimi (`desktop/autostart.py unit_text`): `ExecStart="<kapi>" serve --data-dir "<D>" --port <P>
+Systemd birimi: `ExecStart="<kapi>" serve --data-dir "<D>" --port <P>
 --unlock-with-device`, `Restart=on-failure`, `RestartSec=5`, `NoNewPrivileges=yes`, `PrivateTmp=yes`,
 `After=graphical-session.target`, `WantedBy=default.target` (`%`→`%%`, `$`→`$$`, `"`/`\` kaçışlı).
 
@@ -1225,22 +1166,21 @@ Systemd birimi (`desktop/autostart.py unit_text`): `ExecStart="<kapi>" serve --d
 | Parola | ≥12 karakter (`init`); KDF parametreleri `DEFAULT_KDF_PARAMS` | cli, vault |
 | Demo | rastgele token; `--seed` (42); demo dizini yalnız sahip dosyalar+işaret dosyası | demo |
 | Paket sürümü | `importlib.metadata.version("kapi")` (yoksa `0.0.0`); şu an `0.0.1` | `__init__` |
-| Python | ≥3.12 (venv'de 3.14); FastAPI 0.163, Starlette 1.10, Pydantic 2.14 (`inventory.json`) | pyproject |
 
 Ortam değişkeni ile **API davranışını** değiştiren bir ayar yoktur (`KAPI_*` yok). Telemetri kapalı.
 
 ## 15. Rust uygulayıcısı için davranış tuzakları
 
 1. **`int()` gevşekliği**: `limit`, `year`, `month`, `minutes` dışındaki (metin alınan) sayısal
-   sorgular Python `int(str)` kullanır: baştaki/sondaki boşluk, `+`, alt çizgi (`5_0`), Unicode rakamlar
+   sorgular gevşek bir `int(str)` ayrıştırması kullanabilir: baştaki/sondaki boşluk, `+`, alt çizgi (`5_0`), Unicode rakamlar
    kabul edilir; `"٥"` → 5. Rust'ta kasıtlı alt küme belirlenmeli (G7).
-2. **`datetime.fromisoformat`**: Python ≥3.11 geniş ISO alt kümesini kabul eder (`Z`, ±HH:MM, ±HHMM,
+2. **`datetime.fromisoformat`**: geniş bir ISO alt kümesi kabul edilebilir (`Z`, ±HH:MM, ±HHMM,
    boşluk ayırıcı, 1–6 hane kesir, hafta tarihleri). Saat dilimsiz → `400`.
 3. **`/v1/resume`, `…/test`**: gövdesiz `Content-Length: 0` **ve** `Transfer-Encoding` yok; JSON tipi aranmaz.
-4. **Anahtar sırası**: `json_text` (SSE, medya, özet) anahtarları sıralar; FastAPI dönüşleri (liste/dict)
+4. **Anahtar sırası**: `json_text` (SSE, medya, özet) anahtarları sıralar; genel dönüşler (liste/dict)
    ekleme sırasını korur ve boşluk içerir (`{"a": 1}` yerine kompakt değil). İstemciler sıraya bağlı değildir
    ama altın testler için SSE çerçeveleri tam metin eşit olmalıdır.
-5. **Yanıt ayrımı**: Pydantic `model_dump(mode="json")` (zaman `Z`) ile FastAPI `jsonable_encoder` (zaman
+5. **Yanıt ayrımı**: Model çıktısı (zaman `Z`) ile genel `datetime` çıktısı (zaman
    `+00:00`) farkı (§1).
 6. **`204` yanıtlar** gövdesizdir; `POST /v1/rules` ve `POST …/views/{id}/rules` `201` gövdeleri farklıdır
    (`{}` ve `{field,value}`).
@@ -1249,7 +1189,7 @@ Ortam değişkeni ile **API davranışını** değiştiren bir ayar yoktur (`KAP
    (`anon_pause_bad_body` → `400`, geçerli gövdeyle `401`).
 8. **`authorize` dışındaki 403**: görünüm yok (token'ın görünümü silinmiş/devre dışı), owner-only uçlar,
    CSRF/Origin.
-9. **Mutex modeli**: Python tek kasa `RLock`'u ve ayrı yaşam döngüsü kilidi kullanır; async beklemeler
+9. **Mutex modeli**: Tek bir kasa kilidi ve ayrı bir yaşam döngüsü kilidi kullanılır; async beklemeler
    RLock altında yapılmaz. Rust'ta eşdeğer serileştirme gereklidir (özellikle `lock` ↔ `unlock` ↔ akış
    yetki yeniden doğrulaması).
 10. **Gizlilik bariyeri** (§7.5) işlevsel bir güvenlik özelliğidir; "iyileştirme" amacıyla kaldırılmamalıdır.
@@ -1279,18 +1219,18 @@ Her madde: gözlem → gerekçeli öneri. Hiçbirini ben değiştirmedim (`src/`
 * **G6 — Yanıltıcı yanıtlar.** (a) `POST /v1/unlock` açıkken yanlış parolaya `204`; (b) `POST /v1/identity`
   sır yokken `503` + `kapi kilitli`. *Öneri:* (a) koru (parola doğrulamak ek yüzey; sayaç dışı), (b) koru
   ama belgele; ikisi de istemci bağımlılığı değil, R4'te değiştirme.
-* **G7 — Python ayrıştırma gevşekliği** (§15 madde 1–2) ve `OwnershipConflict` ayrımı: `PUT/test/trakt` →
+* **G7 — Sayı ayrıştırma gevşekliği** (§15 madde 1–2) ve `OwnershipConflict` ayrımı: `PUT/test/trakt` →
   `400`, `release/claim` → `409`. *Öneri:* Rust'ta sayı ayrıştırıcısını **açıkça** tanımla:
   ASCII `[+]?\d+` (boşluk/`_`/Unicode reddet) — bu, bilinen istemcilere (panel `String(number)` gönderir)
   dokunmaz; gerçek istemci Unicode/boşluk göndermez. Riskli bulursan altın test: panel + tray ürettiği
-  değerler. `datetime` için RFC 3339 + yaygın Python biçimleri.
+  değerler. `datetime` için RFC 3339 + yaygın biçimler.
 * **G8 — Üç zaman biçimi** (§1). *Öneri:* hepsini koru (panel yalnızca `Date.parse` yapar; Rust'ta biçim
   başına ayrı serileştirici). Sonraki sürümde tek biçime geçiş R5'te ayrıca kararlaştırılsın.
 * **G9 — 409/404 `detail` çelişkisi.** Aynı `409` durumu iki farklı `detail` ile dönebiliyor:
   `işlem çakışması` (genel) ve `bulunamadı` (`MediaResponse` içindeki bariyer reddi; özet/medya son
   yetki kapısı). *Öneri:* durum kodunu koru, metni yanıtın kaynağı gibi (`MediaResponse` yolu → `bulunamadı`)
   taklit et; istemci yalnız durum koduna bakıyor (panel 409'a özel mesaj gösteriyor).
-* **G10 — Panel statik yanıtında `ETag` var, `304` yok.** Starlette `FileResponse` koşullu istek
+* **G10 — Panel statik yanıtında `ETag` var, `304` yok.** Statik dosya yanıtı koşullu istek
   işlemez. *Öneri:* Rust'ta `ETag/Last-Modified` göndermek zorunlu değil; `Cache-Control: no-store`
   korunmalı. `Range` desteği isteğe bağlı (panel kullanmıyor).
 * **G11 — `Secure` çerezi / `Origin` beklentisi proxy arkasında bozulur.** `proxy_headers=False` olduğundan
@@ -1314,30 +1254,12 @@ Her madde: gözlem → gerekçeli öneri. Hiçbirini ben değiştirmedim (`src/`
   normalize'dır (değer `value_key`). *Öneri:* `normalize()` tam kuralı (NFKC, casefold, `ı→i`,
   `i̇→i`, boşluk daraltma) Rust'ta tek yerde, birim testli uygulansın.
 
-## 17. Test eşlemesi
-
-| Bölüm | Python testleri |
-|---|---|
-| §1–3 genel, sınırlar, kilit | `arsiv/python/tests/api/test_api.py`, `test_controls.py`, `test_control_scope.py`, `test_stream_backpressure.py`, `test_timeline_budget.py`, `arsiv/python/tests/test_health.py`, `arsiv/python/tests/test_import_side_effects.py` |
-| §2 kimlik/scope/görünüm | `test_control_scope.py`, `test_panel_auth.py`, `test_views.py`, `test_views_producers.py` |
-| §5.1 kimlik/kilit | `test_identity.py`, `test_device_startup.py`, `test_api.py` |
-| §5.3 timeline/usage | `test_api.py`, `test_timeline_budget.py`, `test_panel_endpoints.py` |
-| §5.4 üretkenlik | `test_productivity.py`, `test_productivity_updates.py`, `test_superproductivity_*.py` |
-| §5.5 token/kural/görünüm | `test_panel_endpoints.py`, `test_views.py`, `test_views_stream.py` |
-| §7 SSE | `test_stream.py`, `test_panel_stream.py`, `test_f10_stream_privacy.py`, `test_stream_backpressure.py`, `test_bus.py`, `test_views_stream.py` |
-| §8 panel | `test_panel_static.py`, `test_panel_auth.py`, `arsiv/python/tests/panel_frontend/*` |
-| §9 medya | `arsiv/python/tests/media/*` |
-| §10 özet | `test_summaries.py`, `test_summary_jobs.py`; Rust: `crates/kapi-api/tests/summary.rs`, `stats.rs` (§5.9) |
-| §11 cihaz/sahiplik | `test_devices.py`, `test_device_startup.py` |
-| §12 kaynaklar | `test_source_connection.py`, `test_lastfm.py`, `test_listenbrainz.py`, `test_trakt.py`, `test_steam.py`, `test_hardcover.py`, `test_f06_hardcover_privacy.py` |
-| §13 tray/CLI | `arsiv/python/tests/tray/*`, `arsiv/python/tests/desktop/*`, `arsiv/python/tests/test_cli.py` |
-
 Sentetik gözlemler her bölümde sözü edilen durum/başlık sonuçlarının makine kanıtıdır.
 
 ### 16.1 Gözcü kararları (18 Kasım 2026)
 
 - **G3:** Rust sunucusu `/openapi.json` sunmaz (`404`). Kasıtlı davranış farkı; altın testlerde istisna olarak işaretlenir.
-- **G1, G2, G4–G10, G13, G15–G17:** öneriler aynen kabul. R4'te Python davranışı birebir korunur; G7 sayı ayrıştırıcısı açıkça ASCII `[+]?\d+`, G17 normalize tek yerde ve birim testli.
+- **G1, G2, G4–G10, G13, G15–G17:** öneriler aynen kabul. R4'te ilk sürümün davranışı birebir korunur; G7 sayı ayrıştırıcısı açıkça ASCII `[+]?\d+`, G17 normalize tek yerde ve birim testli.
 - **G11 (6.5 güncellemesi):** varsayılan aynı (başlıklar yok sayılır); `--trusted-proxy IP` ile yalnız o TCP eşinden gelen `X-Forwarded-For/Proto` okunur: sağdan ilk güvenilmeyen girdi istemci adresi (sınırlayıcı anahtarı), `https` ise çerezler `Secure` + `Strict-Transport-Security`; `Origin` etkin şema+`Host` ile eşleşmeli. Ayrıntı: `docs/SUNUCU-ROLU.md`.
 - **G11, G12:** R4'te davranış aynı; güvenilen proxy (`X-Forwarded-Proto/Host`, varsayılan kapalı) ve `--allowed-host` Adım 6 (VDS) kapsamında tasarlanır.
 - **G14:** kimlik dosyası adı bind portundan türetilir; test için ayrı parametre.
@@ -1346,7 +1268,7 @@ Sentetik gözlemler her bölümde sözü edilen durum/başlık sonuçlarının m
 
 **Biçim.** `/apis/listenbrainz/*` dışındaki her hata gövdesi `{"detail": <insan okunur metin>, "code": <KARARLI_BUYUK_HARF_KOD>}` biçimindedir; başka alan yoktur (senkron alıcısında SEQUENCE_GAP/WAIT_CONTROL için `expected_seq` / `expected_revision` eklenir). `detail` metinleri P.2 öncesiyle aynıdır (panel `detail` okumaya devam eder); `code` makine tarafı içindir ve durumdan bağımsız olarak sürümler arası sabittir. Tüm kodlar `crates/kapi-api/src/codes.rs`'te tanımlıdır; kod → durum/anlam/uç tablosu `spec/openapi/error-codes.json` (anahtarlar sıralı, `tests/errors.rs` ile eşitliği denetlenir).
 
-**Genel kodlar (durum başına).** `400 BAD_REQUEST`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `405 METHOD_NOT_ALLOWED`, `409 CONFLICT`, `413 PAYLOAD_TOO_LARGE`, `422 VALIDATION` (sorgu bütçesi; FastAPI `HTTPValidationError` biçimi bu API'de hiç yoktu, tek ayrıntı alanı `detail`dir), `429 RATE_LIMITED`, `500 INTERNAL`, `502 UPSTREAM`, `503 LOCKED` (kasa kilitli), `504 UPSTREAM_TIMEOUT`. `415` üretilmez: yanlış içerik türü `400 BAD_CONTENT_TYPE`tir (girdi kodları: Rust dönemi ekleri, P.3). Kilitli olmayan ayrı bir `503` yoktur.
+**Genel kodlar (durum başına).** `400 BAD_REQUEST`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `405 METHOD_NOT_ALLOWED`, `409 CONFLICT`, `413 PAYLOAD_TOO_LARGE`, `422 VALIDATION` (sorgu bütçesi; Çerçevenin `HTTPValidationError` biçimi bu API'de hiç yoktu, tek ayrıntı alanı `detail`dir), `429 RATE_LIMITED`, `500 INTERNAL`, `502 UPSTREAM`, `503 LOCKED` (kasa kilitli), `504 UPSTREAM_TIMEOUT`. `415` üretilmez: yanlış içerik türü `400 BAD_CONTENT_TYPE`tir (girdi kodları: Rust dönemi ekleri, P.3). Kilitli olmayan ayrı bir `503` yoktur.
 
 **Özel kodlar.** Genel kodun yerine, aynı durumla: `SERVER_ROLE_LOCAL_SOURCE` (409), `SOURCE_SUSPENDED` (409, `detail` "Toplama duraklatıldı"), `TRAKT_*` (400; `detail` panelin okuduğu `trakt_*` nedeni olarak kalır), `TMDB_NOT_CONFIGURED`, `DISCOVER_BUSY/BUDGET/UPSTREAM`, `SYNC_*`, `PAIR_*`, `ACCOUNT_*`, `RECOVERY_WRONG`, `SETUP_*` (`SETUP_REQUIRED` 503, `SETUP_CODE_WRONG` / `SETUP_CODE_VOID` / `SETUP_INSECURE_TRANSPORT` 403, `SETUP_FAILED` 409/500; §5.13), ve senkron alıcısının kodları. Ayrıntı: `spec/openapi/error-codes.json`.
 

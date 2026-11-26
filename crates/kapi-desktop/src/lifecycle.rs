@@ -1,5 +1,4 @@
-//! Parent monitoring, the per-port single-instance lock and the tray child process
-//! (Python `tray/lifecycle.py`, `desktop/tray.py`).
+//! Parent monitoring, the per-port single-instance lock and the tray child process.
 use crate::runtime::{open_in, open_kapi_dir, private_file};
 use std::io;
 use std::net::IpAddr;
@@ -230,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn launch_plan_reasons_in_python_order() {
+    fn launch_plan_reasons_in_reference_order() {
         let plan =
             |host, on, display, found, backend| plan_launch(host, on, display, found, backend);
         assert_eq!(

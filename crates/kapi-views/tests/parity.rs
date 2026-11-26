@@ -1,9 +1,9 @@
-//! Differential tests: the frozen answers of the real (retired) Python filtering code
+//! Differential tests: the frozen answers of the real reference filtering code
 //! against `kapi-views` on the same synthetic input. The inputs come from fixed seeds
-//! and the Python replies are stored in `tests/fixtures/python/` (see `common/mod.rs`).
+//! and the reference replies are stored in `tests/fixtures/reference/` (see `common/mod.rs`).
 mod common;
 use common::generate::{gen_event, gen_now, gen_rules, gen_usage, gen_view, variant, DEVICES};
-use common::{python, Rng};
+use common::{reference, Rng};
 use kapi_views::never_store::{self, StoreFields, StoreRules};
 use kapi_views::{normalize, HideField, NowSlot, Rule, View, ViewSpec};
 use serde_json::{json, Value};
@@ -24,8 +24,8 @@ fn producer_view(field: &str, value: &str) -> View {
 }
 
 #[test]
-fn real_producer_matrix_matches_python_and_the_expected_visibility() {
-    let cases = python(json!({"action": "producers"}));
+fn real_producer_matrix_matches_reference_and_the_expected_visibility() {
+    let cases = reference(json!({"action": "producers"}));
     let cases = cases.as_array().unwrap();
     assert!(
         cases.len() >= 100,
@@ -43,7 +43,7 @@ fn real_producer_matrix_matches_python_and_the_expected_visibility() {
         if let Some(events) = case.get("events").and_then(Value::as_array) {
             for (event, py) in events.iter().zip(case["py_events"].as_array().unwrap()) {
                 let got = view.event_allowed(event);
-                assert_eq!(Some(got), py.as_bool(), "{id}: event vs Python");
+                assert_eq!(Some(got), py.as_bool(), "{id}: event vs the reference");
                 if let Some(expected) = expected {
                     assert_eq!(got, expected, "{id}: event vs documented expectation");
                 }
@@ -54,7 +54,7 @@ fn real_producer_matrix_matches_python_and_the_expected_visibility() {
             let filtered = view.filter_now(now);
             for (slot, py) in case["py_now"].as_object().unwrap() {
                 let got = !filtered[slot.as_str()].is_null();
-                assert_eq!(Some(got), py.as_bool(), "{id}: now.{slot} vs Python");
+                assert_eq!(Some(got), py.as_bool(), "{id}: now.{slot} vs the reference");
                 if let Some(expected) = expected {
                     assert_eq!(got, expected, "{id}: now.{slot} vs documented expectation");
                 }
@@ -65,7 +65,7 @@ fn real_producer_matrix_matches_python_and_the_expected_visibility() {
             for (row, py) in usage.iter().zip(case["py_usage"].as_array().unwrap()) {
                 let got = view
                     .usage_allowed(row["kind"].as_str().unwrap(), row["name"].as_str().unwrap());
-                assert_eq!(Some(got), py.as_bool(), "{id}: usage vs Python");
+                assert_eq!(Some(got), py.as_bool(), "{id}: usage vs the reference");
                 checked += 1;
             }
         }
@@ -100,7 +100,7 @@ fn productivity(rng: &mut Rng, rules: &common::generate::Rules) -> Value {
 }
 
 #[test]
-fn random_filtering_matches_python() {
+fn random_filtering_matches_reference() {
     let mut rng = Rng(0xC0FF_EE03);
     let mut cases = Vec::new();
     let mut views = Vec::new();
@@ -127,7 +127,7 @@ fn random_filtering_matches_python() {
         }));
         views.push(view);
     }
-    let reply = python(json!({"action": "filter", "cases": cases}));
+    let reply = reference(json!({"action": "filter", "cases": cases}));
     let (mut hidden, mut shown) = (0, 0);
     for ((case, view), want) in cases.iter().zip(&views).zip(reply.as_array().unwrap()) {
         let devices = case["devices"].as_array().unwrap();
@@ -142,7 +142,7 @@ fn random_filtering_matches_python() {
             })
             .collect();
         // R3 §10-3: listens also check meta.show/meta.episode_title for the
-        // title rule, so Rust may hide where Python shows — never the reverse.
+        // title rule, so Rust may hide where the reference shows — never the reverse.
         let wanted = want["events"].as_array().unwrap();
         for ((got, expected), input) in events
             .iter()
@@ -208,7 +208,7 @@ fn store_rules(rng: &mut Rng, rules: &common::generate::Rules) -> Vec<(HideField
 }
 
 #[test]
-fn random_never_store_matching_matches_python() {
+fn random_never_store_matching_matches_reference() {
     let mut rng = Rng(0x57_0123);
     let mut cases = Vec::new();
     let mut store = Vec::new();
@@ -245,7 +245,7 @@ fn random_never_store_matching_matches_python() {
         }));
         store.push(keys);
     }
-    let reply = python(json!({"action": "store", "cases": cases}));
+    let reply = reference(json!({"action": "store", "cases": cases}));
     let mut matched = 0;
     for ((case, keys), want) in cases.iter().zip(&store).zip(reply.as_array().unwrap()) {
         let rules = StoreRules::new(keys.iter().map(|(f, k)| Rule {

@@ -1,4 +1,4 @@
-//! `Event` and `UsageHour` (Python `core/models.py`).
+//! `Event` and `UsageHour`.
 use crate::text::{collapse_spaces, py_len, py_strip};
 use crate::{validate_json_object, ModelError, Result, Utc};
 use serde::{Deserialize, Serialize};

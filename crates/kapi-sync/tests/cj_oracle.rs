@@ -1,4 +1,4 @@
-//! CJ equivalence against real Python on a deterministic random corpus.
+//! CJ equivalence against a reference JSON encoder (the system `python3`) on a deterministic random corpus.
 //!
 //! Like the other crates' reference tests, this only runs inside
 //! `scripts/agent-safe-run.py --rust` (HOME is the private tmpfs there). It uses the
@@ -105,7 +105,7 @@ fn value(r: &mut Rng, depth: u32) -> Value {
 }
 
 #[test]
-fn cj_equals_python_json_dumps() {
+fn cj_equals_reference_json_dumps() {
     // Only inside the isolated runner (or GitHub Actions, whose HOME differs).
     assert!(
         std::env::var("HOME").as_deref() == Ok("/tmp/kapi-agent/home")
@@ -120,7 +120,7 @@ fn cj_equals_python_json_dumps() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("python starts");
+        .expect("the interpreter starts");
     let input = serde_json::to_vec(&Value::Array(corpus.clone())).unwrap();
     child.stdin.take().unwrap().write_all(&input).unwrap();
     let output = child.wait_with_output().unwrap();

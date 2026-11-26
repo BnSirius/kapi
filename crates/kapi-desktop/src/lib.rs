@@ -1,4 +1,4 @@
-//! Desktop integration (Python `kapi/tray/*` and `kapi/desktop/*`).
+//! Desktop integration.
 //!
 //! Everything here is free of GUI/D-Bus libraries and is driven through small traits so the
 //! state machine, the HTTP control client, the autostart writers and the keyring adapter are
@@ -22,7 +22,7 @@ pub mod runtime;
 pub mod startup;
 pub mod tray;
 
-/// A fixed Turkish message safe for CLI output (Python `DesktopError`).
+/// A fixed Turkish message safe for CLI output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopError(pub &'static str);
 

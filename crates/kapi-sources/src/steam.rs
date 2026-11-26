@@ -1,4 +1,4 @@
-//! Public Steam Web API collector (Python `sources/steam.py`). Cumulative play counters are
+//! Public Steam Web API collector. Cumulative play counters are
 //! never session clocks: a delta is an explicit estimate ending at observation time.
 //!
 //! F07: a never-store rule on a game or title removes that game's state under the same
@@ -48,7 +48,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A failure inside a Steam round. `Bad` is a Python `ValueError/KeyError/TypeError`
+/// A failure inside a Steam round. `Bad` is a reference `ValueError/KeyError/TypeError`
 /// (anything that does not validate), which the poll turns into `steam_invalid_response`.
 enum Fail {
     Poll(PollError),
@@ -90,7 +90,7 @@ fn invalid_response() -> SourceError {
 
 // ---- validators ------------------------------------------------------------------------
 
-/// Python `_integer`: an `int` in `0..=maximum`, or an ASCII digit string of ≤20 digits.
+/// The reference `_integer`: an `int` in `0..=maximum`, or an ASCII digit string of ≤20 digits.
 fn integer(value: Option<&Value>, maximum: u64) -> Result<u64, Invalid> {
     let number = match value.ok_or(Invalid)? {
         Value::String(s) if s.is_ascii() && !s.is_empty() && s.len() <= 20 => {
@@ -129,7 +129,7 @@ struct Game {
     total: u64,
     icon: String,
 }
-/// Python `_game`.
+/// The reference `_game`.
 fn game(item: &Value) -> Result<Game, Invalid> {
     let item = item.as_object().ok_or(Invalid)?;
     let appid = item.get("appid").and_then(as_int).ok_or(Invalid)?;
@@ -156,7 +156,7 @@ fn game(item: &Value) -> Result<Game, Invalid> {
     })
 }
 
-/// Python `_games`: validated games (and, for recent games, their two-week minutes).
+/// The reference `_games`: validated games (and, for recent games, their two-week minutes).
 fn games(value: &Value, recent: bool) -> R<Vec<(Game, u64)>> {
     let body = value
         .get("response")
@@ -205,7 +205,7 @@ fn games(value: &Value, recent: bool) -> R<Vec<(Game, u64)>> {
     Ok(result)
 }
 
-/// Python `_summary`: `(gameid, name)` of the game being played, if any.
+/// The reference `_summary`: `(gameid, name)` of the game being played, if any.
 fn summary(value: &Value, steamid: &str) -> R<Option<(u64, String)>> {
     let players = value
         .get("response")
@@ -344,7 +344,7 @@ impl Steam {
         self.generation.load(Ordering::SeqCst)
     }
 
-    /// Python `_check`.
+    /// The reference `_check`.
     fn check(&self, env: &Env<'_>, generation: u64) -> PollResult {
         env.db.read(|_| Ok(()))?;
         if generation != self.gen() {
@@ -506,7 +506,7 @@ impl Steam {
         let _ = ingest.set_now("game", "steam", None);
     }
 
-    /// Python `_guarded_state`: policy check and state mutation in one transaction (and, via
+    /// The reference `_guarded_state`: policy check and state mutation in one transaction (and, via
     /// [`Database::exclusive`], one critical section with the round-is-current check).
     fn guarded_state(
         &self,
@@ -543,7 +543,7 @@ impl Steam {
             Ok(true)
         })
     }
-    /// Python `_submit_guarded`: policy check + submission under one lock.
+    /// The reference `_submit_guarded`: policy check + submission under one lock.
     fn submit_guarded(
         &self,
         ctx: &SourceContext,
@@ -795,7 +795,7 @@ impl Steam {
         Ok(())
     }
 
-    /// Python `_achievement_entries`.
+    /// The reference `_achievement_entries`.
     fn achievement_entries<'v>(
         value: &'v Value,
         appid: u64,

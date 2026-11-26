@@ -1,5 +1,5 @@
 //! Driver for spec/golden/r2: replay each case's `girdi` through the Rust store and
-//! compare the normalized table dump with Python's `beklenen`, JSON for JSON.
+//! compare the normalized table dump with the reference's `beklenen`, JSON for JSON.
 //!
 //! `spec/` is not bound into the `--rust` sandbox, so the 30 cases are mirrored under
 //! `tests/golden/r2` and pinned to the SHA-256 sums of `spec/golden/SHA256SUMS`; when

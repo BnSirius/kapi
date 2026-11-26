@@ -1,4 +1,4 @@
-//! Rust counterparts of tests/store/test_db.py (cipher profile) and test_secrets.py.
+//! Rust tests of the cipher profile and the secret store.
 mod common;
 use common::{bootstrap, create, PASSWORD, TEST_KDF};
 use kapi_store::{Database, Error, Vault};
@@ -60,7 +60,7 @@ fn database_and_wal_are_encrypted() {
 }
 
 #[test]
-fn cipher_and_sqlite_settings_match_python() {
+fn cipher_and_sqlite_settings_match_reference() {
     let (_directory, _vault, db) = setup();
     for (name, expected) in [
         ("cipher_page_size", "4096"),

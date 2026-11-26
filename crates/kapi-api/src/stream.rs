@@ -1,7 +1,7 @@
-//! SSE `/v1/stream` and the policy send barrier (Python `api/stream.py` + the stream handler).
+//! SSE `/v1/stream` and the policy send barrier.
 //!
-//! **Send boundary.** The Python server validates a frame *after encoding, right before the
-//! ASGI `send`*. Here the equivalent hand-off instant is `Body::poll_frame` returning the
+//! **Send boundary.** The server validates a frame *after encoding, right before the
+//! the transport send*. Here the equivalent hand-off instant is `Body::poll_frame` returning the
 //! frame to hyper: the body registers the write in [`PolicySends`] **before** the final
 //! policy read, validates (blocking pool, under the API mutex) and only then returns the
 //! frame, deregistering at the same instant. A policy mutation that has committed waits in
@@ -132,7 +132,7 @@ impl Setup {
         )
     }
 
-    /// Python `transform`: filter under the API mutex; revalidated again at the send boundary.
+    /// The reference `transform`: filter under the API mutex; revalidated again at the send boundary.
     fn transform(&self, message: Message) -> Option<Message> {
         let _guard = self.state.mutex.lock();
         if !self.valid() {
@@ -199,7 +199,7 @@ impl Setup {
     }
 }
 
-/// Python `LiveResponse.messages()`.
+/// The reference `LiveResponse.messages()`.
 async fn produce(setup: Arc<Setup>, hello: Value, ping: Duration, tx: mpsc::Sender<Item>) {
     if !setup.sub.is_closed() && setup.authorized().await {
         if let Some(message) = setup.shaped(Message::new("hello", hello)).await {

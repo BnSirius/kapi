@@ -1,5 +1,5 @@
 //! R5 altın vakalar: `spec/golden/r5/*.json` içindeki 166 vaka (ActivityWatch, Last.fm,
-//! ListenBrainz, Super Productivity; R5b: Trakt, Steam, Hardcover) Python referansıyla birebir
+//! ListenBrainz, Super Productivity; R5b: Trakt, Steam, Hardcover) kayıtlı referans çıktılarıyla birebir
 //! aynı kayıt/durum/istek dizisini üretmeli. Atlanan vaka yoktur.
 //!
 //! Her vaka sahte yanıt dizisiyle (soket yok) yeniden oynatılır; gerçek ağ, anahtarlık,
@@ -198,7 +198,7 @@ fn play(scenario: &Value) -> Vec<Value> {
     turns.as_array().unwrap().clone()
 }
 
-/// Python's default Super Productivity agent counts as our client marker in `beklenen`.
+/// The reference's default Super Productivity agent counts as our client marker in `beklenen`.
 fn normalize_expected(value: &mut Value) {
     match value {
         Value::Object(map) => {
@@ -243,7 +243,7 @@ fn first_difference(path: &str, a: &Value, b: &Value) -> Option<String> {
                 .find_map(|(i, (l, r))| first_difference(&format!("{path}[{i}]"), l, r))
         }
         _ if a == b => None,
-        _ => Some(format!("{path}: rust={a} python={b}")),
+        _ => Some(format!("{path}: rust={a} reference={b}")),
     }
 }
 

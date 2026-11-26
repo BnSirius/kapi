@@ -1,4 +1,4 @@
-//! CLI behaviour (Python `tests/test_cli.py` subset) and a real-socket smoke test of `serve`.
+//! CLI behaviour and a real-socket smoke test of `serve`.
 //! Synthetic vault only; loopback sockets inside the isolated runner.
 use kapi_server::{run, Env};
 use kapi_store::KdfParams;

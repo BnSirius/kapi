@@ -1,4 +1,4 @@
-//! View definition, validation and pure transitions (store/views.py, api/views.py).
+//! View definition, validation and pure transitions.
 use kapi_views::{EventType, NowSlot, UsageKind, View, ViewError, ViewSpec};
 use serde_json::{json, Value};
 
@@ -23,7 +23,7 @@ fn defaults_of_a_new_personal_view() {
 }
 
 #[test]
-fn builtin_views_serialise_like_python() {
+fn builtin_views_serialise_like_reference() {
     let owner = View::owner().to_value();
     assert_eq!(
         owner["event_types"],
@@ -64,7 +64,7 @@ fn spec_validation() {
         ViewSpec::new(&"ş".repeat(200), &NONE, &NONE, &NONE).is_ok(),
         "200 characters"
     );
-    // Python measures the unstripped name but stores the stripped one.
+    // The reference measures the unstripped name but stores the stripped one.
     assert_eq!(
         ViewSpec::new("  Ad \u{3000}", &NONE, &NONE, &NONE)
             .unwrap()
@@ -116,7 +116,7 @@ fn owner_is_immutable_and_builtins_are_not_deletable() {
         .updated(spec, Some(true), false)
         .unwrap();
     assert!(opened.enabled && opened.builtin && opened.revision == 2);
-    // Validation errors win over the owner conflict (Python order).
+    // Validation errors win over the owner conflict (the reference order).
     assert_eq!(owner.with_rule("album", "x"), Err(ViewError::Invalid));
 }
 
@@ -291,7 +291,7 @@ fn loading_fails_closed() {
 
 #[test]
 fn stored_rule_keys_are_not_renormalised_on_load() {
-    // A key written by Python is trusted as stored (re-normalising would break
+    // A key written by the reference is trusted as stored (re-normalising would break
     // keys that are not fixed points of normalize()).
     let mut value = personal().to_value();
     value["rules"] = json!([{"field": "title", "value": "KEEP AS STORED"}]);

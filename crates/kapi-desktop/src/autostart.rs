@@ -1,4 +1,4 @@
-//! Login startup (Python `desktop/autostart.py` and `tray/autostart.py`).
+//! Login startup.
 //!
 //! Two independent mechanisms: the systemd *user* unit that runs `kapi serve`
 //! ([`Autostart`], injectable `systemctl` runner) and the XDG autostart entry of the tray
@@ -271,7 +271,7 @@ impl LoginService for Autostart {
     }
 }
 
-/// XDG session autostart of the tray (Python `tray/autostart.py`); independent of systemd.
+/// XDG session autostart of the tray; independent of systemd.
 pub mod xdg {
     use super::{bad_character, write_atomic};
     use crate::model::server_url;

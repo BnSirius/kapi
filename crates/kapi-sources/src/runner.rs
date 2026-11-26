@@ -1,5 +1,4 @@
-//! `SourceRunner`: scheduler, cancellation, status broadcast and the ownership gate
-//! (Python `sources/base.py::Runner` and `Source._run`).
+//! `SourceRunner`: scheduler, cancellation, status broadcast and the ownership gate.
 //!
 //! API for the server (R4/R7): build one runner over the shared `Database`, `Ingest`,
 //! clock and a [`Transport`] ([`crate::ReqwestTransport`] in production), then
@@ -10,7 +9,7 @@
 //!   (secrets are persisted through the vault, never echoed back);
 //! * [`SourceRunner::status`] is the panel's per-source status document;
 //! * [`SourceRunner::test_connection`], [`SourceRunner::purge`], [`SourceRunner::release`]
-//!   and [`SourceRunner::claim`] mirror the Python methods of the same names.
+//!   and [`SourceRunner::claim`] mirror the reference methods of the same names.
 //!
 //! **Ownership gate.** A source whose owner is not this device performs *zero* requests:
 //! its task is never started, `set_settings`/`test_connection` refuse with
@@ -185,7 +184,7 @@ impl SourceRunner {
         // The whole change (validation, generation bump, persistence, cancelling the
         // running round) is one critical section against `Database::exclusive` users:
         // an in-flight round either finished its guarded write before it, or sees the
-        // new generation / inactive context afterwards (Python holds `vault._mutex`).
+        // new generation / inactive context afterwards (the reference holds `vault._mutex`).
         self.db
             .exclusive(|| self.set_settings_exclusive(name, &source, values, now, replace))
     }
@@ -471,7 +470,7 @@ impl SourceRunner {
 
     pub fn purge(&self, name: &str) -> RunnerResult<usize> {
         let source = self.source(name)?;
-        // Mutually exclusive with guarded source writes (Python `with vault._mutex`).
+        // Mutually exclusive with guarded source writes.
         self.db.exclusive(|| source.purge(&self.db, &self.ingest))
     }
 
@@ -568,7 +567,7 @@ impl SourceRunner {
     }
 }
 
-/// One round (Python `_run` body): foreign → `off/collected_elsewhere`; paused → `paused`;
+/// One round: foreign → `off/collected_elsewhere`; paused → `paused`;
 /// else `poll`.
 pub async fn run_round(source: &dyn Source, ctx: &SourceContext) -> Result<(), PollError> {
     let name = source.name();
@@ -586,7 +585,7 @@ pub async fn run_round(source: &dyn Source, ctx: &SourceContext) -> Result<(), P
     }
 }
 
-/// Publish a failed round and let the source clean up (Python `_run` exception arm).
+/// Publish a failed round and let the source clean up.
 pub async fn handle_outcome(
     source: &dyn Source,
     ctx: &SourceContext,

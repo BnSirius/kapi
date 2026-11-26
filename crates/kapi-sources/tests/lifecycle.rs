@@ -1,7 +1,7 @@
 //! R5b gözcü kararı: **TOCTOU kapanışı**. Bir kaynağın "hâlâ güncel mi?" denetimi ile buna
 //! bağlı yazım `Database::exclusive` altında tek parçadır; purge / ayar-kimlik bilgisi
-//! değişikliği / durdurma / duraklatma (ve kilit) aynı kapıyı alır. Bu dosya Python
-//! `tests/sources/` içindeki uçuştaki purge/duraklatma/devre dışı bırakma/kilit
+//! değişikliği / durdurma / duraklatma (ve kilit) aynı kapıyı alır. Bu dosya kaynak yaşam döngüsü
+//! testlerindeki uçuştaki purge/duraklatma/devre dışı bırakma/kilit
 //! senaryolarının portudur ve kapının kendisini kanıtlar.
 //!
 //! Her senaryo bir altın vakanın sahte yanıtlarını kullanır; seçilen istek aktarımda
@@ -304,7 +304,7 @@ fn in_flight_response_never_lands_after_purge_disable_pause_or_credential_change
             Change::Credentials,
         ] {
             // The pause-and-resume epoch only exists for sources that track it. ActivityWatch
-            // (like Python) relies on Ingest rejecting usage hours that overlap a pause
+            // (like the reference) relies on Ingest rejecting usage hours that overlap a pause
             // interval, so a pause that ended before the write is not a leak: unaffected hours
             // are legitimately collected (`pause_resume_never_backfills_…` covers the rest).
             if matches!(change, Change::PauseThenResume)
@@ -359,7 +359,7 @@ fn without_a_change_the_same_scenario_does_write() {
 
 #[test]
 fn locking_the_vault_during_a_request_blocks_every_write() {
-    // Python `test_vault_lock_during_request_blocks_all_writes`: after the lock the
+    // The reference `test_vault_lock_during_request_blocks_all_writes`: after the lock the
     // database handle is dead, so the in-flight response can only fail closed; reopening
     // the file shows nothing was written.
     let f = fixture(
@@ -406,7 +406,7 @@ fn exclusive_gate_is_mutual_and_reentrant() {
     let (db_a, order_a) = (db.clone(), order.clone());
     let holder = std::thread::spawn(move || {
         db_a.exclusive(|| {
-            // Re-entrant on the same thread (Python `RLock`).
+            // Re-entrant on the same thread.
             db_a.exclusive(|| entered_tx.send(()).unwrap());
             std::thread::sleep(std::time::Duration::from_millis(200));
             order_a.lock().unwrap().push("holder-done");

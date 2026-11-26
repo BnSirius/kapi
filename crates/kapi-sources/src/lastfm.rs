@@ -1,5 +1,4 @@
-//! Read-only Last.fm scrobbles and first-observed current track; no enrichment
-//! (Python `sources/lastfm.py`).
+//! Read-only Last.fm scrobbles and first-observed current track; no enrichment.
 use crate::backfill::{self, Rules};
 use crate::common::{
     from_unix, initial_state, listen_event, load_state, save_state, save_state_in, stable_key,

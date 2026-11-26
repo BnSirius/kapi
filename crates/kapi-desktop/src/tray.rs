@@ -1,4 +1,4 @@
-//! StatusNotifierItem adapter (Python `tray/qt.py`, the Qt half) on `ksni`.
+//! StatusNotifierItem adapter on `ksni`.
 //!
 //! This file only translates: [`MenuItem`]s become ksni menu items, tooltip/icon become
 //! tray properties and every click is forwarded as an [`Event`] into the channel the
@@ -142,7 +142,7 @@ impl ksni::Tray for KapiTray {
         }
     }
 
-    /// Primary click (Python: `Trigger`; the host maps double click to the same call).
+    /// Primary click (the reference: `Trigger`; the host maps double click to the same call).
     fn activate(&mut self, _x: i32, _y: i32) {
         let _ = self.events.send(Event::Activated);
     }
@@ -171,7 +171,7 @@ impl Ui for SniUi {
     }
 }
 
-/// Python `QDesktopServices.openUrl`: hand the (loopback) URL to the desktop opener.
+/// The reference `QDesktopServices.openUrl`: hand the (loopback) URL to the desktop opener.
 pub fn xdg_open(url: &str) {
     let _ = std::process::Command::new("xdg-open")
         .arg(url)
@@ -223,7 +223,7 @@ pub fn install_icons(runtime_dir: Option<&Path>) -> io::Result<PathBuf> {
     Ok(root)
 }
 
-/// Runs the tray until the user quits or the parent exits (Python `qt.run`).
+/// Runs the tray until the user quits or the parent exits.
 ///
 /// Without a StatusNotifierWatcher the service is still started (`assume_sni_available`):
 /// like Qt's `QSystemTrayIcon`, it then shows nothing until a tray host appears, instead of

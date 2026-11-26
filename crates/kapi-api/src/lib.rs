@@ -1,5 +1,5 @@
 //! kapi-api — R4: the HTTP/SSE server of the kapi core (axum-free hand-rolled router over
-//! hyper). Python `src/kapi/api/*`, `bus.py` and `docs/API-SOZLESMESI.md` are the specification.
+//! hyper). `docs/API-SOZLESMESI.md` is the specification.
 //!
 //! Security-critical pieces: authentication kinds and scopes (`state.rs`), the request
 //! boundary and body limits (`app.rs`), Host/CSRF/sessions (`sessions.rs`), SSE with the

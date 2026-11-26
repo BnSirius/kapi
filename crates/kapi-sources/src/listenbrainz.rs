@@ -1,5 +1,4 @@
-//! Bounded, public ListenBrainz listens; no account credentials or enrichment
-//! (Python `sources/listenbrainz.py`).
+//! Bounded, public ListenBrainz listens; no account credentials or enrichment.
 use crate::backfill::{self, Rules};
 use crate::common::{
     from_unix, initial_state, listen_event, load_state, save_state, save_state_in, stable_key,
@@ -158,7 +157,7 @@ fn parse(data: &Value, live: bool) -> Check<Vec<(Track, Option<i64>)>> {
     Ok(result)
 }
 
-/// Python `float(text)` for header values.
+/// The reference `float(text)` for header values.
 fn py_float(text: &str) -> Option<f64> {
     let text = text.trim();
     let cleaned: String = if text.contains('_') {
@@ -532,8 +531,8 @@ impl Source for ListenBrainz {
                 let live = self
                     .request(&env, Some((ctx, &guard)), "playing-now", &[])
                     .await?;
-                // Readiness check and the writes it protects are one critical section
-                // (Python `with vault._mutex`): purge/settings/stop cannot slip in between.
+                // Readiness check and the writes it protects are one critical section:
+                // purge/settings/stop cannot slip in between.
                 ctx.db.exclusive(|| -> PollResult {
                     self.ready(ctx, &guard)?;
                     self.set_now(ctx, live.into_iter().next().map(|(t, _)| t))?;
@@ -720,7 +719,7 @@ mod tests {
     }
 
     #[test]
-    fn python_float_for_rate_limit_headers() {
+    fn reference_float_for_rate_limit_headers() {
         assert_eq!(py_float(" 12.5 "), Some(12.5));
         assert_eq!(py_float("1_0"), Some(10.0));
         assert_eq!(py_float("1__0"), None);

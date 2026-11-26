@@ -1,5 +1,5 @@
 //! Shared test fixtures: synthetic storage, a scripted HTTP transport (no sockets), the
-//! normalized table dump of `scripts/golden/harness.py`. Nothing here touches a real
+//! normalized table dump of the golden harness. Nothing here touches a real
 //! network, vault, keyring or service.
 #![allow(dead_code)]
 use kapi_model::Utc;
@@ -263,7 +263,7 @@ fn describe(request: &Request) -> Map<String, Value> {
     entry
 }
 
-/// `kapi/<digits…>` → `kapi/<surum>`; Python's default `python-httpx/<v>` agent (Super
+/// `kapi/<digits…>` → `kapi/<surum>`; the old default `python-httpx/<v>` agent (Super
 /// Productivity) is treated as the same "our client" marker.
 pub fn replace_version(agent: &str) -> String {
     for prefix in ["kapi/", "python-httpx/"] {

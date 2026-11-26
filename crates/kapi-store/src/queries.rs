@@ -1,4 +1,4 @@
-//! Read models and stable visible keyset pagination (Python `store/queries.py`).
+//! Read models and stable visible keyset pagination.
 //!
 //! View *filtering* is R3: restricted reads call back into a [`ViewPolicy`] so the
 //! bounded scan, visible cursors and budgets live here while the allow/hide logic stays
@@ -26,7 +26,7 @@ pub trait ViewPolicy {
     fn productivity_allowed(&self, view: &View, payload: &Value) -> bool;
 }
 
-/// Python `base64.b64decode(altchars=b"-_", validate=True)` on unpadded input.
+/// The reference `base64.b64decode(altchars=b"-_", validate=True)` on unpadded input.
 fn decode_cursor_text(cursor: &str) -> Option<Vec<u8>> {
     const LENIENT: GeneralPurpose = GeneralPurpose::new(
         &alphabet::STANDARD,

@@ -1,6 +1,6 @@
 //! `normalize()` — the single privacy-matching text normalisation (G17).
 //!
-//! Byte-for-byte the Python reference `kapi.core.text.normalize`:
+//! Byte-for-byte the specified `normalize`:
 //!
 //! ```text
 //! text = unicodedata.normalize("NFKC", s).casefold().replace("ı", "i")
@@ -8,7 +8,7 @@
 //! return " ".join(text.split())
 //! ```
 //!
-//! NFKC and full case folding come from tables generated out of Python's own
+//! NFKC and full case folding come from tables generated out of the reference's own
 //! `unicodedata` (see `unicode_tables.rs`), so the result matches the reference
 //! for the same Unicode version instead of whatever a third-party crate ships.
 //! Every consumer (hide rules, never-store rules, content keys) must call this
@@ -28,9 +28,9 @@ const T_COUNT: u32 = 28;
 const N_COUNT: u32 = V_COUNT * T_COUNT;
 const S_COUNT: u32 = L_COUNT * N_COUNT;
 
-/// `str.isspace()` for one character (what Python's `str.split()` splits on).
+/// `str.isspace()` for one character (what the reference's `str.split()` splits on).
 ///
-/// Differs from `char::is_whitespace`: Python also counts U+001C..U+001F.
+/// Differs from `char::is_whitespace`: the reference also counts U+001C..U+001F.
 pub fn is_py_space(c: char) -> bool {
     matches!(
         c,

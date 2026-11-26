@@ -1,5 +1,5 @@
 //! Resolve desktop window classes to display names lazily, without launching commands or
-//! reading windows (Python `sources/desktop_names.py`).
+//! reading windows.
 use kapi_model::normalize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

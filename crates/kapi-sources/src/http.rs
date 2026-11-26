@@ -1,5 +1,5 @@
-//! Bounded, identity-only HTTP for sources (Python `sources/_http.py` and the per-source
-//! `httpx` clients). Everything a source sends goes through a [`Transport`]; tests inject
+//! Bounded, identity-only HTTP for sources (and the per-source
+//! clients). Everything a source sends goes through a [`Transport`]; tests inject
 //! scripted ones, production uses [`ReqwestTransport`] (rustls, no proxy, no redirects,
 //! **no response decompression**).
 //!
@@ -17,7 +17,7 @@ use url::Url;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// Connect/read timeout of every request (Python `httpx` `timeout=5`).
+/// Connect/read timeout of every request.
 pub const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +34,7 @@ impl Method {
     }
 }
 
-/// Header list with lower-case names; repeated names join with `", "` like `httpx`.
+/// Header list with lower-case names; repeated names join with `", "` like common HTTP clients.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Headers(Vec<(String, String)>);
 impl Headers {
@@ -103,7 +103,7 @@ impl Request {
     }
 }
 
-/// A network-level failure (Python `httpx.TransportError`): connect, timeout, reset, TLS.
+/// A network-level failure: connect, timeout, reset, TLS.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransportError(pub &'static str);
 
@@ -125,14 +125,14 @@ pub trait Transport: Send + Sync {
     fn send(&self, request: Request) -> BoxFuture<'_, Result<Response, TransportError>>;
 }
 
-/// Why a body was refused (Python `ValueError` from `bounded_chunks`).
+/// Why a body was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadError {
     Rejected,
     Transport,
 }
 
-/// Python `int(text)` for header values: surrounding whitespace, optional sign, ASCII
+/// The reference `int(text)` for header values: surrounding whitespace, optional sign, ASCII
 /// digits with single underscores between digits.
 pub(crate) fn py_int(text: &str) -> Option<i128> {
     let text = text.trim();
@@ -156,7 +156,7 @@ pub(crate) fn py_int(text: &str) -> Option<i128> {
     Some(if negative { -value } else { value })
 }
 
-/// Read a body honoring the F09 budget (Python `bounded_chunks`).
+/// Read a body honoring the F09 budget.
 pub async fn read_bounded(response: &mut Response, limit: usize) -> Result<Vec<u8>, ReadError> {
     let encoding = response.headers.get("content-encoding");
     if encoding.is_some_and(|e| !e.trim().eq_ignore_ascii_case("identity")) {
@@ -197,7 +197,7 @@ pub struct Exchange {
 
 /// Send `request`; read (at most `limit` raw bytes of) the body only when
 /// `read_body(status)` says so; always close the response. A mid-body network failure is
-/// reported as a [`TransportError`], like `httpx.ReadError`.
+/// reported as a [`TransportError`], like a read error.
 pub async fn exchange(
     transport: &dyn Transport,
     request: Request,
@@ -428,7 +428,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn python_int_forms() {
+    fn reference_int_forms() {
         for (text, want) in [
             ("12", Some(12)),
             (" 12 ", Some(12)),
@@ -517,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn quote_matches_python_safe_empty() {
+    fn quote_matches_reference_safe_empty() {
         assert_eq!(quote("Örnek kullanıcı"), "%C3%96rnek%20kullan%C4%B1c%C4%B1");
         assert_eq!(quote("a-b_c.d~e"), "a-b_c.d~e");
         assert_eq!(quote("a/b?c#d\\"), "a%2Fb%3Fc%23d%5C");

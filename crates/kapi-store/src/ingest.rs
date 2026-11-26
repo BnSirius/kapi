@@ -1,4 +1,4 @@
-//! The single data write path (Python `kapi/ingest.py`): privacy, deduplication,
+//! The single data write path: privacy, deduplication,
 //! atomic commits and post-commit notifications.
 //!
 //! Dedup updates keep the original event identity and descriptive/time fields; only
@@ -55,7 +55,7 @@ fn flat(value: Option<&Value>) -> Vec<String> {
     }
 }
 
-/// Python `_matches`: candidates are normalized here; `title` rules are substring
+/// The reference `_matches`: candidates are normalized here; `title` rules are substring
 /// matches, all others equality.
 pub fn matches_rules(rules: &[(String, String)], probe: &[(&str, Vec<String>)]) -> bool {
     if rules.is_empty() {
@@ -161,7 +161,7 @@ impl Ingest {
         self.privacy_revision.load(Ordering::SeqCst)
     }
     /// Output-policy data changed outside ingest (device rename): invalidate every
-    /// already-prepared stream frame (R4, Python `ingest.privacy_revision += 1`).
+    /// already-prepared stream frame (R4, the reference `ingest.privacy_revision += 1`).
     pub fn advance_privacy_revision(&self) {
         self.privacy_revision.fetch_add(1, Ordering::SeqCst);
     }

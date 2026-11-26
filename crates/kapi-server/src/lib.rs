@@ -1,4 +1,4 @@
-//! Explicit data-directory CLI (Python `kapi/cli.py`). Passwords are read only from a hidden
+//! Explicit data-directory CLI. Passwords are read only from a hidden
 //! prompt; messages are fixed Turkish text; every failure is exit code 2.
 //!
 //! Not yet (reported, never silently ignored): `--demo` (needs the demo generator). R7 added
@@ -538,8 +538,8 @@ fn open_with(data_dir: &Path, password: &str) -> Result<Opened, CliError> {
     Ok(Opened { vault, db })
 }
 
-/// Python `str(datetime)` of an aware UTC value: a space instead of `T`.
-fn python_str(time: Utc) -> String {
+/// The reference `str(datetime)` of an aware UTC value: a space instead of `T`.
+fn reference_str(time: Utc) -> String {
     time.isoformat().replacen('T', " ", 1)
 }
 
@@ -559,9 +559,9 @@ fn token(parsed: &Parsed, data_dir: &Path, env: &mut Env) -> Outcome {
             let rows = store.list_tokens().map_err(|_| CliError::new(GENERIC))?;
             let text = |value: &str| Value::String(value.to_owned()).to_string();
             let optional = |time: Option<Utc>| {
-                time.map_or_else(|| "null".to_owned(), |t| text(&python_str(t)))
+                time.map_or_else(|| "null".to_owned(), |t| text(&reference_str(t)))
             };
-            // `json.dumps(rows, ensure_ascii=False, default=str)`: Python key order and separators.
+            // `json.dumps(rows, ensure_ascii=False, default=str)`: the reference key order and separators.
             let items: Vec<String> = rows
                 .iter()
                 .map(|t| {
@@ -572,7 +572,7 @@ fn token(parsed: &Parsed, data_dir: &Path, env: &mut Env) -> Outcome {
                         text(&t.name),
                         scopes.join(", "),
                         text(&t.view),
-                        text(&python_str(t.created_at)),
+                        text(&reference_str(t.created_at)),
                         optional(t.last_used_at),
                         optional(t.revoked_at)
                     )
@@ -596,7 +596,7 @@ fn token(parsed: &Parsed, data_dir: &Path, env: &mut Env) -> Outcome {
 
 const KEYRING_UNAVAILABLE: &str = "Secret Service anahtar zinciri kullanılamıyor. gnome-keyring veya KWallet Secret Service desteğini ve masaüstü oturumunu kontrol et.";
 
-/// Python `_device_command`: this device's slot and its keyring item.
+/// The reference `_device_command`: this device's slot and its keyring item.
 fn device(parsed: &Parsed, data_dir: &Path, env: &mut Env, desktop: &Desktop) -> Outcome {
     let opened = open(data_dir, env)?;
     let identity = kapi_store::device::device_id(&opened.db).map_err(|_| CliError::new(GENERIC))?;
@@ -653,7 +653,7 @@ fn device(parsed: &Parsed, data_dir: &Path, env: &mut Env, desktop: &Desktop) ->
     Ok(())
 }
 
-/// Python `kapi autostart enable|disable|status` (systemd user unit, no vault access).
+/// The reference `kapi autostart enable|disable|status` (systemd user unit, no vault access).
 fn autostart_command(
     parsed: &Parsed,
     data_dir: &Path,
@@ -867,7 +867,7 @@ fn serve_command(parsed: &Parsed, data_dir: &Path, env: &mut Env, desktop: &Desk
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
-        // database work runs on the blocking pool: bound it (Python's threadpool is 40)
+        // database work runs on the blocking pool: bound it (the reference's threadpool is 40)
         .max_blocking_threads(64)
         .build()
         .map_err(|_| CliError::new(GENERIC))?;
@@ -877,7 +877,7 @@ fn serve_command(parsed: &Parsed, data_dir: &Path, env: &mut Env, desktop: &Desk
             .map_err(|_| {
                 CliError::new("Adres dinlenemedi; host ve port değerlerini kontrol et.")
             })?;
-        // The keyring is only touched inside the unlock attempt (Python: lazily too); an
+        // The keyring is only touched inside the unlock attempt (the reference: lazily too); an
         // unavailable Secret Service leaves the server locked, it never stops it.
         let unlock: Option<DeviceUnlock> = parsed.unlock_with_device.then(|| {
             let factory = Arc::clone(&desktop.keyring);
@@ -917,7 +917,7 @@ async fn shutdown_signal() {
 }
 
 /// Runs the server on `listener` until `shutdown` resolves, then locks the vault and removes
-/// the identity file (Python lifespan). The identity port is the bound port (decision G14).
+/// the identity file (the reference lifespan). The identity port is the bound port (decision G14).
 pub async fn run_server(
     options: ServeOptions,
     listener: tokio::net::TcpListener,

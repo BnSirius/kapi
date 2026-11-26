@@ -1,7 +1,7 @@
 //! Optional ActivityWatch hourly usage and current app; no raw-event endpoint, plus the
-//! optional Hyprland active-window listener (Python `sources/activitywatch.py`).
+//! optional Hyprland active-window listener.
 //!
-//! Privacy/data choices (kept from Python): ignore IP literals, localhost and non-PSL/local
+//! Privacy/data choices (kept from the reference): ignore IP literals, localhost and non-PSL/local
 //! domains using the bundled offline PSL including private suffixes; skip ANY UTC hour that
 //! intersects a privacy pause permanently, even for explicit backfills; enable clips the first
 //! partial hour at the enable instant unless a backfill was requested. The completed-hour
@@ -74,7 +74,7 @@ fn is_steam(raw: &str) -> bool {
     })
 }
 
-/// `json.dumps(str)` (ASCII-only output, as Python's default `ensure_ascii=True`).
+/// `json.dumps(str)` (ASCII-only output, as the reference's default `ensure_ascii=True`).
 fn py_dumps(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
@@ -99,7 +99,7 @@ fn py_dumps(text: &str) -> String {
     out
 }
 
-/// Python `json.dumps(list_of_str)` (`", "` separators, ASCII output).
+/// The reference `json.dumps(list_of_str)` (`", "` separators, ASCII output).
 fn py_dumps_list(items: &[String]) -> String {
     format!(
         "[{}]",
@@ -248,7 +248,7 @@ async fn listen(
                     .take(LIMIT + 1)
                     .read_until(b'\n', &mut line)
                     .await;
-                // EOF, I/O error or an over-long line (Python `ValueError`) → reconnect.
+                // EOF, I/O error or an over-long line → reconnect.
                 if read.is_err()
                     || line.is_empty()
                     || (line.len() as u64 > LIMIT && !line.ends_with(b"\n"))
@@ -993,7 +993,7 @@ mod tests {
     }
 
     #[test]
-    fn json_dumps_matches_python_ensure_ascii() {
+    fn json_dumps_matches_reference_ensure_ascii() {
         assert_eq!(
             py_dumps("a\"b\\c\n\u{7f}é😀"),
             "\"a\\\"b\\\\c\\n\u{7f}\\u00e9\\ud83d\\ude00\""

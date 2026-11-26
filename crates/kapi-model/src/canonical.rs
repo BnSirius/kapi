@@ -38,7 +38,7 @@ fn write_value(out: &mut String, value: &Value) -> Result<()> {
         }
         Value::Object(map) => {
             let mut entries: Vec<_> = map.iter().collect();
-            // Python sorts keys by code point; UTF-8 byte order is the same order.
+            // The reference sorts keys by code point; UTF-8 byte order is the same order.
             entries.sort_by(|a, b| a.0.cmp(b.0));
             out.push('{');
             for (index, (key, item)) in entries.into_iter().enumerate() {
@@ -94,7 +94,7 @@ pub fn py_float_repr(value: f64) -> Option<String> {
             .into(),
         );
     }
-    // Rust's `{:e}` yields the shortest round-trip digits, like Python's repr.
+    // Rust's `{:e}` yields the shortest round-trip digits, like the reference's repr.
     let scientific = format!("{value:e}");
     let (mantissa, exponent) = scientific.split_once('e')?;
     let exponent: i32 = exponent.parse().ok()?;
@@ -145,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn floats_follow_python_repr() {
+    fn floats_follow_reference_repr() {
         for (value, expected) in [
             (1.0, "1.0"),
             (0.1, "0.1"),

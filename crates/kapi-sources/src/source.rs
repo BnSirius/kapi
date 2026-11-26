@@ -1,5 +1,5 @@
-//! The source contract (Python `sources/base.py`: `Source`, `SourceContext`,
-//! `SourceStatus`). Sources write collected data only through [`Ingest`].
+//! The source contract: `Source`, `SourceContext`,
+//! `SourceStatus`. Sources write collected data only through [`Ingest`].
 use crate::error::{PollResult, RunnerError, RunnerResult};
 use crate::http::{BoxFuture, Transport};
 use crate::settings::Settings;
@@ -94,7 +94,7 @@ impl SourceStatus {
         self.watchers = watchers;
         self
     }
-    /// Python `model_dump(mode="json")`.
+    /// The reference `model_dump(mode="json")`.
     pub fn to_value(&self) -> Value {
         let watchers: Map<String, Value> = self
             .watchers
@@ -152,7 +152,7 @@ impl SourceContext {
     }
 }
 
-/// Context of an explicit "test connection" (Python `ConnectionContext`).
+/// Context of an explicit "test connection".
 pub struct ConnectionContext {
     pub db: Arc<Database>,
     pub settings: Settings,
@@ -186,7 +186,7 @@ pub trait Source: Send + Sync {
     fn test_fields(&self) -> &'static [&'static str] {
         &[]
     }
-    /// Python `settings_model.model_validate(values)` over the full merged object.
+    /// The reference `settings_model.model_validate(values)` over the full merged object.
     fn validate(&self, values: Map<String, Value>) -> RunnerResult<Settings>;
 
     fn poll<'a>(&'a self, ctx: &'a SourceContext) -> BoxFuture<'a, PollResult>;

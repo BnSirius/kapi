@@ -1,8 +1,8 @@
-//! Process-local, bounded fan-out (Python `bus.py`). Publishers never wait for subscribers.
+//! Process-local, bounded fan-out. Publishers never wait for subscribers.
 //!
 //! Each subscription owns a queue of at most [`QUEUE_LIMIT`] messages. Termination
 //! (`close`) **discards queued content**, optionally leaves one terminal message and then
-//! ends the stream; an overflowing queue closes itself. Unlike Python, every operation is
+//! ends the stream; an overflowing queue closes itself. Unlike the reference, every operation is
 //! synchronous and thread-safe (no event-loop hand-off), so a policy commit that calls
 //! [`EventBus::close`] has closed every stream before the commit's caller continues — the
 //! ACK barrier (`PolicySends`) then only has to wait for writes already in flight.

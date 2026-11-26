@@ -458,7 +458,7 @@ impl http_body::Body for GuardedBody {
     }
 }
 
-/// Python `MediaResponse`: register BEFORE the final policy read; a failed read answers
+/// The reference `MediaResponse`: register BEFORE the final policy read; a failed read answers
 /// with the original status and a fixed detail (401/403/503 keep theirs, G9: others read
 /// `bulunamadı`); the registration ends at hand-off.
 pub async fn gated(
@@ -618,7 +618,7 @@ pub(crate) async fn summary_exec(state: S<'_>, ctx: C, op: Op) -> R {
             let _guard = checker.mutex.lock();
             let current = checker.authorize(&check_ctx, "read", &[])?;
             let (_, _, view) = checker.read_view(&check_ctx)?;
-            // Python: `state.summaries is not service` (a lock/unlock in between) → 403.
+            // The reference: `state.summaries is not service` (a lock/unlock in between) → 403.
             let current_live = checker.live().ok_or_else(|| Fail::new(403))?;
             if !Arc::ptr_eq(&current_live.summaries, &backend) || current.id != principal {
                 return Err(Fail::new(403));
@@ -632,7 +632,7 @@ pub(crate) async fn summary_exec(state: S<'_>, ctx: C, op: Op) -> R {
 }
 
 pub async fn get_summary(state: S<'_>, ctx: C) -> R {
-    // FastAPI validation: `year` is a required query parameter → 400 before auth.
+    // Validation: `year` is a required query parameter → 400 before auth.
     let year = ctx
         .query
         .get("year")
@@ -643,7 +643,7 @@ pub async fn get_summary(state: S<'_>, ctx: C) -> R {
             .map(|v| ascii_int(v).ok_or_else(Fail::query_invalid))
             .transpose()
     };
-    // authorization precedes parameter conversion errors (Python converts inside `run`)
+    // authorization precedes parameter conversion errors (the reference converts inside `run`)
     let auth = {
         let ctx = Arc::clone(&ctx);
         let state = Arc::clone(state);
@@ -679,7 +679,7 @@ pub async fn cancel_job(state: S<'_>, ctx: C) -> R {
 
 // ---- media -----------------------------------------------------------------------------------------------------------
 
-/// Content-only identity of a media target (Python `media/models.py` `Target`/`target_for`).
+/// Content-only identity of a media target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub provider: &'static str,
@@ -784,7 +784,7 @@ pub fn target_for(event: &Event) -> Option<Target> {
     None
 }
 
-/// Python truthiness of a JSON value.
+/// The reference truthiness of a JSON value.
 fn is_truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -796,7 +796,7 @@ fn is_truthy(value: &Value) -> bool {
     }
 }
 
-/// Python `event_target`: the event the caller may see and its media target (all `404` on miss).
+/// The reference `event_target`: the event the caller may see and its media target (all `404` on miss).
 pub fn event_target(
     state: S<'_>,
     ctx: &Ctx,
@@ -1137,7 +1137,7 @@ pub fn delete_media_token(state: S<'_>, ctx: &Ctx) -> R {
     no_content()
 }
 
-/// The lock-guarded facts a media job re-verifies after its network phase (Python `check`).
+/// The lock-guarded facts a media job re-verifies after its network phase.
 struct Snapshot {
     live: Arc<Live>,
     target: Option<Target>,

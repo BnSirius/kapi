@@ -5177,7 +5177,7 @@
         "type": "object"
       },
       "Timestamp": {
-        "description": "Pydantic biçimi: mikrosaniye yalnız sıfırdan farklıysa yazılır, `Z` ile biter.",
+        "description": "Biçim: mikrosaniye yalnız sıfırdan farklıysa yazılır, `Z` ile biter.",
         "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{6})?Z$",
         "type": "string"
       },
@@ -6324,7 +6324,7 @@
     }
   },
   "info": {
-    "description": "Elle bakımı yapılan makine-okunur sözleşme (P.1). Kaynak: `crates/kapi-api/src/app.rs` yönlendirici tablosu ve handler'lar. `crates/kapi-api/tests/contract.rs` yönlendiriciyle birebir eşitliği ve gövde sınırlarını denetler. `openapi.json` Python döneminden dondurulmuştur. Genel kurallar: kilitliyken (OPEN yolları, /panel ve /app hariç) her yol 503 `{detail}` (`/public/*` 404); bilinmeyen yol 404; yolun başka yöntemi varsa 405 + `Allow`; hiçbir uç 415 dönmez (yanlış içerik türü 400 `BAD_CONTENT_TYPE`); `HEAD`/`OPTIONS` yoktur. Her yanıtta `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. Gövdeli uçlar `Content-Type: application/json` ister (sync alıcıları kendi vendor türünü), aksi 400; gövde sınırı `x-kapi-body-limit` (aşım 413, gövde okunmadan). Hata gövdesi `Error`; ListenBrainz uyumlu uçlar `LbError`, HTTPS senkron alıcısı `SyncReject` kullanır.",
+    "description": "Elle bakımı yapılan makine-okunur sözleşme (P.1). Kaynak: `crates/kapi-api/src/app.rs` yönlendirici tablosu ve handler'lar. `crates/kapi-api/tests/contract.rs` yönlendiriciyle birebir eşitliği ve gövde sınırlarını denetler. `openapi.json` ilk sürümün dondurulmuş çıktısıdır. Genel kurallar: kilitliyken (OPEN yolları, /panel ve /app hariç) her yol 503 `{detail}` (`/public/*` 404); bilinmeyen yol 404; yolun başka yöntemi varsa 405 + `Allow`; hiçbir uç 415 dönmez (yanlış içerik türü 400 `BAD_CONTENT_TYPE`); `HEAD`/`OPTIONS` yoktur. Her yanıtta `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. Gövdeli uçlar `Content-Type: application/json` ister (sync alıcıları kendi vendor türünü), aksi 400; gövde sınırı `x-kapi-body-limit` (aşım 413, gövde okunmadan). Hata gövdesi `Error`; ListenBrainz uyumlu uçlar `LbError`, HTTPS senkron alıcısı `SyncReject` kullanır.",
     "title": "kapi API",
     "version": "0.1.0"
   },
@@ -14070,7 +14070,7 @@
     "500": "İç hata, sabit gövde (`/public/*` altında 404)."
   },
   "x-kapi-datetime-formats": {
-    "Timestamp": "Pydantic biçimi (mikrosaniye yalnız ≠0 ise)",
+    "Timestamp": "Biçim (mikrosaniye yalnız ≠0 ise)",
     "TimestampMicros": "depolama biçimi (her zaman 6 hane)",
     "TimestampOffset": "yalnız GET /v1/tokens (+00:00)"
   },

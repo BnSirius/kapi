@@ -1,5 +1,4 @@
-//! High-entropy bearer credentials; only their SHA-256 digests are persisted
-//! (Python `store/tokens.py`, storage layer).
+//! High-entropy bearer credentials; only their SHA-256 digests are persisted.
 use crate::ingest::Clock;
 use crate::views::resolve_in;
 use crate::{Conn, Database, Error, Result};

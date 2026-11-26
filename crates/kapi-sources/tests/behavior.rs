@@ -1,4 +1,4 @@
-//! R5a davranış testleri (Python `tests/sources` portları): çalıştırıcı yaşam döngüsü,
+//! R5a davranış testleri: çalıştırıcı yaşam döngüsü,
 //! sahiplik kapısı (sahibi başka cihazsa sıfır istek), Hyprland sahte soketi, Super
 //! Productivity loopback zorunluluğu ve ayar/sır sözleşmeleri. Hepsi sahte aktarımla
 //! çalışır; gerçek ağ, kasa, anahtarlık veya servis yoktur.

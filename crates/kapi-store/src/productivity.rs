@@ -1,8 +1,8 @@
 //! Bounded, view-filtered snapshot reads with visible keyset cursors
-//! (Python `store/productivity.py`). Snapshot *writes* (generations, replace) live in
+//! Snapshot *writes* (generations, replace) live in
 //! [`crate::ingest`].
-use crate::pyjson;
 use crate::queries::ViewPolicy;
+use crate::sorted_json;
 use crate::views::View;
 use crate::{Database, Error, Result};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -30,7 +30,7 @@ impl SnapshotKind {
 
 fn encode(key: &[String]) -> Result<String> {
     let value = Value::Array(key.iter().cloned().map(Value::String).collect());
-    Ok(URL_SAFE_NO_PAD.encode(pyjson::dumps(&value, ",", ":")?))
+    Ok(URL_SAFE_NO_PAD.encode(sorted_json::dumps(&value, ",", ":")?))
 }
 
 fn decode(cursor: &str, kind: SnapshotKind) -> Result<Vec<String>> {
@@ -38,7 +38,7 @@ fn decode(cursor: &str, kind: SnapshotKind) -> Result<Vec<String>> {
     if cursor.is_empty() || cursor.len() > 1024 {
         return Err(bad());
     }
-    // Python decodes `validate=True` with `-_`; canonical base64url without padding.
+    // The reference decodes `validate=True` with `-_`; canonical base64url without padding.
     let raw = URL_SAFE_NO_PAD
         .decode(cursor.trim_end_matches('='))
         .map_err(|_| bad())?;

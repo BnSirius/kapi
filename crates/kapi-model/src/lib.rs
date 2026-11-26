@@ -1,11 +1,11 @@
-//! R2 domain models: the Python `kapi.core` contracts, byte-for-byte in JSON.
+//! R2 domain models: the core contracts, byte-for-byte in JSON.
 //!
-//! Python (`src/kapi/core/models.py`, `productivity.py`, `text.py`) is the
+//! These contracts are the
 //! specification. Models validate on construction (`Deserialize` runs the same
-//! checks as Pydantic) and serialize like `model_dump(mode="json")`: every field
+//! checks as a strict schema) and serialize in a fixed shape: every field
 //! is present, absent optional values are `null`, datetimes are UTC with a `Z`
-//! suffix. Validation messages are the Turkish contract strings where Python has
-//! them; Pydantic's own English messages are not reproduced.
+//! suffix. Validation messages are the Turkish contract strings where the contract defines
+//! them; a validation library's own English messages are not reproduced.
 mod canonical;
 mod event;
 mod now;
@@ -24,7 +24,7 @@ pub use zone::Zone;
 
 use std::fmt;
 
-/// Validation failure (Python `ValueError`). The message is a stable contract string.
+/// Validation failure. The message is a stable contract string.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelError(pub String);
 impl ModelError {
@@ -46,7 +46,7 @@ impl From<TimeError> for ModelError {
 
 pub type Result<T> = std::result::Result<T, ModelError>;
 
-/// Shared 16 KiB limit for event `meta` and snapshot payloads (Python `validate_json_object`).
+/// Shared 16 KiB limit for event `meta` and snapshot payloads.
 pub const MAX_JSON_OBJECT_BYTES: usize = 16 * 1024;
 
 /// `validate_json_object`: a JSON object whose compact encoding is at most 16 KiB.

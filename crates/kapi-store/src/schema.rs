@@ -1,11 +1,11 @@
-//! Migrations 1–11, byte-for-byte from `src/kapi/store/db.py` (`MIGRATIONS`), plus
+//! Migrations 1–11, byte-for-byte, plus
 //! the Rust-native migration 12 (sync outbox foundation, docs/SENKRON-PROTOKOL.md §10.3) and the Rust-native
 //! migration 13 (importer state, §6/§10.3), migration 14 (persistent trust and keys, §2.1–§2.4) and
 //! migration 15 (device pairing state, §2.3) and later additive migrations (see the comments below).
 //!
 //! Index + 1 is the version. Never edit an applied migration; append a new one.
-//! `tests/db_compat.rs` compares migrations 1–11 with the Python source of truth;
-//! migration 12 has no Python twin (step 5.3 onwards is Rust-only).
+//! `tests/db_compat.rs` compares migrations 1–11 with the reference source of truth;
+//! migration 12 has no reference twin (step 5.3 onwards is Rust-only).
 
 pub const MIGRATIONS: &[&[&str]] = &[
     &[

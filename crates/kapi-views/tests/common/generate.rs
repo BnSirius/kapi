@@ -110,7 +110,7 @@ pub fn gen_rules(rng: &mut Rng) -> Rules {
         .collect()
 }
 
-/// Python-valid view carrying one rule per `(field, variant of token)`.
+/// The reference-valid view carrying one rule per `(field, variant of token)`.
 pub fn gen_view(rng: &mut Rng, id: &str, rules: &Rules) -> View {
     let all_events = [
         "listen",

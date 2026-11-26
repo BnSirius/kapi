@@ -1,4 +1,4 @@
-//! Bounded, read-only Hardcover library sweeps over GraphQL (Python `sources/hardcover.py`);
+//! Bounded, read-only Hardcover library sweeps over GraphQL;
 //! user data is written only through [`Ingest`](kapi_store::ingest::Ingest).
 //!
 //! The library is walked one book per request in `user_books.id` order under a fixed
@@ -141,7 +141,7 @@ fn rating(value: Option<&Value>) -> R<Value> {
     Ok(Value::from(number))
 }
 
-/// Python `_token`: surrounding space and a `Bearer ` prefix are dropped.
+/// The reference `_token`: surrounding space and a `Bearer ` prefix are dropped.
 fn token(value: &Value) -> RunnerResult<String> {
     let bad = || err("Geçersiz Hardcover token");
     let s = value.as_str().ok_or_else(bad)?;
@@ -219,7 +219,7 @@ impl Hardcover {
         self.generation.load(Ordering::SeqCst)
     }
 
-    /// Python `_ready`. Also detects pause → resume entirely within one HTTP request (epoch).
+    /// The reference `_ready`. Also detects pause → resume entirely within one HTTP request (epoch).
     fn ready(&self, env: &Env<'_>, generation: u64, epoch: Option<i64>) -> PollResult {
         env.db.read(|_| Ok(()))?;
         if generation != self.gen() {
@@ -341,7 +341,7 @@ impl Hardcover {
         }
     }
 
-    /// Python `_me`: the account row and its id.
+    /// The reference `_me`: the account row and its id.
     fn me(data: &Map<String, Value>) -> R<(&Map<String, Value>, i64)> {
         match data.get("me") {
             Some(Value::Array(rows)) if rows.is_empty() => {
@@ -355,7 +355,7 @@ impl Hardcover {
         }
     }
 
-    /// Python `_book`: `(user_book id, book payload, parsed reads)`.
+    /// The reference `_book`: `(user_book id, book payload, parsed reads)`.
     fn book(raw: &Value, user: i64, after_read: i64) -> R<ParsedBook> {
         let raw = object(Some(raw))?;
         let ident = integer(raw.get("id"), 1, INT_MAX)?;

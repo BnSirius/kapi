@@ -1,9 +1,9 @@
-//! Python `json.dumps(value, sort_keys=True, ensure_ascii=True)` byte for byte.
+//! The reference `json.dumps(value, sort_keys=True, ensure_ascii=True)` byte for byte.
 //!
 //! The keyfile and slot AAD are authenticated byte strings, so the writer must
-//! match Python exactly. Supported domain: objects, arrays, strings, integers,
+//! match the reference exactly. Supported domain: objects, arrays, strings, integers,
 //! booleans and null. Floats and integers beyond 64 bits are rejected instead of
-//! being re-spelled differently than Python would.
+//! being re-spelled differently than the reference would.
 use crate::{Error, Result};
 use serde_json::Value;
 use std::fmt::Write;
@@ -33,7 +33,7 @@ fn write_value(out: &mut String, value: &Value, items: &str, keys: &str) -> Resu
             out.push(']');
         }
         Value::Object(object) => {
-            // Python sorts by code point; UTF-8 byte order is identical.
+            // The reference sorts by code point; UTF-8 byte order is identical.
             let mut entries: Vec<_> = object.iter().collect();
             entries.sort_by(|a, b| a.0.cmp(b.0));
             out.push('{');
@@ -80,9 +80,9 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn matches_python_spelling() {
+    fn matches_reference_spelling() {
         let value = json!({"z": [1, -2, true, false, null], "a": "ş🔒\u{7f}\n\"\\\u{1}", "é": {"b": 1, "a": 2}});
-        // Generated with Python 3.14 json.dumps(sort_keys=True, ensure_ascii=True).
+        // Generated with the reference json.dumps(sort_keys=True, ensure_ascii=True).
         assert_eq!(
             dumps(&value, ",", ":").unwrap(),
             r#"{"a":"\u015f\ud83d\udd12\u007f\n\"\\\u0001","z":[1,-2,true,false,null],"\u00e9":{"a":2,"b":1}}"#
@@ -94,7 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_values_python_would_spell_differently() {
+    fn rejects_values_reference_would_spell_differently() {
         assert!(dumps(&json!(1.5), ",", ":").is_err());
         assert!(dumps(&json!(1e300), ",", ":").is_err());
     }

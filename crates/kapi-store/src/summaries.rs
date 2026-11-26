@@ -1,6 +1,6 @@
-//! Bounded, privacy-filtered UTC period summaries (Python `store/summaries.py`).
+//! Bounded, privacy-filtered UTC period summaries.
 //!
-//! Python's `summary_steps` is a generator that `yield`s after every bounded page. Here it is
+//! The reference's `summary_steps` is a generator that `yield`s after every bounded page. Here it is
 //! the explicit state machine [`Steps`]: one [`Steps::step`] call performs exactly the work
 //! between two `yield`s, so the number of pages (and therefore the 202/200 cadence of the
 //! 4.1 jobs) is identical. Aggregation is shared by the two group stores:
@@ -11,7 +11,7 @@
 //!   `summary_groups` table page by page (see `summary_jobs.rs`).
 //!
 //! Filtering is delegated to a [`ViewPolicy`] (R3, `kapi-views`) for every event, usage row
-//! and workday exactly like Python's `event_allowed`/`usage_allowed`/`productivity_allowed`;
+//! and workday exactly like the reference's `event_allowed`/`usage_allowed`/`productivity_allowed`;
 //! the hidden rows are never aggregated, so no total, series bucket or ranking can leak them.
 use crate::device::validate_filter;
 use crate::ingest::{event_from_row, EVENT_COLUMNS};
@@ -101,7 +101,7 @@ fn period_error() -> Error {
     Error::Value("Geçersiz dönem".into())
 }
 
-/// One summary request after parsing (Python keyword arguments of `summary_steps`).
+/// One summary request after parsing (the reference keyword arguments of `summary_steps`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SummaryQuery {
     pub year: i64,
@@ -263,7 +263,7 @@ impl State {
         self.buckets.get_mut(index).filter(|b| b.first <= at)
     }
 
-    /// Python's final fix-up of the work totals; the JSON of totals/usage. `out` selects the
+    /// The reference's final fix-up of the work totals; the JSON of totals/usage. `out` selects the
     /// types reported (`/v1/summary` reports all seven).
     fn totals_json(&self, out: &[bool; 7]) -> Value {
         let mut map = Map::new();
@@ -414,7 +414,7 @@ struct MemoryGroups {
     budget: usize,
 }
 
-/// Limits of the encrypted group table (Python `MAX_GROUPS`, `MAX_GROUP_BYTES`).
+/// Limits of the encrypted group table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GroupLimits {
     pub max_groups: i64,
@@ -505,7 +505,7 @@ impl Groups {
         }))
     }
 
-    /// Python `_group` after the blank-name filter.
+    /// The reference `_group` after the blank-name filter.
     #[allow(clippy::too_many_arguments)]
     fn add(
         &mut self,
@@ -728,7 +728,7 @@ impl Groups {
 
 // ---- names of an event -------------------------------------------------------------------------
 
-/// Python truthiness of a JSON value.
+/// The reference truthiness of a JSON value.
 fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -740,7 +740,7 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
-/// `a or b` of Python where only string results can become a group name.
+/// `a or b` of the reference where only string results can become a group name.
 fn first_truthy_text(first: Option<&Value>, rest: &[Option<&str>]) -> Option<String> {
     if let Some(value) = first.filter(|v| truthy(v)) {
         return value.as_str().map(str::to_owned);
@@ -873,7 +873,7 @@ fn group_key(name: Option<&str>, identity: Option<String>) -> Result<Option<(&st
     Ok(Some((name, key)))
 }
 
-/// Python `_group`: blank or non-text names never form a group.
+/// The reference `_group`: blank or non-text names never form a group.
 #[allow(clippy::too_many_arguments)]
 fn group_name(
     groups: &mut Groups,
@@ -898,7 +898,7 @@ fn pair_key(identity: &(String, String)) -> Result<String> {
 
 // ---- events ------------------------------------------------------------------------------------
 
-/// Python `_effective`: the instant an event is counted at (`None` = not counted).
+/// The reference `_effective`: the instant an event is counted at (`None` = not counted).
 fn effective(event: &Event, zone: &Zone) -> Option<Utc> {
     if event.source != Source::Hardcover || event.event_type != EventType::Read {
         return Some(event.started_at);
@@ -1052,9 +1052,9 @@ enum Stage {
 
 /// Result of one [`Steps::step`].
 pub enum Step {
-    /// One page was processed (Python `yield None`).
+    /// One page was processed.
     Page,
-    /// The summary (Python `StopIteration.value`).
+    /// The summary.
     Done(Value),
 }
 
@@ -1101,7 +1101,7 @@ pub struct Steps {
 }
 
 impl Steps {
-    /// Validates the request (Python raises on the first `next`; the outcome is the same).
+    /// Validates the request (the reference raises on the first `next`; the outcome is the same).
     pub fn new(
         query: &SummaryQuery,
         view: &View,
@@ -1231,7 +1231,7 @@ impl Steps {
         Ok(())
     }
 
-    /// Work between two `yield`s of Python's `summary_steps`.
+    /// Work between two `yield`s of the reference's `summary_steps`.
     pub fn step(&mut self, c: &Conn<'_>, policy: &dyn ViewPolicy) -> Result<Step> {
         loop {
             match &self.stage {

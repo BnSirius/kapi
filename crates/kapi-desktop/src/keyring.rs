@@ -1,9 +1,8 @@
-//! Secret Service keyring access and device-slot unlock (Python `desktop/keyring_backend.py`,
-//! `api/state.py::_unlock_device_storage`).
+//! Secret Service keyring access and device-slot unlock.
 //!
-//! Compatibility with vaults enrolled by the Python version: the service name is the vault's
+//! Compatibility with vaults enrolled by earlier versions: the service name is the vault's
 //! `kapi:<identity>` (already provided by `Vault::keyring_service`), the account is the device
-//! id, and the Secret Service item carries the attributes Python's `keyring` library writes and
+//! id, and the Secret Service item carries the attributes the `keyring` library writes and
 //! queries — `service` and `username` (plus `application`) — with the base64 key as the secret.
 //!
 //! Gözcü kararı 2: the real backend drives `secret-tool` (libsecret-tools) instead of linking a
@@ -154,7 +153,7 @@ impl KeyringBackend for Shared {
 
 /// The unlock step of `serve --unlock-with-device`. The device id lives inside the encrypted
 /// database, so each public device slot of the key file is tried against this desktop's
-/// keyring until one opens the vault (Python `_unlock_device_storage`).
+/// keyring until one opens the vault.
 pub fn device_unlock(backend: Shared) -> impl Fn(&Vault) -> Result<()> + Send + Sync + 'static {
     move |vault| {
         for identity in vault.enrolled_devices()? {
@@ -243,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn secret_tool_arguments_use_the_python_keyring_attributes_and_pipe_the_secret() {
+    fn secret_tool_arguments_use_the_reference_keyring_attributes_and_pipe_the_secret() {
         let recorder = Arc::new(Recorder::default());
         let backend = SecretToolBackend::with_runner(Arc::clone(&recorder));
         backend

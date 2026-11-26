@@ -1,7 +1,7 @@
-//! Python ↔ Rust database interoperability (R2): the same schema, the same migration
-//! outcome, and Rust can open and continue a file Python wrote. The Python side is
-//! frozen: its answers and the vaults it wrote live in `tests/fixtures/python/`
-//! (see `common/reference.rs`); nothing here starts Python.
+//! Reference ↔ Rust database interoperability (R2): the same schema, the same migration
+//! outcome, and Rust can open and continue a file the reference wrote. The reference side is
+//! frozen: its answers and the vaults it wrote live in `tests/fixtures/reference/`
+//! (see `common/reference.rs`); nothing here starts the reference.
 mod common;
 use common::reference::{expected, fixture_copy};
 use common::{PASSWORD, TEST_KDF};
@@ -26,13 +26,13 @@ fn sql_json(value: Sql) -> Value {
     }
 }
 
-/// Python's schema has migrations 1–11 only; migrations 12–15 (sync outbox, importer state and trust, Rust-native
+/// The reference's schema has migrations 1–11 only; migrations 12–15 (sync outbox, importer state and trust, Rust-native
 /// and purely additive) is hidden from the twin comparison; migration 18's two `summary_groups` columns are stripped from the dumped SQL. So are the two `source_owners` rows
 /// migration 16 seeds for the Rust-native sources Maloja and Koito.
-const PYTHON_VERSION: i64 = 11;
+const REFERENCE_VERSION: i64 = 11;
 const RUST_NATIVE_OWNERS: [&str; 3] = ["maloja", "koito", "scrobble"];
 
-/// Rust twin of the (retired) Python `dump_all` (without the migration-12 objects).
+/// Rust twin of the reference `dump_all` (without the migration-12 objects).
 fn dump_all(db: &Database) -> Value {
     db.read(|c| {
         let schema: Vec<Vec<Value>> = c.all(
@@ -44,10 +44,10 @@ fn dump_all(db: &Database) -> Value {
         let schema: Vec<Vec<Value>> = schema
             .into_iter()
             .filter(|e| !e[2].as_str().unwrap().starts_with("sync_"))
-            // migration 19's handover index has no Python twin (purely additive)
+            // migration 19's handover index has no reference twin (purely additive)
             .filter(|e| e[1] != "events_source_type_time")
             .map(|mut e| {
-                // migration 18 appends two columns to the transient `summary_groups` (no Python twin)
+                // migration 18 appends two columns to the transient `summary_groups` (no reference twin)
                 if e[0] == "table" && e[1] == "summary_groups" {
                     let sql = e[3].as_str().unwrap().replace(", image_at TEXT", "");
                     e[3] = Value::String(sql.replace(", image_event TEXT", ""));
@@ -69,7 +69,7 @@ fn dump_all(db: &Database) -> Value {
                     item.insert(column.clone(), sql_json(row.get::<_, Sql>(i)?));
                 }
                 if name == "schema_version" {
-                    item.insert("version".into(), PYTHON_VERSION.into());
+                    item.insert("version".into(), REFERENCE_VERSION.into());
                 }
                 Ok(Value::Object(item))
             })?;
@@ -117,7 +117,7 @@ fn create_new(dir: &Path) -> (Arc<Vault>, Arc<Database>) {
     (vault, Arc::new(db))
 }
 
-/// Rust twin of the (retired) Python `_apply_round` (same order, same result shape).
+/// Rust twin of the reference `_apply_round` (same order, same result shape).
 fn apply_rounds(db: &Arc<Database>, rounds: &[Value]) -> Vec<Value> {
     let clock = Arc::new(Mutex::new(Utc::parse("2026-11-15T12:30:00+00:00").unwrap()));
     let shared = clock.clone();
@@ -263,13 +263,13 @@ fn all_rounds() -> Vec<Value> {
 }
 
 #[test]
-fn migrations_are_verbatim_python() {
-    let python = expected("migrations");
+fn migrations_are_verbatim_reference() {
+    let reference = expected("migrations");
     let rust: Vec<Vec<&str>> = MIGRATIONS[..11]
         .iter()
         .map(|group| group.to_vec())
         .collect();
-    assert_eq!(python["migrations"], json!(rust));
+    assert_eq!(reference["migrations"], json!(rust));
     assert_eq!(MIGRATIONS.len(), 19);
 }
 
@@ -288,10 +288,10 @@ fn fresh_databases_have_identical_schema_and_seed_rows() {
 }
 
 #[test]
-fn python_v10_database_migrates_to_the_same_v11_in_rust() {
+fn reference_v10_database_migrates_to_the_same_v11_in_rust() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("v10");
-    // A schema-10 vault written by Python, and the dump Python's own migration produced.
+    // A schema-10 vault written by the reference, and the dump the reference's own migration produced.
     fixture_copy("v10", &source);
     assert_eq!(expected("v10_version")["version"], 10);
     let theirs = expected("v10_dump");
@@ -348,9 +348,9 @@ fn assert_same(ours: Vec<Value>, theirs: &Value, rust_dump: Value) {
 }
 
 #[test]
-fn rust_continues_a_python_written_database() {
+fn rust_continues_a_reference_written_database() {
     let root = tempfile::tempdir().unwrap();
-    // The vault Python wrote after round 1, and Python's answers for rounds 2-3 on it.
+    // The vault the reference wrote after round 1, and the reference's answers for rounds 2-3 on it.
     fixture_copy("round1", &root.path().join("rust"));
     let theirs = expected("later_rounds");
     let (vault, db) = open_existing(&root.path().join("rust"));
@@ -382,7 +382,7 @@ fn whole_history_is_identical_in_both_implementations() {
 }
 
 #[test]
-fn day_bounds_match_python_across_dst_gaps_and_folds() {
+fn day_bounds_match_reference_across_dst_gaps_and_folds() {
     let cases = [
         ("UTC", "2026-11-15", 0),
         ("Europe/Istanbul", "2026-11-15", 4),

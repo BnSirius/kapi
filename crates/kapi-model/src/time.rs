@@ -1,4 +1,4 @@
-//! UTC instants with Python `datetime` semantics (microseconds, years 1–9999).
+//! UTC instants with the reference `datetime` semantics (microseconds, years 1–9999).
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -8,7 +8,7 @@ const MAX_MICROS: i64 = 253_402_300_799_999_999; // 9999-12-31T23:59:59.999999Z
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimeError {
-    /// `datetime.fromisoformat` failure; carries the offending text like Python does.
+    /// `datetime.fromisoformat` failure; carries the offending text like the reference does.
     Format(String),
     /// Valid text without a UTC offset (`timestamp()` contract).
     Naive,
@@ -26,7 +26,7 @@ impl fmt::Display for TimeError {
 }
 impl std::error::Error for TimeError {}
 
-/// Python `repr(str)` for the common cases (quote selection and escapes).
+/// The reference `repr(str)` for the common cases (quote selection and escapes).
 pub(crate) fn py_repr(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') {
         '"'
@@ -338,7 +338,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn formats_match_python() {
+    fn formats_match_reference() {
         let at = Utc::parse("2026-11-15T12:30:00Z").unwrap();
         assert_eq!(at.timestamp(), "2026-11-15T12:30:00.000000Z");
         assert_eq!(at.json(), "2026-11-15T12:30:00Z");
@@ -348,7 +348,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_naive_and_garbage_like_python() {
+    fn rejects_naive_and_garbage_like_reference() {
         assert_eq!(Utc::parse("2026-11-15T12:30:00"), Err(TimeError::Naive));
         assert_eq!(Utc::parse("2026-11-15"), Err(TimeError::Naive));
         assert_eq!(
@@ -360,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn range_matches_python_datetime() {
+    fn range_matches_reference_datetime() {
         assert!(Utc::parse("0001-01-01T00:00:00Z").is_ok());
         assert!(Utc::parse("9999-12-31T23:59:59.999999Z").is_ok());
         assert!(Utc::MAX.checked_add_micros(1).is_none());

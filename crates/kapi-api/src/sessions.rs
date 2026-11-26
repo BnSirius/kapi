@@ -1,5 +1,4 @@
-//! Memory-only panel sessions, Host/CSRF checks, the unlock limiter and admissions
-//! (Python `api/sessions.py` and the limiter/admission classes of `api/state.py`).
+//! Memory-only panel sessions, Host/CSRF checks, the unlock limiter and admissions.
 use crate::util::{parse_cookies, same_bytes, sha256_hex, token_urlsafe};
 use kapi_model::Utc;
 use kapi_store::tokens::TokenInfo;
@@ -17,7 +16,7 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Python `check_host`: exactly one `Host`, a known name, an optional ≤5-digit ASCII port.
+/// The reference `check_host`: exactly one `Host`, a known name, an optional ≤5-digit ASCII port.
 pub fn host_ok(values: &[String], allowed: &BTreeSet<String>) -> bool {
     let [host] = values else { return false };
     let host = host.to_lowercase();
@@ -36,7 +35,7 @@ pub fn host_ok(values: &[String], allowed: &BTreeSet<String>) -> bool {
                     && port.bytes().all(|b| b.is_ascii_digit()));
             name = head;
         } else {
-            // no closing bracket: Python falls through to the plain `partition(":")` branch
+            // no closing bracket: the reference falls through to the plain `partition(":")` branch
             let (n, colon, p) = partition_colon(&host);
             name = n;
             port = p;
@@ -203,7 +202,7 @@ pub fn csrf_cookie_name(https: bool) -> &'static str {
     }
 }
 
-/// Python `check_csrf` for a non-GET cookie-authenticated request. `true` = accepted.
+/// The reference `check_csrf` for a non-GET cookie-authenticated request. `true` = accepted.
 pub fn csrf_ok(
     cookie_header: Option<&str>,
     csrf_name: &str,

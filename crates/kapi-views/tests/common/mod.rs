@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-//! Shared test helpers: frozen Python reference replies and a deterministic RNG.
+//! Shared test helpers: frozen reference replies and a deterministic RNG.
 
 pub mod generate;
 
@@ -17,30 +17,30 @@ fn fnv(text: &str) -> u64 {
     })
 }
 
-/// The frozen answer of the (retired) Python reference for this request.
+/// The frozen answer of the reference for this request.
 ///
 /// The reference was run once on synthetic input (the requests below are generated
 /// from fixed seeds, so they are reproducible); each reply lives in
-/// `tests/fixtures/python/<action>-<fingerprint of the request>.json`. A changed
+/// `tests/fixtures/reference/<action>-<fingerprint of the request>.json`. A changed
 /// generator or request changes the fingerprint and fails here instead of silently
-/// comparing against stale data. Nothing starts Python. Replies to very large
+/// comparing against stale data. Nothing starts the reference. Replies to very large
 /// `normalize` requests are stored as `{count, sha256}` (see `text.rs`).
-pub fn python(request: Value) -> Value {
+pub fn reference(request: Value) -> Value {
     let name = format!(
         "{}-{:016x}",
         request["action"].as_str().expect("request has an action"),
         fnv(&request.to_string())
     );
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/python")
+        .join("tests/fixtures/reference")
         .join(format!("{name}.json"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-        panic!("no frozen Python reply {name} (the request changed?): {error}")
+        panic!("no frozen reference reply {name} (the request changed?): {error}")
     });
     serde_json::from_str(&text).expect("frozen reply is JSON")
 }
 
-/// SplitMix64 (the same family `scripts/golden/synth.py` uses): tiny,
+/// SplitMix64 (the same family the golden generator uses): tiny,
 /// deterministic, no dependency.
 #[derive(Clone, Debug)]
 pub struct Rng(pub u64);

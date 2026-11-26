@@ -1,8 +1,8 @@
 //! Driver for spec/golden/r3: every case that is pure logic must match the
-//! Python reference byte-for-byte (JSON equality).
+//! reference byte-for-byte (JSON equality).
 //!
-//! `view-projection`: the golden `now` input is the raw payload the Python
-//! generator handed to the `NowState` pydantic model, whose defaults/canonical
+//! `view-projection`: the golden `now` input is the raw payload the reference
+//! generator handed to the `NowState` model, whose defaults/canonical
 //! timestamps appear in `beklenen`. `kapi-model` (R2) will own that model; here
 //! `complete_now` is a *test-only* stand-in for exactly those two things.
 mod common;

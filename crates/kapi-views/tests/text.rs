@@ -1,7 +1,7 @@
-//! `normalize()` (G17): unit tests ported from tests/core/test_text.py plus a
-//! sweep against the frozen answers of the (retired) Python function.
+//! `normalize()` (G17): unit tests plus a
+//! sweep against the frozen answers of the reference function.
 mod common;
-use common::{python, Rng};
+use common::{reference, Rng};
 use kapi_views::text::{casefold, collapse_whitespace, is_py_space, nfkc, py_strip};
 use kapi_views::{normalize, UNICODE_VERSION};
 use serde_json::{json, Value};
@@ -35,7 +35,7 @@ fn istanbul_and_igdir_preserve_other_accents() {
 }
 
 #[test]
-fn unicode_and_whitespace_cases_from_python_suite() {
+fn unicode_and_whitespace_cases_from_reference_suite() {
     for (value, expected) in [
         ("", ""),
         (" \n\t ", ""),
@@ -81,7 +81,7 @@ fn documented_example_in_gorunumler() {
 
 #[test]
 fn zero_width_and_format_characters_are_not_whitespace() {
-    // Python's str.split() does not split on these; they must survive, so a
+    // The reference's str.split() does not split on these; they must survive, so a
     // rule can never be bypassed *or* spuriously matched by them.
     for c in [
         '\u{200B}', '\u{200C}', '\u{200D}', '\u{FEFF}', '\u{2060}', '\u{180E}',
@@ -94,7 +94,7 @@ fn zero_width_and_format_characters_are_not_whitespace() {
 }
 
 #[test]
-fn python_whitespace_set_differs_from_rust_and_is_exact() {
+fn reference_whitespace_set_differs_from_rust_and_is_exact() {
     for c in [
         '\u{1C}', '\u{1D}', '\u{1E}', '\u{1F}', '\u{85}', '\u{A0}', '\u{3000}',
     ] {
@@ -124,15 +124,15 @@ fn hangul_and_compat_forms() {
     assert_eq!(casefold("ς"), "σ");
 }
 
-// --------------------------------------------------- frozen Python answers
+// --------------------------------------------------- frozen reference answers
 
 #[test]
 fn unicode_versions_match() {
-    let info = python(json!({"action": "info"}));
+    let info = reference(json!({"action": "info"}));
     assert_eq!(
         info["unidata_version"].as_str(),
         Some(UNICODE_VERSION),
-        "tables are stale: regenerate with tests/python/gen_unicode_tables.py"
+        "tables are stale: regenerate with tools/gen_unicode_tables.py"
     );
 }
 
@@ -149,14 +149,14 @@ fn digest(outputs: &[String]) -> String {
 }
 
 fn parity(inputs: &[String]) {
-    let reply = python(json!({"action": "normalize", "texts": inputs}));
+    let reply = reference(json!({"action": "normalize", "texts": inputs}));
     if reply.is_object() {
         let ours: Vec<String> = inputs.iter().map(|input| normalize(input)).collect();
         assert_eq!(reply["count"], inputs.len(), "frozen sweep size");
         assert_eq!(
             reply["sha256"].as_str(),
             Some(digest(&ours).as_str()),
-            "normalize differs from the frozen Python answers (sweep of {})",
+            "normalize differs from the frozen reference answers (sweep of {})",
             inputs.len()
         );
         return;
@@ -169,7 +169,7 @@ fn parity(inputs: &[String]) {
         let got = normalize(input);
         if got != want {
             bad.push(format!(
-                "{:X?} → rust {:X?} / python {:X?}",
+                "{:X?} → rust {:X?} / reference {:X?}",
                 input.chars().map(|c| c as u32).collect::<Vec<_>>(),
                 got.chars().map(|c| c as u32).collect::<Vec<_>>(),
                 want.chars().map(|c| c as u32).collect::<Vec<_>>()
@@ -181,13 +181,13 @@ fn parity(inputs: &[String]) {
     }
     assert!(
         bad.is_empty(),
-        "normalize differs from Python:\n{}",
+        "normalize differs from the reference:\n{}",
         bad.join("\n")
     );
 }
 
 #[test]
-fn every_code_point_matches_python() {
+fn every_code_point_matches_reference() {
     let all: Vec<String> = (0..=0x10FFFFu32)
         .filter_map(char::from_u32)
         .map(String::from)
@@ -198,7 +198,7 @@ fn every_code_point_matches_python() {
 }
 
 #[test]
-fn edge_case_list_matches_python() {
+fn edge_case_list_matches_reference() {
     let edge: Vec<String> = [
         "",
         " ",
@@ -290,7 +290,7 @@ const COMBINING: [u32; 24] = [
 ];
 
 #[test]
-fn random_sequences_match_python() {
+fn random_sequences_match_reference() {
     let pool: Vec<char> = "abcAZ09 İıIiĞğŞşÖöÜüÇçßẞſςΣKÅΩǆǅǄﬃ①㎏ｱﾊﾟ㈱ⅷ\u{200B}\u{FEFF}\u{A0}\u{2003}\u{3000}\u{1C}\
 \u{85}한글\u{1100}\u{1161}\u{11A8}\u{AC00}\u{D7A3}\u{1C90}\u{13A0}\u{AB70}𝐀😀𐐀豈\u{FDFA}\u{1F88}\u{0390}\u{0149}"
         .chars()

@@ -1,4 +1,4 @@
-//! GUI-free, content-free tray state (Python `tray/model.py`, model half).
+//! GUI-free, content-free tray state.
 use crate::startup::LoginStartupState;
 use serde_json::Value;
 use std::net::IpAddr;
@@ -181,7 +181,7 @@ pub fn map_status(payload: &Value) -> Option<TrayState> {
     })
 }
 
-/// Loopback-only base URL (Python `validate_base_url`): `http(s)://<loopback>[:port]`,
+/// Loopback-only base URL: `http(s)://<loopback>[:port]`,
 /// `localhost` pinned to 127.0.0.1, nothing else (no userinfo, path, query, fragment).
 pub fn validate_base_url(value: &str) -> Result<String, &'static str> {
     const BAD: &str = "kapi adresi yalnız loopback olmalı";
@@ -260,7 +260,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn loopback_validation_matches_python() {
+    fn loopback_validation_matches_reference() {
         assert_eq!(
             server_url("127.0.0.1", 8765).unwrap(),
             "http://127.0.0.1:8765"

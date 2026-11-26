@@ -1,6 +1,6 @@
-//! Rust counterparts of the Python crypto/segment tests plus golden vectors.
-//! The vectors were produced once by the retired Python implementation (PyNaCl/libsodium)
-//! and are frozen here (and in kapi-store's `tests/fixtures/python/expected.json`).
+//! Rust counterparts of the reference crypto/segment tests plus golden vectors.
+//! The vectors were produced once by the reference implementation (libsodium)
+//! and are frozen here (and in kapi-store's `tests/fixtures/reference/expected.json`).
 use kapi_crypto::{
     derive_subkey, format_recovery_key, open_segment, parse_recovery_key, password_kek, seal,
     seal_segment, seal_with_nonce, sign, signing_public_key, unseal, verify, Error, KdfParams, Key,
@@ -15,7 +15,7 @@ fn key() -> Key {
 const RECOVERY: &str = "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFS-K3Y6-VW";
 
 #[test]
-fn subkeys_match_python_blake2b_vectors() {
+fn subkeys_match_reference_blake2b_vectors() {
     for (context, expected) in [
         (
             "kapi-db-v1",
@@ -49,7 +49,7 @@ fn subkey_contexts_are_validated_and_distinct() {
     for bad in ["", "a-context-over-sixteen-bytes", "bağlam"] {
         assert_eq!(derive_subkey(&key(), bad).unwrap_err(), Error::Invalid);
     }
-    // Exactly sixteen ASCII bytes is the Python limit too.
+    // Exactly sixteen ASCII bytes is the reference limit too.
     assert!(derive_subkey(&key(), "0123456789abcdef").is_ok());
     assert_eq!(Key::from_slice(b"short").unwrap_err(), Error::Invalid);
 }
@@ -64,7 +64,7 @@ fn recovery_key_golden_and_friendly_parsing() {
         .replace('0', "o")
         .replace('1', "l");
     assert!(parse_recovery_key(&lenient).unwrap().same_as(&key()));
-    // Python str.isspace also accepts U+001C..U+001F.
+    // The reference str.isspace also accepts U+001C..U+001F.
     assert!(parse_recovery_key(&RECOVERY.replace('-', "\u{1c}"))
         .unwrap()
         .same_as(&key()));
@@ -102,7 +102,7 @@ fn argon2id_matches_libsodium() {
 }
 
 #[test]
-fn kdf_defaults_and_bounds_match_python() {
+fn kdf_defaults_and_bounds_match_reference() {
     assert_eq!(
         KdfParams::default(),
         KdfParams {
@@ -129,7 +129,7 @@ fn kdf_defaults_and_bounds_match_python() {
 }
 
 #[test]
-fn aead_matches_python_and_rejects_tampering() {
+fn aead_matches_reference_and_rejects_tampering() {
     let (k, nonce, aad) = (key(), sequence::<24>(), b"aad".as_slice());
     let sealed = seal_with_nonce(&k, &nonce, b"fixture", aad).unwrap();
     assert_eq!(sealed.len(), 7 + 16);
@@ -140,7 +140,7 @@ fn aead_matches_python_and_rejects_tampering() {
         unseal(&k, &nonce[..23], &sealed, aad).unwrap_err(),
         Error::Invalid
     );
-    // Python: a ciphertext shorter than the tag is malformed input, not an auth failure.
+    // The reference: a ciphertext shorter than the tag is malformed input, not an auth failure.
     for short in [&sealed[..0], &sealed[..15]] {
         assert_eq!(unseal(&k, &nonce, short, aad).unwrap_err(), Error::Invalid);
     }
@@ -161,7 +161,7 @@ fn aead_matches_python_and_rejects_tampering() {
 }
 
 #[test]
-fn ed25519_matches_pynacl() {
+fn ed25519_matches_libsodium() {
     let seed = key();
     let public = signing_public_key(&seed);
     assert_eq!(
