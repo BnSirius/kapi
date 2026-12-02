@@ -53,9 +53,12 @@ const ROUND_TIMEOUT: Duration = Duration::from_secs(25);
 const MAX_URL_CHARS: usize = 256;
 /// Maloja filters by calendar day in its own time zone (up to UTC±14h).
 const MALOJA_DAY_MARGIN: i64 = 2 * 86_400;
+/// A reported listen longer than a day is a bad value, not a duration.
+const MAX_LISTEN_SECONDS: i64 = 86_400;
 
 type Track = (String, String, Option<String>);
-type Listens = Vec<(Track, i64)>;
+/// `(track, listened_at, reported duration in seconds)`; only Maloja reports a duration.
+type Listens = Vec<(Track, i64, Option<i64>)>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -304,7 +307,12 @@ fn parse_maloja(data: &Value, limit: usize) -> Check<Listens> {
             },
             Some(_) => return Err(Invalid),
         };
-        rows.push(((join_artists(names)?, title, album), at));
+        // `duration`: how long the listen lasted, when the client told Maloja (else null).
+        let duration = entry
+            .get("duration")
+            .and_then(Value::as_i64)
+            .filter(|d| (1..=MAX_LISTEN_SECONDS).contains(d));
+        rows.push(((join_artists(names)?, title, album), at, duration));
     }
     check_order(&rows)?;
     Ok(rows)
@@ -353,7 +361,7 @@ fn parse_koito(data: &Value, page: i64, limit: usize) -> Check<(Listens, bool)> 
         if !(0..=253_402_300_799).contains(&at) {
             return Err(Invalid);
         }
-        rows.push((koito_track(item.get("track"))?, at));
+        rows.push((koito_track(item.get("track"))?, at, None));
     }
     check_order(&rows)?;
     Ok((rows, more))
@@ -603,7 +611,7 @@ impl SelfHosted {
         let identity = kapi_store::device::device_id(&ctx.db)?;
         let name = self.kind.name();
         let mut events = Vec::new();
-        for ((artist, title, album), at) in tracks {
+        for ((artist, title, album), at, duration) in tracks {
             let moment = from_unix(*at)?;
             if moment < since || !(from <= *at && *at <= to) {
                 continue;
@@ -619,6 +627,7 @@ impl SelfHosted {
                 artist,
                 album.as_deref(),
                 moment,
+                *duration,
             )?);
         }
         Ok(events)
@@ -1089,6 +1098,29 @@ mod tests {
     }
 
     #[test]
+    fn a_reported_duration_makes_a_known_span_and_none_stays_an_instant() {
+        let at = from_unix(1_700_000_200).unwrap();
+        let span = listen_event("maloja", "d", "maloja:k", "T", "A", None, at, Some(180)).unwrap();
+        assert_eq!((span.duration_s, span.kind.as_str()), (Some(180), "span"));
+        let instant = listen_event("maloja", "d", "maloja:k", "T", "A", None, at, None).unwrap();
+        assert_eq!(
+            (instant.duration_s, instant.kind.as_str()),
+            (None, "instant")
+        );
+        // a zero duration is not a duration
+        let zero = listen_event("maloja", "d", "maloja:k", "T", "A", None, at, Some(0)).unwrap();
+        assert_eq!(zero.duration_s, None);
+        // Maloja rows: only a positive whole number of seconds is kept
+        let page = json!({"status": "ok", "list": [
+            {"time": 1700000300, "track": {"artists": ["A"], "title": "T"}, "duration": 0},
+            {"time": 1700000200, "track": {"artists": ["A"], "title": "T"}, "duration": "x"},
+            {"time": 1700000100, "track": {"artists": ["A"], "title": "T"}, "duration": 99999999},
+        ]});
+        let rows = parse_maloja(&page, 200).unwrap();
+        assert!(rows.iter().all(|row| row.2.is_none()));
+    }
+
+    #[test]
     fn maloja_pages() {
         let page = json!({"status": "ok", "list": [
             {"time": 1700000200, "track": {"artists": ["A", "B"], "title": "T2",
@@ -1104,10 +1136,11 @@ mod tests {
             vec![
                 (
                     ("A, B".into(), "T2".into(), Some("Alb".into())),
-                    1_700_000_200
+                    1_700_000_200,
+                    Some(180)
                 ),
-                (("A".into(), "T1".into(), None), 1_700_000_100),
-                (("C".into(), "T0".into(), None), 1_700_000_100),
+                (("A".into(), "T1".into(), None), 1_700_000_100, None),
+                (("C".into(), "T0".into(), None), 1_700_000_100, None),
             ]
         );
         assert!(parse_maloja(&json!({"status": "ok", "list": []}), 200)
@@ -1154,8 +1187,8 @@ mod tests {
         assert_eq!(
             rows,
             vec![
-                (("A, B".into(), "T2".into(), None), 1_700_000_200),
-                (("A".into(), "T1".into(), None), 1_700_000_100),
+                (("A, B".into(), "T2".into(), None), 1_700_000_200, None),
+                (("A".into(), "T1".into(), None), 1_700_000_100, None),
             ]
         );
         let empty = json!({"items": null, "has_next_page": false, "current_page": 1});

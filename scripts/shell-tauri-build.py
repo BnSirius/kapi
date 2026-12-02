@@ -8,7 +8,7 @@ copied (without vendor/) to a private tmpfs dir, vendor/ is symlinked and cargo 
 depends on ../../crates/kapi-desktop, which inherits from the root workspace, so the private dir mirrors
 the repo layout: <tmp>/shell/tauri (copy), <tmp>/crates, <tmp>/Cargo.toml and <tmp>/Cargo.lock
 (symlinks to the repo). Output goes to <CARGO_TARGET_DIR>/shell-tauri
-(host: target/agent/shell-tauri/{debug,release}/kapi-shell-tauri).
+(host: target/agent/shell-tauri/{debug,release}/kapi-app).
 """
 
 import os
@@ -22,7 +22,7 @@ if os.environ.get("CARGO_HOME") != "/tmp/kapi-agent/cargo":
     raise SystemExit("Run via /usr/bin/python3 -I -S scripts/agent-safe-run.py --rust")
 
 CARGO = "/opt/kapi-rust/bin/cargo"
-BIN = "kapi-shell-tauri"
+BIN = "kapi-app"
 ROOT = Path.cwd()
 CRATE = ROOT / "shell" / "tauri"
 COPY = ("Cargo.toml", "Cargo.lock", "build.rs", "src", ".cargo", "tauri.conf.json", "dist", "icons")

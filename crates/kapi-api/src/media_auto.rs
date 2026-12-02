@@ -32,7 +32,7 @@
 //! pointed at, for the diagnosis; `last_limited` is `{host, status, wait_seconds, at}` of the latest
 //! provider rate limit (host name, `429`/`503`/`lastfm_29`, wait in seconds). Nothing runs (and nothing is written) unless a
 //! provider is on in `media.config` (TMDB also needs the saved token).
-use crate::handlers2::{media_config, target_for, Target, MEDIA_SECRET};
+use crate::handlers2::{length_target_for, media_config, target_for, Target, MEDIA_SECRET};
 use crate::runner::{MediaFail, MediaPlan};
 use crate::state::{clock_seconds, AppState, Live};
 use kapi_store::queries::{self, Timeline};
@@ -135,6 +135,9 @@ pub struct AutoOptions {
     pub idle_delay: Duration,
     /// Distinct MusicBrainz lookups per round (about 4 requests each at 1 request/second).
     pub music_per_round: usize,
+    /// Distinct track length lookups per round (K33; MusicBrainz, then Last.fm: one or two
+    /// requests each at 1 request/second).
+    pub length_per_round: usize,
     /// Distinct TMDB lookups per round.
     pub tmdb_per_round: usize,
     /// Pause after every TMDB lookup (about 3 lookups/second at most).
@@ -152,6 +155,7 @@ impl Default for AutoOptions {
             busy_delay: Duration::from_secs(20),
             idle_delay: Duration::from_secs(300),
             music_per_round: 10,
+            length_per_round: 20,
             tmdb_per_round: 20,
             tmdb_gap: Duration::from_millis(300),
             page: 100,
@@ -263,12 +267,15 @@ struct Scan<'a> {
     seen: HashSet<String>,
     found: Vec<Candidate>,
     music: usize,
+    length: usize,
     tmdb: usize,
 }
 
 impl Scan<'_> {
     fn full(&self) -> bool {
-        (!self.music_on || self.music >= self.opts.music_per_round)
+        (!self.music_on
+            || (self.music >= self.opts.music_per_round
+                && self.length >= self.opts.length_per_round))
             && (!self.tmdb_on || self.tmdb >= self.opts.tmdb_per_round)
     }
 
@@ -290,30 +297,38 @@ impl Scan<'_> {
                 queries::timeline(&self.live.db, &query, None).and_then(|(events, next)| {
                     let mut wanted = Vec::new();
                     for event in events {
-                        let Some(target) = target_for(&event) else {
-                            continue;
-                        };
-                        let on = if target.provider == "tmdb" {
-                            self.tmdb_on
-                        } else {
-                            self.music_on
-                        };
-                        let key = target.key();
-                        if !on || self.seen.contains(&key) {
-                            continue;
-                        }
-                        if kapi_store::media::cached(&self.live.db, &key)?
-                            .is_some_and(|entry| fresh(&entry, self.now, self.lastfm_key))
+                        // A listen can need two answers: its album cover and its track length.
+                        for target in [target_for(&event), length_target_for(&event)]
+                            .into_iter()
+                            .flatten()
                         {
-                            // Answered already; remembered so that its twins skip the lookup too.
-                            self.seen.insert(key);
-                            continue;
+                            let on = if target.provider == "tmdb" {
+                                self.tmdb_on
+                            } else {
+                                self.music_on
+                            };
+                            let key = target.key();
+                            if !on || self.seen.contains(&key) {
+                                continue;
+                            }
+                            let answered = if target.kind == "track_length" {
+                                kapi_store::track_length::get(&self.live.db, &key)?
+                                    .is_some_and(|entry| entry.is_live(self.now))
+                            } else {
+                                kapi_store::media::cached(&self.live.db, &key)?
+                                    .is_some_and(|entry| fresh(&entry, self.now, self.lastfm_key))
+                            };
+                            if answered {
+                                // Answered already; remembered so that its twins skip the lookup too.
+                                self.seen.insert(key);
+                                continue;
+                            }
+                            wanted.push(Candidate {
+                                event_id: event.id.clone(),
+                                target,
+                                key,
+                            });
                         }
-                        wanted.push(Candidate {
-                            event_id: event.id.clone(),
-                            target,
-                            key,
-                        });
                     }
                     Ok((wanted, next))
                 })
@@ -325,6 +340,8 @@ impl Scan<'_> {
             for candidate in wanted {
                 let quota = if candidate.target.provider == "tmdb" {
                     (&mut self.tmdb, self.opts.tmdb_per_round)
+                } else if candidate.target.kind == "track_length" {
+                    (&mut self.length, self.opts.length_per_round)
                 } else {
                     (&mut self.music, self.opts.music_per_round)
                 };
@@ -378,6 +395,7 @@ fn plan(state: &Arc<AppState>, opts: &AutoOptions) -> Option<Plan> {
         seen: HashSet::new(),
         found: Vec::new(),
         music: 0,
+        length: 0,
         tmdb: 0,
     };
     // New events first (they sit at the top), then the backlog from where the last round stopped.
@@ -426,7 +444,13 @@ fn verify(state: &Arc<AppState>, plan: &Plan, candidate: &Candidate) -> bool {
         && queries::event_by_id(&live.db, &candidate.event_id)
             .ok()
             .flatten()
-            .and_then(|event| target_for(&event))
+            .and_then(|event| {
+                if candidate.target.kind == "track_length" {
+                    length_target_for(&event)
+                } else {
+                    target_for(&event)
+                }
+            })
             .is_some_and(|target| target == candidate.target)
 }
 
@@ -584,7 +608,10 @@ pub async fn round(state: &Arc<AppState>, opts: &AutoOptions) -> Report {
             }
             Item::Stored(metadata) => {
                 processed += 1;
-                results.add(&metadata);
+                // Track lengths are not covers: the cover tally stays about covers.
+                if candidate.target.kind != "track_length" {
+                    results.add(&metadata);
+                }
                 if let Some(host) = metadata.get("rejected_host").and_then(Value::as_str) {
                     rejected = Some(host.to_owned());
                 }

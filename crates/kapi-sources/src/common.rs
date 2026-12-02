@@ -83,7 +83,9 @@ pub fn state_time(map: &Map<String, Value>, key: &str) -> Result<Utc, PollError>
         .ok_or_else(|| PollError::Other(format!("state.{key}")))
 }
 
-/// Build a listen [`Event`] through the same validation the model applies.
+/// Build a listen [`Event`] through the same validation the model applies. `duration` is how
+/// long the listen lasted *as the source reported it* (seconds, `> 0`): such a listen is a
+/// `span`; without one it is an instant (no duration is ever invented here, K33).
 #[allow(clippy::too_many_arguments)]
 pub fn listen_event(
     source: &str,
@@ -93,9 +95,11 @@ pub fn listen_event(
     artist: &str,
     album: Option<&str>,
     at: Utc,
+    duration: Option<i64>,
 ) -> PollResult<Event> {
-    Ok(Event::from_value(&json!({
-        "kind": "instant",
+    let duration = duration.filter(|d| *d > 0);
+    let mut value = json!({
+        "kind": if duration.is_some() { "span" } else { "instant" },
         "type": "listen",
         "source": source,
         "device_id": device_id,
@@ -104,7 +108,11 @@ pub fn listen_event(
         "subtitle": artist,
         "started_at": at.json(),
         "meta": {"artist": artist, "album": album},
-    }))?)
+    });
+    if let Some(seconds) = duration {
+        value["duration_s"] = json!(seconds);
+    }
+    Ok(Event::from_value(&value)?)
 }
 
 /// `hashlib.sha256(json_text(parts).encode()).hexdigest()`.

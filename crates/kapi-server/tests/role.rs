@@ -78,6 +78,8 @@ fn serve_options(data: std::path::PathBuf, port: u16, role: Role, hosts: &[&str]
         runner_factory: kapi_server::adapters::runner_factory_for(role),
         media: None,
         setup: None,
+        setup_app: None,
+        desktop_host: None,
     }
 }
 

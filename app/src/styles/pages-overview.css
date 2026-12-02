@@ -153,11 +153,31 @@
 .dc-day__rel { font-size: var(--fs-lg); font-weight: 800; letter-spacing: -0.02em; color: var(--c-watch); }
 .dc-day__date { font-size: var(--fs-xs); color: var(--text-3); text-align: right; }
 .dc-day__list { display: flex; flex-direction: column; gap: var(--s-3); }
-.dc-ep { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--s-3); align-items: center; }
+.dc-ep { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: var(--s-3); align-items: center; }
 .dc-ep__art .k-poster { border-radius: var(--r-xs); box-shadow: none; }
 .dc-ep__text { display: flex; flex-direction: column; min-width: 0; }
 .dc-ep__show { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dc-ep__sub { font-size: var(--fs-xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-ep__badge { display: inline-block; padding: 0 6px; border-radius: var(--r-pill); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-watch); background: color-mix(in srgb, var(--c-watch) 14%, transparent); }
+/* Film satırı bölüm satırından belirgin ayrılır: soldaki vurgu çizgisi. */
+.dc-ep--movie { padding-left: var(--s-3); border-left: 3px solid var(--c-watch); margin-left: calc(var(--s-3) * -1); }
+.dc-follows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--s-3) var(--s-4); }
+.dc-ep--follow { padding: var(--s-3); border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border); min-width: 0; }
+
+/* Takip düğmesi (7.2): kart altında metinli, satırlarda yalnız simge. */
+.dc-follow { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.dc-follow__btn {
+  display: inline-flex; align-items: center; gap: var(--s-2); height: 30px; padding: 0 var(--s-3); border-radius: var(--r-pill);
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer;
+  transition: background var(--dur-2) var(--ease), color var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease);
+}
+.dc-follow__btn:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
+.dc-follow__btn:disabled { opacity: 0.5; cursor: default; }
+.dc-follow[data-on='true'] .dc-follow__btn { color: var(--c-watch); border-color: color-mix(in srgb, var(--c-watch) 45%, var(--border)); background: color-mix(in srgb, var(--c-watch) 12%, transparent); }
+.dc-follow[data-mode='drop'] .dc-follow__btn { width: 30px; padding: 0; justify-content: center; }
+.dc-follow__err { font-size: var(--fs-xs); color: var(--neg, var(--warn)); max-width: 24ch; }
+.dc-continue__follow { align-self: flex-start; }
+.dc-title .dc-follow { margin-top: var(--s-1); }
 
 .dc-title { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
 .dc-title__name { font-size: var(--fs-md); font-weight: 700; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildUrl, getJson, setUnauthorizedHandler, timing } from './client';
-import { ApiError, describeError } from './errors';
+import { buildUrl, getJson, getReadState, readMetaOf, resetReadState, setUnauthorizedHandler, subscribeReadState, timing, writeJson } from './client';
+import { ApiError, describeError, isVdsUnavailable } from './errors';
+import { getVdsReadMode, setVdsReadMode } from './setup';
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
@@ -42,6 +43,33 @@ describe('202 bildirimi', () => {
     const onPending = vi.fn();
     await getJson('/v1/wrapped/2025', { onPending });
     expect(onPending).not.toHaveBeenCalled();
+  });
+});
+
+describe('writeJson (takip listesi, 7.2)', () => {
+  it('PUT: CSRF başlığı ve JSON gövde; gövdesiz PUT içerik türü göndermez', async () => {
+    document.cookie = 'kapi_app_csrf=tok9';
+    fetchMock.mockImplementation(() => Promise.resolve(json(200, { followed: true, kind: 'show', tmdb_id: 7 })));
+    await expect(writeJson('PUT', '/v1/discover/follows/show/7', { body: { title: 'Dizi' } })).resolves.toEqual({ followed: true, kind: 'show', tmdb_id: 7 });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/v1/discover/follows/show/7');
+    expect(init.method).toBe('PUT');
+    expect(init.body).toBe('{"title":"Dizi"}');
+    expect(init.headers).toMatchObject({ 'X-Kapi-CSRF': 'tok9', 'Content-Type': 'application/json' });
+    await writeJson('PUT', '/v1/discover/follows/show/7');
+    const [, bare] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(bare.body).toBeUndefined();
+    expect(bare.headers).not.toHaveProperty('Content-Type');
+  });
+  it('DELETE gövdesizdir; 403 ApiError olarak yükselir ve 401 gibi yönlendirmez', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { followed: false, kind: 'movie', tmdb_id: 3 }));
+    await writeJson('DELETE', '/v1/discover/follows/movie/3');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.method).toBe('DELETE');
+    expect(init.body).toBeUndefined();
+    fetchMock.mockResolvedValueOnce(json(403, { code: 'FORBIDDEN', detail: 'x' }));
+    await expect(writeJson('PUT', '/v1/discover/follows/movie/3')).rejects.toMatchObject({ status: 403 });
+    expect(onUnauthorized).not.toHaveBeenCalled();
   });
 });
 
@@ -162,5 +190,67 @@ describe('getJson', () => {
         expect((del?.[1] as RequestInit).headers).toMatchObject({ 'X-Kapi-CSRF': 'tok123' });
       });
     });
+  });
+});
+
+describe('K31 önbellek kipi: kaynak ve eskimiş işareti', () => {
+  beforeEach(() => resetReadState());
+  it('readMetaOf başlıkları okur; başlık yoksa yerel', () => {
+    expect(readMetaOf(new Response('{}'))).toEqual({ source: null, staleAt: null });
+    expect(readMetaOf(new Response('{}', { headers: { 'X-Kapi-Source': 'vds' } }))).toEqual({ source: 'vds', staleAt: null });
+    expect(readMetaOf(new Response('{}', { headers: { 'X-Kapi-Source': 'cache', 'X-Kapi-Stale': '2026-11-15T12:30:00.000000Z' } }))).toEqual({
+      source: 'cache',
+      staleAt: '2026-11-15T12:30:00.000000Z',
+    });
+    expect(readMetaOf(new Response('{}', { headers: { 'X-Kapi-Source': 'baska' } })).source).toBeNull();
+  });
+  it('onMeta eskimiş kopyayı bildirir; genel durum eskimişi tutar, taze okuma temizler', async () => {
+    const seen = vi.fn();
+    const changed = vi.fn();
+    const off = subscribeReadState(changed);
+    fetchMock.mockResolvedValueOnce(json(200, { a: 1 }, { 'X-Kapi-Source': 'cache', 'X-Kapi-Stale': '2026-11-15T12:30:00.000000Z' }));
+    await getJson('/v1/stats/summary', { onMeta: seen });
+    expect(seen).toHaveBeenCalledWith({ source: 'cache', staleAt: '2026-11-15T12:30:00.000000Z' });
+    expect(getReadState().staleAt).toBe('2026-11-15T12:30:00.000000Z');
+    expect(changed).toHaveBeenCalledTimes(1);
+    fetchMock.mockResolvedValueOnce(json(200, { a: 1 }, { 'X-Kapi-Source': 'vds' }));
+    await getJson('/v1/stats/summary');
+    expect(getReadState().staleAt).toBeNull();
+    expect(changed).toHaveBeenCalledTimes(2);
+    // yerel yanıt (başlıksız) durumu değiştirmez
+    fetchMock.mockResolvedValueOnce(json(200, { a: 1 }));
+    await getJson('/v1/now');
+    expect(changed).toHaveBeenCalledTimes(2);
+    off();
+  });
+  it('202 sonrası yoklamanın yanıtı kaynağı bildirir', async () => {
+    const seen = vi.fn();
+    fetchMock
+      .mockResolvedValueOnce(json(202, { status: 'pending', job_id: 'j1' }, { 'X-Kapi-Source': 'vds' }))
+      .mockResolvedValueOnce(json(200, { year: 2025 }, { 'X-Kapi-Source': 'cache', 'X-Kapi-Stale': '2026-11-15T12:30:00.000000Z' }));
+    await getJson('/v1/wrapped/2025', { onMeta: seen });
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(seen.mock.calls[0]?.[0]).toMatchObject({ source: 'cache' });
+  });
+  it('VDS_UNAVAILABLE 503 ayrı tanınır ve anlaşılır anlatılır', async () => {
+    fetchMock.mockResolvedValueOnce(json(503, { detail: 'x', code: 'VDS_UNAVAILABLE' }));
+    const e = await getJson('/v1/stats/summary').catch((x: unknown) => x);
+    expect(isVdsUnavailable(e)).toBe(true);
+    expect(describeError(e)).toMatch(/VDS|kopya|copy/);
+    expect(isVdsUnavailable(new ApiError(503, { detail: 'x', code: 'LOCKED' }))).toBe(false);
+  });
+});
+
+describe('K31 okuma biçimi uçları', () => {
+  it('GET okur, PUT gövdeyle yazar (CSRF başlığıyla)', async () => {
+    document.cookie = 'kapi_app_csrf=tok9';
+    fetchMock.mockResolvedValueOnce(json(200, { read_mode: 'cache' })).mockResolvedValueOnce(json(200, { read_mode: 'full' }));
+    await expect(getVdsReadMode()).resolves.toEqual({ read_mode: 'cache' });
+    await expect(setVdsReadMode('full')).resolves.toEqual({ read_mode: 'full' });
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe('/v1/vds/read-mode');
+    expect(init.method).toBe('PUT');
+    expect(init.body).toBe('{"read_mode":"full"}');
+    expect((init.headers as Record<string, string>)['X-Kapi-CSRF']).toBe('tok9');
   });
 });

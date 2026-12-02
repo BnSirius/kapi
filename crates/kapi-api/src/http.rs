@@ -127,6 +127,10 @@ pub struct Ctx {
     pub peer: String,
     pub scheme: &'static str,
     pub params: Vec<String>,
+    /// 7.6 (K31): set only by the VDS's read-through route after the device signature was
+    /// verified; the inner `GET` then runs as the owner view's `read` scope. Never derived from
+    /// a request header.
+    pub owner_read: bool,
 }
 
 /// The client as the server sees it: address (limiter key) and effective scheme.

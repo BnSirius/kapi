@@ -212,4 +212,21 @@ pub const MIGRATIONS: &[&[&str]] = &[
         r##"UPDATE settings SET value_json = CASE WHEN CAST(json_extract(value_json, '$.backfill_days_on_first_enable') AS INTEGER) > 0 THEN json_set(json_remove(value_json, '$.backfill_days_on_first_enable'), '$.backfill_on_first_enable', 'days', '$.backfill_days', MIN(CAST(json_extract(value_json, '$.backfill_days_on_first_enable') AS INTEGER), 90)) ELSE json_remove(value_json, '$.backfill_days_on_first_enable') END WHERE key IN ('source:activitywatch') AND json_valid(value_json) AND json_type(value_json) = 'object' AND json_type(value_json, '$.backfill_days_on_first_enable') IS NOT NULL"##,
         r##"UPDATE settings SET value_json = CASE WHEN CAST(json_extract(value_json, '$.backfill_days_on_first_enable') AS INTEGER) > 0 THEN json_set(json_remove(value_json, '$.backfill_days_on_first_enable'), '$.backfill_on_first_enable', 'days', '$.backfill_days', MIN(CAST(json_extract(value_json, '$.backfill_days_on_first_enable') AS INTEGER), 36500)) ELSE json_remove(value_json, '$.backfill_days_on_first_enable') END WHERE key IN ('source:lastfm', 'source:listenbrainz', 'source:maloja', 'source:koito', 'source:trakt') AND json_valid(value_json) AND json_type(value_json) = 'object' AND json_type(value_json, '$.backfill_days_on_first_enable') IS NOT NULL"##,
     ],
+    // Migration 20 (Rust-native, purely additive: one table). K33 track length cache: how long a
+    // track is (MusicBrainz recording length, then Last.fm `track.getInfo`), used only to give
+    // listens whose source reports no duration an *estimated* one. A miss is a NULL length with
+    // a retry time. Bounded by the code (`track_length::MAX_ENTRIES`), derived, never exported.
+    &[
+        r##"CREATE TABLE IF NOT EXISTS track_lengths (track_key TEXT PRIMARY KEY NOT NULL, length_s INTEGER CHECK (length_s IS NULL OR length_s BETWEEN 1 AND 86400), source TEXT NOT NULL CHECK (source IN ('musicbrainz', 'lastfm', 'none')), retry_at REAL NOT NULL DEFAULT 0, checked_at REAL NOT NULL)"##,
+    ],
+    // Migration 21 (Rust-native). The K33 track length cache also takes lengths a scrobbling
+    // client sent (`source = 'client'`): the CHECK is widened by rebuilding the (derived) table
+    // and keeping its rows. Re-runnable: a leftover copy target is dropped first.
+    &[
+        r##"DROP TABLE IF EXISTS track_lengths_new"##,
+        r##"CREATE TABLE track_lengths_new (track_key TEXT PRIMARY KEY NOT NULL, length_s INTEGER CHECK (length_s IS NULL OR length_s BETWEEN 1 AND 86400), source TEXT NOT NULL CHECK (source IN ('musicbrainz', 'lastfm', 'client', 'none')), retry_at REAL NOT NULL DEFAULT 0, checked_at REAL NOT NULL)"##,
+        r##"INSERT INTO track_lengths_new SELECT track_key, length_s, source, retry_at, checked_at FROM track_lengths"##,
+        r##"DROP TABLE track_lengths"##,
+        r##"ALTER TABLE track_lengths_new RENAME TO track_lengths"##,
+    ],
 ];

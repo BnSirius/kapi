@@ -26,6 +26,9 @@ export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError;
 /** Salt okunur (parolasız yerel ya da görünüm) oturumla yönetim ucu çağrıldı: parolayla giriş gerekir. */
 export const isPasswordRequired = (e: unknown): boolean => isApiError(e) && e.status === 403 && e.code === 'PASSWORD_REQUIRED';
 
+/** K31: B bilgisayar VDS'ye ulaşamadı ve bu istek için kasada kopya yok (kopya olsaydı 200 + eskimiş işareti gelirdi). */
+export const isVdsUnavailable = (e: unknown): boolean => isApiError(e) && e.status === 503 && e.code === 'VDS_UNAVAILABLE';
+
 export function isAbort(e: unknown): boolean {
   return e instanceof DOMException && e.name === 'AbortError';
 }
@@ -55,7 +58,9 @@ export function describeError(e: unknown): string {
     case 502:
       return L('Dış kaynak şu an yanıt vermiyor.', 'An external source is not responding right now.');
     case 503:
-      return L('kapi kilitli.', 'kapi is locked.');
+      return e.code === 'VDS_UNAVAILABLE'
+        ? L('VDS\'ye ulaşılamadı ve bu veri için kayıtlı kopya yok.', 'The VDS could not be reached and there is no saved copy of this data.')
+        : L('kapi kilitli.', 'kapi is locked.');
     default:
       return e.message || L(`Hata (${e.status}).`, `Error (${e.status}).`);
   }

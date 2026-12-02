@@ -30,8 +30,11 @@ pub mod summary;
 pub mod sync_push;
 pub mod sync_routes;
 pub mod unlock_socket;
+pub mod update_routes;
 pub mod util;
+pub mod vds_read;
 pub mod webapp;
+pub mod wizard;
 pub mod wrapped_routes;
 
 pub use app::{Abort, App};

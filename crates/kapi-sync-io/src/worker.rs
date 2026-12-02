@@ -69,6 +69,12 @@ pub struct WorkerConfig {
     /// revoke once the `device.leave` record was applied). `kapi serve` turns it on; the
     /// default keeps the worker to its data duties so tests drive `leave::approve` by hand.
     pub auto_leave: bool,
+    /// VDS (server role): with neither folder nor push target, still seal this device's own
+    /// packets and keep them for paired members to download (full copy, K31). Nobody is
+    /// waited for: the sealed packets stay in the vault, the outbox is released at once.
+    pub serve_packets: bool,
+    /// Full copy: pause between rounds while the VDS has nothing new (default 30 s).
+    pub copy_poll: Duration,
 }
 impl Default for WorkerConfig {
     fn default() -> Self {
@@ -88,6 +94,8 @@ impl Default for WorkerConfig {
             push: None,
             push_batch: 16,
             auto_leave: false,
+            serve_packets: false,
+            copy_poll: Duration::from_secs(30),
         }
     }
 }
@@ -119,6 +127,10 @@ pub struct TickReport {
     pub controls_pulled: usize,
     pub capsule_installed: bool,
     pub capsules_sent: usize,
+    /// Full copy (K31): packets downloaded from the VDS and applied this tick; the fixed code
+    /// of a failed copy round (it never stops the push).
+    pub copy_imported: usize,
+    pub copy_error: Option<&'static str>,
     pub scanned: bool,
     pub applied: usize,
     pub controls_accepted: usize,
@@ -187,6 +199,9 @@ pub struct SyncWorker {
     push_failures: u32,
     push_next: Option<Instant>,
     controls_pushed: u64,
+    /// Full copy state (memory only): consecutive failures and the earliest next round.
+    copy_failures: u32,
+    copy_next: Option<Instant>,
 }
 
 fn code_of(error: &Error) -> &'static str {
@@ -223,6 +238,8 @@ impl SyncWorker {
             push_failures: 0,
             push_next: None,
             controls_pushed: 0,
+            copy_failures: 0,
+            copy_next: None,
         }
     }
 
@@ -310,6 +327,17 @@ impl SyncWorker {
         self.controls_pushed = 0;
         let Some(path) = gate.folder else {
             self.release_folder();
+            if self.config.serve_packets {
+                report.active = true;
+                match self.run(None, None, &mut report) {
+                    Ok(()) => self.failures = 0,
+                    Err(error) => {
+                        report.error = Some(code_of(&error));
+                        self.failures = self.failures.saturating_add(1);
+                    }
+                }
+                self.persist(&report);
+            }
             return report;
         };
         report.active = true;
@@ -520,6 +548,8 @@ impl SyncWorker {
                 let others: Vec<String> = match target {
                     // HTTPS push: the server is the only receiver to wait for.
                     Some(target) => vec![target.server_device_id.clone()],
+                    // VDS serving packets to pulling members: nobody is waited for.
+                    None if path.is_none() => Vec::new(),
                     None => {
                         let left = db.read(kapi_store::sync_leave::left_devices)?;
                         trust
@@ -564,7 +594,19 @@ impl SyncWorker {
         if let Some(target) = target {
             return self.push(target, report);
         }
-        let path = path.ok_or(Error::NotEnabled)?;
+        let Some(path) = path else {
+            // Serve mode: sealed packets are already durable in the vault; mark them
+            // available and release the outbox.
+            db.transaction(|c| {
+                c.execute(
+                    "UPDATE sync_packets SET publication_state = 'published' \
+                     WHERE author = ? AND publication_state = 'sealed'",
+                    [device_id.as_str()],
+                )
+            })?;
+            crate::folder::release_acknowledged(&db, &device_id, &trust, None)?;
+            return Ok(());
+        };
         self.ensure_folder(path, &device_id)?;
         self.publish_controls(report)?;
         let published = self
@@ -603,6 +645,7 @@ impl SyncWorker {
         report.controls_pulled = pulled.controls;
         report.capsule_installed = pulled.capsule_installed;
         report.capsules_sent = pulled.capsules_sent;
+        self.copy(&db, &importer, &*transport, target, report);
         // A server without the pull endpoints (6.4a) answers 404: push-only keeps working.
         let pull_failed = pulled.error.filter(|code| *code != "PUSH_404");
         let controls = https::push_controls(
@@ -659,6 +702,68 @@ impl SyncWorker {
                 Ok(())
             }
         }
+    }
+
+    /// Full copy (K31): while the vault's read mode is `full`, download and apply what the VDS
+    /// sealed. Its own backoff (a failing copy never delays the push); in `cache` mode nothing
+    /// is requested and the state is reset, so switching back and forth starts clean. Data
+    /// pulled earlier stays in the vault.
+    fn copy(
+        &mut self,
+        db: &Arc<Database>,
+        importer: &Importer,
+        transport: &dyn PushTransport,
+        target: &PushTarget,
+        report: &mut TickReport,
+    ) {
+        use crate::copy;
+        if !copy::full_mode(db) {
+            self.copy_failures = 0;
+            self.copy_next = None;
+            return;
+        }
+        if self.copy_next.is_some_and(|at| Instant::now() < at) {
+            return;
+        }
+        let round = copy::copy_round(
+            db,
+            &self.clock,
+            importer,
+            transport,
+            target,
+            copy::CopyLimits::default(),
+        );
+        let round = match round {
+            Ok(round) => round,
+            Err(error) => {
+                report.copy_error = Some(code_of(&error));
+                self.copy_failures = self.copy_failures.saturating_add(1);
+                self.copy_next = Some(Instant::now() + https::retry_delay(self.copy_failures, 0));
+                return;
+            }
+        };
+        report.copy_imported = round.imported;
+        report.copy_error = round.error;
+        let _ = copy::record(db, &*self.clock, &round);
+        let wait = match (round.error, round.halt) {
+            (None, _) if round.behind => Duration::ZERO,
+            (None, _) => {
+                self.copy_failures = 0;
+                self.config.copy_poll
+            }
+            (Some(_), Halt::Rejected) => {
+                self.copy_failures = self.copy_failures.saturating_add(1);
+                Duration::from_secs(15 * 60)
+            }
+            (Some(_), Halt::Retry(after)) => {
+                self.copy_failures = self.copy_failures.saturating_add(1);
+                let jitter = self.clock.now().micros().rem_euclid(2001) - 1000;
+                let delay = https::retry_delay(self.copy_failures, jitter);
+                delay.max(Duration::from_secs(after.unwrap_or(0).min(300)))
+            }
+            (Some(_), Halt::None) => self.config.copy_poll,
+        };
+        self.copy_next = Some(Instant::now() + wait);
     }
 
     /// Advance the unfinished baselines chunk by chunk (each chunk is one transaction that

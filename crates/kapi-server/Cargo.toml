@@ -16,15 +16,18 @@ path = "src/main.rs"
 
 [dependencies]
 kapi-api = { path = "../kapi-api" }
+kapi-crypto = { path = "../kapi-crypto" }
 kapi-desktop = { path = "../kapi-desktop" }
 kapi-model = { path = "../kapi-model" }
 kapi-sources = { path = "../kapi-sources" }
 kapi-store = { path = "../kapi-store" }
 kapi-sync-io = { path = "../kapi-sync-io" }
+hex.workspace = true
 libc.workspace = true
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls"] }
 serde_json.workspace = true
+sha2.workspace = true
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util"] }
 
 [dev-dependencies]
-kapi-crypto = { path = "../kapi-crypto" }
 tempfile.workspace = true

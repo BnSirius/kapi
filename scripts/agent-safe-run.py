@@ -23,7 +23,11 @@ SOURCE_ENTRIES = (
     "spec",
     "examples",
     "shell",
+    "packaging",
+    "deploy",
+    ".github",
     ".venv",
+    "LICENSE",
     "README.md",
     "AGENTS.md",
     "CLAUDE.md",
@@ -31,7 +35,21 @@ SOURCE_ENTRIES = (
     ".gitignore",
 )
 SOURCE_DIRECTORIES = frozenset(
-    ("panel", "app", "scripts", "docs", "audit", "assets", "spec", "examples", "shell", ".venv")
+    (
+        "panel",
+        "app",
+        "scripts",
+        "docs",
+        "audit",
+        "assets",
+        "spec",
+        "examples",
+        "shell",
+        "packaging",
+        "deploy",
+        ".github",
+        ".venv",
+    )
 )
 RUST_MOUNT = "/opt/kapi-rust"
 MAX_RUST_CONFIG_BYTES = 8 * 1024 * 1024  # channel manifest is about 1 MiB

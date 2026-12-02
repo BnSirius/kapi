@@ -360,6 +360,7 @@ impl LastFm {
                 artist,
                 album.as_deref(),
                 *at,
+                None,
             )?);
         }
         Ok(events)

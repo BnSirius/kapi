@@ -178,8 +178,12 @@ hatalar ve olay akışı için [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md);
 
 - Verin, çalıştırdığın kasada diskte şifreli durur. Kasa anahtarını parolan ve isteğe bağlı olarak Secret
   Service'teki cihaz anahtarı korur.
-- kapi'de analitik, telemetri ya da güncelleme denetimi yoktur. Dış servislere yalnız açtığın kaynaklar ve
-  yapılandırdığın medya sağlayıcıları için istek gider.
+- kapi'de analitik ve telemetri yoktur. Dış servislere açtığın kaynaklar ve yapılandırdığın medya
+  sağlayıcıları için istek gider. Ayrıca yeni sürümleri denetler: günde yaklaşık bir kez bu deponun GitHub
+  sürümünden küçük imzalı bir dosya (`latest.json`) alır ve imzayı doğrular. GitHub IP adresini ve kapi
+  sürümünü görür; kasa verisi, hesap ya da cihaz kimliği gitmez. Denetim hiçbir şey kurmaz. Panelden
+  kapatabilirsin (ya da veri dizinindeki `update.json` içinde `enabled` değerini `false` yap); kapalıyken hiç
+  istek atılmaz.
 - API anahtarları ve token'lar kasada şifreli saklanır; düz yapılandırma dosyalarına ya da loglara yazılmaz.
 - Sunucu varsayılan olarak `127.0.0.1`'i dinler. Uzaktan erişim için TLS ters vekilin arkasına koy (Docker
   kurulumu bunu Caddy ile yapar).

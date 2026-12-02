@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "mainBinaryName": "kapi-app",
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm", "appimage"],
+    "category": "Utility",
+    "shortDescription": "Kisisel veri arsivi",
+    "longDescription": "kapi collects your own activity and media history on your machine and shows it in one place.",
+    "publisher": "kapi",
+    "license": "AGPL-3.0-or-later",
+    "licenseFile": "../../LICENSE",
+    "icon": ["icons/icon.png"],
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libsoup-3.0-0", "libsecret-tools"],
+        "files": {
+          "/usr/bin/kapi": "../../target/release/kapi",
+          "/usr/lib/kapi/package-type": "../../packaging/markers/deb",
+          "/usr/lib/systemd/user/kapi.service": "../../packaging/systemd/kapi.packaged.service",
+          "/etc/xdg/autostart/kapi.desktop": "../../packaging/xdg/kapi-autostart.desktop",
+          "/usr/share/icons/hicolor/scalable/apps/kapi.svg": "../../packaging/icons/kapi.svg"
+        }
+      },
+      "rpm": {
+        "release": "1",
+        "depends": ["webkit2gtk4.1", "gtk3", "libsoup3", "libsecret"],
+        "files": {
+          "/usr/bin/kapi": "../../target/release/kapi",
+          "/usr/lib/kapi/package-type": "../../packaging/markers/rpm",
+          "/usr/lib/systemd/user/kapi.service": "../../packaging/systemd/kapi.packaged.service",
+          "/etc/xdg/autostart/kapi.desktop": "../../packaging/xdg/kapi-autostart.desktop",
+          "/usr/share/icons/hicolor/scalable/apps/kapi.svg": "../../packaging/icons/kapi.svg"
+        }
+      },
+      "appimage": {
+        "files": {
+          "usr/bin/kapi": "../../target/release/kapi",
+          "usr/lib/kapi/package-type": "../../packaging/markers/appimage"
+        }
+      }
+    }
+  }
+}

@@ -12,9 +12,10 @@
 use crate::DesktopError;
 use kapi_crypto::Secret;
 use kapi_store::{Error, KeyringBackend, Result, Vault};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use zeroize::Zeroize;
 
 pub const UNAVAILABLE: DesktopError = DesktopError(
@@ -31,7 +32,45 @@ pub trait CommandRunner: Send + Sync {
     ) -> std::result::Result<(i32, Vec<u8>), ()>;
 }
 
-pub struct SecretToolRunner;
+/// Runs the real `secret-tool`. With a `timeout` a call that does not finish in time (a locked
+/// keyring waiting for a prompt nobody answers) is killed and reported as a failure, so no
+/// thread (and no vault lock held by it) hangs forever (7.4a, S10).
+pub struct SecretToolRunner {
+    program: std::ffi::OsString,
+    timeout: Option<Duration>,
+}
+
+impl SecretToolRunner {
+    /// Unbounded, like the CLI always did.
+    pub fn new() -> Self {
+        Self {
+            program: "secret-tool".into(),
+            timeout: None,
+        }
+    }
+
+    pub fn with_timeout(timeout: Duration) -> Self {
+        Self {
+            program: "secret-tool".into(),
+            timeout: Some(timeout),
+        }
+    }
+
+    /// Another program under the same rules (tests drive `sleep` through it).
+    #[doc(hidden)]
+    pub fn for_program(program: &str, timeout: Option<Duration>) -> Self {
+        Self {
+            program: program.into(),
+            timeout,
+        }
+    }
+}
+
+impl Default for SecretToolRunner {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl CommandRunner for SecretToolRunner {
     fn run(
@@ -39,7 +78,7 @@ impl CommandRunner for SecretToolRunner {
         arguments: &[&str],
         stdin: Option<&str>,
     ) -> std::result::Result<(i32, Vec<u8>), ()> {
-        let mut child = Command::new("secret-tool")
+        let mut child = Command::new(&self.program)
             .args(arguments)
             .stdin(if stdin.is_some() {
                 Stdio::piped()
@@ -51,10 +90,41 @@ impl CommandRunner for SecretToolRunner {
             .spawn()
             .map_err(|_| ())?;
         if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
-            pipe.write_all(text.as_bytes()).map_err(|_| ())?;
+            if pipe.write_all(text.as_bytes()).is_err() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(());
+            }
         }
-        let output = child.wait_with_output().map_err(|_| ())?;
-        Ok((output.status.code().ok_or(())?, output.stdout))
+        let Some(limit) = self.timeout else {
+            let output = child.wait_with_output().map_err(|_| ())?;
+            return Ok((output.status.code().ok_or(())?, output.stdout));
+        };
+        let mut pipe = child.stdout.take();
+        let reader = std::thread::spawn(move || {
+            let mut out = Vec::new();
+            if let Some(pipe) = pipe.as_mut() {
+                let _ = pipe.read_to_end(&mut out);
+            }
+            out
+        });
+        let deadline = Instant::now() + limit;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = reader.join();
+                    return Err(());
+                }
+            }
+        };
+        let out = reader.join().map_err(|_| ())?;
+        Ok((status.code().ok_or(())?, out))
     }
 }
 
@@ -65,15 +135,21 @@ pub struct SecretToolBackend<R: CommandRunner> {
 impl SecretToolBackend<SecretToolRunner> {
     /// The only constructor of the real backend: `secret-tool` must be on `PATH`.
     pub fn system() -> std::result::Result<Self, DesktopError> {
+        Self::on_path(SecretToolRunner::new())
+    }
+
+    /// [`SecretToolBackend::system`] whose every `secret-tool` call is killed after `timeout`
+    /// (the wizard's and the repair's device-key enrollment, S10).
+    pub fn system_with_timeout(timeout: Duration) -> std::result::Result<Self, DesktopError> {
+        Self::on_path(SecretToolRunner::with_timeout(timeout))
+    }
+
+    fn on_path(runner: SecretToolRunner) -> std::result::Result<Self, DesktopError> {
         let found = std::env::var_os("PATH").is_some_and(|path| {
             std::env::split_paths(&path)
                 .any(|dir| crate::startup::is_executable(&dir.join("secret-tool")))
         });
-        found
-            .then_some(Self {
-                runner: SecretToolRunner,
-            })
-            .ok_or(UNAVAILABLE)
+        found.then_some(Self { runner }).ok_or(UNAVAILABLE)
     }
 }
 
@@ -239,6 +315,24 @@ mod tests {
                 .take()
                 .unwrap_or(Ok((0, vec![])))
         }
+    }
+
+    #[test]
+    fn a_hanging_keyring_call_is_killed_at_the_timeout_and_a_quick_one_is_unaffected() {
+        // `sleep` stands in for a secret-tool that waits for a prompt nobody answers
+        let slow = SecretToolRunner::for_program("sleep", Some(Duration::from_millis(300)));
+        let started = Instant::now();
+        assert_eq!(slow.run(&["30"], None), Err(()));
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "killed, not awaited"
+        );
+        let quick = SecretToolRunner::for_program("sleep", Some(Duration::from_secs(20)));
+        assert_eq!(quick.run(&["0"], None), Ok((0, Vec::new())));
+        let unbounded = SecretToolRunner::for_program("sleep", None);
+        assert_eq!(unbounded.run(&["0"], None), Ok((0, Vec::new())));
+        let missing = SecretToolRunner::for_program("kapi-no-such-program", None);
+        assert_eq!(missing.run(&[], None), Err(()));
     }
 
     #[test]

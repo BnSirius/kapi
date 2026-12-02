@@ -18,14 +18,14 @@ use kapi_sync_io::https::{CONTROL_CONTENT_TYPE, PACKET_CONTENT_TYPE};
 use kapi_sync_io::{Importer, Reject};
 use std::sync::Arc;
 
-struct Clock(crate::state::Clock);
+pub(crate) struct Clock(pub(crate) crate::state::Clock);
 impl kapi_sync_io::Clock for Clock {
     fn now(&self) -> Utc {
         (self.0)()
     }
 }
 
-fn refuse(reject: &Reject) -> R {
+pub(crate) fn refuse(reject: &Reject) -> R {
     // P.2: the receiver's own fixed `code` (plus `expected_*`) next to the generic `detail`.
     let mut body = reject.body();
     body["detail"] = serde_json::json!(crate::util::detail(reject.status));

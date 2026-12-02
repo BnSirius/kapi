@@ -3,6 +3,14 @@
  *
  * Senaryo (?senaryo=): dolu (varsayılan) | bos | yavas | hata | 202 | kismi | oturumsuz | yerel
  *   yerel: masaüstünün parolasız salt okunur oturumu (`kind: "local"`, `read_only: true`); yönetim uçları 403 PASSWORD_REQUIRED.
+ *   kurulum: masaüstü ilk açılış sihirbazı (7.4b; `/app/kurulum`): `/v1/app/session` `kind:"setup"`, sihirbaz uçları (`/v1/setup*`) ve kurulum oturumuna açık dar küme
+ *     (kaynaklar, medya, ayar, cihaz) mock örneğinde DURUM tutar (kalıcı değil; sayfa yenilenince başa döner). Diğer her uç 403 PASSWORD_REQUIRED (aşama `wizard`) ya da 503 SETUP_REQUIRED.
+ *     Ek parametreler: &asama=fresh|resume|wizard (varsayılan fresh), &adim=<adım> (wizard + kurtarma onaylı: örn. sources),
+ *     &anahtar=var|yok|zaman|ikinci (anahtar zinciri: çalışır | 409 SETUP_KEYRING_UNAVAILABLE | 504 SETUP_KEYRING_TIMEOUT | ilk deneme 409, ikincisi çalışır),
+ *     &ortam=tam|bos (AW/SP kurulu ve çalışıyor | kurulu değil), &oturum=yok (kurulum oturumu yok), &kasa=hata (POST /v1/setup 500), &trakt=reddedildi.
+ *     Kurulum yapay parolaları: devam ekranında `yanlis` yazılan parola 401 verir, diğerleri kabul edilir. Bitirince ~1,5 sn sonra `dolu` senaryosuna geçilir (yeni çekirdek).
+ * Takip listesi (7.2): GET /v1/discover/follows ve PUT|DELETE /v1/discover/follows/{movie|show}/{id} mock örneğinde durum tutar (kalıcı değil; `yerel` dahil yazılabilir,
+ *   sunucudaki gibi). Başlangıçta bir film takipte (takvimde film satırı); bırakılan geçmiş dizisi takvimden düşer.
  * Wrapped (/v1/wrapped/{yıl}): içinde bulunulan yıl kısmi (`partial`, `through`), geçmiş yıllar tam; 2024 öncesi boş yıl.
  *   &wrapped=kisitli: görünüm müzik ve kullanımı kapatmış (bölüm null), başarım null. hata → 422, 202 → iş kuyruğu.
  * Ek: &gecikme=MS (her yanıta gecikme), &gorsel=0 (görselli türlerin stats sıralama satırlarından ve `/v1/now` slotlarından `image_event` alanını çıkarır: görselsiz durum;
@@ -14,7 +22,7 @@
 (function (root) {
   'use strict';
 
-  const SCENARIOS = ['dolu', 'bos', 'yavas', 'hata', '202', 'kismi', 'oturumsuz', 'yerel'];
+  const SCENARIOS = ['dolu', 'bos', 'yavas', 'hata', '202', 'kismi', 'oturumsuz', 'yerel', 'kurulum'];
   /** `yerel` senaryosunda 403 PASSWORD_REQUIRED dönen yönetim uçları (uygulama bunları çağırmaz; test ve harness içindir). */
   const MANAGEMENT = ['/v1/sources', '/v1/tokens', '/v1/views', '/v1/settings', '/v1/export', '/v1/sync', '/v1/account', '/v1/lock', '/v1/panel'];
   /** Yapay verinin başladığı yıl (`/v1/stats/top?period=all` ile aynı): daha önceki Wrapped yılları boştur. */
@@ -89,7 +97,7 @@
     scope = scope || root;
     const catalog = scope.__KAPI_MOCK_CATALOG;
     if (!catalog) throw new Error('[kapi-app-mock] katalog yok (catalog.js)');
-    const scenario = SCENARIOS.indexOf(options.senaryo) >= 0 ? options.senaryo : 'dolu';
+    let scenario = SCENARIOS.indexOf(options.senaryo) >= 0 ? options.senaryo : 'dolu';
     const empty = scenario === 'bos';
     const withImages = !(options.gorsel === '0' || options.gorsel === 0);
     const wrappedView = options.wrapped === 'kisitli' ? 'kisitli' : 'tam';
@@ -202,14 +210,19 @@
     function permuted(n, seed) { const r = rng('perm|' + seed); const idx = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; } return idx; }
     function weightsFor(n, seed) { const base = shares(n, 'w|' + seed); const p = permuted(n, seed); const out = new Array(n); p.forEach((slot, i) => { out[slot] = base[i]; }); return out; }
     // 4. parametre: tasks/projects/devices `id`si ya da imgId(...) ile görsel türlerin `image_event`i
-    function row(name, count, seconds, id) { const o = { name, count, seconds, estimated_count: 0 }; if (id && typeof id === 'object') o.image_event = id.image_event; else if (id !== undefined && id !== null) o.id = id; return o; }
+    function row(name, count, seconds, id) { const o = { name, count, seconds, estimated_count: 0 }; if (id && typeof id === 'object') { if (id.image_event !== undefined) o.image_event = id.image_event; if (id.tmdb_id) o.tmdb_id = id.tmdb_id; } else if (id !== undefined && id !== null) o.id = id; return o; }
     let imgOn = withImages;
     const imgId = id => (imgOn ? { image_event: id } : undefined);
+    // stats `movies`/`shows` satırlarının `tmdb_id`si (/v1/summary taşımaz; görselsiz modda da vardır). Dizi: 7000+n (Keşif takipleriyle aynı), film: 8000+n; her 5. filmin kimliği bilinmez.
+    let tmdbOn = true;
+    const tmdbOf = (kind, id) => { const n = Number(id.slice(1)); return tmdbOn && (kind === 'show' || n % 5 !== 0) ? (kind === 'show' ? 7000 : 8000) + n : undefined; };
+    const idsOf = (kind, id) => { const t = tmdbOf(kind, id); const img = imgId(id); return img || t ? Object.assign({}, img, t ? { tmdb_id: t } : {}) : undefined; };
     const byCount = (a, b) => b.count - a.count || a.name.localeCompare(b.name, 'tr');
     const bySeconds = (a, b) => (b.seconds || 0) - (a.seconds || 0) || a.name.localeCompare(b.name, 'tr');
 
     function rankings(days, seedKey, limit, kinds, legacy) {
       imgOn = withImages && !legacy; // /v1/summary eski sözleşme: image_event yok
+      tmdbOn = !legacy; // ... ve tmdb_id yok
       const { sums } = totalsOf(days);
       const out = {}; const c = catalog; const want = kinds || RANK_KINDS;
       const seed = seedKey;
@@ -229,9 +242,9 @@
       const mc = allocate(movieTotal, weightsFor(c.movies.length, 'movies|' + seed));
       const eps = []; c.shows.forEach(s => s.episodes.forEach((e, n) => eps.push({ show: s, name: s.name + ' · S01E' + pad(n + 1) + ' · ' + e })));
       const ec = allocate(sums.counts.watch - movieTotal, weightsFor(eps.length, 'eps|' + seed));
-      out.movies = c.movies.map((m, i) => (mc[i] ? row(m.title, mc[i], mc[i] * m.dur, imgId(m.id)) : null)).filter(Boolean).sort(byCount);
+      out.movies = c.movies.map((m, i) => (mc[i] ? row(m.title, mc[i], mc[i] * m.dur, idsOf('movie', m.id)) : null)).filter(Boolean).sort(byCount);
       out.episodes = eps.map((e, i) => (ec[i] ? row(e.name, ec[i], ec[i] * 2700, imgId(e.show.id)) : null)).filter(Boolean).sort(byCount);
-      const showAgg = {}; eps.forEach((e, i) => { if (!ec[i]) return; const a = showAgg[e.show.name] || (showAgg[e.show.name] = row(e.show.name, 0, 0, imgId(e.show.id))); a.count += ec[i]; a.seconds += ec[i] * 2700; });
+      const showAgg = {}; eps.forEach((e, i) => { if (!ec[i]) return; const a = showAgg[e.show.name] || (showAgg[e.show.name] = row(e.show.name, 0, 0, idsOf('show', e.show.id))); a.count += ec[i]; a.seconds += ec[i] * 2700; });
       out.shows = Object.values(showAgg).sort(byCount);
       // izleme saniyesini dönem toplamına oturt (film+bölüm ham süresi ölçek tabanı)
       const wSec = sums.seconds.watch;
@@ -382,7 +395,18 @@
       };
     }
     const posterRef = id => '/' + String(id).replace(/\W/g, '') + '.jpg';
-    const showRef = s => ({ name: s.name, poster_path: posterRef(s.id), tmdb_id: 7000 + Number(s.id.slice(1)) });
+    // Takip listesi (7.2): kalıcı değil, mock örneğiyle yaşar. `muted`: takibi bırakılan diziler (geçmişten gelse de takvime dönmez).
+    const follows = new Map(); const muted = new Set(); let followSeq = 0;
+    const followKey = (kind, id) => kind + ':' + id;
+    const nameOf = (kind, id) => {
+      const s = kind === 'show' ? catalog.shows.find(x => 7000 + Number(x.id.slice(1)) === id) : null;
+      if (s) return s.name;
+      const r = catalog.recommendations.find(x => x.tmdb_id === id && x.kind === kind);
+      return r ? r.title : null;
+    };
+    const follow = (kind, id) => follows.set(followKey(kind, id), { kind, tmdb_id: id, name: nameOf(kind, id), seq: followSeq++ });
+    if (!empty) { const first = catalog.recommendations.find(r => r.kind === 'movie'); if (first) follow('movie', first.tmdb_id); }
+    const showRef = s => { const id = 7000 + Number(s.id.slice(1)); return { followed: follows.has(followKey('show', id)), image_event: withImages ? s.id : null, name: s.name, poster_path: withImages ? posterRef(s.id) : null, tmdb_id: id }; };
     function discoverContinue(limit) {
       if (empty) return { enriched: true, items: [] };
       const items = catalog.shows.slice(0, limit).map((s, i) => ({
@@ -394,12 +418,26 @@
     }
     function discoverCalendar(days) {
       const from = parseDay(todayStr); const to = addDays(from, days);
-      const items = empty ? [] : catalog.shows.map((s, i) => ({ air_date: dayKey(addDays(from, 1 + i * 3)), episode: 3 + i, episode_name: i % 2 ? null : s.episodes[0], season: 1 + (i % 2), show: showRef(s) })).filter(x => x.air_date < dayKey(to));
+      const episodes = empty ? [] : catalog.shows.map((s, i) => ({ air_date: dayKey(addDays(from, 1 + i * 3)), episode: 3 + i, episode_name: i % 2 ? null : s.episodes[0], kind: 'episode', season: 1 + (i % 2), show: showRef(s) }))
+        .filter(x => !muted.has(followKey('show', x.show.tmdb_id)));
+      // Takip edilen filmlerin vizyon günü: bugünden 5 gün sonra başlayıp 4 günde bir.
+      const movies = Array.from(follows.values()).filter(f => f.kind === 'movie').sort((a, b) => a.seq - b.seq).map((f, i) => ({
+        air_date: dayKey(addDays(from, 5 + i * 4)), kind: 'movie',
+        movie: { followed: true, image_event: null, name: f.name || 'TMDB #' + f.tmdb_id, poster_path: withImages ? '/mv' + pad(f.tmdb_id % 100) + '.jpg' : null, tmdb_id: f.tmdb_id },
+      }));
+      const items = episodes.concat(movies).filter(x => x.air_date < dayKey(to)).sort((a, b) => (a.air_date < b.air_date ? -1 : a.air_date > b.air_date ? 1 : 0));
       return { from: dayKey(from), items, partial: false, to: dayKey(to) };
+    }
+    function followList() {
+      const items = Array.from(follows.values()).sort((a, b) => b.seq - a.seq).map(f => {
+        const s = f.kind === 'show' ? catalog.shows.find(x => 7000 + Number(x.id.slice(1)) === f.tmdb_id) : null;
+        return { added_at: tsOf(new Date(nowMs - 3600000 + f.seq * 1000)), image_event: s && withImages ? s.id : null, kind: f.kind, name: f.name, poster_path: withImages ? posterRef(f.kind + f.tmdb_id) : null, tmdb_id: f.tmdb_id };
+      });
+      return { enriched: true, items };
     }
     function titleList(limit, kind, id) {
       if (empty) return { results: [], seed: null };
-      const results = catalog.recommendations.slice(0, limit).map((r, i) => ({ genres: r.genres.slice(0, 3), kind: r.kind, overview: r.overview.slice(0, 240), poster_path: i === 5 ? null : '/rec' + pad(i + 1) + '.jpg', title: r.title, tmdb_id: r.tmdb_id, year: r.year }));
+      const results = catalog.recommendations.slice(0, limit).map((r, i) => ({ genres: r.genres.slice(0, 3), kind: r.kind, overview: r.overview.slice(0, 240), poster_path: i === 5 || !withImages ? null : '/rec' + pad(i + 1) + '.jpg', title: r.title, tmdb_id: r.tmdb_id, year: r.year, followed: follows.has(followKey(r.kind, r.tmdb_id)) }));
       const seed = id ? { kind: kind, title: kind === 'show' ? catalog.shows[0].name : catalog.movies[0].title, tmdb_id: id } : { kind: 'show', title: catalog.shows[1].name, tmdb_id: 7002 };
       return { results, seed };
     }
@@ -411,7 +449,7 @@
       '/v1/now': [], '/v1/app/session': [], '/v1/stats/summary': ['period', 'limit', 'device_id', 'compare', 'tz'],
       '/v1/stats/series': ['period', 'start', 'end', 'bucket', 'device_id', 'tz'], '/v1/stats/top': ['kind', 'period', 'start', 'end', 'limit', 'device_id', 'tz'],
       '/v1/summary': ['year', 'month', 'limit', 'device_id', 'tz'], '/v1/discover/continue': ['limit'], '/v1/discover/calendar': ['days'],
-      '/v1/discover/recommendations': ['kind', 'tmdb_id', 'limit'], '/v1/discover/similar': ['kind', 'tmdb_id', 'limit'],
+      '/v1/discover/recommendations': ['kind', 'tmdb_id', 'limit'], '/v1/discover/similar': ['kind', 'tmdb_id', 'limit'], '/v1/discover/follows': [],
     };
     const bad = d => err(400, 'QUERY_INVALID', d || 'geçersiz istek');
     function intParam(sp, name, def, min, max) {
@@ -438,6 +476,7 @@
         return ok(scenario === 'yerel' ? { authenticated: true, kind: 'local', locked: false, read_only: true } : { authenticated: true, kind: 'owner', locked: false, read_only: false });
       }
       if (path.indexOf('/v1/discover/') === 0) {
+        if (path === '/v1/discover/follows') return ok(followList());
         if (scenario === 'hata') return path.indexOf('continue') > 0 ? err(502, 'DISCOVER_UPSTREAM', 'TMDB yanıtı alınamadı.') : err(409, 'TMDB_NOT_CONFIGURED', 'TMDB yapılandırılmamış.');
         if (path.endsWith('/continue')) { const l = intParam(sp, 'limit', 10, 1, 12); return Number.isNaN(l) ? bad() : ok(discoverContinue(l)); }
         if (path.endsWith('/calendar')) { const d = intParam(sp, 'days', 30, 1, 90); return Number.isNaN(d) ? bad() : ok(discoverCalendar(d)); }
@@ -480,11 +519,193 @@
       return null;
     }
 
+    // ---- kurulum sihirbazı (7.4a/7.4b) ------------------------------------------------------------
+    // Sunucudaki masaüstü sihirbazının (kapi-api/src/wizard.rs, webapp::setup_allowed) mock karşılığı. Durum bellekte durur.
+    const WIZ_STEPS = ['welcome', 'environment', 'password', 'recovery', 'device_key', 'sources', 'checks', 'finish'];
+    const SKIPPABLE = ['device_key', 'sources', 'checks'];
+    const KEY_FRESH = 'KDTQ-7H2M-WX4P-9RJN-C6VB-ZY3E-5AFG';
+    const KEY_RENEWED = 'MN8C-4XQW-2ZLP-6VTR-HJ9D-3BYE-7UKS';
+    const MUSIC = ['lastfm', 'listenbrainz', 'maloja', 'koito'];
+    const SRC_NAMES = ['lastfm', 'listenbrainz', 'maloja', 'koito', 'trakt', 'steam', 'hardcover', 'activitywatch', 'superproductivity'];
+    const SRC_FIELDS = {
+      lastfm: ['username', 'api_key', 'poll_seconds'], listenbrainz: ['username', 'user_agent', 'poll_seconds'], maloja: ['base_url', 'api_key', 'poll_seconds'], koito: ['base_url', 'api_key', 'poll_seconds'],
+      trakt: ['client_id', 'client_secret', 'poll_seconds'], steam: ['api_key', 'steamid64', 'poll_seconds'], hardcover: ['token', 'poll_seconds'],
+      activitywatch: ['base_url', 'browser_apps', 'hostname', 'hyprland_listener', 'poll_seconds'], superproductivity: ['base_url', 'token', 'day_start_hour', 'timezone', 'poll_seconds'],
+    };
+    const SRC_TEST = { lastfm: ['username', 'api_key'], listenbrainz: ['username', 'user_agent'], maloja: ['base_url', 'api_key'], koito: ['base_url', 'api_key'], trakt: ['client_id', 'client_secret'], steam: ['api_key', 'steamid64'], hardcover: ['token'], activitywatch: ['base_url'], superproductivity: ['base_url', 'token'] };
+    const SECRETS = ['api_key', 'token', 'client_id', 'client_secret', 'steamid64'];
+    const wiz = {
+      phase: ['fresh', 'resume', 'wizard'].indexOf(options.asama) >= 0 ? options.asama : 'fresh',
+      ack: false, step: 'recovery', skipped: [], enrolled: false, keyTries: 0, finishedAt: 0,
+      keyMode: ['var', 'yok', 'zaman', 'ikinci'].indexOf(options.anahtar) >= 0 ? options.anahtar : 'var',
+      env: options.ortam === 'bos' ? 'bos' : 'tam',
+      noSession: options.oturum === 'yok', createFails: options.kasa === 'hata', traktDenied: options.trakt === 'reddedildi',
+      sources: {}, tmdb: { enabled: false, token: false }, media: { auto_enabled: true, music_enabled: false, user_agent: '' },
+      timezone: 'UTC', deviceName: 'Masaüstü', traktPolls: 0, traktState: 'none',
+    };
+    // `adim` verilmişse kurtarma anahtarı onaylanmış, kasa açık bir devam durumu kurulur.
+    if (wiz.phase !== 'fresh' && WIZ_STEPS.indexOf(options.adim) >= 0) { wiz.ack = true; wiz.step = options.adim; }
+    SRC_NAMES.forEach(function (n) { wiz.sources[n] = { enabled: false, settings: {} }; });
+    const srcStatus = n => { const on = wiz.sources[n].enabled; return { enabled: on, name: n, state: on ? 'ok' : 'off', reason: on && n === 'trakt' && wiz.traktState !== 'connected' ? 'trakt_auth_required' : null }; };
+    const srcDetail = n => {
+      const settings = { enabled: wiz.sources[n].enabled, poll_seconds: 60 };
+      Object.keys(wiz.sources[n].settings).forEach(function (k) { if (SECRETS.indexOf(k) >= 0) settings[k + '_set'] = true; else settings[k] = wiz.sources[n].settings[k]; });
+      return { settings, status: srcStatus(n) };
+    };
+    const wizPhase = () => (wiz.finishedAt && Date.now() - wiz.finishedAt > 1500 ? 'done' : wiz.phase);
+    const stageErr = () => err(409, 'SETUP_STAGE', 'Bu adım kurulumun şu aşamasında yapılamaz.');
+    const KEY_OK = /^[A-Za-z_]+(\/[A-Za-z_+-]+)*$/;
+    function wizardState() { return { step: wiz.step, recovery_ack: wiz.ack, skipped: wiz.skipped.slice() }; }
+    function exactKeys(body, allowed) { return !body || Object.keys(body).every(k => allowed.indexOf(k) >= 0); }
+    function mockSourceTest(n, body) {
+      body = body || {};
+      const have = k => (body[k] !== undefined ? body[k] : wiz.sources[n].settings[k]);
+      if (n === 'activitywatch') return wiz.env === 'tam' ? { ok: true, reason: null, watchers: { window: true, afk: true, web: false } } : { ok: false, reason: 'aw_unreachable', watchers: { window: false, afk: false, web: false } };
+      if (n === 'superproductivity') return wiz.env === 'bos' ? { ok: false, reason: 'superproductivity_unavailable' } : have('token') ? { ok: true, reason: null } : { ok: false, reason: 'superproductivity_auth_required' };
+      if (n === 'lastfm') {
+        if (!have('api_key')) return { has_history: false, latest_at: null, now_playing: false, ok: false, reason: 'lastfm_key_missing' };
+        if (have('username') === 'hatali') return { has_history: false, latest_at: null, now_playing: false, ok: false, reason: 'lastfm_user_not_found' };
+        return { has_history: true, latest_at: tsOf(new Date(nowMs - 3600000)).replace('Z', '.000000Z'), now_playing: false, ok: true, reason: null };
+      }
+      if (MUSIC.indexOf(n) >= 0) return { has_history: true, latest_at: tsOf(new Date(nowMs - 7200000)).replace('Z', '.000000Z'), ok: true, reason: null };
+      if (n === 'steam') return have('api_key') && have('steamid64') ? { game_count: 12, library_visible: true, now_playing: false, ok: true, reason: null } : { game_count: null, library_visible: false, now_playing: false, ok: false, reason: 'steam_credentials_missing' };
+      if (n === 'hardcover') return have('token') ? { ok: true, reason: null } : { ok: false, reason: 'hardcover_auth_required' };
+      return { client_ok: !!have('client_id'), connected: wiz.traktState === 'connected', connected_ok: wiz.traktState === 'connected', ok: !!have('client_id'), reason: have('client_id') ? null : 'trakt_invalid_client', secret_checked: false };
+    }
+    function putSourceMock(n, body) {
+      if (!body || typeof body !== 'object') return err(400, 'FIELD_TYPE', 'geçersiz istek');
+      const allowed = SRC_FIELDS[n].concat(['enabled', 'backfill_on_first_enable', 'backfill_days', 'replace_music_source']);
+      if (!exactKeys(body, allowed)) return err(400, 'FIELD_INVALID', 'geçersiz istek');
+      if (body.backfill_on_first_enable !== undefined) {
+        const modes = n === 'activitywatch' ? ['none', 'days'] : n === 'trakt' ? ['none', 'days', 'all'] : MUSIC.indexOf(n) >= 0 ? ['none', 'days', 'all', 'previous_source'] : [];
+        if (modes.indexOf(body.backfill_on_first_enable) < 0) return err(400, 'FIELD_INVALID', 'geçersiz istek');
+        const max = n === 'activitywatch' ? 90 : 36500;
+        if (body.backfill_on_first_enable === 'days' && !(body.backfill_days >= 1 && body.backfill_days <= max)) return err(400, 'FIELD_INVALID', 'geçersiz istek');
+      }
+      if (body.replace_music_source !== undefined && (body.replace_music_source !== true || MUSIC.indexOf(n) < 0)) return err(400, 'FIELD_INVALID', 'geçersiz istek');
+      if (body.enabled === true && MUSIC.indexOf(n) >= 0) {
+        const other = MUSIC.filter(m => m !== n && wiz.sources[m].enabled);
+        if (other.length && !body.replace_music_source) return err(400, 'FIELD_INVALID', 'geçersiz istek');
+        other.forEach(m => { wiz.sources[m].enabled = false; });
+      }
+      Object.keys(body).forEach(k => {
+        if (k === 'enabled') wiz.sources[n].enabled = body[k] === true;
+        else if (SRC_FIELDS[n].indexOf(k) >= 0) wiz.sources[n].settings[k] = body[k];
+      });
+      return ok(srcDetail(n));
+    }
+    /** Kurulum modundaki tüm yönlendirme; `undefined` → normal akışa devam (kurulum bittikten sonra). */
+    function setupHandle(method, path, sp, body) {
+      const phase = wizPhase();
+      if (phase === 'done') { scenario = 'dolu'; return undefined; }
+      if (wiz.finishedAt) return err(503, 'SETUP_REQUIRED', 'kurulum gerekli');
+      if (path === '/v1/app/session') {
+        if (wiz.noSession) return ok({ authenticated: false, kind: null, locked: false });
+        return ok({ authenticated: true, kind: 'setup', locked: phase === 'resume', read_only: false });
+      }
+      if (path === '/v1/setup' && method === 'GET') return ok({ code_active: false, mode: 'app', setup_required: true, stage: phase });
+      if (wiz.noSession) return err(401, 'UNAUTHORIZED', 'yetkisiz erişim');
+      if (path === '/v1/setup/environment' && method === 'GET') {
+        const tam = wiz.env === 'tam';
+        return ok({ keyring: { available: wiz.keyMode !== 'yok' }, systemd_user: { available: true }, activitywatch: { installed_hint: tam }, superproductivity: { installed_hint: tam } });
+      }
+      if (path === '/v1/setup' && method === 'POST') {
+        if (phase !== 'fresh') return err(404, 'NOT_FOUND', 'bulunamadı');
+        if (!body || typeof body !== 'object') return err(400, 'FIELD_TYPE', 'geçersiz istek');
+        if (!exactKeys(body, ['password', 'device_name', 'timezone'])) return err(400, 'FIELD_UNKNOWN', 'geçersiz istek');
+        if (typeof body.password !== 'string') return err(400, 'FIELD_TYPE', 'geçersiz istek');
+        if (Array.from(body.password).length < 12) return err(400, 'ACCOUNT_PASSWORD_SHORT', 'Parola çok kısa');
+        if (body.timezone !== undefined && !KEY_OK.test(body.timezone) && body.timezone !== 'UTC') return err(400, 'TIMEZONE_INVALID', 'Bilinmeyen saat dilimi.');
+        if (wiz.createFails) return err(500, 'SETUP_FAILED', 'Kurulum tamamlanamadı; veri dizini izinlerini kontrol et.');
+        wiz.phase = 'wizard'; wiz.ack = false; wiz.step = 'recovery'; wiz.deviceName = body.device_name || wiz.deviceName; wiz.timezone = body.timezone || 'UTC';
+        return ok({ recovery_key: KEY_FRESH });
+      }
+      if (path === '/v1/setup/resume' && method === 'POST') {
+        if (phase !== 'resume') return stageErr();
+        if (!body || typeof body.password !== 'string') return err(400, 'FIELD_TYPE', 'geçersiz istek');
+        if (body.password === 'yanlis') return err(401, 'UNAUTHORIZED', 'yetkisiz erişim');
+        wiz.phase = 'wizard';
+        return ok({ recovery_key: wiz.ack ? null : KEY_RENEWED });
+      }
+      if (path === '/v1/account/recovery-key' && method === 'POST') {
+        if (phase !== 'wizard') return err(503, 'SETUP_REQUIRED', 'kurulum gerekli');
+        if (!body || typeof body.password !== 'string') return err(400, 'ACCOUNT_INPUT', 'geçersiz istek');
+        if (body.password === 'yanlis') return err(400, 'ACCOUNT_PASSWORD_WRONG', 'Parola yanlış');
+        return ok({ recovery_key: KEY_RENEWED });
+      }
+      if (path === '/v1/setup/device-key' && method === 'POST') {
+        if (phase !== 'wizard') return stageErr();
+        wiz.keyTries++;
+        if (wiz.keyMode === 'yok' || (wiz.keyMode === 'ikinci' && wiz.keyTries < 2)) return err(409, 'SETUP_KEYRING_UNAVAILABLE', 'Anahtar zinciri yok.');
+        if (wiz.keyMode === 'zaman') return err(504, 'SETUP_KEYRING_TIMEOUT', 'Anahtar zinciri yanıt vermedi.');
+        wiz.enrolled = true;
+        return ok({ enrolled: true });
+      }
+      if (path === '/v1/setup/wizard') {
+        if (phase !== 'wizard') return stageErr();
+        if (method === 'GET') return ok(wizardState());
+        if (method === 'PUT') {
+          if (!body || !exactKeys(body, ['step', 'recovery_ack', 'skipped'])) return err(400, 'FIELD_UNKNOWN', 'geçersiz istek');
+          if (body.step !== undefined) { if (WIZ_STEPS.indexOf(body.step) < 0) return err(400, 'FIELD_INVALID', 'geçersiz istek'); wiz.step = body.step; }
+          if (body.recovery_ack !== undefined) { if (body.recovery_ack !== true) return err(400, 'FIELD_INVALID', 'geçersiz istek'); wiz.ack = true; }
+          if (body.skipped !== undefined) { if (!Array.isArray(body.skipped) || body.skipped.some(x => SKIPPABLE.indexOf(x) < 0)) return err(400, 'FIELD_INVALID', 'geçersiz istek'); wiz.skipped = body.skipped.filter((x, i, a) => a.indexOf(x) === i); }
+          return ok(wizardState());
+        }
+      }
+      if (path === '/v1/setup/finish' && method === 'POST') {
+        if (phase !== 'wizard') return stageErr();
+        if (!exactKeys(body, ['ack_no_device_key'])) return err(400, 'FIELD_UNKNOWN', 'geçersiz istek');
+        if (!wiz.enrolled && !(body && body.ack_no_device_key === true)) return err(409, 'SETUP_NEEDS_DEVICE_KEY_ACK', 'Cihaz anahtarı kayıtlı değil; parolayla devam etmeyi onayla.');
+        wiz.finishedAt = Date.now();
+        return ok({ finished: true, device_key: wiz.enrolled });
+      }
+      if (path.indexOf('/v1/setup') === 0) return err(404, 'NOT_FOUND', 'bulunamadı');
+      // Kurulum oturumuna açık dar küme (webapp::setup_allowed): yalnız aşama `wizard` iken.
+      const sm = /^\/v1\/sources\/([^/]+)(\/test)?$/.exec(path);
+      const allowed = (method === 'GET' && (path === '/v1/sources' || path === '/v1/settings' || path === '/v1/device' || path === '/v1/media/config' || path === '/v1/sources/trakt/auth'))
+        || (method === 'PUT' && (path === '/v1/settings' || path === '/v1/device' || path === '/v1/media/config'))
+        || (method === 'POST' && (path === '/v1/sources/trakt/auth' || path === '/v1/media/tmdb/test')) || (!!sm && (sm[2] ? method === 'POST' : method === 'GET' || method === 'PUT'));
+      if (!allowed) return phase === 'wizard' ? err(403, 'PASSWORD_REQUIRED', 'Bu işlem parola ister.') : err(503, 'SETUP_REQUIRED', 'kurulum gerekli');
+      if (phase !== 'wizard') return err(503, 'SETUP_REQUIRED', 'kurulum gerekli');
+      if (path === '/v1/sources') return ok(SRC_NAMES.map(n => ({ enabled: wiz.sources[n].enabled, name: n, status: srcStatus(n) })));
+      if (path === '/v1/sources/trakt/auth') {
+        if (method === 'POST') { wiz.traktPolls = 0; wiz.traktState = 'pending'; return ok({ expires_in: 600, user_code: '5AF3C0DE', verification_url: 'https://trakt.tv/activate' }); }
+        if (wiz.traktState === 'pending') { wiz.traktPolls++; if (wiz.traktPolls >= 2) wiz.traktState = wiz.traktDenied ? 'expired' : 'connected'; }
+        return ok({ reason: wiz.traktState === 'expired' ? 'trakt_auth_denied' : null, state: wiz.traktState });
+      }
+      if (sm) {
+        const n = sm[1];
+        if (SRC_NAMES.indexOf(n) < 0) return err(404, 'NOT_FOUND', 'bulunamadı');
+        if (sm[2]) { if (!exactKeys(body, SRC_TEST[n])) return err(400, 'FIELD_INVALID', 'geçersiz istek'); return ok(mockSourceTest(n, body)); }
+        return method === 'GET' ? ok(srcDetail(n)) : putSourceMock(n, body);
+      }
+      if (path === '/v1/media/config') {
+        if (method === 'PUT') {
+          if (!exactKeys(body, ['auto_enabled', 'music_enabled', 'tmdb_enabled', 'tmdb_token', 'user_agent'])) return err(400, 'FIELD_INVALID', 'geçersiz istek');
+          wiz.tmdb.enabled = body.tmdb_enabled === true; wiz.media.music_enabled = body.music_enabled === true; wiz.media.user_agent = body.user_agent || '';
+          if (body.auto_enabled !== undefined) wiz.media.auto_enabled = body.auto_enabled;
+          if (typeof body.tmdb_token === 'string' && body.tmdb_token) wiz.tmdb.token = true; else if (body.tmdb_token === null) wiz.tmdb.token = false;
+        }
+        return ok({ artist_image_supported: true, auto: { last_error: null, last_limited: null, last_rejected_host: null, last_results: { not_found: 0, ready: 0, ready_no_cover: 0, unavailable: {} }, last_round_at: null, last_round_processed: 0, total_processed: 0, total_results: { not_found: 0, ready: 0, ready_no_cover: 0, unavailable: {} } }, auto_enabled: wiz.media.auto_enabled, default_user_agent: 'kapi/0.1.0 (https://github.com/BnSirius/kapi)', music_enabled: wiz.media.music_enabled, tmdb_enabled: wiz.tmdb.enabled, tmdb_token_set: wiz.tmdb.token, user_agent: wiz.media.user_agent });
+      }
+      if (path === '/v1/media/tmdb/test') return wiz.tmdb.token ? ok({ ok: true }) : ok({ ok: false, reason: 'upstream_error' });
+      if (path === '/v1/settings') {
+        if (method === 'PUT') { if (!body || !exactKeys(body, ['timezone']) || typeof body.timezone !== 'string') return err(400, 'FIELD_INVALID', 'geçersiz istek'); wiz.timezone = body.timezone; }
+        return ok({ timezone: wiz.timezone });
+      }
+      if (path === '/v1/device') {
+        if (method === 'PUT') { if (!body || !exactKeys(body, ['name']) || typeof body.name !== 'string') return err(400, 'FIELD_INVALID', 'geçersiz istek'); wiz.deviceName = body.name; }
+        return ok({ id: 'dev_mock0001', name: wiz.deviceName });
+      }
+      return err(404, 'NOT_FOUND', 'bulunamadı');
+    }
+
     const jobs = new Map(); let jobSeq = 0;
     const JOBBED = p => p.indexOf('/v1/stats/') === 0 || p === '/v1/summary' || p.indexOf('/v1/wrapped/') === 0;
 
-    function handle(method, url) {
+    function handle(method, url, body) {
       const u = new URL(url, 'http://kapi.test'); const path = u.pathname; const sp = u.searchParams;
+      if (scenario === 'kurulum' || wiz.finishedAt) { const r = setupHandle(method, path, sp, body); if (r) return r; }
       if (scenario === 'oturumsuz' && path !== '/v1/app/session') return err(401, 'UNAUTHORIZED', 'yetkisiz erişim');
       const jm = /^\/v1\/summary\/jobs\/([^/]+)$/.exec(path);
       if (jm) {
@@ -497,6 +718,16 @@
         return compute(job.path, new URLSearchParams(job.search));
       }
       if (scenario === 'yerel' && MANAGEMENT.some(m => path === m || path.indexOf(m + '/') === 0)) return err(403, 'PASSWORD_REQUIRED', 'Bu işlem parola ister.');
+      // Takip listesi yazımı: sunucuda sahip oturumu ve parolasız yerel oturum yapar (`yerel` dahil), görünüme bağlı oturum 403 alır.
+      const fm = /^\/v1\/discover\/follows\/([^/]+)\/([^/]+)$/.exec(path);
+      if (fm && (method === 'PUT' || method === 'DELETE')) {
+        if (sp.keys().next().done === false) return bad('Bilinmeyen sorgu parametresi');
+        const id = /^\d{1,10}$/.test(fm[2]) ? Number(fm[2]) : NaN;
+        if ((fm[1] !== 'movie' && fm[1] !== 'show') || !(id >= 1 && id <= 2147483647)) return err(404, 'NOT_FOUND', 'bulunamadı');
+        if (scenario === 'hata') return err(502, 'DISCOVER_UPSTREAM', 'Kaydedilemedi.');
+        if (method === 'PUT') { follow(fm[1], id); muted.delete(followKey(fm[1], id)); } else { follows.delete(followKey(fm[1], id)); if (fm[1] === 'show') muted.add(followKey('show', id)); }
+        return ok({ followed: method === 'PUT', kind: fm[1], tmdb_id: id });
+      }
       if (method !== 'GET') return err(405, 'METHOD_NOT_ALLOWED', 'yöntem desteklenmiyor');
       const res = compute(path, sp);
       if (!res) { warn('KAPSANMAYAN UÇ', method, path); return err(404, 'NOT_FOUND', 'bulunamadı'); }
@@ -510,7 +741,9 @@
 
     function request(url, init) {
       const method = String((init && init.method) || 'GET').toUpperCase();
-      const r = handle(method, url);
+      let body;
+      if (init && typeof init.body === 'string') { try { body = JSON.parse(init.body); } catch (e) { body = undefined; } }
+      const r = handle(method, url, body);
       return new Promise(function (resolve) { setTimeout(function () { resolve(r); }, delay); });
     }
     function toResponse(r) {
@@ -525,7 +758,10 @@
 
   // Tarayıcı: fetch'i sar. /v1/image/* ve /v1 dışı istekler olduğu gibi (yalnız yerel statik sunucuya) gider.
   const params = new URLSearchParams(root.location.search);
-  const mock = createMock({ senaryo: params.get('senaryo'), gecikme: params.get('gecikme'), gorsel: params.get('gorsel') }, root);
+  const mock = createMock({
+    senaryo: params.get('senaryo'), gecikme: params.get('gecikme'), gorsel: params.get('gorsel'),
+    asama: params.get('asama'), adim: params.get('adim'), anahtar: params.get('anahtar'), ortam: params.get('ortam'), oturum: params.get('oturum'), kasa: params.get('kasa'), trakt: params.get('trakt'),
+  }, root);
   const realFetch = root.fetch.bind(root);
   root.kapiMock = mock;
   root.fetch = function (input, init) {

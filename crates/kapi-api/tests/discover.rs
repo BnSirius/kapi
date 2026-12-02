@@ -5,7 +5,7 @@
 mod common;
 use common::*;
 use kapi_api::discover_routes::{DiscoverCall, DiscoverFail, DiscoveryBackend, TitleKind};
-use kapi_api::runner::BoxFuture;
+use kapi_api::runner::{BoxFuture, ImageBackend, ImageData, ImageFail, ImageRef};
 use kapi_model::Event;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -54,6 +54,26 @@ impl DiscoveryBackend for Fake {
     }
 }
 
+const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 7, 7];
+
+/// Image backend that records what it is asked (no network).
+#[derive(Default)]
+struct Images {
+    asked: Mutex<Vec<ImageRef>>,
+}
+
+impl ImageBackend for Images {
+    fn fetch(&self, reference: ImageRef) -> BoxFuture<'_, Result<ImageData, ImageFail>> {
+        self.asked.lock().unwrap().push(reference);
+        Box::pin(async {
+            Ok(ImageData {
+                content_type: "image/png",
+                bytes: Arc::new(PNG.to_vec()),
+            })
+        })
+    }
+}
+
 fn show_details(
     id: i64,
     poster: &str,
@@ -76,6 +96,13 @@ fn show_details(
 fn title(id: i64, kind: &str, name: &str) -> Value {
     json!({"tmdb_id": id, "kind": kind, "title": name, "year": 2021, "genres": ["Drama"],
            "overview": "Özet", "poster_path": "/p.jpg"})
+}
+
+/// A result as the API answers it (TMDB's normalized shape plus `followed`).
+fn shown(id: i64, kind: &str, name: &str, followed: bool) -> Value {
+    let mut item = title(id, kind, name);
+    item["followed"] = json!(followed);
+    item
 }
 
 fn trakt_episode(n: u32, at: &str, show: &str, show_id: Option<i64>, s: i64, e: i64) -> Event {
@@ -154,6 +181,31 @@ fn fake() -> Arc<Fake> {
             Some((1, 2, "2026-11-18")),
         ),
     );
+    // 7.2 watch list: a show nobody watched (700), and movies
+    on(
+        700,
+        show_details(
+            700,
+            "/f7.jpg",
+            &[(1, 8)],
+            Some((1, 1, "2026-11-01")),
+            Some((1, 2, "2026-11-22")),
+        ),
+    );
+    let movie = |id: i64, name: &str, poster: &str, date: Value| {
+        fake.on(
+            DiscoverCall::Movie { id },
+            Ok(
+                json!({"tmdb_id": id, "title": name, "year": 2026, "poster_path": poster,
+                      "status": "Post Production", "release_date": date}),
+            ),
+        );
+    };
+    movie(800, "Yakında Film", "/m8.jpg", json!("2026-11-25"));
+    movie(801, "Geçmiş Film", "/m9.jpg", json!("2026-10-01"));
+    movie(802, "Uzak Film", "/ma.jpg", json!("2027-03-01"));
+    movie(803, "Tarihsiz Film", "/mb.jpg", Value::Null);
+    movie(500, "Film Bir", "/f1.jpg", json!("2026-11-19"));
     // recommendations: the seed itself and watched titles come back from TMDB too
     fake.on(
         DiscoverCall::Recommendations { kind: TitleKind::Show, id: 400 },
@@ -180,6 +232,7 @@ fn fake() -> Arc<Fake> {
 struct Rig {
     world: World,
     fake: Arc<Fake>,
+    images: Arc<Images>,
     owner: String,
     private: String,
     admin: String,
@@ -188,8 +241,13 @@ struct Rig {
 async fn rig(configured: bool) -> Rig {
     let fake = fake();
     let backend: Arc<dyn DiscoveryBackend> = fake.clone();
+    let images = Arc::new(Images::default());
+    let image_backend: Arc<dyn ImageBackend> = images.clone();
     let world = World::with(Options {
-        configure: Some(Box::new(move |c| c.discovery = Some(backend))),
+        configure: Some(Box::new(move |c| {
+            c.discovery = Some(backend);
+            c.images = Some(image_backend);
+        })),
         ..Options::default()
     });
     world.unlock().await;
@@ -218,6 +276,7 @@ async fn rig(configured: bool) -> Rig {
         private,
         admin,
         fake,
+        images,
         world,
     };
     if configured {
@@ -296,13 +355,13 @@ async fn continue_watching_is_derived_from_the_fixture_history_exactly() {
     assert_eq!(
         reply.json(),
         json!({"enriched": true, "items": [
-            {"show": {"tmdb_id": 400, "name": "Gizli Dizi", "poster_path": "/g.jpg"},
+            {"show": {"tmdb_id": 400, "name": "Gizli Dizi", "poster_path": "/g.jpg", "image_event": "w-0007", "followed": false},
              "last_watched": {"season": 1, "episode": 1, "watched_at": "2026-11-14T20:00:00.000000Z"},
              "next": {"season": 1, "episode": 2, "air_date": "2026-11-18"}, "state": "upcoming"},
-            {"show": {"tmdb_id": 200, "name": "Dizi İki", "poster_path": "/d2.jpg"},
+            {"show": {"tmdb_id": 200, "name": "Dizi İki", "poster_path": "/d2.jpg", "image_event": "w-0004", "followed": false},
              "last_watched": {"season": 1, "episode": 1, "watched_at": "2026-11-12T20:00:00.000000Z"},
              "next": {"season": 1, "episode": 2, "air_date": null}, "state": "ready"},
-            {"show": {"tmdb_id": 100, "name": "Dizi Bir", "poster_path": "/d1.jpg"},
+            {"show": {"tmdb_id": 100, "name": "Dizi Bir", "poster_path": "/d1.jpg", "image_event": "w-0003", "followed": false},
              "last_watched": {"season": 1, "episode": 3, "watched_at": "2026-11-10T20:00:00.000000Z"},
              "next": {"season": 2, "episode": 1, "air_date": "2026-11-20"}, "state": "upcoming"},
         ]})
@@ -345,7 +404,7 @@ async fn continue_watching_works_locally_without_tmdb_and_marks_the_guess() {
     assert_eq!(ids, [400, 200, 100, 300]);
     assert_eq!(
         items[0],
-        json!({"show": {"tmdb_id": 400, "name": "Gizli Dizi", "poster_path": null},
+        json!({"show": {"tmdb_id": 400, "name": "Gizli Dizi", "poster_path": null, "image_event": "w-0007", "followed": false},
                "last_watched": {"season": 1, "episode": 1, "watched_at": "2026-11-14T20:00:00.000000Z"},
                "next": {"season": 1, "episode": 2, "air_date": null}, "state": "unknown"})
     );
@@ -397,9 +456,9 @@ async fn calendar_lists_upcoming_episodes_in_order_and_obeys_the_view() {
     assert_eq!(
         owner.json(),
         json!({"from": "2026-11-15", "to": "2026-12-15", "partial": false, "items": [
-            {"show": {"tmdb_id": 400, "name": "Gizli Dizi", "poster_path": "/g.jpg"},
+            {"kind": "episode", "show": {"tmdb_id": 400, "name": "Gizli Dizi", "poster_path": "/g.jpg", "image_event": "w-0007", "followed": false},
              "season": 1, "episode": 2, "air_date": "2026-11-18", "episode_name": "Bölüm"},
-            {"show": {"tmdb_id": 100, "name": "Dizi Bir", "poster_path": "/d1.jpg"},
+            {"kind": "episode", "show": {"tmdb_id": 100, "name": "Dizi Bir", "poster_path": "/d1.jpg", "image_event": "w-0003", "followed": false},
              "season": 2, "episode": 1, "air_date": "2026-11-20", "episode_name": "Bölüm"},
         ]})
     );
@@ -456,7 +515,7 @@ async fn recommendations_seed_from_history_and_drop_the_seed_and_watched_titles(
     assert_eq!(
         owner.json(),
         json!({"seed": {"kind": "show", "tmdb_id": 400, "title": "Gizli Dizi"},
-               "results": [title(901, "show", "Yeni Dizi")]})
+               "results": [shown(901, "show", "Yeni Dizi", false)]})
     );
     assert_eq!(
         r.fake.calls(),
@@ -471,7 +530,7 @@ async fn recommendations_seed_from_history_and_drop_the_seed_and_watched_titles(
     assert_eq!(
         private.json(),
         json!({"seed": {"kind": "movie", "tmdb_id": 500, "title": "Film Bir"},
-               "results": [title(904, "movie", "Film Öneri")]})
+               "results": [shown(904, "movie", "Film Öneri", false)]})
     );
     assert_eq!(
         r.fake.calls(),
@@ -492,7 +551,7 @@ async fn recommendations_seed_from_history_and_drop_the_seed_and_watched_titles(
     assert_eq!(explicit["seed"]["title"], "Dizi Bir");
     assert_eq!(
         explicit["results"],
-        json!([title(902, "show", "Öneri Bir")])
+        json!([shown(902, "show", "Öneri Bir", false)])
     );
     let similar = r
         .get(&r.owner, "/v1/discover/similar?kind=show&tmdb_id=100")
@@ -501,7 +560,7 @@ async fn recommendations_seed_from_history_and_drop_the_seed_and_watched_titles(
     let similar = similar.json();
     assert_eq!(
         similar["results"],
-        json!([title(905, "show", "Benzer Bir")])
+        json!([shown(905, "show", "Benzer Bir", false)])
     );
 }
 
@@ -728,4 +787,711 @@ async fn each_token_has_its_own_request_budget() {
     // another token is not affected
     let other = r.get(&r.private, "/v1/discover/continue").await;
     assert_eq!(other.status, 200);
+}
+
+// ---- images: image_event and /v1/image/discover ------------------------------------------------
+
+fn calendar_events(body: &Value) -> Vec<(i64, Value)> {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["show"]["tmdb_id"].as_i64().unwrap(),
+                i["show"]["image_event"].clone(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_carry_the_newest_visible_watch_event_as_image_event() {
+    let r = rig(true).await;
+    let owner = r.get(&r.owner, "/v1/discover/calendar").await.json();
+    assert_eq!(
+        calendar_events(&owner),
+        [(400, json!("w-0007")), (100, json!("w-0003"))]
+    );
+    // the private view hides Gizli Dizi: its event id appears nowhere, in any answer
+    for path in ["/v1/discover/continue", "/v1/discover/calendar"] {
+        let reply = r.get(&r.private, path).await;
+        let text = String::from_utf8_lossy(&reply.body).into_owned();
+        assert!(!text.contains("w-0007"), "{path}: {text}");
+    }
+    // a view that hides the newest episode of a visible show falls back to the next one
+    {
+        let live = r.world.live();
+        let views = r.world.app.state.views(&live);
+        let view = views
+            .create("Kısıtlı", &["watch"], &[], &[], false)
+            .unwrap();
+        views.rule(&view.id, "title", "Bölüm 3", false).unwrap();
+        let tokens = r.world.app.state.tokens(&live);
+        let token = format!(
+            "Bearer {}",
+            tokens.create_token("narrow", &["read"], &view.id).unwrap()
+        );
+        let reply = r.get(&token, "/v1/discover/continue").await.json();
+        let found: Vec<(i64, Value)> = reply["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| {
+                (
+                    i["show"]["tmdb_id"].as_i64().unwrap(),
+                    i["show"]["image_event"].clone(),
+                )
+            })
+            .collect();
+        assert!(found.contains(&(100, json!("w-0002"))), "{found:?}");
+        let text = reply.to_string();
+        assert!(!text.contains("w-0003"), "{text}");
+    }
+}
+
+fn poster_url(kind: &str, id: i64) -> String {
+    format!("/v1/image/discover/{kind}/{id}")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_title_shown_by_recommendations_has_a_poster_and_nothing_else_does() {
+    let r = rig(true).await;
+    // nothing was shown yet: even a real title is a 404 and nothing is fetched
+    assert_eq!(r.get(&r.owner, &poster_url("show", 901)).await.status, 404);
+    assert!(r.images.asked.lock().unwrap().is_empty());
+    let shown = r.get(&r.owner, "/v1/discover/recommendations").await;
+    assert_eq!(shown.status, 200);
+    let reply = r.get(&r.owner, &poster_url("show", 901)).await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.header("content-type").as_deref(), Some("image/png"));
+    assert_eq!(reply.header("cache-control").as_deref(), Some("no-store"));
+    assert_eq!(
+        reply.header("x-content-type-options").as_deref(),
+        Some("nosniff")
+    );
+    assert_eq!(
+        reply.header("content-security-policy").as_deref(),
+        Some("default-src 'none'; sandbox")
+    );
+    assert_eq!(
+        reply.header("vary").as_deref(),
+        Some("Authorization, Cookie")
+    );
+    assert_eq!(reply.body.as_ref(), PNG);
+    assert_eq!(
+        *r.images.asked.lock().unwrap(),
+        [ImageRef::Tmdb("/p.jpg".to_owned())]
+    );
+    r.images.asked.lock().unwrap().clear();
+    // not in the memory: a dropped (already watched) result, another kind, another id, junk
+    for (kind, id) in [
+        ("show", "100"),
+        ("movie", "901"),
+        ("show", "999"),
+        ("show", "0"),
+        ("tv", "901"),
+        ("show", "abc"),
+        ("show", "-1"),
+        ("show", "99999999999"),
+        ("", "901"),
+    ] {
+        let reply = r
+            .get(&r.owner, &format!("/v1/image/discover/{kind}/{id}"))
+            .await;
+        assert_eq!(reply.status, 404, "{kind}/{id}");
+    }
+    // no query, no URL
+    let query = r
+        .get(
+            &r.owner,
+            &format!("{}?url=http://x", poster_url("show", 901)),
+        )
+        .await;
+    assert_eq!(query.status, 400);
+    assert!(
+        r.images.asked.lock().unwrap().is_empty(),
+        "no fetch for a miss"
+    );
+    // the memory is per token: another token never saw this title
+    assert_eq!(
+        r.get(&r.private, &poster_url("show", 901)).await.status,
+        404
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn discover_posters_need_a_read_identity_and_follow_the_view() {
+    let r = rig(true).await;
+    r.get(&r.owner, "/v1/discover/recommendations").await;
+    let t = r.world.tokens();
+    let path = poster_url("show", 901);
+    assert_eq!(r.world.send("GET", &path, &[], None).await.status, 401);
+    assert_eq!(
+        r.world
+            .send("GET", &path, &auth("Bearer kapi_nope"), None)
+            .await
+            .status,
+        401
+    );
+    assert_eq!(r.get(&t.control, &path).await.status, 403);
+    assert_eq!(
+        r.world
+            .send("GET", &path.replace("/v1/", "/public/"), &[], None)
+            .await
+            .status,
+        404
+    );
+    assert_eq!(r.get(&r.owner, &path).await.status, 200);
+    // a private token's own recommendation works for it, and a movie poster is a movie
+    r.get(&r.private, "/v1/discover/recommendations").await;
+    assert_eq!(
+        r.get(&r.private, &poster_url("movie", 904)).await.status,
+        200
+    );
+    assert_eq!(
+        r.get(&r.private, &poster_url("show", 904)).await.status,
+        404
+    );
+    // when its view changes the remembered answer is void
+    {
+        let live = r.world.live();
+        let views = r.world.app.state.views(&live);
+        let view = views
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|v| v.name == "İzleme")
+            .unwrap();
+        views.rule(&view.id, "show", "Başka Dizi", false).unwrap();
+    }
+    assert_eq!(
+        r.get(&r.private, &poster_url("movie", 904)).await.status,
+        404
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_poster_memory_is_bounded() {
+    let r = rig(true).await;
+    r.get(&r.owner, "/v1/discover/recommendations").await;
+    let posters = &r.world.app.state.discover_posters;
+    let view = std::sync::Arc::new(json!({"id": "owner"}));
+    for id in 1..=600 {
+        posters.record("t", &view, TitleKind::Show, id, "/x.jpg");
+    }
+    assert_eq!(posters.lookup("t", &view, TitleKind::Show, 1), None);
+    assert_eq!(
+        posters.lookup("t", &view, TitleKind::Show, 600).as_deref(),
+        Some("/x.jpg")
+    );
+    assert_eq!(
+        posters.lookup("t", &json!({"id": "other"}), TitleKind::Show, 600),
+        None
+    );
+}
+
+// ---- 7.2 (K29) watch list ------------------------------------------------------------------------
+
+fn follow_path(kind: &str, id: i64) -> String {
+    format!("/v1/discover/follows/{kind}/{id}")
+}
+
+impl Rig {
+    async fn put(&self, token: &str, kind: &str, id: i64, body: Option<Value>) -> Reply {
+        self.world
+            .send("PUT", &follow_path(kind, id), &auth(token), body)
+            .await
+    }
+    async fn drop(&self, token: &str, kind: &str, id: i64) -> Reply {
+        self.world
+            .send("DELETE", &follow_path(kind, id), &auth(token), None)
+            .await
+    }
+}
+
+fn items(reply: &Reply) -> Vec<Value> {
+    reply.json()["items"].as_array().unwrap().clone()
+}
+
+fn calendar_rows(reply: &Reply) -> Vec<(String, i64, String)> {
+    items(reply)
+        .iter()
+        .map(|i| {
+            let key = if i["kind"] == "movie" {
+                "movie"
+            } else {
+                "show"
+            };
+            (
+                i["kind"].as_str().unwrap().to_owned(),
+                i[key]["tmdb_id"].as_i64().unwrap(),
+                i["air_date"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn following_needs_the_owner_view_admin_scope_and_answers_idempotently() {
+    let r = rig(true).await;
+    let t = r.world.tokens();
+    let path = follow_path("show", 700);
+    for method in ["PUT", "DELETE"] {
+        assert_eq!(r.world.send(method, &path, &[], None).await.status, 401);
+        // a read token (owner or view-bound) and a control token cannot change the list
+        for token in [&r.owner, &r.private, &t.control] {
+            assert_eq!(
+                r.world.send(method, &path, &auth(token), None).await.status,
+                403,
+                "{method}"
+            );
+        }
+        assert_eq!(
+            r.world
+                .send(method, &path.replace("/v1/", "/public/"), &[], None)
+                .await
+                .status,
+            404
+        );
+    }
+    // an admin token bound to a restricted view is not the owner
+    {
+        let live = r.world.live();
+        let tokens = r.world.app.state.tokens(&live);
+        let view = r
+            .world
+            .app
+            .state
+            .views(&live)
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|v| v.name == "İzleme")
+            .unwrap();
+        let bound = format!(
+            "Bearer {}",
+            tokens
+                .create_token("admin-view", &["admin"], &view.id)
+                .unwrap()
+        );
+        assert_eq!(r.put(&bound, "show", 700, None).await.status, 404);
+    }
+    let first = r.put(&r.admin, "show", 700, None).await;
+    assert_eq!(first.status, 200);
+    assert_eq!(
+        first.json(),
+        json!({"kind": "show", "tmdb_id": 700, "followed": true})
+    );
+    assert_eq!(
+        r.put(&r.admin, "show", 700, None).await.status,
+        200,
+        "idempotent"
+    );
+    let dropped = r.drop(&r.admin, "show", 700).await;
+    assert_eq!(
+        dropped.json(),
+        json!({"kind": "show", "tmdb_id": 700, "followed": false})
+    );
+    assert_eq!(
+        r.drop(&r.admin, "show", 700).await.status,
+        200,
+        "idempotent"
+    );
+    // nothing here asked TMDB
+    assert!(r.fake.calls().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn follow_writes_validate_path_query_and_body() {
+    let r = rig(true).await;
+    for (kind, id) in [
+        ("anime", "1"),
+        ("tv", "1"),
+        ("show", "0"),
+        ("show", "abc"),
+        ("show", "-1"),
+        ("show", "+5"),
+        ("show", "99999999999"),
+        ("show", "2147483648"),
+    ] {
+        let reply = r
+            .world
+            .send(
+                "PUT",
+                &format!("/v1/discover/follows/{kind}/{id}"),
+                &auth(&r.admin),
+                None,
+            )
+            .await;
+        assert_eq!(reply.status, 404, "{kind}/{id}");
+    }
+    let path = follow_path("show", 700);
+    let query = r
+        .world
+        .send("PUT", &format!("{path}?x=1"), &auth(&r.admin), None)
+        .await;
+    assert_eq!(query.status, 400);
+    for body in [json!({"name": "x"}), json!({"title": 5}), json!([1])] {
+        let reply = r
+            .world
+            .send("PUT", &path, &auth(&r.admin), Some(body.clone()))
+            .await;
+        assert_eq!(reply.status, 400, "{body}");
+    }
+    let titled = r
+        .put(
+            &r.admin,
+            "show",
+            700,
+            Some(json!({"title": "  Takipteki   Dizi "})),
+        )
+        .await;
+    assert_eq!(titled.status, 200);
+    let list = r.get(&r.owner, "/v1/discover/follows").await;
+    assert_eq!(items(&list)[0]["name"], "TMDB adı");
+    let off = rig(false).await;
+    off.put(
+        &off.admin,
+        "show",
+        700,
+        Some(json!({"title": "  Takipteki   Dizi "})),
+    )
+    .await;
+    let list = off.get(&off.owner, "/v1/discover/follows").await;
+    assert_eq!(items(&list)[0]["name"], "Takipteki Dizi");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_watch_list_is_listed_newest_first_with_posters_and_no_tmdb_needed() {
+    let r = rig(false).await;
+    assert_eq!(
+        r.get(&r.owner, "/v1/discover/follows").await.json(),
+        json!({"items": [], "enriched": true})
+    );
+    for (kind, id) in [("show", 700), ("movie", 800), ("show", 100)] {
+        assert_eq!(r.put(&r.admin, kind, id, None).await.status, 200);
+        // the manual clock moves so the order is by time, not by id
+        r.world.advance(60);
+    }
+    let reply = r.get(&r.owner, "/v1/discover/follows").await;
+    assert_eq!(reply.status, 200);
+    let body = reply.json();
+    assert_eq!(body["enriched"], false, "TMDB is not configured");
+    let got: Vec<(String, i64)> = items(&reply)
+        .iter()
+        .map(|i| {
+            (
+                i["kind"].as_str().unwrap().to_owned(),
+                i["tmdb_id"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("show".to_owned(), 100),
+            ("movie".to_owned(), 800),
+            ("show".to_owned(), 700)
+        ]
+    );
+    // a history show brings its name and newest watch event; the others have neither yet
+    assert_eq!(body["items"][0]["name"], "Dizi Bir");
+    assert_eq!(body["items"][0]["image_event"], "w-0003");
+    assert_eq!(body["items"][2]["image_event"], Value::Null);
+    assert!(body["items"][0]["added_at"]
+        .as_str()
+        .unwrap()
+        .starts_with("2026-11-15T"));
+    assert!(
+        r.fake.calls().is_empty(),
+        "no TMDB question without configuration"
+    );
+    // with TMDB, names and posters are filled in and registered for the poster route
+    let on = rig(true).await;
+    for (kind, id) in [("show", 700), ("movie", 800)] {
+        on.put(&on.admin, kind, id, None).await;
+        on.world.advance(1);
+    }
+    let reply = on.get(&on.owner, "/v1/discover/follows").await;
+    let body = reply.json();
+    assert_eq!(body["enriched"], true);
+    assert_eq!(body["items"][0]["poster_path"], "/m8.jpg");
+    assert_eq!(body["items"][0]["name"], "Yakında Film");
+    assert_eq!(
+        on.get(&on.owner, &poster_url("movie", 800)).await.status,
+        200
+    );
+    assert_eq!(
+        on.get(&on.owner, &poster_url("show", 700)).await.status,
+        200
+    );
+    assert_eq!(
+        *on.images.asked.lock().unwrap(),
+        [
+            ImageRef::Tmdb("/m8.jpg".to_owned()),
+            ImageRef::Tmdb("/f7.jpg".to_owned())
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn calendar_adds_followed_shows_without_history_and_followed_movie_release_dates() {
+    let r = rig(true).await;
+    for (kind, id) in [
+        ("show", 700),
+        ("movie", 800),
+        ("movie", 801),
+        ("movie", 802),
+        ("movie", 803),
+        ("movie", 500),
+    ] {
+        assert_eq!(r.put(&r.admin, kind, id, None).await.status, 200);
+    }
+    r.fake.reset();
+    let reply = r.get(&r.owner, "/v1/discover/calendar").await;
+    assert_eq!(reply.status, 200);
+    let contract = common::contract::Contract::load();
+    contract.check("GET", "/v1/discover/calendar", &reply);
+    assert_eq!(
+        calendar_rows(&reply),
+        [
+            ("episode".to_owned(), 400, "2026-11-18".to_owned()),
+            ("movie".to_owned(), 500, "2026-11-19".to_owned()),
+            ("episode".to_owned(), 100, "2026-11-20".to_owned()),
+            ("episode".to_owned(), 700, "2026-11-22".to_owned()),
+            ("movie".to_owned(), 800, "2026-11-25".to_owned()),
+        ],
+        "past, far and undated releases are not rows"
+    );
+    let rows = items(&reply);
+    assert_eq!(
+        rows[3]["show"],
+        json!({"tmdb_id": 700, "name": "TMDB adı", "poster_path": "/f7.jpg", "image_event": null, "followed": true})
+    );
+    assert_eq!(
+        rows[4],
+        json!({"kind": "movie", "air_date": "2026-11-25",
+               "movie": {"tmdb_id": 800, "name": "Yakında Film", "poster_path": "/m8.jpg", "image_event": null, "followed": true}})
+    );
+    // history shows stay `followed: false`
+    assert_eq!(rows[2]["show"]["followed"], false);
+    // only ids went to TMDB
+    let asked = r.fake.calls();
+    assert!(asked.contains(&DiscoverCall::Show { id: 700 }));
+    assert!(asked.contains(&DiscoverCall::Movie { id: 800 }));
+    // the window applies to movies too: 3 days reach neither movie nor the 11-22 episode
+    let short = r.get(&r.owner, "/v1/discover/calendar?days=3").await;
+    assert_eq!(calendar_rows(&short).len(), 1);
+    // posters of titles without any watch event come from the discover poster route
+    assert_eq!(r.get(&r.owner, &poster_url("show", 700)).await.status, 200);
+    assert_eq!(r.get(&r.owner, &poster_url("movie", 800)).await.status, 200);
+    assert_eq!(
+        r.get(&r.owner, &poster_url("movie", 802)).await.status,
+        404,
+        "a title outside the answer has no poster"
+    );
+    assert_eq!(
+        r.get(&r.private, &poster_url("movie", 800)).await.status,
+        404
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unfollowing_a_history_show_removes_it_from_the_calendar_until_it_is_followed_again() {
+    let r = rig(true).await;
+    let base = calendar_rows(&r.get(&r.owner, "/v1/discover/calendar").await);
+    assert!(base.contains(&("episode".to_owned(), 100, "2026-11-20".to_owned())));
+    assert_eq!(r.drop(&r.admin, "show", 100).await.status, 200);
+    r.fake.reset();
+    let muted = calendar_rows(&r.get(&r.owner, "/v1/discover/calendar").await);
+    assert!(muted.iter().all(|row| row.1 != 100), "{muted:?}");
+    assert!(
+        !r.fake.calls().contains(&DiscoverCall::Show { id: 100 }),
+        "a dropped show is not even asked about"
+    );
+    // history-derived continue is not a calendar: the show stays there, unfollowed
+    let cont = r.get(&r.owner, "/v1/discover/continue").await.json();
+    assert!(cont["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|i| i["show"]["tmdb_id"] == 100));
+    // following again brings it back, now explicitly followed
+    assert_eq!(r.put(&r.admin, "show", 100, None).await.status, 200);
+    let back = r.get(&r.owner, "/v1/discover/calendar").await;
+    let rows = items(&back);
+    let show = rows.iter().find(|i| i["show"]["tmdb_id"] == 100).unwrap();
+    assert_eq!(show["show"]["followed"], true);
+    assert_eq!(
+        show["show"]["image_event"], "w-0003",
+        "history keeps its watch-event poster"
+    );
+    // a muted show is not listed in the watch list either
+    assert_eq!(r.drop(&r.admin, "show", 100).await.status, 200);
+    let list = r.get(&r.owner, "/v1/discover/follows").await;
+    assert!(items(&list).is_empty());
+    // movies: dropping removes them
+    r.put(&r.admin, "movie", 800, None).await;
+    r.drop(&r.admin, "movie", 800).await;
+    assert!(
+        calendar_rows(&r.get(&r.owner, "/v1/discover/calendar").await)
+            .iter()
+            .all(|row| row.0 != "movie")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_view_never_sees_follows_it_could_not_see_in_its_history() {
+    let r = rig(true).await;
+    // the owner follows a hidden-history show (400), a show only the owner knows (700),
+    // a visible history show (200) and a movie of the visible history (500)
+    for (kind, id) in [
+        ("show", 400),
+        ("show", 700),
+        ("show", 200),
+        ("movie", 500),
+        ("movie", 800),
+    ] {
+        let body = Some(json!({"title": format!("Gizli-{id}")}));
+        assert_eq!(r.put(&r.admin, kind, id, body).await.status, 200);
+        r.world.advance(1);
+    }
+    let owner = r.get(&r.owner, "/v1/discover/follows").await;
+    assert_eq!(items(&owner).len(), 5);
+    r.fake.reset();
+    let private = r.get(&r.private, "/v1/discover/follows").await;
+    assert_eq!(private.status, 200);
+    let got: Vec<i64> = items(&private)
+        .iter()
+        .map(|i| i["tmdb_id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        got,
+        [500, 200],
+        "only titles of the visible history, newest follow first"
+    );
+    let text = String::from_utf8_lossy(&private.body).into_owned();
+    for hidden in ["Gizli-", "400", "700", "800", "/g.jpg", "/f7.jpg", "w-0007"] {
+        assert!(!text.contains(hidden), "{hidden}: {text}");
+    }
+    for path in [
+        "/v1/discover/calendar",
+        "/v1/discover/continue",
+        "/v1/discover/recommendations",
+    ] {
+        let reply = r.get(&r.private, path).await;
+        let text = String::from_utf8_lossy(&reply.body).into_owned();
+        for hidden in ["Gizli", "400", "700", "800", "/g.jpg", "/f7.jpg", "/m8.jpg"] {
+            assert!(!text.contains(hidden), "{path}: {hidden}: {text}");
+        }
+    }
+    let asked = r.fake.calls();
+    for hidden in [
+        DiscoverCall::Show { id: 400 },
+        DiscoverCall::Show { id: 700 },
+        DiscoverCall::Movie { id: 800 },
+    ] {
+        assert!(!asked.contains(&hidden), "{hidden:?}");
+    }
+    // the private calendar still shows its own followed titles
+    let cal = r.get(&r.private, "/v1/discover/calendar").await;
+    assert_eq!(
+        calendar_rows(&cal),
+        [
+            ("movie".to_owned(), 500, "2026-11-19".to_owned()),
+            ("episode".to_owned(), 100, "2026-11-20".to_owned()),
+        ]
+    );
+    // nothing of the hidden follows is posterable by the private token
+    for (kind, id) in [("show", 400), ("show", 700), ("movie", 800)] {
+        assert_eq!(r.get(&r.private, &poster_url(kind, id)).await.status, 404);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cards_say_whether_a_title_is_followed() {
+    let r = rig(true).await;
+    r.put(&r.admin, "show", 100, None).await;
+    r.put(&r.admin, "show", 902, None).await;
+    r.put(&r.admin, "show", 901, None).await;
+    let cont = r.get(&r.owner, "/v1/discover/continue").await.json();
+    let flags: Vec<(i64, bool)> = cont["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["show"]["tmdb_id"].as_i64().unwrap(),
+                i["show"]["followed"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(flags, [(400, false), (200, false), (100, true)]);
+    let recs = r.get(&r.owner, "/v1/discover/recommendations").await.json();
+    assert_eq!(
+        recs["results"],
+        json!([shown(901, "show", "Yeni Dizi", true)])
+    );
+    let explicit = r
+        .get(
+            &r.owner,
+            "/v1/discover/recommendations?kind=show&tmdb_id=100",
+        )
+        .await
+        .json();
+    assert_eq!(
+        explicit["results"],
+        json!([
+            shown(902, "show", "Öneri Bir", true),
+            shown(903, "show", "Öneri İki", false)
+        ])
+    );
+    // a private view is told nothing about a follow outside its history (901 is only a result)
+    let private = r
+        .get(
+            &r.private,
+            "/v1/discover/recommendations?kind=show&tmdb_id=100",
+        )
+        .await
+        .json();
+    assert!(private["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|i| i["followed"] == false));
+    // kinds are separate: a movie with a followed show's id is not followed
+    r.put(&r.admin, "movie", 904, None).await;
+    let movies = r
+        .get(
+            &r.owner,
+            "/v1/discover/recommendations?kind=movie&tmdb_id=500",
+        )
+        .await
+        .json();
+    assert_eq!(
+        movies["results"],
+        json!([shown(904, "movie", "Film Öneri", true)])
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_list_is_bounded_and_survives_in_the_vault_only() {
+    let r = rig(true).await;
+    for id in 1..=500 {
+        let reply = r.put(&r.admin, "show", id, None).await;
+        assert_eq!(reply.status, 200, "{id}");
+    }
+    assert_eq!(r.put(&r.admin, "show", 501, None).await.status, 409);
+    assert_eq!(r.drop(&r.admin, "show", 501).await.status, 409);
+    // a dropped show makes room for a new one (mutes are evicted first)
+    assert_eq!(r.drop(&r.admin, "show", 1).await.status, 200);
+    assert_eq!(r.put(&r.admin, "show", 502, None).await.status, 200);
+    let stored = {
+        let live = r.world.live();
+        live.db.read(kapi_store::follows::load).unwrap()
+    };
+    assert_eq!(stored.entries().len(), 500);
+    assert!(stored.get(kapi_store::follows::Kind::Show, 502).is_some());
+    assert!(stored.get(kapi_store::follows::Kind::Show, 1).is_none());
 }

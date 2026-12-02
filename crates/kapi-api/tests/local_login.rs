@@ -544,6 +544,67 @@ async fn management_endpoints_need_the_password() {
     assert_eq!(panel.json()["authenticated"], false);
 }
 
+/// 7.2 (K29): the watch list is the one write a local session has (owner data, no password).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_local_session_may_change_only_the_watch_list() {
+    let world = World::new();
+    unlocked(&world).await;
+    let cookie = local_session(&world).await;
+    let csrf = cookie.split("kapi_app_csrf=").nth(1).unwrap().to_owned();
+    let write = [("Cookie", cookie.as_str()), ("X-Kapi-CSRF", csrf.as_str())];
+    let read = [("Cookie", cookie.as_str())];
+    let path = "/v1/discover/follows/show/700";
+    // CSRF applies, like every non-GET of an app session
+    assert_eq!(world.send("PUT", path, &read, None).await.status, 403);
+    assert_eq!(
+        world
+            .send(
+                "PUT",
+                path,
+                &[("Cookie", cookie.as_str()), ("X-Kapi-CSRF", "wrong")],
+                None
+            )
+            .await
+            .status,
+        403
+    );
+    let put = world.send("PUT", path, &write, None).await;
+    assert_eq!(put.status, 200);
+    assert_eq!(
+        put.json(),
+        json!({"kind": "show", "tmdb_id": 700, "followed": true})
+    );
+    let list = world.send("GET", "/v1/discover/follows", &read, None).await;
+    assert_eq!(list.status, 200);
+    assert_eq!(list.json()["items"][0]["tmdb_id"], 700);
+    assert_eq!(world.send("DELETE", path, &write, None).await.status, 200);
+    let list = world.send("GET", "/v1/discover/follows", &read, None).await;
+    assert_eq!(list.json()["items"], json!([]));
+    // nothing next to it opens: other discover paths, other methods, other write routes
+    for (method, other) in [
+        ("PUT", "/v1/discover/calendar"),
+        ("POST", "/v1/discover/follows/show/700"),
+        ("PUT", "/v1/discover/follows/show"),
+        ("PUT", "/v1/settings"),
+    ] {
+        let reply = world
+            .send(method, other, &write, Some(json!({"timezone": "UTC"})))
+            .await;
+        assert!(
+            (403..=405).contains(&reply.status),
+            "{method} {other}: {}",
+            reply.status
+        );
+        if reply.status == 403 {
+            assert_eq!(
+                reply.json()["code"],
+                "PASSWORD_REQUIRED",
+                "{method} {other}"
+            );
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_password_change_ends_local_sessions() {
     let world = World::new();

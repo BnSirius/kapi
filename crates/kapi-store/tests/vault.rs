@@ -261,7 +261,7 @@ fn keyfile_tampering_fails() {
                 slot["nonce"] = STANDARD.encode(bytes).into();
             }
             "salt" => slot["kdf"]["salt"] = STANDARD.encode([0u8; 16]).into(),
-            "format_version" => document["format_version"] = 2.into(),
+            "format_version" => document["format_version"] = 3.into(),
             "kdf_limit" => slot["kdf"]["memlimit"] = (1u64 << 50).into(),
             _ => slot["kdf"]["name"] = "scrypt".into(),
         }
@@ -410,4 +410,228 @@ fn objects_never_reveal_secrets_in_debug() {
             !text.contains(&key) && !text.contains(recovery.as_str()) && !text.contains(PASSWORD)
         );
     }
+}
+
+// ---- key file format v2 (K38): document-wide MAC, generation, anti-rollback ----------------
+
+#[test]
+fn keyfile_is_v2_with_generation_and_mac() {
+    let directory = tempfile::tempdir().unwrap();
+    let (vault, _) = create(&directory.path().join("data"));
+    let keyring = MemoryKeyring::default();
+    let generation = |v: &Vault| keyfile(v.data_dir())["generation"].as_u64().unwrap();
+    let document = keyfile(vault.data_dir());
+    assert_eq!(document["format_version"], 2);
+    assert!(document["mac"].as_str().is_some_and(|m| m.len() == 44));
+    assert_eq!(generation(&vault), 1);
+    assert_eq!(vault.generation(), 1);
+    let mut last = 1;
+    vault.change_password(PASSWORD, NEW_PASSWORD).unwrap();
+    vault.enroll_device("desktop", &keyring).unwrap();
+    vault.revoke_device("desktop", None).unwrap();
+    for _ in 0..3 {
+        let now = generation(&vault);
+        assert!(now > last, "every write raises the generation");
+        last = now;
+        vault.enroll_device("again", &keyring).ok();
+        vault.revoke_device("again", None).unwrap();
+    }
+    assert_eq!(vault.generation(), generation(&vault));
+    vault.lock();
+    vault.unlock(NEW_PASSWORD).unwrap();
+}
+
+#[test]
+fn v1_keyfile_is_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    let (vault, recovery) = create(&directory.path().join("data"));
+    let mut document = keyfile(vault.data_dir());
+    document["format_version"] = 1.into();
+    let object = document.as_object_mut().unwrap();
+    object.remove("generation");
+    object.remove("mac");
+    write_keyfile(vault.data_dir(), &document);
+    vault.lock();
+    assert!(matches!(vault.unlock(PASSWORD), Err(Error::Unlock)));
+    assert!(matches!(
+        vault.unlock_with_recovery(&recovery, NEW_PASSWORD),
+        Err(Error::Unlock)
+    ));
+    assert!(vault.is_locked());
+}
+
+type Edit<'a> = (&'a str, Box<dyn Fn(&mut Value)>);
+
+#[test]
+fn added_removed_or_stripped_parts_break_the_mac() {
+    let directory = tempfile::tempdir().unwrap();
+    let (vault, recovery) = create(&directory.path().join("data"));
+    let keyring = MemoryKeyring::default();
+    vault.enroll_device("desktop", &keyring).unwrap();
+    let original = keyfile(vault.data_dir());
+    let edits: Vec<Edit> = vec![
+        (
+            "device slot deleted",
+            Box::new(|d| drop(d["slots"].as_object_mut().unwrap().remove("device:desktop"))),
+        ),
+        (
+            "recovery slot deleted",
+            Box::new(|d| drop(d["slots"].as_object_mut().unwrap().remove("recovery"))),
+        ),
+        (
+            "foreign slot added",
+            Box::new(|d| d["slots"]["device:evil"] = d["slots"]["device:desktop"].clone()),
+        ),
+        (
+            "generation raised",
+            Box::new(|d| d["generation"] = 99.into()),
+        ),
+        (
+            "mac removed",
+            Box::new(|d| drop(d.as_object_mut().unwrap().remove("mac"))),
+        ),
+        (
+            "mac flipped",
+            Box::new(|d| {
+                let mut bytes = STANDARD.decode(d["mac"].as_str().unwrap()).unwrap();
+                bytes[0] ^= 1;
+                d["mac"] = STANDARD.encode(bytes).into();
+            }),
+        ),
+        ("extra field", Box::new(|d| d["note"] = "x".into())),
+    ];
+    for (label, edit) in edits {
+        let mut document = original.clone();
+        edit(&mut document);
+        write_keyfile(vault.data_dir(), &document);
+        vault.lock();
+        assert!(
+            matches!(vault.unlock(PASSWORD), Err(Error::Unlock)),
+            "password: {label}"
+        );
+        assert!(
+            matches!(
+                vault.unlock_with_recovery(&recovery, NEW_PASSWORD),
+                Err(Error::Unlock)
+            ),
+            "recovery: {label}"
+        );
+        assert!(
+            matches!(
+                vault.unlock_with_device("desktop", &keyring),
+                Err(Error::Unlock)
+            ),
+            "device: {label}"
+        );
+        assert!(vault.is_locked(), "{label}");
+    }
+    write_keyfile(vault.data_dir(), &original);
+    vault.unlock(PASSWORD).unwrap();
+}
+
+#[test]
+fn tampered_file_is_never_re_signed_by_a_write() {
+    let directory = tempfile::tempdir().unwrap();
+    let (vault, _) = create(&directory.path().join("data"));
+    let keyring = MemoryKeyring::default();
+    vault.enroll_device("desktop", &keyring).unwrap();
+    let mut document = keyfile(vault.data_dir());
+    document["slots"]
+        .as_object_mut()
+        .unwrap()
+        .remove("device:desktop");
+    write_keyfile(vault.data_dir(), &document);
+    let tampered = fs::read(vault.data_dir().join(KEYFILE_NAME)).unwrap();
+    // The vault is unlocked; every write path must notice instead of signing the stripped file.
+    assert!(vault.enroll_device("other", &keyring).is_err());
+    assert!(vault.revoke_device("desktop", None).is_err());
+    assert!(vault.enrolled_devices().is_err());
+    assert!(vault.change_password(PASSWORD, NEW_PASSWORD).is_err());
+    assert!(vault.begin_recovery_rotation(PASSWORD).is_err());
+    assert_eq!(
+        fs::read(vault.data_dir().join(KEYFILE_NAME)).unwrap(),
+        tampered
+    );
+}
+
+#[test]
+fn old_password_slot_put_back_is_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    let (vault, _) = create(&directory.path().join("data"));
+    let old = keyfile(vault.data_dir());
+    vault.change_password(PASSWORD, NEW_PASSWORD).unwrap();
+    let mut document = keyfile(vault.data_dir());
+    document["slots"]["password"] = old["slots"]["password"].clone();
+    write_keyfile(vault.data_dir(), &document);
+    vault.lock();
+    // The old slot opens with the old password, but the document MAC no longer matches.
+    assert!(matches!(vault.unlock(PASSWORD), Err(Error::Unlock)));
+    assert!(matches!(vault.unlock(NEW_PASSWORD), Err(Error::Unlock)));
+    assert!(vault.is_locked());
+}
+
+#[test]
+fn whole_file_rollback_is_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("data");
+    let (vault, _) = create(&path);
+    let old = fs::read(path.join(KEYFILE_NAME)).unwrap();
+    vault.change_password(PASSWORD, NEW_PASSWORD).unwrap();
+    let db = kapi_store::Database::open(vault.clone(), path.join("kapi.db")).unwrap();
+    assert_eq!(
+        db.setting("keyfile_generation").unwrap().as_deref(),
+        Some("2")
+    );
+    db.close();
+    vault.lock();
+    // Same handle: it has seen generation 2 and refuses the older (valid!) file.
+    fs::write(path.join(KEYFILE_NAME), &old).unwrap();
+    assert!(matches!(
+        vault.unlock(PASSWORD),
+        Err(Error::KeyfileRollback)
+    ));
+    assert!(vault.is_locked());
+    // New process: the unlock itself cannot know, but opening the database refuses and locks.
+    let fresh = Vault::open(&path).unwrap();
+    fresh.unlock(PASSWORD).unwrap();
+    let error = kapi_store::Database::open(fresh.clone(), path.join("kapi.db")).unwrap_err();
+    assert!(matches!(error, Error::KeyfileRollback));
+    assert_eq!(
+        error.to_string(),
+        "Anahtar dosyası eski bir sürüme döndürülmüş"
+    );
+    assert!(fresh.is_locked());
+}
+
+#[test]
+fn database_mark_follows_every_write_while_open() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("data");
+    let (vault, recovery) = create(&path);
+    let keyring = MemoryKeyring::default();
+    let db = kapi_store::Database::open(vault.clone(), path.join("kapi.db")).unwrap();
+    let mark = |db: &kapi_store::Database| -> u64 {
+        db.setting("keyfile_generation")
+            .unwrap()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    assert_eq!(mark(&db), 1);
+    vault.enroll_device("desktop", &keyring).unwrap();
+    assert_eq!(mark(&db), vault.generation());
+    vault.revoke_device("desktop", None).unwrap();
+    assert_eq!(mark(&db), vault.generation());
+    vault.change_password(PASSWORD, NEW_PASSWORD).unwrap();
+    assert_eq!(mark(&db), vault.generation());
+    let file = keyfile(&path)["generation"].as_u64().unwrap();
+    assert_eq!(mark(&db), file);
+    // A recovery unlock rewrites the file and closes the databases; the mark was raised first.
+    vault.unlock_with_recovery(&recovery, PASSWORD).unwrap();
+    db.close();
+    let reopened = kapi_store::Database::open(vault.clone(), path.join("kapi.db")).unwrap();
+    assert_eq!(
+        mark(&reopened),
+        keyfile(&path)["generation"].as_u64().unwrap()
+    );
 }

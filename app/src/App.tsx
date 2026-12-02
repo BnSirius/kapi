@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
-import { Route, Routes } from 'react-router';
+import { Navigate, Route, Routes } from 'react-router';
+import { useSession } from './api/hooks';
 import { Skeleton } from './components';
 import { NotFound, Placeholder } from './pages/Placeholder';
 import { NAV } from './shell/nav';
@@ -26,6 +27,20 @@ const PAGES: Record<string, React.ComponentType> = {
 const WrappedPage = lazy(() => import('./pages/wrapped/WrappedPage').then((m) => ({ default: m.WrappedPage })));
 const WrappedIndex = lazy(() => import('./pages/wrapped/WrappedPage').then((m) => ({ default: m.WrappedIndex })));
 
+/** İlk açılış sihirbazı (7.4b, `/app/kurulum`) ve mevcut kasa için cihaz anahtarı onarımı (7.4d): kabuğun dışında, tembel parça + kendi CSS'i. */
+const SetupPage = lazy(() => import('./pages/setup/SetupPage').then((m) => ({ default: m.SetupPage })));
+const RepairPage = lazy(() => import('./pages/setup/Repair').then((m) => ({ default: m.Repair })));
+
+/**
+ * Kabuğun bekçisi: oturum türü `setup` ise (pencere kurulum oturumuyla açıldı) normal sayfalar çalışmaz (yönetim dışı uçlar
+ * 403 verir); sihirbaza yönlendirir. Oturum bilgisi gelene kadar ya da alınamazsa kabuk olduğu gibi gösterilir.
+ */
+function ShellGuard() {
+  const session = useSession();
+  if (session.data?.kind === 'setup') return <Navigate to="/kurulum" replace />;
+  return <Shell />;
+}
+
 function WrappedFallback() {
   return <div className="k-wrapped-fallback" aria-busy="true" aria-label={L('Yükleniyor', 'Loading')} />;
 }
@@ -47,7 +62,9 @@ export function App() {
     <Routes>
       <Route path="wrapped" element={<Suspense fallback={<WrappedFallback />}><WrappedIndex /></Suspense>} />
       <Route path="wrapped/:year" element={<Suspense fallback={<WrappedFallback />}><WrappedPage /></Suspense>} />
-      <Route element={<Shell />}>
+      <Route path="kurulum" element={<Suspense fallback={<WrappedFallback />}><SetupPage /></Suspense>} />
+      <Route path="kurulum/onarim" element={<Suspense fallback={<WrappedFallback />}><RepairPage /></Suspense>} />
+      <Route element={<ShellGuard />}>
         {NAV.map((n) => {
           const Page = PAGES[n.path] ?? Placeholder;
           const el = <Suspense fallback={<PageFallback />}><Page /></Suspense>;

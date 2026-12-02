@@ -63,6 +63,8 @@ pub const SYNC_FOLDER: &str = "SYNC_FOLDER";
 pub const SYNC_FOLDER_MISSING: &str = "SYNC_FOLDER_MISSING";
 pub const SYNC_PUSH_URL: &str = "SYNC_PUSH_URL";
 pub const SYNC_PUSH_SERVER: &str = "SYNC_PUSH_SERVER";
+// 7.6 (K31 cache mode): the VDS did not answer and no local copy exists
+pub const VDS_UNAVAILABLE: &str = "VDS_UNAVAILABLE";
 pub const RECOVERY_WRONG: &str = "RECOVERY_WRONG";
 pub const PAIR_UNKNOWN: &str = "PAIR_UNKNOWN";
 pub const PAIR_NOT_OWNER: &str = "PAIR_NOT_OWNER";
@@ -89,6 +91,13 @@ pub const SETUP_CODE_WRONG: &str = "SETUP_CODE_WRONG";
 pub const SETUP_CODE_VOID: &str = "SETUP_CODE_VOID";
 pub const SETUP_INSECURE_TRANSPORT: &str = "SETUP_INSECURE_TRANSPORT";
 pub const SETUP_FAILED: &str = "SETUP_FAILED";
+// 7.4a desktop first-run wizard (`kapi serve --setup-app`) and device-key enrollment
+pub const SETUP_STAGE: &str = "SETUP_STAGE";
+pub const SETUP_NEEDS_DEVICE_KEY_ACK: &str = "SETUP_NEEDS_DEVICE_KEY_ACK";
+pub const SETUP_KEYRING_UNAVAILABLE: &str = "SETUP_KEYRING_UNAVAILABLE";
+pub const SETUP_KEYRING_TIMEOUT: &str = "SETUP_KEYRING_TIMEOUT";
+pub const DEVICE_KEYRING_UNAVAILABLE: &str = "DEVICE_KEYRING_UNAVAILABLE";
+pub const DEVICE_KEYRING_TIMEOUT: &str = "DEVICE_KEYRING_TIMEOUT";
 // 7.3 passwordless read-only desktop session: management needs the password
 pub const PASSWORD_REQUIRED: &str = "PASSWORD_REQUIRED";
 
@@ -126,6 +135,7 @@ pub const OWN: &[&str] = &[
     SYNC_FOLDER_MISSING,
     SYNC_PUSH_URL,
     SYNC_PUSH_SERVER,
+    VDS_UNAVAILABLE,
     RECOVERY_WRONG,
     PAIR_UNKNOWN,
     PAIR_NOT_OWNER,
@@ -150,6 +160,12 @@ pub const OWN: &[&str] = &[
     SETUP_CODE_VOID,
     SETUP_INSECURE_TRANSPORT,
     SETUP_FAILED,
+    SETUP_STAGE,
+    SETUP_NEEDS_DEVICE_KEY_ACK,
+    SETUP_KEYRING_UNAVAILABLE,
+    SETUP_KEYRING_TIMEOUT,
+    DEVICE_KEYRING_UNAVAILABLE,
+    DEVICE_KEYRING_TIMEOUT,
     PASSWORD_REQUIRED,
 ];
 

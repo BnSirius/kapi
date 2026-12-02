@@ -61,8 +61,14 @@ fn table_dump(c: &Conn<'_>, table: &str) -> Vec<Value> {
     let columns: Vec<String> = c
         .all(&format!("PRAGMA table_info({table})"), [], |r| r.get(1))
         .unwrap();
+    // K38: the key-file anti-rollback mark is bookkeeping with no reference twin.
+    let filter = if table == "settings" {
+        " WHERE key <> 'keyfile_generation'"
+    } else {
+        ""
+    };
     let mut rows: Vec<Value> = c
-        .all(&format!("SELECT * FROM {table}"), [], |row| {
+        .all(&format!("SELECT * FROM {table}{filter}"), [], |row| {
             let mut item = Map::new();
             for (index, name) in columns.iter().enumerate() {
                 let value = sql_to_json(row.get::<_, Sql>(index)?);

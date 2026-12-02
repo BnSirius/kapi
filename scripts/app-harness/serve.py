@@ -3,7 +3,7 @@
 
     python3 -I -S scripts/app-harness/serve.py OUT_DIR [--port 18474] [--no-csp]
 
-* /v1/image/events/*  -> image/svg+xml (build.py'nin yapay görselleri)
+* /v1/image/events/*, /v1/image/discover/*  -> image/svg+xml (build.py'nin yapay görselleri)
 * /app/giris          -> sunucunun kendi giriş sayfasının yerine küçük bir yer tutucu
 * /app/<uzantısız>    -> app/index.html (SPA geri düşüşü); uzantılı eksik dosya 404
 * /panel/            -> yapay panel düzeneği (build.py panel-harness'i de kurar; varsayılan senaryo owner)
@@ -60,7 +60,7 @@ def make_handler(root, csp):
                 return False
             ext = os.path.splitext(full)[1].lower()
             ctype = TYPES.get(ext) or mimetypes.guess_type(full)[0] or "application/octet-stream"
-            if rel.startswith("v1/image/events/"):
+            if rel.startswith(("v1/image/events/", "v1/image/discover/")):
                 ctype = "image/svg+xml"
             with open(full, "rb") as fh:
                 self._send(200, fh.read(), ctype, head_only, app)
@@ -78,7 +78,7 @@ def make_handler(root, csp):
             if path == "/app/giris":
                 return self._send(200, LOGIN_STUB, TYPES[".html"], head_only, True)
             rel = path.lstrip("/")
-            if path.startswith("/v1/image/events/"):
+            if path.startswith(("/v1/image/events/", "/v1/image/discover/")):
                 if self._file(rel, head_only, False):
                     return
                 return self._send(404, b"yok", "text/plain; charset=utf-8", head_only)

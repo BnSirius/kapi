@@ -13,6 +13,7 @@ import { summariesView } from './views/summaries.js';
 import { syncView } from './views/sync.js';
 import { accountView } from './views/account.js';
 import { dataView } from './views/data.js';
+import { updateView } from './views/update.js';
 import { el, heading, button, errorBox, showError } from './views/ui.js';
 import { setupPalette } from './palette.js';
 
@@ -23,8 +24,8 @@ const notice = document.getElementById('notice');
 const logout = document.getElementById('logout');
 const pageTitle = document.getElementById('page-title');
 const paletteOpen = document.getElementById('palette-open');
-const routes = { genel: generalView, kaynaklar: sourcesView, gizlilik: privacyView, tokenlar: tokensView, bugun: todayView, gorunumler: appearancesView, ozetler: summariesView, senkron: syncView, hesap: accountView, veri: dataView };
-const titles = { genel: L('Genel bakış', 'Overview'), kaynaklar: L('Kaynaklar', 'Sources'), gizlilik: L('Gizlilik', 'Privacy'), tokenlar: L('Token’lar', 'Tokens'), bugun: L('Bugün', 'Today'), gorunumler: L('Görünümler', 'Views'), ozetler: L('Özetler', 'Recaps'), senkron: L('Senkron', 'Sync'), hesap: L('Hesap', 'Account'), veri: L('Veri', 'Data') };
+const routes = { genel: generalView, kaynaklar: sourcesView, gizlilik: privacyView, tokenlar: tokensView, bugun: todayView, gorunumler: appearancesView, ozetler: summariesView, senkron: syncView, hesap: accountView, veri: dataView, guncelleme: updateView };
+const titles = { genel: L('Genel bakış', 'Overview'), kaynaklar: L('Kaynaklar', 'Sources'), gizlilik: L('Gizlilik', 'Privacy'), tokenlar: L('Token’lar', 'Tokens'), bugun: L('Bugün', 'Today'), gorunumler: L('Görünümler', 'Views'), ozetler: L('Özetler', 'Recaps'), senkron: L('Senkron', 'Sync'), hesap: L('Hesap', 'Account'), veri: L('Veri', 'Data'), guncelleme: L('Güncelleme', 'Updates') };
 // index.html'deki sabit kabuk metinleri Türkçedir; İngilizcede burada çevrilir.
 function localizeShell() {
   navigation?.querySelectorAll('a[href^="#/"]').forEach(link => {

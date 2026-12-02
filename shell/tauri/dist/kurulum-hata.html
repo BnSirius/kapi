@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kapi</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 16px/1.5 system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; }
+main { max-width: 32rem; padding: 2rem; }
+h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
+p { margin: .5rem 0; }
+code { font-family: ui-monospace, monospace; }
+nav { margin-top: 1.5rem; display: flex; gap: .75rem; flex-wrap: wrap; }
+a { padding: .5rem 1rem; border: 1px solid currentColor; border-radius: .4rem; color: inherit; text-decoration: none; }
+a.primary { background: #2a6fdb; border-color: #2a6fdb; color: #fff; }
+</style>
+<main>
+<h1>Kurulum başlatılamadı</h1>
+<p>İlk açılış sihirbazı başlatılamadı. Bu genelde iki nedenden olur: ayarlanan port başka bir program tarafından
+kullanılıyordur ya da veri dizini bu kurulum için uygun değildir (örneğin içinde kasa anahtarı olmayan bir veritabanı vardır).</p>
+<p>Hiçbir veri okunmadı ve hiçbir şey kaydedilmedi. Nedeni giderip yeniden dene.</p>
+<nav>
+<a class="primary" href="kapi-action:retry">Yeniden dene</a>
+</nav>
+</main>

@@ -265,6 +265,8 @@ async fn serve_answers_over_a_real_loopback_socket_and_stops_cleanly() {
         runner_factory: None,
         media: None,
         setup: None,
+        setup_app: None,
+        desktop_host: None,
     };
     let server = tokio::spawn(kapi_server::run_server(options, listener, async {
         let _ = stopped.await;
@@ -380,6 +382,8 @@ async fn serve_wires_the_real_source_runner_and_media_backend() {
         runner_factory: kapi_server::adapters::runner_factory(),
         media: kapi_server::adapters::media_backend(),
         setup: None,
+        setup_app: None,
+        desktop_host: None,
     };
     assert!(options.runner_factory.is_some() && options.media.is_some());
     let server = tokio::spawn(kapi_server::run_server(options, listener, async {
@@ -539,6 +543,8 @@ async fn unlock_cli_uses_the_owner_socket_and_its_own_limiter() {
         runner_factory: None,
         media: None,
         setup: None,
+        setup_app: None,
+        desktop_host: None,
     };
     let server = tokio::spawn(kapi_server::run_server(options, listener, async {
         let _ = stopped.await;

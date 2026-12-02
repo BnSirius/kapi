@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=kapi
+GenericName=Kişisel veri arşivi
+Comment=Kendi verilerini kendi makinende topla ve incele
+Exec=kapi
+Icon=kapi
+Terminal=false
+Categories=Utility;
+StartupWMClass=kapi-app

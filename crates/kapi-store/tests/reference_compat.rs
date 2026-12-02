@@ -42,7 +42,13 @@ fn format_vectors_match_reference() {
     let kek = kapi_crypto::password_kek("synthetic-şifre-🔒", &salt, KdfParams::default()).unwrap();
     assert_eq!(hex::encode(kek.bytes()), vectors["kek"].as_str().unwrap());
     let slot = json!({"type":"password","kdf":{"name":"argon2id","opslimit":2,"memlimit":67108864,"salt":STANDARD.encode(&salt)}});
+    // The frozen vector is the reference's v1 AAD; ours differs only in `format_version` (K38).
     let aad = slot_aad("device:ş🔒\u{7f}", &slot).unwrap();
+    let v2 = String::from_utf8(aad).unwrap();
+    assert!(v2.starts_with("{\"format_version\":2,"));
+    let aad = v2
+        .replacen("\"format_version\":2", "\"format_version\":1", 1)
+        .into_bytes();
     assert_eq!(hex::encode(&aad), vectors["aad"].as_str().unwrap());
     let nonce: [u8; 24] = std::array::from_fn(|i| i as u8);
     let sealed = kapi_crypto::seal_with_nonce(&key, &nonce, b"fixture", &aad).unwrap();
@@ -213,7 +219,7 @@ fn reference_and_rust_refuse_the_same_hostile_input() {
                 slot[field] = STANDARD.encode(bytes).into();
             }
             "salt" => slot["kdf"]["salt"] = STANDARD.encode([9u8; 16]).into(),
-            "version" => changed["format_version"] = 2.into(),
+            "version" => changed["format_version"] = 3.into(),
             "limit" => slot["kdf"]["opslimit"] = 11.into(),
             "type" => slot["type"] = "other".into(),
             _ => {

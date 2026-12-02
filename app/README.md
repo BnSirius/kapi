@@ -2,8 +2,9 @@
 
 React 19 + React Router 8 + Recharts 3 + Vite 8 + TypeScript. `/app/` altında kapi ikilisi tarafından sunulur
 (sunum ve kimlik: docs/UYGULAMA-SUNUMU.md). Uygulama yalnız **okur ve gösterir**;
-puan, liste, "izledim" gibi yazma eylemi yoktur (tek istisna: kendi bekleyen hesaplama işini iptal eden
-`DELETE /v1/summary/jobs/{id}`, bunu API katmanı kendisi yapar).
+puan, liste, "izledim" gibi yazma eylemi yoktur. İstisnalar: ilk açılış sihirbazı (7.4b; yalnız `kind:"setup"` kurulum oturumunda, kaynak/medya/ayar/cihaz anahtarı yazar, ayrıntı docs/ILK-ACILIS.md §11.6), kendi bekleyen hesaplama işini iptal eden
+`DELETE /v1/summary/jobs/{id}` (API katmanı yapar) ve Keşif'in takip listesi (7.2, K29): `PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}`
+(`FollowButton`; toplanmış veriyi değiştirmez, parolasız yerel oturum da yazabilir).
 
 ## Komutlar (repo kökünden; hepsi izole çalıştırıcıyla)
 
@@ -49,6 +50,9 @@ src/
   pages/wrapped/             Wrapped sunumu (/app/wrapped/:yıl, kabuk dışı, tembel parça + kendi CSS'i): model.ts (kartlar,
                              saf), share.ts (canvas PNG 1080×1920 / 1080×1080, "tainted" yedeği), ShareSheet, WrappedPage
   lib/wrapped.ts             Wrapped'a giden/dönen bağlantılar (dönem seçici, yıl özeti)
+  pages/setup/               İlk açılış sihirbazı (/app/kurulum, kabuk dışı, tembel parça + setup.css; 7.4b) ve cihaz anahtarı onarımı
+                             (/app/kurulum/onarim, 7.4d): SetupPage, useSetupState (adım makinesi), steps/*, sourceCatalog, errors, recovery
+  api/setup.ts               Sihirbaz uçları (kurulum oturumu: 401'de /app/giris'e yönlenmez), kaynak/medya/cihaz anahtarı
 public/                      logo-dark/light.svg, icon.svg
 ```
 

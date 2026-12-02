@@ -1,6 +1,10 @@
 //! kapi desktop program (Tauri 2): one app with one tray icon. The webview exists only while
 //! the window is open; closing it destroys the webview and the program stays in the tray.
 //!
+//! First run (7.4c, docs/ILK-ACILIS.md): with no vault (or an unfinished wizard) the shell starts
+//! the core itself in setup mode (`setup_core`), opens the wizard in the window and, when the
+//! wizard finishes, installs the user service and moves the window on to the app.
+//!
 //! The collector core (`kapi serve`, user unit `kapi.service`) is a separate background service.
 //! The tray logic is `kapi-desktop`'s (ksni on its own thread); its actions are marshalled to the
 //! Tauri main thread. The remote page gets no IPC: no commands, no capabilities.
@@ -9,23 +13,30 @@ mod args;
 mod downloads;
 mod instance;
 mod login;
+mod setup_core;
 mod url_policy;
+mod vds_panel;
 mod window_state;
 
 use std::io::Write;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kapi_desktop::autostart::{config_home, run_systemctl, Autostart};
+use kapi_desktop::client::{Control, SetupLoginError, SetupStage, TcpTransport, TrayClient};
 use kapi_desktop::controller::Event;
 use kapi_desktop::lifecycle::TrayLock;
 use kapi_desktop::model::server_url;
+use kapi_desktop::paths::{default_data_dir, vault_state};
 use kapi_desktop::tray::{run_with, xdg_open, Wiring};
+use kapi_desktop::vds::{vds_title, VdsOrigin, LOCAL_TITLE};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, PermissionResponse};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use login::{Outcome, Target};
+use setup_core::{End, Host, Plan, SetupBackend, SystemInstaller};
 use url_policy::{Action as NavAction, Nav};
 use window_state::{Action, Input, WindowState};
 
@@ -41,6 +52,21 @@ struct Shared {
     local_shown: AtomicBool,
     ready: AtomicBool,
     exit_after: Option<u64>,
+    /// The vault directory (`--data-dir`, else the default one); `None` when it cannot be
+    /// determined, which keeps the pre-wizard behavior.
+    data_dir: Option<PathBuf>,
+    port: u16,
+    address: String,
+    /// The default data directory and port (see `setup_core::is_standard_layout`).
+    standard: bool,
+    /// Process host of the setup core and, in a custom layout, of the normal core.
+    setup: Option<Arc<Host>>,
+    /// The local page's "Cihaz anahtarını onar" was clicked: the next fetch opens the repair page.
+    repair_requested: AtomicBool,
+    /// The window shows the login redirect: when `/app/` has loaded, go on to the repair page.
+    repair_next: AtomicBool,
+    /// 7.6: the origin the VDS panel window is locked to (set before the window is built).
+    vds: Mutex<Option<VdsOrigin>>,
 }
 
 impl Shared {
@@ -73,13 +99,75 @@ impl Shared {
         }
     }
 
-    fn fetch(&self) -> Outcome {
+    fn fetch(self: &Arc<Self>) -> Outcome {
+        let repair = self.repair_requested.swap(false, Ordering::SeqCst);
+        let outcome = self.fetch_outcome();
+        // Repair is only reachable through a local session: it follows a ready login.
+        self.repair_next.store(
+            repair && matches!(outcome, Outcome::Ready(_)),
+            Ordering::SeqCst,
+        );
+        outcome
+    }
+
+    fn fetch_outcome(self: &Arc<Self>) -> Outcome {
+        let state = self.data_dir.as_deref().map(vault_state);
+        if let (Plan::Setup, Some(host)) = (setup_core::plan(state), &self.setup) {
+            return match TrayClient::connect(&self.base_text) {
+                Ok(client) => setup_core::obtain_setup(&SetupFlow {
+                    shared: Arc::clone(self),
+                    host: Arc::clone(host),
+                    client,
+                }),
+                Err(_) => Outcome::SetupFailed,
+            };
+        }
+        if let Some(host) = &self.setup {
+            // A wizard that is just finishing installs the service first: wait for it.
+            setup_core::wait_until_idle(
+                || host.phase(),
+                std::thread::sleep,
+                setup_core::IDLE_POLLS,
+            );
+        }
         let unit = config_home()
             .ok()
-            .map(|home| Autostart::new(&home, Box::new(run_systemctl)));
-        match login::RealCore::new(&self.base_text, unit) {
+            .map(|home| Autostart::for_session(&home, Box::new(run_systemctl)));
+        // Custom layout (throwaway directory, other port): no user unit, the shell hosts the core.
+        let hosted = self.setup.clone().filter(|_| !self.standard);
+        match login::RealCore::new(&self.base_text, unit, hosted) {
             Ok(core) => login::obtain(&core),
             Err(_) => Outcome::Failed,
+        }
+    }
+
+    /// The wizard's core ended with a finished vault: install the service (or host the normal
+    /// core), then let an open window move on. Runs on the setup watcher thread.
+    fn finish_setup(self: &Arc<Self>) {
+        if let (Some(host), Some(data_dir)) = (&self.setup, &self.data_dir) {
+            let installer = SystemInstaller {
+                host: Arc::clone(host),
+                standard: self.standard,
+                data_dir: data_dir.clone(),
+                port: self.port,
+                address: self.address.clone(),
+            };
+            let done = setup_core::finish_install(&installer);
+            eprintln!(
+                "kapi: kurulum bitti (servis: {}, açılış girdisi: {}, kabuğun çekirdeği: {})",
+                done.service, done.login_entry, done.hosted
+            );
+            host.install_done();
+        }
+        self.dispatch(Input::SetupFinished);
+    }
+
+    /// After a finished page load: the repair page follows the app root of a fresh local login.
+    fn after_page_load(&self, window: &tauri::WebviewWindow, url: &Url) {
+        if url_policy::is_app_root(&self.base, url)
+            && self.repair_next.swap(false, Ordering::SeqCst)
+        {
+            let _ = window.navigate(url_policy::page_url(&self.base, url_policy::REPAIR_PATH));
         }
     }
 
@@ -121,12 +209,19 @@ impl Shared {
         let load = Arc::clone(self);
         let download = Arc::clone(self);
         WebviewWindowBuilder::new(&self.app, LABEL, target)
-            .title("kapi")
+            .title(LOCAL_TITLE)
             .inner_size(1280.0, 800.0)
             .resizable(true)
             .decorations(true)
             .on_navigation(move |target| nav.navigation(target))
-            .on_new_window(|_, _| NewWindowResponse::Deny)
+            // Only the two Trakt activation pages leave the window (system browser); a new window
+            // is never created.
+            .on_new_window(|url, _| {
+                if url_policy::external_allowed(&url) {
+                    xdg_open(url.as_str());
+                }
+                NewWindowResponse::Deny
+            })
             .on_download(move |_, event| match event {
                 // Keep WebKit's default destination; refuse anything not made by the app itself.
                 DownloadEvent::Requested { url, .. } => {
@@ -139,13 +234,81 @@ impl Shared {
                 _ => true,
             })
             .on_permission_request(|_, _| PermissionResponse::Deny)
-            .on_page_load(move |_, payload| {
+            .on_page_load(move |window, payload| {
                 if payload.event() == PageLoadEvent::Finished {
                     load.page_finished();
+                    load.after_page_load(&window, payload.url());
                 }
             })
             .build()
             .map(drop)
+    }
+
+    /// Main thread only (7.6): show the VDS panel window for `origin_text` (re-validated here),
+    /// or bring the open one to the front. A changed origin (re-paired VDS) navigates it.
+    fn present_vds(self: &Arc<Self>, origin_text: &str) {
+        let Some((origin, url)) = vds_panel::start_url(origin_text) else {
+            eprintln!("kapi: VDS paneli açılmadı: adres geçersiz");
+            return;
+        };
+        let title = vds_title(&origin);
+        let changed = match self.vds.lock() {
+            Ok(mut current) => {
+                let changed = current.as_ref() != Some(&origin);
+                *current = Some(origin);
+                changed
+            }
+            Err(_) => return,
+        };
+        if let Some(window) = self.app.get_webview_window(vds_panel::LABEL) {
+            if changed {
+                let _ = window.set_title(&title);
+                let _ = window.navigate(url);
+            }
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+            return;
+        }
+        let nav = Arc::clone(self);
+        let built =
+            WebviewWindowBuilder::new(&self.app, vds_panel::LABEL, WebviewUrl::External(url))
+                .title(&title)
+                .inner_size(1200.0, 800.0)
+                .resizable(true)
+                .decorations(true)
+                .on_navigation(move |target| nav.vds_navigation(target))
+                .on_new_window(|url, _| {
+                    let allowed = url_policy::external_allowed(&url);
+                    if allowed {
+                        xdg_open(url.as_str());
+                    }
+                    NewWindowResponse::Deny
+                })
+                // No downloads and no camera/location/etc. for a remote page.
+                .on_download(|_, _| false)
+                .on_permission_request(|_, _| PermissionResponse::Deny)
+                .build();
+        if let Err(error) = built {
+            eprintln!("kapi: VDS paneli açılamadı: {error}");
+        }
+    }
+
+    fn vds_navigation(&self, target: &Url) -> bool {
+        let Ok(current) = self.vds.lock() else {
+            return false;
+        };
+        let Some(origin) = current.as_ref() else {
+            return false;
+        };
+        match vds_panel::decide(origin, target) {
+            vds_panel::VdsNav::Allow => true,
+            vds_panel::VdsNav::Deny => false,
+            vds_panel::VdsNav::OpenExternal => {
+                xdg_open(target.as_str());
+                false
+            }
+        }
     }
 
     fn navigation(self: &Arc<Self>, target: &Url) -> bool {
@@ -157,10 +320,36 @@ impl Shared {
                 false
             }
             Nav::Action(NavAction::OpenPanel) => {
-                xdg_open(url_policy::panel_url(&self.base).as_str());
+                self.open_panel_verified();
+                false
+            }
+            Nav::Action(NavAction::Repair) => {
+                self.repair_requested.store(true, Ordering::SeqCst);
+                self.dispatch(Input::Retry);
+                false
+            }
+            Nav::OpenExternal => {
+                xdg_open(target.as_str());
                 false
             }
         }
+    }
+
+    /// The browser only gets the panel URL after a fresh identity check of the core (same
+    /// verification as the login code); otherwise nothing opens and the window retries, which
+    /// ends on the matching local page. Runs the blocking check off the navigation callback.
+    fn open_panel_verified(self: &Arc<Self>) {
+        let shared = Arc::clone(self);
+        std::thread::spawn(move || {
+            let verified = TrayClient::connect(&shared.base_text)
+                .map(|client| client.poll().kind.panel_openable())
+                .unwrap_or(false);
+            if verified {
+                xdg_open(url_policy::panel_url(&shared.base).as_str());
+            } else {
+                shared.dispatch(Input::Retry);
+            }
+        });
     }
 
     /// Measurement contract of `scripts/shell-measure.py`: exactly one `kapi-shell: ready` line
@@ -182,6 +371,40 @@ impl Shared {
                 shared.dispatch(Input::Quit);
             });
         }
+    }
+}
+
+/// The wizard core as `setup_core::obtain_setup` sees it: process host plus the verified client.
+struct SetupFlow {
+    shared: Arc<Shared>,
+    host: Arc<Host>,
+    client: TrayClient<TcpTransport>,
+}
+
+impl SetupBackend for SetupFlow {
+    fn start(&self) -> bool {
+        let shared = Arc::clone(&self.shared);
+        self.host.start_setup(move |end| {
+            if end == End::Finished {
+                shared.finish_setup();
+            }
+        })
+    }
+
+    fn running(&self) -> bool {
+        self.host.setup_running()
+    }
+
+    fn stage(&self) -> Result<Option<SetupStage>, SetupLoginError> {
+        self.client.setup_stage()
+    }
+
+    fn code(&self) -> Result<String, SetupLoginError> {
+        self.client.setup_login_code()
+    }
+
+    fn pause(&self, duration: Duration) {
+        std::thread::sleep(duration);
     }
 }
 
@@ -207,6 +430,13 @@ fn main() {
         None => server_url(&args.host, args.port).unwrap_or_else(|m| die(m, 2)),
     };
     let base = Url::parse(&base_text).unwrap_or_else(|_| die("geçersiz adres", 2));
+    let data_dir = args.data_dir.clone().or_else(default_data_dir);
+    let standard = data_dir.as_deref().is_some_and(|dir| {
+        setup_core::is_standard_layout(dir, default_data_dir().as_deref(), args.port)
+    });
+    let setup = data_dir
+        .clone()
+        .map(|dir| Host::new(dir, args.port, args.host.clone()));
     if args.disable_dmabuf {
         // Hyprland white-screen workaround; must be set before the webview is created.
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
@@ -241,10 +471,19 @@ fn main() {
         app: app.handle().clone(),
         base,
         base_text: base_text.clone(),
-        state: Mutex::new(WindowState::new(dev)),
+        // Without a tray (development, `--no-tray`) closing the last window ends the program.
+        state: Mutex::new(WindowState::new(dev || args.no_tray)),
         local_shown: AtomicBool::new(false),
         ready: AtomicBool::new(false),
         exit_after,
+        data_dir,
+        port: args.port,
+        address: args.host.clone(),
+        standard,
+        setup,
+        repair_requested: AtomicBool::new(false),
+        repair_next: AtomicBool::new(false),
+        vds: Mutex::new(None),
     });
 
     let listener = if dev {
@@ -268,7 +507,9 @@ fn main() {
                     )
                 })
                 .ok();
-        start_tray(&shared, &args);
+        if !args.no_tray {
+            start_tray(&shared, &args);
+        }
         if !args.background {
             shared.dispatch(Input::Show);
         }
@@ -303,10 +544,20 @@ fn main() {
 fn start_tray(shared: &Arc<Shared>, args: &args::Args) {
     let (events, inbox) = std::sync::mpsc::channel::<Event>();
     let open = Arc::clone(shared);
+    let vds_shared = Arc::clone(shared);
     let wiring = Wiring {
         events,
         inbox,
         opener: Box::new(move |_| open.dispatch(Input::Show)),
+        // 7.6: "VDS paneli" opens its own window on the main thread; the origin is re-validated
+        // there.
+        vds_opener: Some(Box::new(move |origin: &str| {
+            let origin = origin.to_owned();
+            let main = Arc::clone(&vds_shared);
+            let _ = vds_shared
+                .app
+                .run_on_main_thread(move || main.present_vds(&origin));
+        })),
         started: Box::new(|| {}),
     };
     let shared = Arc::clone(shared);

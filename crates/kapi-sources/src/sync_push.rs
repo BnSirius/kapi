@@ -14,6 +14,9 @@ use url::Url;
 /// A 4 MiB packet over a slow uplink: generous, but bounded.
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_URL_BYTES: usize = 2048;
+/// A pull or read-through `GET` (small answers, an app is waiting on it): much shorter than a
+/// packet upload.
+const GET_TIMEOUT: Duration = Duration::from_secs(20);
 
 fn loopback(host: &url::Host<&str>) -> bool {
     match host {
@@ -58,13 +61,23 @@ fn endpoint(base: &str, kind: PushKind) -> Option<Url> {
     endpoint_path(base, kind.path())
 }
 
+/// `base` + a fixed path, with an optional already percent-encoded `?query` (the read-through
+/// request carries its target there).
 fn endpoint_path(base: &str, tail: &str) -> Option<Url> {
     let url = parse_target(base)?;
+    let (tail, query) = match tail.split_once('?') {
+        Some((path, query)) => (path, Some(query)),
+        None => (tail, None),
+    };
     let path = format!("{}{}", url.path().trim_end_matches('/'), tail);
     let mut url = url;
     url.set_path(&path);
+    url.set_query(query);
     Some(url)
 }
+
+/// Largest `GET` answer: one sync packet (4 MiB) plus slack; control and heads are far smaller.
+const MAX_GET_BYTES: usize = 4 * 1024 * 1024 + 4096;
 
 pub struct HttpsPush {
     client: reqwest::Client,
@@ -121,7 +134,8 @@ impl HttpsPush {
             .client
             .get(url.as_str())
             .header(kapi_sync_io::pull::AUTH_HEADER, auth)
-            .header("accept-encoding", "identity");
+            .header("accept-encoding", "identity")
+            .timeout(GET_TIMEOUT);
         self.finish(request, max_bytes).await
     }
 
@@ -192,7 +206,7 @@ impl PushTransport for HttpsPush {
             return Err(PushFail::Url);
         }
         let runtime = self.runtime.as_ref().ok_or(PushFail::Network)?;
-        runtime.block_on(self.fetch(url, auth, max_bytes.min(512 * 1024)))
+        runtime.block_on(self.fetch(url, auth, max_bytes.min(MAX_GET_BYTES)))
     }
 }
 
@@ -267,5 +281,14 @@ mod tests {
             "https://kapi.example.org/vds/v1/sync/control/7"
         );
         assert!(endpoint_path("http://example.org", "/v1/sync/heads").is_none());
+        assert_eq!(
+            endpoint_path(
+                "https://kapi.example.org/vds",
+                "/v1/sync/read?p=%2Fv1%2Fx%3Fa%3D1"
+            )
+            .unwrap()
+            .as_str(),
+            "https://kapi.example.org/vds/v1/sync/read?p=%2Fv1%2Fx%3Fa%3D1"
+        );
     }
 }

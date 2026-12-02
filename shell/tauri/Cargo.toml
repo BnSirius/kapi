@@ -9,6 +9,11 @@ license = "AGPL-3.0-or-later"
 
 [workspace]
 
+# 7.5a: the window program is installed as `kapi-app` (K28/K30); `kapi` is the core's name.
+[[bin]]
+name = "kapi-app"
+path = "src/main.rs"
+
 [build-dependencies]
 tauri-build = { version = "=2.7.6", features = [] }
 

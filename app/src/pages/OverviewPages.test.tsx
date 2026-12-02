@@ -145,18 +145,43 @@ describe('Keşif', () => {
     expect(await screen.findByRole('heading', { name: 'İzlemeye devam et' }, T)).toBeTruthy();
     await waitFor(() => expect(container.querySelectorAll('.dc-continue').length).toBeGreaterThan(0), T);
     expect(container.querySelector('.dc-steps')).not.toBeNull();
-    expect(await screen.findByRole('heading', { name: 'Yaklaşan bölümler' }, T)).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Yaklaşanlar' }, T)).toBeTruthy();
     await waitFor(() => expect(container.querySelectorAll('.dc-day').length).toBeGreaterThan(0), T);
     expect(await screen.findByRole('heading', { name: 'Sana önerilenler' }, T)).toBeTruthy();
     expect(await screen.findByRole('heading', { name: /gibi$/ }, T)).toBeTruthy();
     expect(screen.queryByText(/TMDB gerekiyor/)).toBeNull();
   });
 
+  it('afişler: devam/takvim image_event ile olay ucundan, öneriler keşif ucundan istenir; poster_path boşsa görselsiz', async () => {
+    installMock();
+    const { container } = mount(<Discover />, '/kesif');
+    await screen.findByRole('heading', { name: /gibi$/ }, T);
+    await waitFor(() => {
+      const srcs = Array.from(container.querySelectorAll('img.k-poster__img')).map((i) => i.getAttribute('src'));
+      expect(srcs.some((s) => /^\/v1\/image\/events\/s\d+$/.test(s ?? ''))).toBe(true);
+      expect(srcs.some((s) => /^\/v1\/image\/discover\/(movie|show)\/\d+$/.test(s ?? ''))).toBe(true);
+    }, T);
+    // mock: 6. önerinin poster_path'i null -> o kartta görsel yok
+    const cards = Array.from(container.querySelectorAll('.dc-title'));
+    expect(cards.length).toBeGreaterThanOrEqual(6);
+    expect(cards[5]!.querySelector('img')).toBeNull();
+    expect(cards[0]!.querySelector('img')).not.toBeNull();
+  });
+
+  it('gorsel=0: image_event yok ve poster_path boş; hiçbir keşif görseli istenmez', async () => {
+    installMock({ gorsel: '0' });
+    const { container } = mount(<Discover />, '/kesif');
+    await screen.findByRole('heading', { name: /gibi$/ }, T);
+    await waitFor(() => expect(container.querySelectorAll('.dc-continue').length).toBeGreaterThan(0), T);
+    expect(container.querySelectorAll('img.k-poster__img').length).toBe(0);
+  });
+
   it('boş: her bölüm zarif boş durum gösterir', async () => {
     installMock({ senaryo: 'bos' });
     mount(<Discover />, '/kesif');
     expect(await screen.findByText('Devam edecek dizi yok', {}, T)).toBeTruthy();
-    expect(await screen.findByText('Önümüzdeki günlerde yeni bölüm yok', {}, T)).toBeTruthy();
+    expect(await screen.findByText('Önümüzdeki günlerde takvimde bir şey yok', {}, T)).toBeTruthy();
+    expect(await screen.findByText('Takip ettiğin bir şey yok', {}, T)).toBeTruthy();
   });
 
   it('hata: continue 502 hata durumu; diğerleri 409 TMDB_NOT_CONFIGURED notu + /panel/ bağlantısı', async () => {
@@ -177,6 +202,86 @@ describe('Keşif', () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(within(alerts[0]!).getByRole('button', { name: 'Yeniden dene' })).toBeTruthy();
+  });
+
+  it('takvim: film çıkışı bölüm satırından ayrı gösterilir; takipteki film listede de görünür', async () => {
+    installMock();
+    const { container } = mount(<Discover />, '/kesif');
+    await waitFor(() => expect(container.querySelectorAll('.dc-ep--movie').length).toBe(1), T);
+    const movie = container.querySelector('.dc-ep--movie')!;
+    expect(movie.getAttribute('data-kind')).toBe('movie');
+    expect(within(movie as HTMLElement).getByText('Mercan Sokağı')).toBeTruthy();
+    expect(movie.querySelector('.dc-ep__badge')?.textContent).toBe('Film');
+    expect(movie.querySelector('img')?.getAttribute('src')).toBe('/v1/image/discover/movie/9001');
+    expect(container.querySelectorAll('.dc-ep[data-kind="episode"]').length).toBeGreaterThan(0);
+    // takip listesi: aynı film, "film" rozetiyle
+    expect(await screen.findByRole('heading', { name: 'Takip listesi' }, T)).toBeTruthy();
+    const row = await waitFor(() => {
+      const r = container.querySelector('.dc-ep--follow');
+      expect(r).not.toBeNull();
+      return r as HTMLElement;
+    }, T);
+    expect(within(row).getByText('Mercan Sokağı')).toBeTruthy();
+    expect(row.querySelector('.dc-ep__badge')?.textContent).toBe('Film');
+  });
+
+  it('takip et: öneri kartında düğme PUT yollar, "Takipte" olur ve takip listesine düşer', async () => {
+    installMock();
+    const seen: string[] = [];
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push(`${init?.method ?? 'GET'} ${typeof input === 'string' ? input : String(input)}`);
+      return inner(input, init);
+    });
+    const { container } = mount(<Discover />, '/kesif');
+    const title = await waitFor(() => {
+      const h = container.querySelector('.dc-title .dc-follow__btn[aria-pressed="false"]');
+      expect(h).not.toBeNull();
+      return h as HTMLButtonElement;
+    }, T);
+    const name = title.getAttribute('aria-label')!;
+    expect(name).toMatch(/^Takip et: /);
+    fireEvent.click(title);
+    await waitFor(() => expect(seen.some((s) => /^PUT \/v1\/discover\/follows\/(movie|show)\/\d+$/.test(s))).toBe(true), T);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: name.replace('Takip et', 'Takibi bırak') }).length).toBeGreaterThan(0), T);
+    const pressed = container.querySelector('.dc-title .dc-follow[data-on="true"] .dc-follow__btn')!;
+    expect(pressed.getAttribute('aria-pressed')).toBe('true');
+    expect(pressed.textContent).toBe('Takipte');
+    // liste yenilendi: iki kayıt (başlangıçtaki film + yeni)
+    await waitFor(() => expect(container.querySelectorAll('.dc-ep--follow').length).toBe(2), T);
+  });
+
+  it('takibi bırak: takvim satırı ve liste kaydı kalkar; bırakılan dizi takvime dönmez', async () => {
+    installMock();
+    const { container } = mount(<Discover />, '/kesif');
+    await waitFor(() => expect(container.querySelectorAll('.dc-ep--movie').length).toBe(1), T);
+    const before = container.querySelectorAll('.dc-ep[data-kind="episode"]').length;
+    const drop = within(container.querySelector('.dc-ep--movie') as HTMLElement).getByRole('button', { name: /^Takibi bırak: Mercan/ });
+    fireEvent.click(drop);
+    await waitFor(() => expect(container.querySelectorAll('.dc-ep--movie').length).toBe(0), T);
+    expect(await screen.findByText('Takip ettiğin bir şey yok', {}, T)).toBeTruthy();
+    // geçmişten gelen bir bölüm satırını bırak
+    const ep = container.querySelector('.dc-ep[data-kind="episode"]') as HTMLElement;
+    fireEvent.click(within(ep).getByRole('button', { name: /^Takibi bırak: / }));
+    await waitFor(() => expect(container.querySelectorAll('.dc-ep[data-kind="episode"]').length).toBe(before - 1), T);
+  });
+
+  it('yazma reddedilirse (403) düğme hatayı gösterir ve durumu değiştirmez', async () => {
+    installMock();
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'PUT' ? Promise.resolve(new Response(JSON.stringify({ code: 'FORBIDDEN', detail: 'x' }), { status: 403, headers: { 'content-type': 'application/json' } })) : inner(input, init));
+    const { container } = mount(<Discover />, '/kesif');
+    const btn = await waitFor(() => {
+      const b = container.querySelector('.dc-title .dc-follow__btn[aria-pressed="false"]');
+      expect(b).not.toBeNull();
+      return b as HTMLButtonElement;
+    }, T);
+    fireEvent.click(btn);
+    const alert = await screen.findByText('Takip listesini yalnız sahip oturumu değiştirebilir.', {}, T);
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+    expect(btn.disabled).toBe(false);
   });
 
   it('isTmdbMissing yalnız 409 TMDB_NOT_CONFIGURED', () => {

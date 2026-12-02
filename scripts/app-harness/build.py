@@ -8,6 +8,7 @@
 
 OUT_DIR/app    = app/dist kopyası + mock/{catalog,mock}.js (index.html'e uygulama modülünden önce eklenir)
 OUT_DIR/v1/image/events/<id> = catalog.json'daki her olay için yapay SVG (poster 2:3, albüm 1:1, oyun 16:9)
+OUT_DIR/v1/image/discover/<kind>/<tmdb_id> = catalog.json'daki her öneri için yapay SVG (poster 2:3)
 
 Gerçek kapi'ye hiçbir istek gitmez: mock.js tarayıcıda bütün /v1/* isteklerini kendisi cevaplar.
 Yalnız OUT_DIR/app ve OUT_DIR/v1 silinip yeniden yazılır. Bkz. README.md.
@@ -158,6 +159,13 @@ def main():
     for item_id, svg in images(catalog):
         with open(os.path.join(events, item_id), "w", encoding="utf-8") as fh:
             fh.write(svg)
+        count += 1
+
+    for rec in catalog["recommendations"]:
+        folder = os.path.join(img_dir, "image", "discover", rec["kind"])
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, str(rec["tmdb_id"])), "w", encoding="utf-8") as fh:
+            fh.write(art("rec%d" % rec["tmdb_id"], rec["title"], str(rec["year"]), "watch", 600, 900))
         count += 1
 
     # "Yönetim paneli" bağlantısı (/panel/) da aynı sunucuda yapay verili panel düzeneğine gitsin.

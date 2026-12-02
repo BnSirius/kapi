@@ -67,8 +67,13 @@ fn desktop(
     config: Option<&std::path::Path>,
     exe: Option<&std::path::Path>,
 ) -> Desktop {
+    let enroll = memory.clone();
     Desktop {
         keyring: Arc::new(move || match &memory {
+            Some(m) => Ok(Shared(m.clone())),
+            None => Err(kapi_desktop::keyring::UNAVAILABLE),
+        }),
+        enroll_keyring: Arc::new(move || match &enroll {
             Some(m) => Ok(Shared(m.clone())),
             None => Err(kapi_desktop::keyring::UNAVAILABLE),
         }),
@@ -291,6 +296,8 @@ fn options(data: &str, port: u16) -> ServeOptions {
         runner_factory: None,
         media: None,
         setup: None,
+        setup_app: None,
+        desktop_host: None,
     }
 }
 

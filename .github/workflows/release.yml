@@ -54,6 +54,16 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Sürüm: $version"
 
+      # 7.5a: gömülü güncelleme açık anahtarı yer tutucuyken etiket yayımlanmaz (docs/PAKETLEME.md).
+      - name: Güncelleme açık anahtarı yer tutucu olmamalı (yalnız etiket)
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          if grep -Eq 'PUBLIC_KEY_HEX: &str = "0{64}";' crates/kapi-server/src/update.rs; then
+            echo "crates/kapi-server/src/update.rs içindeki PUBLIC_KEY_HEX hâlâ yer tutucu: önce scripts/update-key.py generate (docs/PAKETLEME.md)." >&2
+            exit 1
+          fi
+
       - uses: ./.github/actions/rust-setup
 
       - name: "Derleme araçları (SQLCipher için gömülü OpenSSL: perl, make, cc)"
@@ -101,18 +111,107 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # 7.5a: .deb, .rpm, AppImage ve masaüstü arşivi (AUR kapi-bin). KAPAL ARAÇ: depo değişkeni
+  # KAPI_BUNDLE_JOB=true olmadan çalışmaz; tauri-cli sürümü KAPI_TAURI_CLI_VERSION değişkeninden gelir.
+  # Bu iş ağdan crates.io ve tauri-cli indirir (çekirdek derlemesinin aksine) ve henüz CI'da denenmedi.
+  bundle:
+    name: bundle (deb, rpm, AppImage, desktop tarball)
+    needs: build
+    if: vars.KAPI_BUNDLE_JOB == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      TAURI_CLI_VERSION: ${{ vars.KAPI_TAURI_CLI_VERSION }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sistem paketleri (WebKitGTK 4.1, GTK3, rpm, AppImage araçları)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libssl-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf rpm file libfuse2 perl make
+
+      - uses: ./.github/actions/rust-setup
+
+      - name: tauri-cli (sürüm KAPI_TAURI_CLI_VERSION)
+        run: |
+          set -euo pipefail
+          [ -n "$TAURI_CLI_VERSION" ] || { echo "KAPI_TAURI_CLI_VERSION deposu değişkeni boş" >&2; exit 1; }
+          cargo install tauri-cli --version "=$TAURI_CLI_VERSION" --locked
+
+      - name: Çekirdek ve kabuk derlemesi
+        env:
+          SOURCE_DATE_EPOCH: '0'
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --offline -p kapi-server --bin kapi
+          # kabuğun kendi çalışma alanı ve vendor/'u var; ağ erişimli ortamda üretilir
+          cd shell/tauri
+          mv .cargo/config.toml "$RUNNER_TEMP/shell-cargo-config.toml"
+          cargo vendor --locked vendor > /dev/null
+          mv "$RUNNER_TEMP/shell-cargo-config.toml" .cargo/config.toml
+          cargo tauri build --config ../../packaging/tauri-bundle.conf.json --bundles deb,rpm,appimage
+
+      - name: Dosyaları adlandır ve masaüstü arşivini yap
+        env:
+          SOURCE_DATE_EPOCH: '0'
+        run: |
+          set -euo pipefail
+          out=bundles
+          mkdir -p "$out"
+          bundle=shell/tauri/target/release/bundle
+          cp "$bundle"/deb/*.deb "$out/kapi-${VERSION}-amd64.deb"
+          cp "$bundle"/rpm/*.rpm "$out/kapi-${VERSION}-x86_64.rpm"
+          cp "$bundle"/appimage/*.AppImage "$out/kapi-${VERSION}-x86_64.AppImage"
+          KAPI_PACKAGE_KIND=desktop KAPI_APP_BIN=shell/tauri/target/release/kapi-app \
+            scripts/package-release.sh "$VERSION" "$out" target
+          # kapi-tray hiçbir masaüstü paketinde olmamalı
+          for f in "$out"/*.deb; do dpkg-deb -c "$f" | grep -q kapi-tray && { echo "kapi-tray pakette" >&2; exit 1; }; done
+          ls -l "$out"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kapi-bundles
+          path: bundles/*
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
     name: publish (provenance + release)
-    needs: build
-    # Yalnız etiket push'unda; workflow_dispatch derler ama yayımlamaz.
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, bundle]
+    # Yalnız etiket push'unda; workflow_dispatch derler ama yayımlamaz. `bundle` kapalıysa (atlandı) sürer.
+    if: >-
+      always() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.build.result == 'success' && (needs.bundle.result == 'success' || needs.bundle.result == 'skipped')
     runs-on: ubuntu-22.04
     timeout-minutes: 15
+    # İmza anahtarı `release` ortamının secret'ıdır: GitHub, ortamın kuralları (zorunlu onaycı, yalnız v* etiketi)
+    # sağlanmadan bu işe secret'ı vermez. İş akışı dosyası etiketten okunduğu için asıl koruma bu sunucu tarafı
+    # kurallardır (docs/PAKETLEME.md §8); aşağıdaki main denetimi kazara/yanlış etiketi durdurur.
+    environment: release
     permissions:
       contents: write      # release oluştur, dosya yükle
       id-token: write      # provenance imzası (Sigstore, OIDC)
       attestations: write  # attestation'ı depoya kaydet
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # main dalı da gelsin: etiketin soyunu denetlemek için
+
+      - name: Etiket main dalından mı
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "Etiketlenen commit main dalında değil; yayımlanmaz." >&2
+            exit 1
+          fi
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: kapi-linux-x86_64
@@ -127,6 +226,37 @@ jobs:
           ls -l
           sha256sum -c SHA256SUMS
           [ "$(ls | sort | tr '\n' ' ')" = "SHA256SUMS kapi-${VERSION}-x86_64-linux.tar.gz " ]
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.bundle.result == 'success'
+        with:
+          name: kapi-bundles
+          path: bundles
+
+      - name: Paketleri dist/'e al
+        if: needs.bundle.result == 'success'
+        run: |
+          set -euo pipefail
+          cp bundles/* dist/
+          (cd dist && sha256sum -c SHA256SUMS && sha256sum -c SHA256SUMS-desktop)
+
+      # 7.5a (K28): imzalı güncelleme bildirimi. Gizli anahtar yoksa ya da gömülü açık anahtar yer
+      # tutucu/uyuşmuyorsa iş BAŞARISIZ olur; imzasız bir sürüm yayımlanmaz.
+      - name: Güncelleme bildirimini üret ve imzala (latest.json + latest.json.sig)
+        env:
+          KAPI_UPDATE_SIGNING_KEY: ${{ secrets.KAPI_UPDATE_SIGNING_KEY }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KAPI_UPDATE_SIGNING_KEY:-}" ]; then
+            echo "KAPI_UPDATE_SIGNING_KEY secret'ı tanımlı değil; imzasız sürüm yayımlanmaz (docs/PAKETLEME.md)." >&2
+            exit 1
+          fi
+          python3 scripts/update-key.py check-embedded --source crates/kapi-server/src/update.rs
+          python3 scripts/update-key.py manifest --version "$VERSION" --released "$(date -u +%F)" \
+            --dist dist --security-list packaging/security-releases.txt \
+            --min-version-file packaging/min-version.txt --valid-days 180 --out dist/latest.json
+          python3 scripts/update-key.py sign dist/latest.json --out dist/latest.json.sig
 
       - name: Build provenance (attestation)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -143,4 +273,4 @@ jobs:
           flags=(--verify-tag --generate-notes --title "kapi $TAG")
           # Etikette önsürüm eki varsa (v1.0.0-rc.1) release da önsürüm olarak işaretlenir.
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$TAG" --repo "$REPO" "${flags[@]}" dist/*.tar.gz dist/SHA256SUMS
+          gh release create "$TAG" --repo "$REPO" "${flags[@]}" dist/*

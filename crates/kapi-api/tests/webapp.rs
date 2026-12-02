@@ -330,6 +330,9 @@ async fn view_session_cannot_reach_management_endpoints() {
             ("POST", "/v1/lock", None),
             ("DELETE", "/v1/tokens/x", None),
             ("POST", "/v1/resume", None),
+            // 7.2: the watch list is the passwordless local session's write, never a view's
+            ("PUT", "/v1/discover/follows/show/1", None),
+            ("DELETE", "/v1/discover/follows/show/1", None),
         ] {
             let reply = world.send(method, path, &post, body).await;
             assert_eq!(reply.status, 403, "{method} {path} (even with CSRF)");

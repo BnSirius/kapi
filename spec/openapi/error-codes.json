@@ -24,6 +24,11 @@
     "routes": "gövde okuyan tüm uçlar (senkron alıcılarında kendi vendor türü)",
     "status": 400
   },
+  "BAD_CURSOR": {
+    "meaning": "Paket dizini/paketi imlecinde sayı olmayan ya da 0 olan değer (kimliği doğrulanmış çağıran; kapi-sync-io sahibi)",
+    "routes": "GET /v1/sync/bundles/index/{after}, /v1/sync/bundles/{first_seq}",
+    "status": 400
+  },
   "BAD_JSON": {
     "meaning": "Gövde (UTF-8) JSON değil ya da boş (P.3)",
     "routes": "gövde okuyan tüm JSON uçları (ListenBrainz uyumlu uçlar ve ikili senkron alıcıları hariç)",
@@ -48,6 +53,11 @@
     "meaning": "Yalnız kimlik DOĞRULANDIKTAN sonra (içe aktarıcı) görülür; anonim imza hatası SYNC_AUTH",
     "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
     "status": 401
+  },
+  "BUNDLE_UNKNOWN": {
+    "meaning": "Bu ilk sıra numarasıyla VDS'in kendi paketi yok (ya da sınırdan büyük; kapi-sync-io sahibi)",
+    "routes": "GET /v1/sync/bundles/{first_seq}",
+    "status": 404
   },
   "CAPSULE_INVALID": {
     "meaning": "Kapsül geçersiz",
@@ -93,6 +103,16 @@
     "meaning": "Kontrol revizyonu yok",
     "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
     "status": 404
+  },
+  "DEVICE_KEYRING_TIMEOUT": {
+    "meaning": "Anahtar zinciri 20 sn içinde yanıt vermedi; yeniden denenebilir",
+    "routes": "POST /v1/device/key",
+    "status": 504
+  },
+  "DEVICE_KEYRING_UNAVAILABLE": {
+    "meaning": "Anahtar zinciri yok ya da yazılamadı (cihaz anahtarı onarımı); kasa değişmedi",
+    "routes": "POST /v1/device/key",
+    "status": 409
   },
   "DEVICE_LEFT": {
     "meaning": "Gruptan ayrıldığını duyuran cihazın (device.leave) sonrasındaki paketi; yalnız doğrulanmış kimlikte (içe aktarıcı), anonim istekte SYNC_AUTH",
@@ -480,7 +500,7 @@
     "status": 409
   },
   "QUERY_INVALID": {
-    "meaning": "Sorgu parametresi geçersiz: sayı/tarih/liste/imleç, start >= end, sınır dışı limit; bilinmeyen parametre yalnız /v1/stats/*, /v1/discover/*, /v1/image/events/* uçlarında (P.3)",
+    "meaning": "Sorgu parametresi geçersiz: sayı/tarih/liste/imleç, start >= end, sınır dışı limit; bilinmeyen parametre yalnız /v1/stats/*, /v1/discover/*, /v1/image/events/*, /v1/image/discover/* uçlarında (P.3)",
     "routes": "sorgu parametresi alan tüm GET uçları",
     "status": 400
   },
@@ -493,6 +513,26 @@
     "meaning": "Çok fazla deneme/istek (Retry-After ile)",
     "routes": "tüm uçlar (başka kod yoksa); POST /v1/unlock, /v1/panel/login, /v1/app/login",
     "status": 429
+  },
+  "READ_FORBIDDEN": {
+    "meaning": "Hedef okuma izin listesinde değil (yazma, admin, token, senkron, canlı, medya vb.)",
+    "routes": "GET /v1/sync/read",
+    "status": 403
+  },
+  "READ_TARGET": {
+    "meaning": "Okuma hedefi (p) bozuk: mutlak /v1/ yolu değil, yasak karakter, çok uzun (kapi-sync-io/api sahibi)",
+    "routes": "GET /v1/sync/read",
+    "status": 400
+  },
+  "READ_TIMEOUT": {
+    "meaning": "İç okuma 15 saniyede bitmedi",
+    "routes": "GET /v1/sync/read",
+    "status": 504
+  },
+  "READ_TOO_LARGE": {
+    "meaning": "İç okumanın yanıtı 2 MiB sınırını aştı",
+    "routes": "GET /v1/sync/read",
+    "status": 502
   },
   "RECOVERY_WRONG": {
     "meaning": "Kurtarma anahtarı yanlış",
@@ -540,7 +580,7 @@
     "status": 403
   },
   "SETUP_FAILED": {
-    "meaning": "Kasa oluşturulamadı (500; kurulum geri alınır, kod geçerli kalır) ya da kasa bu arada başka yoldan oluşturuldu (409)",
+    "meaning": "Kasa oluşturulamadı (500; kurulum geri alınır, kod geçerli kalır / masaüstü sihirbazında yeniden denenebilir) ya da kasa bu arada başka yoldan oluşturuldu (409)",
     "routes": "POST /v1/setup",
     "status": [
       409,
@@ -552,10 +592,30 @@
     "routes": "POST /v1/setup",
     "status": 403
   },
+  "SETUP_KEYRING_TIMEOUT": {
+    "meaning": "Anahtar zinciri 20 sn içinde yanıt vermedi (kilidi açılmamış olabilir); yeniden denenebilir",
+    "routes": "POST /v1/setup/device-key",
+    "status": 504
+  },
+  "SETUP_KEYRING_UNAVAILABLE": {
+    "meaning": "Anahtar zinciri yok ya da yazılamadı (secret-tool/Secret Service); kasa değişmedi, parolayla devam edilebilir",
+    "routes": "POST /v1/setup/device-key",
+    "status": 409
+  },
+  "SETUP_NEEDS_DEVICE_KEY_ACK": {
+    "meaning": "Cihaz anahtarı kayıtlı değil; kurulumu bitirmek için `ack_no_device_key: true` ile parolayla devam etmeyi onayla",
+    "routes": "POST /v1/setup/finish",
+    "status": 409
+  },
   "SETUP_REQUIRED": {
-    "meaning": "Kurulum modu: kasa henüz oluşturulmadı; yalnız panel dosyaları, /health ve /v1/setup çalışır (`kapi serve --setup`)",
-    "routes": "tüm /v1/* ve /public/* uçları (kurulum modunda; /v1/setup hariç)",
+    "meaning": "Kurulum modu: kasa henüz oluşturulmadı ya da (masaüstü sihirbazında) açık değil; yalnız panel dosyaları (sunucu), /health ve /v1/setup çalışır (`kapi serve --setup`); masaüstü sihirbazında (`--setup-app`) /health, /v1/identity, /app/*, /v1/app/session|logout|setup-login ve /v1/setup* çalışır",
+    "routes": "tüm /v1/* ve /public/* uçları (kurulum modunda; /v1/setup hariç), masaüstü sihirbazında POST /v1/app/local-login dahil",
     "status": 503
+  },
+  "SETUP_STAGE": {
+    "meaning": "Masaüstü sihirbazında bu adım kurulumun şu aşamasında yapılamaz (kasa henüz yok ya da kilitli; ya da zaten açık)",
+    "routes": "POST /v1/setup/resume, POST /v1/setup/device-key, GET/PUT /v1/setup/wizard, POST /v1/setup/finish",
+    "status": 409
   },
   "SNAPSHOT": {
     "meaning": "Paket çerçeve/JSON biçim hatası (kapi-sync sahibi, içeriksiz)",
@@ -709,6 +769,11 @@
     "meaning": "Sorgu bütçesi aşıldı (tek 422 kaynağı)",
     "routes": "GET /v1/timeline, /v1/stats/*, /public/timeline",
     "status": 422
+  },
+  "VDS_UNAVAILABLE": {
+    "meaning": "K31 önbellek kipi: VDS yanıt vermedi ve bu istek için yerel kopya yok (kopya varsa 200 + X-Kapi-Stale)",
+    "routes": "GET /v1/timeline, /v1/usage, /v1/stats/*, /v1/wrapped/*, /v1/discover/{continue,calendar,follows}, /v1/productivity[/worklog], /v1/summary[/jobs/{id}] (yalnız B + okuma biçimi cache)",
+    "status": 503
   },
   "WAIT_CONTROL": {
     "meaning": "Eşleşme/kontrol deposu kodu, panel uçlarından aynen iletilir (kapi-store sahibi)",

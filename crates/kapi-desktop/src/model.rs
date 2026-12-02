@@ -4,6 +4,11 @@ use serde_json::Value;
 use std::net::IpAddr;
 
 pub const POLL_SECONDS: u64 = 5;
+/// How often the tray asks its local core for the cached update status (the core, not the tray,
+/// talks to GitHub; this call stays on loopback).
+pub const UPDATE_POLL_SECONDS: u64 = 900;
+/// How often the tray asks its local core which VDS is paired (loopback only, 7.6).
+pub const VDS_POLL_SECONDS: u64 = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -21,6 +26,15 @@ pub struct TrayState {
     pub kind: Kind,
     pub activitywatch: String,
     pub action_failed: bool,
+}
+
+impl Kind {
+    /// The core's identity was proven for this state, so its panel URL may be handed to the
+    /// browser. A locked core is verified (the panel shows the unlock form); an unreachable or
+    /// unverified one is not: another local user could be listening on the same loopback port.
+    pub fn panel_openable(self) -> bool {
+        !matches!(self, Kind::Unreachable | Kind::Unverified)
+    }
 }
 
 impl TrayState {
@@ -146,6 +160,51 @@ pub fn menu_model(state: &TrayState, startup: &LoginStartupState) -> Vec<MenuIte
     ]
 }
 
+/// A newer release the core has verified (`GET /v1/update`, 7.5b).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateNotice {
+    pub version: String,
+    pub security: bool,
+}
+
+/// Maps a `/v1/update` payload: `Some` only when an update is available and its version is a
+/// plain version string (it ends up in a menu label, so nothing else is let through).
+pub fn map_update(payload: &Value) -> Option<UpdateNotice> {
+    if payload.get("update_available")?.as_bool()? {
+        let version = payload.get("latest")?.as_str()?;
+        let plain = !version.is_empty()
+            && version.len() <= 32
+            && version
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'));
+        if !plain {
+            return None;
+        }
+        return Some(UpdateNotice {
+            version: version.to_owned(),
+            security: payload.get("security").and_then(Value::as_bool) == Some(true),
+        });
+    }
+    None
+}
+
+/// The menu entry for an available update; it opens the panel's update section.
+pub fn update_menu_item(notice: &UpdateNotice) -> MenuItem {
+    let text = if notice.security {
+        format!("Güvenlik güncellemesi var: v{}", notice.version)
+    } else {
+        format!("Güncelleme var: v{}", notice.version)
+    };
+    MenuItem::new(&text, "update", true)
+}
+
+/// 7.6: the entry that opens the paired VDS's panel window. Shown only while a VDS is paired and
+/// the program can open that window (the label carries the host so it is never mistaken for the
+/// local "Paneli aç").
+pub fn vds_menu_item(origin: &crate::vds::VdsOrigin) -> MenuItem {
+    MenuItem::new(&format!("VDS paneli ({})", origin.display()), "vds", true)
+}
+
 /// Maps a `/v1/status` payload; `None` for any shape the tray does not understand.
 pub fn map_status(payload: &Value) -> Option<TrayState> {
     let kapi = payload.get("kapi")?.as_object()?;
@@ -258,6 +317,70 @@ pub fn server_url(host: &str, port: u16) -> Result<String, &'static str> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn update_payloads_map_to_a_notice_or_nothing() {
+        let found =
+            map_update(&json!({"update_available": true, "latest": "0.2.0", "security": false}));
+        assert_eq!(
+            found,
+            Some(UpdateNotice {
+                version: "0.2.0".into(),
+                security: false
+            })
+        );
+        let urgent = map_update(
+            &json!({"update_available": true, "latest": "1.0.0-rc.1", "security": true}),
+        );
+        assert!(urgent.is_some_and(|n| n.security));
+        // no update, missing/odd fields and labels that are not plain versions
+        assert_eq!(
+            map_update(&json!({"update_available": false, "latest": "0.2.0"})),
+            None
+        );
+        assert_eq!(map_update(&json!({"update_available": true})), None);
+        assert_eq!(
+            map_update(&json!({"update_available": "yes", "latest": "1"})),
+            None
+        );
+        for bad in ["", "1 2", "1_0", "<b>", &"9".repeat(33)] {
+            assert_eq!(
+                map_update(&json!({"update_available": true, "latest": bad})),
+                None,
+                "{bad}"
+            );
+        }
+        // a missing security flag is not a security release
+        let plain = map_update(&json!({"update_available": true, "latest": "2"})).unwrap();
+        assert!(!plain.security);
+    }
+
+    #[test]
+    fn vds_entry_names_the_host_and_has_its_own_action() {
+        let origin = crate::vds::VdsOrigin::from_origin("https://vds.example.com:8443").unwrap();
+        let item = vds_menu_item(&origin);
+        assert_eq!(
+            (item.text.as_str(), item.action, item.enabled),
+            ("VDS paneli (vds.example.com:8443)", "vds", true)
+        );
+    }
+
+    #[test]
+    fn update_menu_wording_is_stronger_for_security_releases() {
+        let plain = update_menu_item(&UpdateNotice {
+            version: "0.2.0".into(),
+            security: false,
+        });
+        assert_eq!(
+            (plain.text.as_str(), plain.action, plain.enabled),
+            ("Güncelleme var: v0.2.0", "update", true)
+        );
+        let urgent = update_menu_item(&UpdateNotice {
+            version: "0.2.1".into(),
+            security: true,
+        });
+        assert_eq!(urgent.text, "Güvenlik güncellemesi var: v0.2.1");
+    }
 
     #[test]
     fn loopback_validation_matches_reference() {

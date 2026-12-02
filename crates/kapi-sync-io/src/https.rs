@@ -63,6 +63,12 @@ pub struct PushLimits {
     pub anon_burst: f64,
     /// `Retry-After` of every `429` (seconds).
     pub retry_after: u64,
+    /// Read-through requests (K31 cache mode, `GET /v1/sync/read`) have their own per-device
+    /// bucket (an app page asks for several answers at once): refill rate (requests/s), burst
+    /// and answer bytes per minute. One read per device runs at a time.
+    pub read_rate: f64,
+    pub read_burst: f64,
+    pub read_bytes_per_min: u64,
 }
 impl Default for PushLimits {
     fn default() -> Self {
@@ -76,6 +82,9 @@ impl Default for PushLimits {
             anon_rate: 10.0,
             anon_burst: 30.0,
             retry_after: 5,
+            read_rate: 8.0,
+            read_burst: 16.0,
+            read_bytes_per_min: 64 << 20,
         }
     }
 }
@@ -84,6 +93,11 @@ const WINDOW_US: i64 = 60_000_000;
 
 #[derive(Default)]
 struct DeviceState {
+    read_in_flight: bool,
+    read_tokens: f64,
+    read_refilled_at: i64,
+    read_window_start: i64,
+    read_window_bytes: u64,
     in_flight: bool,
     tokens: f64,
     refilled_at: i64,
@@ -144,7 +158,7 @@ impl Drop for GlobalPermit {
     }
 }
 /// Releases one device's single in-flight slot when dropped.
-pub struct DevicePermit(Arc<Mutex<GateState>>, String);
+pub struct DevicePermit(Arc<Mutex<GateState>>, String, bool);
 impl std::fmt::Debug for DevicePermit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("DevicePermit")
@@ -154,7 +168,11 @@ impl Drop for DevicePermit {
     fn drop(&mut self) {
         if let Ok(mut state) = self.0.lock() {
             if let Some(device) = state.devices.get_mut(&self.1) {
-                device.in_flight = false;
+                if self.2 {
+                    device.read_in_flight = false;
+                } else {
+                    device.in_flight = false;
+                }
             }
         }
     }
@@ -255,6 +273,27 @@ impl PushGate {
         Ok(())
     }
 
+    /// Spend `bytes` of one device's per-minute budget after its signature was verified (an
+    /// answer whose size is only known after the request was admitted).
+    pub fn charge_device(
+        &self,
+        device_id: &str,
+        now_us: i64,
+        bytes: usize,
+    ) -> std::result::Result<(), Reject> {
+        let mut state = self.lock()?;
+        let device = state.devices.entry(device_id.to_owned()).or_default();
+        if now_us - device.window_start >= WINDOW_US || now_us < device.window_start {
+            device.window_start = now_us;
+            device.window_bytes = 0;
+        }
+        if device.window_bytes + bytes as u64 > self.limits.device_bytes_per_min {
+            return Err(self.busy());
+        }
+        device.window_bytes += bytes as u64;
+        Ok(())
+    }
+
     /// After the signature of a known, active device was verified (so a stranger cannot
     /// spend somebody else's budget): one request in flight, request rate, bytes per minute.
     pub fn admit_device(
@@ -291,7 +330,69 @@ impl PushGate {
         device.in_flight = true;
         device.tokens -= 1.0;
         device.window_bytes += bytes as u64;
-        Ok(DevicePermit(Arc::clone(&self.state), device_id.to_owned()))
+        Ok(DevicePermit(
+            Arc::clone(&self.state),
+            device_id.to_owned(),
+            false,
+        ))
+    }
+
+    /// [`Self::admit_device`] for a read-through request: its own bucket, one at a time, and a
+    /// per-minute budget of answer bytes that [`DevicePermit::spend_read`] fills afterwards.
+    pub fn admit_device_read(
+        &self,
+        device_id: &str,
+        now_us: i64,
+    ) -> std::result::Result<DevicePermit, Reject> {
+        let mut state = self.lock()?;
+        let limits = self.limits;
+        let device = state
+            .devices
+            .entry(device_id.to_owned())
+            .or_insert_with(|| DeviceState {
+                tokens: limits.device_burst,
+                refilled_at: now_us,
+                window_start: now_us,
+                ..DeviceState::default()
+            });
+        if device.read_refilled_at == 0 {
+            device.read_tokens = limits.read_burst;
+            device.read_refilled_at = now_us;
+            device.read_window_start = now_us;
+        }
+        if now_us >= device.read_refilled_at {
+            let gained = (now_us - device.read_refilled_at) as f64 / 1e6 * limits.read_rate;
+            device.read_tokens = (device.read_tokens + gained).min(limits.read_burst);
+            device.read_refilled_at = now_us;
+        }
+        if now_us - device.read_window_start >= WINDOW_US || now_us < device.read_window_start {
+            device.read_window_start = now_us;
+            device.read_window_bytes = 0;
+        }
+        if device.read_in_flight
+            || device.read_tokens < 1.0
+            || device.read_window_bytes >= limits.read_bytes_per_min
+        {
+            return Err(self.busy());
+        }
+        device.read_in_flight = true;
+        device.read_tokens -= 1.0;
+        Ok(DevicePermit(
+            Arc::clone(&self.state),
+            device_id.to_owned(),
+            true,
+        ))
+    }
+}
+
+impl DevicePermit {
+    /// Counts the bytes of a read-through answer against the device's per-minute budget.
+    pub fn spend_read(&self, bytes: usize) {
+        if let Ok(mut state) = self.0.lock() {
+            if let Some(device) = state.devices.get_mut(&self.1) {
+                device.read_window_bytes = device.read_window_bytes.saturating_add(bytes as u64);
+            }
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 //! 7.0.2 discovery routes (`docs/KESIF-API.md`): `GET /v1/discover/{continue,calendar,
-//! recommendations,similar}`.
+//! recommendations,similar}`, and (7.2, K29) the watch list: `GET /v1/discover/follows` and
+//! `PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}`.
 //!
 //! Everything is derived from the caller's *own, visible* watch history: the history is read
 //! through the caller's view (`queries::timeline` + the view policy), so a title the view
@@ -7,6 +8,13 @@
 //! A client cannot ask about an arbitrary TMDB id: `tmdb_id` must be a title of that history,
 //! so these routes are not an open TMDB proxy. Public mode has no discovery route at all;
 //! the identity is the owner session or a `read` token bound to a view.
+//!
+//! The watch list (`kapi_store::follows`, owner data in the vault) adds titles the owner
+//! follows explicitly. A title that is followed but not in the caller's visible history is shown
+//! to the owner view only, so a view never learns of a follow it could not see. TMDB is asked
+//! about a followed title by its id alone, exactly like a history title. Writes need the
+//! `admin` scope on the owner view (the desktop's local session gets exactly these two
+//! write routes, see `webapp::principal`); titles and ids are never logged.
 //!
 //! The TMDB token is read under the API mutex, handed to the [`DiscoveryBackend`] per call and
 //! never stored, logged or returned. The backend owns the request budget and the RAM cache
@@ -20,9 +28,10 @@ use crate::runner::BoxFuture;
 use crate::state::dbf;
 use crate::util::ascii_int;
 use kapi_model::{json_text, EventType, Source, Utc};
+use kapi_store::follows::{self, Follows};
 use kapi_store::queries::{self, Timeline};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -34,8 +43,14 @@ const SECRET: &str = "media.tmdb.read_access_token";
 const WINDOW_DAYS: i64 = 365;
 const PAGE: i64 = 500;
 const MAX_PAGES: usize = 4;
-/// Most shows a single request may ask TMDB about (bounds the upstream cost of one call).
+/// Most history shows a single request may ask TMDB about (bounds the upstream cost of one call).
 const MAX_SHOWS: usize = 12;
+/// Calendar and watch list: followed titles asked about (followed shows come first, history
+/// shows fill the rest up to [`MAX_CALENDAR_SHOWS`]). Together they stay under the backend's
+/// 30 requests per minute; cached answers cost nothing.
+const MAX_FOLLOWED_SHOWS: usize = 16;
+const MAX_CALENDAR_SHOWS: usize = 20;
+const MAX_FOLLOWED_MOVIES: usize = 8;
 /// Total time one request may spend waiting for upstream answers.
 const BATCH_DEADLINE: Duration = Duration::from_secs(15);
 /// Season stepping bound: a pathological season table never costs unbounded work.
@@ -76,29 +91,122 @@ impl Budget {
     }
 }
 
+// ---- poster registry ---------------------------------------------------------------------------
+
+/// Most `(token, kind, tmdb_id) -> poster_path` entries kept (oldest dropped first).
+const MAX_POSTERS: usize = 512;
+
+type PosterKey = (String, TitleKind, i64);
+
+struct PosterEntry {
+    /// Payload of the view the answer was built for; a changed view voids the entry.
+    view: Arc<Value>,
+    /// TMDB poster reference exactly as `recommendations` / `similar` answered it.
+    path: String,
+}
+
+#[derive(Default)]
+struct PosterTable {
+    map: std::collections::HashMap<PosterKey, PosterEntry>,
+    order: std::collections::VecDeque<PosterKey>,
+}
+
+/// RAM-only memory of the posters that `recommendations` / `similar` handed to a caller.
+/// `GET /v1/image/discover/{kind}/{tmdb_id}` serves only a title found here, for the same
+/// token and the same view, so the client never names a poster file and the route is not an
+/// open TMDB proxy. Nothing is persisted.
+#[derive(Default)]
+pub struct Posters {
+    table: std::sync::Mutex<PosterTable>,
+}
+
+impl Posters {
+    pub fn record(&self, owner: &str, view: &Arc<Value>, kind: TitleKind, id: i64, path: &str) {
+        let key = (owner.to_owned(), kind, id);
+        let mut table = crate::sessions::lock(&self.table);
+        let entry = PosterEntry {
+            view: Arc::clone(view),
+            path: path.to_owned(),
+        };
+        if table.map.insert(key.clone(), entry).is_none() {
+            table.order.push_back(key);
+        }
+        while table.map.len() > MAX_POSTERS {
+            match table.order.pop_front() {
+                Some(old) => {
+                    table.map.remove(&old);
+                }
+                None => break,
+            }
+        }
+    }
+
+    /// The remembered poster reference, only for the same token under the same view.
+    pub fn lookup(&self, owner: &str, view: &Value, kind: TitleKind, id: i64) -> Option<String> {
+        let table = crate::sessions::lock(&self.table);
+        let entry = table.map.get(&(owner.to_owned(), kind, id))?;
+        (entry.view.as_ref() == view).then(|| entry.path.clone())
+    }
+}
+
 // ---- backend seam ------------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TitleKind {
     Movie,
     Show,
 }
 
 impl TitleKind {
+    /// The `kind` path segment of `GET /v1/image/discover/{kind}/{tmdb_id}`.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "movie" => Some(Self::Movie),
+            "show" => Some(Self::Show),
+            _ => None,
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Movie => "movie",
             Self::Show => "show",
         }
     }
+
+    fn follow(self) -> follows::Kind {
+        match self {
+            Self::Movie => follows::Kind::Movie,
+            Self::Show => follows::Kind::Show,
+        }
+    }
+}
+
+fn title_kind(kind: follows::Kind) -> TitleKind {
+    match kind {
+        follows::Kind::Movie => TitleKind::Movie,
+        follows::Kind::Show => TitleKind::Show,
+    }
 }
 
 /// One TMDB question; the id is the only thing that varies.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DiscoverCall {
-    Recommendations { kind: TitleKind, id: i64 },
-    Similar { kind: TitleKind, id: i64 },
-    Show { id: i64 },
+    Recommendations {
+        kind: TitleKind,
+        id: i64,
+    },
+    Similar {
+        kind: TitleKind,
+        id: i64,
+    },
+    Show {
+        id: i64,
+    },
+    /// Movie details (primary release date of a followed movie).
+    Movie {
+        id: i64,
+    },
 }
 
 /// Content-free failure of a backend call.
@@ -124,6 +232,9 @@ struct Show {
     /// `(started_at, season, episode)` of the most recent watch.
     last: Option<(String, i64, i64)>,
     watched: BTreeSet<(i64, i64)>,
+    /// `(started_at, event id)` of the newest watch event; the events come out of the view
+    /// filtered timeline, so a hidden event can never be here.
+    image: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -185,6 +296,10 @@ impl Watched {
                     show.name = name;
                 }
                 show.watched.insert((season, episode));
+                let shot = (at.clone(), event.id.clone());
+                if show.image.as_ref().is_none_or(|current| shot > *current) {
+                    show.image = Some(shot);
+                }
                 let newer = match &show.last {
                     None => true,
                     Some((last, s, e)) => (&at, season, episode) > (last, *s, *e),
@@ -199,6 +314,13 @@ impl Watched {
 
     /// Shows, most recently watched first, at most [`MAX_SHOWS`].
     fn recent_shows(&self) -> Vec<(i64, &Show)> {
+        let mut shows = self.sorted_shows();
+        shows.truncate(MAX_SHOWS);
+        shows
+    }
+
+    /// Every show with a watch, most recently watched first.
+    fn sorted_shows(&self) -> Vec<(i64, &Show)> {
         let mut shows: Vec<(i64, &Show)> = self
             .shows
             .iter()
@@ -209,7 +331,6 @@ impl Watched {
             let (la, lb) = (a.last.as_ref(), b.last.as_ref());
             lb.map(|l| &l.0).cmp(&la.map(|l| &l.0)).then(ia.cmp(ib))
         });
-        shows.truncate(MAX_SHOWS);
         shows
     }
 
@@ -272,10 +393,62 @@ fn next_unwatched(
 
 // ---- shared preparation ------------------------------------------------------------------------
 
+/// The watch list as this caller may see it.
+#[derive(Default)]
+struct FollowSet {
+    /// Followed titles the caller may see (the owner view: all; any other view: only titles of
+    /// its visible history), newest first.
+    items: Vec<follows::Entry>,
+    /// Shows the owner dropped (history must not bring them back into the calendar).
+    muted: BTreeSet<i64>,
+}
+
+impl FollowSet {
+    fn has(&self, kind: TitleKind, id: i64) -> bool {
+        let kind = kind.follow();
+        self.items.iter().any(|e| e.kind == kind && e.tmdb_id == id)
+    }
+
+    fn of(&self, kind: follows::Kind) -> impl Iterator<Item = &follows::Entry> {
+        self.items.iter().filter(move |e| e.kind == kind)
+    }
+
+    fn stored_title(&self, kind: follows::Kind, id: i64) -> Option<&str> {
+        self.of(kind)
+            .find(|e| e.tmdb_id == id)
+            .and_then(|e| e.title.as_deref())
+    }
+
+    fn visible(all: &Follows, owner: bool, watched: &Watched) -> Self {
+        let items = all
+            .followed()
+            .into_iter()
+            .filter(|e| {
+                owner
+                    || match e.kind {
+                        follows::Kind::Show => watched.shows.contains_key(&e.tmdb_id),
+                        follows::Kind::Movie => watched.movies.contains_key(&e.tmdb_id),
+                    }
+            })
+            .cloned()
+            .collect();
+        let muted = all
+            .entries()
+            .iter()
+            .filter(|e| e.kind == follows::Kind::Show && e.state == follows::State::Mute)
+            .map(|e| e.tmdb_id)
+            .collect();
+        Self { items, muted }
+    }
+}
+
 struct Prep {
     watched: Watched,
+    follows: FollowSet,
     token: Option<String>,
     view: Value,
+    /// Token (or session) id the answer is for.
+    owner: String,
     today: String,
     now: Utc,
 }
@@ -348,6 +521,7 @@ async fn prepare<P: Send + 'static>(
             None
         };
         let now = state.clock();
+        let stored = live.db.read(follows::load).map_err(dbf)?;
         let view = kview(&store_view)?;
         let policy = Policy(view);
         let start = Utc::from_micros(now.micros() - WINDOW_DAYS * 86_400 * 1_000_000);
@@ -371,11 +545,14 @@ async fn prepare<P: Send + 'static>(
                 None => break,
             }
         }
+        let follows = FollowSet::visible(&stored, info.view == "owner", &watched);
         Ok((
             Prep {
                 watched,
+                follows,
                 token,
                 view: store_view.payload(),
+                owner: info.id.clone(),
                 today: now.timestamp()[..10].to_owned(),
                 now,
             },
@@ -438,8 +615,44 @@ fn poster(details: Option<&Value>) -> Value {
         .unwrap_or(Value::Null)
 }
 
-fn show_ref(id: i64, name: &str, details: Option<&Value>) -> Value {
-    json!({"tmdb_id": id, "name": name, "poster_path": poster(details)})
+/// A show or movie as the cards show it. `image_event` is the newest visible watch event of
+/// the title (history titles only); a title without one has its poster from
+/// `GET /v1/image/discover/{kind}/{tmdb_id}` once [`remember_poster`] registered it.
+fn title_ref(
+    id: i64,
+    name: &str,
+    image: Option<&str>,
+    details: Option<&Value>,
+    followed: bool,
+) -> Value {
+    let image = image.map_or(Value::Null, |event| json!(event));
+    json!({"tmdb_id": id, "name": name, "poster_path": poster(details), "image_event": image,
+           "followed": followed})
+}
+
+fn show_ref(id: i64, show: &Show, details: Option<&Value>, followed: bool) -> Value {
+    let image = show.image.as_ref().map(|(_, event)| event.as_str());
+    title_ref(id, &show.name, image, details, followed)
+}
+
+/// Remembers the poster of a title this answer shows, so the client can fetch it from
+/// `GET /v1/image/discover/{kind}/{tmdb_id}` even when no watch event exists (RAM only).
+fn remember_poster(
+    state: S<'_>,
+    prep: &Prep,
+    view: &Arc<Value>,
+    kind: TitleKind,
+    id: i64,
+    details: Option<&Value>,
+) {
+    if let Some(path) = details
+        .and_then(|d| d.get("poster_path"))
+        .and_then(Value::as_str)
+    {
+        state
+            .discover_posters
+            .record(&prep.owner, view, kind, id, path);
+    }
 }
 
 fn coords(value: &Value) -> Option<(i64, i64)> {
@@ -453,27 +666,54 @@ fn coords(value: &Value) -> Option<(i64, i64)> {
 /// first outcome is a hard failure of a kind the caller must see; otherwise unreachable
 /// shows are simply absent (`complete == false`).
 struct Fetched {
-    details: BTreeMap<i64, Value>,
+    details: HashMap<DiscoverCall, Value>,
     complete: bool,
     /// First budget/busy failure, kept so a fully starved request can answer 429.
     starved: Option<DiscoverFail>,
 }
 
-async fn show_details(backend: &dyn DiscoveryBackend, token: &str, ids: &[i64]) -> Fetched {
+impl Fetched {
+    fn none() -> Self {
+        Self {
+            details: HashMap::new(),
+            complete: false,
+            starved: None,
+        }
+    }
+
+    fn show(&self, id: i64) -> Option<&Value> {
+        self.details.get(&DiscoverCall::Show { id })
+    }
+
+    fn movie(&self, id: i64) -> Option<&Value> {
+        self.details.get(&DiscoverCall::Movie { id })
+    }
+}
+
+fn show_calls(ids: &[i64]) -> Vec<DiscoverCall> {
+    ids.iter()
+        .map(|id| DiscoverCall::Show { id: *id })
+        .collect()
+}
+
+async fn details_of(
+    backend: &dyn DiscoveryBackend,
+    token: &str,
+    calls: &[DiscoverCall],
+) -> Fetched {
     let started = Instant::now();
     let mut out = Fetched {
-        details: BTreeMap::new(),
         complete: true,
-        starved: None,
+        ..Fetched::none()
     };
-    for id in ids {
+    for call in calls {
         if started.elapsed() >= BATCH_DEADLINE {
             out.complete = false;
             break;
         }
-        match backend.fetch(token, DiscoverCall::Show { id: *id }).await {
+        match backend.fetch(token, *call).await {
             Ok(value) => {
-                out.details.insert(*id, value);
+                out.details.insert(*call, value);
             }
             Err(fail @ (DiscoverFail::Budget { .. } | DiscoverFail::Busy)) => {
                 out.complete = false;
@@ -503,19 +743,18 @@ pub async fn continue_watching(state: S<'_>, ctx: C) -> R {
     let ids: Vec<i64> = shows.iter().map(|(id, _)| *id).collect();
     let backend = state.cfg.discovery.clone();
     let fetched = match (&backend, &prep.token) {
-        (Some(backend), Some(token)) => show_details(backend.as_ref(), token, &ids).await,
-        _ => Fetched {
-            details: BTreeMap::new(),
-            complete: false,
-            starved: None,
-        },
+        (Some(backend), Some(token)) => {
+            details_of(backend.as_ref(), token, &show_calls(&ids)).await
+        }
+        _ => Fetched::none(),
     };
+    let view = Arc::new(prep.view.clone());
     let mut items = Vec::new();
     for (id, show) in &shows {
         let Some((at, season, episode)) = &show.last else {
             continue;
         };
-        let details = fetched.details.get(id);
+        let details = fetched.show(*id);
         let seasons: Vec<(i64, i64)> = details
             .and_then(|d| d.get("seasons")?.as_array())
             .map(|list| {
@@ -556,8 +795,9 @@ pub async fn continue_watching(state: S<'_>, ctx: C) -> R {
                 next = json!({"season": found.0, "episode": found.1, "air_date": null});
             }
         }
+        remember_poster(state, &prep, &view, TitleKind::Show, *id, details);
         items.push(json!({
-            "show": show_ref(*id, &show.name, details),
+            "show": show_ref(*id, show, details, prep.follows.has(TitleKind::Show, *id)),
             "last_watched": {"season": season, "episode": episode, "watched_at": at},
             "next": next,
             "state": state_name,
@@ -572,7 +812,9 @@ pub async fn continue_watching(state: S<'_>, ctx: C) -> R {
 // ---- calendar ----------------------------------------------------------------------------------
 
 /// `GET /v1/discover/calendar[?days=30]` — upcoming episodes (TMDB's next episode to air) of
-/// the shows in the caller's recent history, within `days` days from today (1–90).
+/// the followed shows and of the shows in the caller's recent history (minus the ones the owner
+/// dropped), plus the release dates of the followed movies, within `days` days from today
+/// (1–90). Episode rows carry `kind: "episode"`, movie rows `kind: "movie"`.
 pub async fn calendar(state: S<'_>, ctx: C) -> R {
     let (prep, days) = prepare(state, &ctx, true, true, |ctx| {
         only(ctx, &["days"])?;
@@ -581,10 +823,33 @@ pub async fn calendar(state: S<'_>, ctx: C) -> R {
     .await?;
     let backend = backend(state)?;
     let token = prep.token.clone().ok_or_else(not_configured)?;
-    let shows = prep.watched.recent_shows();
-    let ids: Vec<i64> = shows.iter().map(|(id, _)| *id).collect();
-    let fetched = show_details(backend.as_ref(), &token, &ids).await;
-    if fetched.details.is_empty() && !ids.is_empty() {
+    // Followed shows first (newest follow first), then the history shows the owner did not drop.
+    let mut show_ids: Vec<i64> = prep
+        .follows
+        .of(follows::Kind::Show)
+        .map(|e| e.tmdb_id)
+        .take(MAX_FOLLOWED_SHOWS)
+        .collect();
+    let mut from_history = 0;
+    for (id, _) in prep.watched.sorted_shows() {
+        if show_ids.len() >= MAX_CALENDAR_SHOWS || from_history >= MAX_SHOWS {
+            break;
+        }
+        if !prep.follows.muted.contains(&id) && !show_ids.contains(&id) {
+            show_ids.push(id);
+            from_history += 1;
+        }
+    }
+    let movie_ids: Vec<i64> = prep
+        .follows
+        .of(follows::Kind::Movie)
+        .map(|e| e.tmdb_id)
+        .take(MAX_FOLLOWED_MOVIES)
+        .collect();
+    let mut calls = show_calls(&show_ids);
+    calls.extend(movie_ids.iter().map(|id| DiscoverCall::Movie { id: *id }));
+    let fetched = details_of(backend.as_ref(), &token, &calls).await;
+    if fetched.details.is_empty() && !calls.is_empty() {
         return Err(upstream_fail(
             fetched.starved.unwrap_or(DiscoverFail::Upstream),
         ));
@@ -592,9 +857,11 @@ pub async fn calendar(state: S<'_>, ctx: C) -> R {
     let end = Utc::from_micros(prep.now.micros() + days * 86_400 * 1_000_000)
         .map(|t| t.timestamp()[..10].to_owned())
         .ok_or_else(|| Fail::new(500))?;
+    let view = Arc::new(prep.view.clone());
+    let in_window = |date: &str| date >= prep.today.as_str() && date <= end.as_str();
     let mut items: Vec<(String, String, i64, i64, Value)> = Vec::new();
-    for (id, show) in &shows {
-        let Some(details) = fetched.details.get(id) else {
+    for id in &show_ids {
+        let Some(details) = fetched.show(*id) else {
             continue;
         };
         let Some(next) = details.get("next_episode").filter(|n| !n.is_null()) else {
@@ -605,18 +872,58 @@ pub async fn calendar(state: S<'_>, ctx: C) -> R {
         else {
             continue;
         };
-        if date < prep.today.as_str() || date > end.as_str() {
+        if !in_window(date) {
             continue;
         }
+        let history = prep.watched.shows.get(id);
+        let name = history
+            .map(|show| show.name.as_str())
+            .filter(|name| !name.is_empty())
+            .or_else(|| details.get("name").and_then(Value::as_str))
+            .or_else(|| prep.follows.stored_title(follows::Kind::Show, *id))
+            .unwrap_or_default();
+        let image = history.and_then(|show| show.image.as_ref().map(|(_, event)| event.as_str()));
+        let followed = prep.follows.has(TitleKind::Show, *id);
+        remember_poster(state, &prep, &view, TitleKind::Show, *id, Some(details));
         items.push((
             date.to_owned(),
-            show.name.clone(),
+            name.to_owned(),
             season,
             episode,
             json!({
-                "show": show_ref(*id, &show.name, Some(details)),
+                "kind": "episode",
+                "show": title_ref(*id, name, image, Some(details), followed),
                 "season": season, "episode": episode, "air_date": date,
                 "episode_name": next.get("name").cloned().unwrap_or(Value::Null),
+            }),
+        ));
+    }
+    for id in &movie_ids {
+        let Some(details) = fetched.movie(*id) else {
+            continue;
+        };
+        let Some(date) = details
+            .get("release_date")
+            .and_then(Value::as_str)
+            .filter(|date| in_window(date))
+        else {
+            continue;
+        };
+        let name = details
+            .get("title")
+            .and_then(Value::as_str)
+            .or_else(|| prep.follows.stored_title(follows::Kind::Movie, *id))
+            .unwrap_or_default();
+        remember_poster(state, &prep, &view, TitleKind::Movie, *id, Some(details));
+        items.push((
+            date.to_owned(),
+            name.to_owned(),
+            0,
+            0,
+            json!({
+                "kind": "movie",
+                "movie": title_ref(*id, name, None, Some(details), true),
+                "air_date": date,
             }),
         ));
     }
@@ -627,6 +934,145 @@ pub async fn calendar(state: S<'_>, ctx: C) -> R {
         "partial": !fetched.complete,
     });
     send(state, &ctx, &prep, &body).await
+}
+
+// ---- watch list --------------------------------------------------------------------------------
+
+/// `GET /v1/discover/follows` — the watch list the caller may see, newest follow first.
+/// Needs no TMDB; when TMDB is configured the names and posters of the first titles are
+/// filled in (cached answers; `enriched=false` when that was incomplete).
+pub async fn list_follows(state: S<'_>, ctx: C) -> R {
+    let (prep, ()) = prepare(state, &ctx, false, true, |ctx| only(ctx, &[])).await?;
+    let shows: Vec<i64> = prep
+        .follows
+        .of(follows::Kind::Show)
+        .map(|e| e.tmdb_id)
+        .take(MAX_FOLLOWED_SHOWS)
+        .collect();
+    let movies: Vec<i64> = prep
+        .follows
+        .of(follows::Kind::Movie)
+        .map(|e| e.tmdb_id)
+        .take(MAX_FOLLOWED_MOVIES)
+        .collect();
+    let mut calls = show_calls(&shows);
+    calls.extend(movies.iter().map(|id| DiscoverCall::Movie { id: *id }));
+    let backend = state.cfg.discovery.clone();
+    let fetched = match (&backend, &prep.token) {
+        (Some(backend), Some(token)) if !calls.is_empty() => {
+            details_of(backend.as_ref(), token, &calls).await
+        }
+        _ => Fetched::none(),
+    };
+    let asked = backend.is_some() && prep.token.is_some() && !calls.is_empty();
+    let enriched = asked && fetched.complete && prep.follows.items.len() == calls.len();
+    let view = Arc::new(prep.view.clone());
+    let mut items = Vec::new();
+    for entry in &prep.follows.items {
+        let kind = title_kind(entry.kind);
+        let details = match kind {
+            TitleKind::Show => fetched.show(entry.tmdb_id),
+            TitleKind::Movie => fetched.movie(entry.tmdb_id),
+        };
+        let history = prep
+            .watched
+            .shows
+            .get(&entry.tmdb_id)
+            .filter(|_| kind == TitleKind::Show);
+        let name = history
+            .map(|show| show.name.as_str())
+            .filter(|name| !name.is_empty())
+            .or_else(|| {
+                details
+                    .and_then(|d| d.get("name").or_else(|| d.get("title")))
+                    .and_then(Value::as_str)
+            })
+            .or(entry.title.as_deref());
+        let image = history
+            .and_then(|show| show.image.as_ref())
+            .map_or(Value::Null, |(_, event)| json!(event));
+        remember_poster(state, &prep, &view, kind, entry.tmdb_id, details);
+        items.push(json!({
+            "kind": kind.name(), "tmdb_id": entry.tmdb_id, "name": name,
+            "poster_path": poster(details), "image_event": image, "added_at": entry.at,
+        }));
+    }
+    let body = json!({"items": items, "enriched": enriched || (!asked && items.is_empty())});
+    send(state, &ctx, &prep, &body).await
+}
+
+/// `{kind}` and `{tmdb_id}` of the write routes; anything else is a plain `404`.
+fn follow_target(ctx: &Ctx) -> Result<(TitleKind, i64), Fail> {
+    let kind = TitleKind::parse(ctx.param(0)).ok_or_else(|| Fail::new(404))?;
+    let text = ctx.param(1);
+    let id = ascii_int(text)
+        .filter(|n| (1..=2_147_483_647).contains(n) && text.len() <= 10)
+        .filter(|_| text.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or_else(|| Fail::new(404))?;
+    Ok((kind, id))
+}
+
+/// The optional `{"title": "…"}` body of a follow (a display fallback only).
+fn follow_title(ctx: &Ctx) -> Result<Option<String>, Fail> {
+    let Some(map) = crate::http::optional_object(ctx)? else {
+        return Ok(None);
+    };
+    if map.keys().any(|key| key != "title") {
+        return Err(Fail::field_unknown());
+    }
+    match map.get("title") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(Fail::field_type()),
+    }
+}
+
+fn follow_answer(kind: TitleKind, id: i64, followed: bool) -> R {
+    crate::handlers::ok(&json!({"kind": kind.name(), "tmdb_id": id, "followed": followed}))
+}
+
+/// `PUT /v1/discover/follows/{kind}/{tmdb_id}` `[{"title": "…"}]` — follow a title (idempotent;
+/// a dropped show is followed again). Owner view, `admin` scope. No TMDB is involved: the id is
+/// not checked against TMDB (an unknown id simply never produces a row). `409` when the list is
+/// full of follows.
+pub fn put_follow(state: S<'_>, ctx: &Ctx) -> R {
+    let _guard = state.mutex.lock();
+    let live = crate::handlers2::media_owner(state, ctx)?;
+    only(ctx, &[])?;
+    let (kind, id) = follow_target(ctx)?;
+    let title = follow_title(ctx)?;
+    let now = state.clock().timestamp();
+    let (change, _) = live
+        .db
+        .transaction(|c| {
+            follows::change(c, |list| {
+                list.follow(kind.follow(), id, title.as_deref(), &now)
+            })
+        })
+        .map_err(dbf)?;
+    if change == follows::Change::Full {
+        return Err(Fail::new(409));
+    }
+    follow_answer(kind, id, true)
+}
+
+/// `DELETE /v1/discover/follows/{kind}/{tmdb_id}` — drop a title (idempotent). A show is
+/// remembered as dropped, so it leaves the calendar even when watch history would bring it
+/// back; following it again undoes that. Owner view, `admin` scope.
+pub fn delete_follow(state: S<'_>, ctx: &Ctx) -> R {
+    let _guard = state.mutex.lock();
+    let live = crate::handlers2::media_owner(state, ctx)?;
+    only(ctx, &[])?;
+    let (kind, id) = follow_target(ctx)?;
+    let now = state.clock().timestamp();
+    let (change, _) = live
+        .db
+        .transaction(|c| follows::change(c, |list| list.unfollow(kind.follow(), id, &now)))
+        .map_err(dbf)?;
+    if change == follows::Change::Full {
+        return Err(Fail::new(409));
+    }
+    follow_answer(kind, id, false)
 }
 
 // ---- recommendations / similar -----------------------------------------------------------------
@@ -703,6 +1149,7 @@ async fn titles(state: S<'_>, ctx: C, similar: bool) -> R {
         DiscoverCall::Recommendations { kind, id }
     };
     let answer = backend.fetch(&token, call).await.map_err(upstream_fail)?;
+    let view = Arc::new(prep.view.clone());
     let results: Vec<Value> = answer
         .get("results")
         .and_then(Value::as_array)
@@ -715,9 +1162,36 @@ async fn titles(state: S<'_>, ctx: C, similar: bool) -> R {
                 })
                 .take(params.limit as usize)
                 .cloned()
+                .map(|mut item| {
+                    let followed = item
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .and_then(TitleKind::parse)
+                        .zip(item.get("tmdb_id").and_then(Value::as_i64))
+                        .is_some_and(|(kind, tmdb)| prep.follows.has(kind, tmdb));
+                    if let Some(map) = item.as_object_mut() {
+                        map.insert("followed".into(), json!(followed));
+                    }
+                    item
+                })
                 .collect()
         })
         .unwrap_or_default();
+    // remember what the caller was shown so its posters can be fetched (and nothing else)
+    for item in &results {
+        let (Some(kind), Some(tmdb), Some(path)) = (
+            item.get("kind")
+                .and_then(Value::as_str)
+                .and_then(TitleKind::parse),
+            item.get("tmdb_id").and_then(Value::as_i64),
+            item.get("poster_path").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        state
+            .discover_posters
+            .record(&prep.owner, &view, kind, tmdb, path);
+    }
     let mut seed_ref = Map::new();
     seed_ref.insert("kind".into(), json!(kind.name()));
     seed_ref.insert("tmdb_id".into(), json!(id));

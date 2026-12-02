@@ -13,14 +13,17 @@ pub mod autostart;
 pub mod cli;
 pub mod client;
 pub mod controller;
+pub mod hints;
 pub mod icons;
 pub mod identity;
 pub mod keyring;
 pub mod lifecycle;
 pub mod model;
+pub mod paths;
 pub mod runtime;
 pub mod startup;
 pub mod tray;
+pub mod vds;
 
 /// A fixed Turkish message safe for CLI output.
 #[derive(Debug, Clone, PartialEq, Eq)]

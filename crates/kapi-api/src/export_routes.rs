@@ -234,6 +234,7 @@ mod tests {
             peer: "127.0.0.1".into(),
             scheme: "http",
             params: Vec::new(),
+            owner_read: false,
         }
     }
 

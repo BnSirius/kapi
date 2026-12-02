@@ -106,7 +106,8 @@ UMask=0077\n\
 # Çalışma zamanı dizini: sunucu kimlik dosyası %t/kapi/server-<port>.key (0700, tray okur).\n\
 RuntimeDirectory=kapi\n\
 RuntimeDirectoryMode=0700\n\
-RuntimeDirectoryPreserve=no\n\
+# yes: birim durunca (ya da yeniden başlayınca) kabuğun tray-<port>.lock ve app-<port>.sock dosyaları da silinmesin.\n\
+RuntimeDirectoryPreserve=yes\n\
 # Sertleştirme: dosya sistemi salt okunur; yalnız kasa dizini yazılabilir.\n\
 NoNewPrivileges=yes\n\
 PrivateTmp=yes\n\
@@ -178,6 +179,34 @@ fn unique() -> u64 {
 pub struct Autostart {
     path: PathBuf,
     runner: SystemctlRunner,
+    /// 7.5a: where a package may have installed `kapi.service`, and the data directory that
+    /// unit is written for. Empty (the default of [`Autostart::new`]) means "no packaging".
+    packaged: Option<Packaged>,
+}
+
+/// A packaged `kapi.service` (`/usr/lib/systemd/user`, docs/PAKETLEME.md) serves exactly one
+/// layout: the default data directory and port 8765. For that layout `enable` must not write a
+/// user unit (it would shadow the package's and go stale when the package is updated).
+struct Packaged {
+    unit_dirs: Vec<PathBuf>,
+    data_dir: PathBuf,
+}
+
+/// Where packages install user units.
+pub fn system_unit_dirs() -> Vec<PathBuf> {
+    [
+        "/usr/lib/systemd/user",
+        "/lib/systemd/user",
+        "/etc/systemd/user",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect()
+}
+
+/// The data directory the packaged unit is written for (`$XDG_DATA_HOME/kapi`).
+pub fn default_data_dir() -> Result<PathBuf, DesktopError> {
+    xdg::data_home().map(|home| home.join("kapi"))
 }
 
 pub fn config_home() -> Result<PathBuf, DesktopError> {
@@ -197,7 +226,42 @@ impl Autostart {
         Self {
             path: config_home.join("systemd/user").join(UNIT_NAME),
             runner,
+            packaged: None,
         }
+    }
+
+    /// [`Autostart::new`] for the real session: a package-installed unit is honoured.
+    pub fn for_session(config_home: &Path, runner: SystemctlRunner) -> Self {
+        let service = Self::new(config_home, runner);
+        match default_data_dir() {
+            Ok(data_dir) => service.with_packaged_units(system_unit_dirs(), data_dir),
+            Err(_) => service,
+        }
+    }
+
+    /// Takes a package-installed `kapi.service` into account (see [`Packaged`]).
+    pub fn with_packaged_units(mut self, unit_dirs: Vec<PathBuf>, data_dir: PathBuf) -> Self {
+        self.packaged = Some(Packaged {
+            unit_dirs,
+            data_dir,
+        });
+        self
+    }
+
+    fn packaged_unit_exists(&self) -> bool {
+        self.packaged
+            .as_ref()
+            .is_some_and(|p| p.unit_dirs.iter().any(|dir| dir.join(UNIT_NAME).is_file()))
+    }
+
+    /// The packaged unit covers this request (its fixed data directory and port).
+    fn packaged_unit_serves(&self, data_dir: &Path, port: u16) -> bool {
+        port == 8765
+            && self.packaged_unit_exists()
+            && self.packaged.as_ref().is_some_and(|p| {
+                data_dir == p.data_dir
+                    || data_dir.canonicalize().ok() == p.data_dir.canonicalize().ok()
+            })
     }
 
     pub fn unit_path(&self) -> &Path {
@@ -213,7 +277,7 @@ impl Autostart {
     /// Starts the installed user unit now (`systemctl --user start kapi.service`). Fails without
     /// touching systemd when the unit file was never written by `kapi autostart enable`.
     pub fn start(&self) -> Result<(), DesktopError> {
-        if !self.path.is_file() {
+        if !self.path.is_file() && !self.packaged_unit_exists() {
             return Err(FAILED);
         }
         self.run(&["start", UNIT_NAME], false).map(drop)
@@ -222,7 +286,7 @@ impl Autostart {
     pub fn status(&self) -> Result<AutostartStatus, DesktopError> {
         let code = self.run(&["is-active", UNIT_NAME], true)?;
         Ok(AutostartStatus {
-            installed: self.path.is_file(),
+            installed: self.path.is_file() || self.packaged_unit_exists(),
             active: code == 0,
         })
     }
@@ -242,12 +306,16 @@ impl LoginService for Autostart {
         executable: &Path,
         start_now: bool,
     ) -> Result<(), DesktopError> {
-        let executable = executable.canonicalize().map_err(|_| FAILED)?;
-        let data_dir = data_dir
-            .canonicalize()
-            .unwrap_or_else(|_| data_dir.to_owned());
-        write_atomic(&self.path, &unit_text(&executable, &data_dir, port)?).map_err(|_| FAILED)?;
-        self.run(&["daemon-reload"], false)?;
+        let packaged = self.packaged_unit_serves(data_dir, port);
+        if !packaged {
+            let executable = executable.canonicalize().map_err(|_| FAILED)?;
+            let data_dir = data_dir
+                .canonicalize()
+                .unwrap_or_else(|_| data_dir.to_owned());
+            write_atomic(&self.path, &unit_text(&executable, &data_dir, port)?)
+                .map_err(|_| FAILED)?;
+            self.run(&["daemon-reload"], false)?;
+        }
         let mut arguments = vec!["enable"];
         if start_now {
             arguments.push("--now");
@@ -319,12 +387,27 @@ pub mod xdg {
     }
 
     pub fn desktop_entry(host: &str, port: u16, executable: &Path) -> Result<String, String> {
+        entry_text(host, port, executable, false)
+    }
+
+    /// `background`: the entry starts the program with `--background` (tray only, no window).
+    fn entry_text(
+        host: &str,
+        port: u16,
+        executable: &Path,
+        background: bool,
+    ) -> Result<String, String> {
         server_url(host, port).map_err(str::to_owned)?;
         if !executable.is_absolute() {
             return Err("Tray komutu mutlak yol olmalı".into());
         }
         let exe = executable.to_str().ok_or("Tray komutu UTF-8 olmalı")?;
-        let command = [exe, "--host", host, "--port", &port.to_string()]
+        let port_text = port.to_string();
+        let mut arguments = vec![exe, "--host", host, "--port", &port_text];
+        if background {
+            arguments.push("--background");
+        }
+        let command = arguments
             .iter()
             .map(|a| exec_argument(a))
             .collect::<Vec<_>>()
@@ -345,12 +428,82 @@ Terminal=false\nX-GNOME-Autostart-enabled=true\n",
         port: u16,
         executable: &Path,
     ) -> Result<PathBuf, String> {
-        let content = desktop_entry(host, port, executable)?;
+        write_entry(config_home, data_home, host, port, executable, false)
+    }
+
+    fn write_entry(
+        config_home: &Path,
+        data_home: &Path,
+        host: &str,
+        port: u16,
+        executable: &Path,
+        background: bool,
+    ) -> Result<PathBuf, String> {
+        let content = entry_text(host, port, executable, background)?;
         let path = entry_path(config_home);
         write_atomic(&path, &content).map_err(|e| e.to_string())?;
         let svg = crate::icons::svg("normal").ok_or("icon")?;
         write_atomic(&icon_path(data_home), svg).map_err(|e| e.to_string())?;
         Ok(path)
+    }
+
+    /// `XDG_CONFIG_DIRS` (default `/etc/xdg`) as absolute directories.
+    pub fn config_dirs_from(value: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+        let value = value
+            .filter(|v| !v.is_empty())
+            .map(std::ffi::OsStr::to_owned)
+            .unwrap_or_else(|| "/etc/xdg".into());
+        std::env::split_paths(&value)
+            .filter(|dir| dir.is_absolute())
+            .collect()
+    }
+
+    /// The system-wide entry of the packages (7.5a, `/etc/xdg/autostart/kapi.desktop`: starts
+    /// the app in the background, see `packaging/xdg/`); `ENTRY` is the older tray-only name.
+    pub const PACKAGED_ENTRIES: [&str; 2] = ["kapi.desktop", ENTRY];
+
+    /// A package installed an autostart entry system-wide (7.5). A user entry would start a
+    /// second copy at login, so the first-run wizard writes none then (S6 a).
+    pub fn packaged_entry_exists(config_dirs: &[PathBuf]) -> bool {
+        config_dirs.iter().any(|dir| {
+            PACKAGED_ENTRIES.iter().any(|name| {
+                dir.join("autostart")
+                    .join(name)
+                    .symlink_metadata()
+                    .is_ok_and(|m| !m.file_type().is_dir())
+            })
+        })
+    }
+
+    /// [`enable`] unless a packaged entry exists; `Ok(None)` then (nothing written).
+    pub fn enable_unless_packaged(
+        config_home: &Path,
+        data_home: &Path,
+        config_dirs: &[PathBuf],
+        host: &str,
+        port: u16,
+        executable: &Path,
+    ) -> Result<Option<PathBuf>, String> {
+        if packaged_entry_exists(config_dirs) {
+            return Ok(None);
+        }
+        enable(config_home, data_home, host, port, executable).map(Some)
+    }
+
+    /// [`enable_unless_packaged`] for the desktop program itself (7.4c): the entry starts
+    /// `<executable> --host H --port P --background`, so a login opens the tray, not a window.
+    pub fn enable_app_unless_packaged(
+        config_home: &Path,
+        data_home: &Path,
+        config_dirs: &[PathBuf],
+        host: &str,
+        port: u16,
+        executable: &Path,
+    ) -> Result<Option<PathBuf>, String> {
+        if packaged_entry_exists(config_dirs) {
+            return Ok(None);
+        }
+        write_entry(config_home, data_home, host, port, executable, true).map(Some)
     }
 
     pub fn disable(config_home: &Path, data_home: &Path) {
@@ -385,6 +538,139 @@ mod tests {
     }
 
     #[test]
+    fn the_app_entry_starts_in_the_background_and_respects_a_packaged_entry() {
+        let (config, data, system) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let dirs = vec![system.path().to_path_buf()];
+        let exe = Path::new("/usr/lib/kapi/kapi-app");
+        let path = xdg::enable_app_unless_packaged(
+            config.path(),
+            data.path(),
+            &dirs,
+            "127.0.0.1",
+            8765,
+            exe,
+        )
+        .unwrap()
+        .unwrap();
+        let text = std::fs::read_to_string(path).unwrap();
+        assert!(
+            text.contains(
+                "Exec=\"/usr/lib/kapi/kapi-app\" \"--host\" \"127.0.0.1\" \"--port\" \"8765\" \"--background\""
+            ),
+            "{text}"
+        );
+        // the older tray entry (`enable`) never carries `--background`
+        assert!(!xdg::desktop_entry("127.0.0.1", 8765, exe)
+            .unwrap()
+            .contains("--background"));
+        xdg::disable(config.path(), data.path());
+        std::fs::create_dir_all(system.path().join("autostart")).unwrap();
+        std::fs::write(
+            system.path().join("autostart/kapi.desktop"),
+            b"[Desktop Entry]\n",
+        )
+        .unwrap();
+        let skipped = xdg::enable_app_unless_packaged(
+            config.path(),
+            data.path(),
+            &dirs,
+            "127.0.0.1",
+            8765,
+            exe,
+        )
+        .unwrap();
+        assert_eq!(skipped, None);
+        assert!(!xdg::entry_path(config.path()).exists());
+    }
+
+    #[test]
+    fn the_wizard_writes_a_user_entry_only_when_no_package_installed_one() {
+        use std::ffi::OsStr;
+        assert_eq!(xdg::config_dirs_from(None), [PathBuf::from("/etc/xdg")]);
+        assert_eq!(
+            xdg::config_dirs_from(Some(OsStr::new("/a:rel:/b"))),
+            [PathBuf::from("/a"), PathBuf::from("/b")]
+        );
+        let (config, data, system) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let dirs = vec![system.path().to_path_buf()];
+        let exe = Path::new("/opt/kapi/kapi-tray");
+        let written =
+            xdg::enable_unless_packaged(config.path(), data.path(), &dirs, "127.0.0.1", 8765, exe)
+                .unwrap();
+        assert_eq!(written, Some(xdg::entry_path(config.path())));
+        assert!(xdg::is_enabled(config.path()));
+        xdg::disable(config.path(), data.path());
+        std::fs::create_dir_all(system.path().join("autostart")).unwrap();
+        std::fs::write(
+            system.path().join("autostart").join(xdg::ENTRY),
+            b"[Desktop Entry]\n",
+        )
+        .unwrap();
+        assert!(xdg::packaged_entry_exists(&dirs));
+        let skipped =
+            xdg::enable_unless_packaged(config.path(), data.path(), &dirs, "127.0.0.1", 8765, exe)
+                .unwrap();
+        assert_eq!(skipped, None);
+        assert!(
+            !xdg::entry_path(config.path()).exists(),
+            "nothing was written"
+        );
+        // the package's own name (`kapi.desktop`) counts as well
+        std::fs::remove_file(system.path().join("autostart").join(xdg::ENTRY)).unwrap();
+        assert!(!xdg::packaged_entry_exists(&dirs));
+        std::fs::write(
+            system.path().join("autostart/kapi.desktop"),
+            b"[Desktop Entry]\n",
+        )
+        .unwrap();
+        assert!(xdg::packaged_entry_exists(&dirs));
+    }
+
+    #[test]
+    fn a_packaged_unit_is_enabled_not_rewritten() {
+        let (config, system, data) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let exe = tempfile::NamedTempFile::new().unwrap();
+        let (runner, calls) = fake(0);
+        let service = Autostart::new(config.path(), runner)
+            .with_packaged_units(vec![system.path().to_path_buf()], data.path().to_path_buf());
+        // no package unit: the user unit is written as before
+        service.enable(data.path(), 8765, exe.path(), true).unwrap();
+        assert!(service.unit_path().is_file());
+        std::fs::remove_file(service.unit_path()).unwrap();
+        calls.borrow_mut().clear();
+        // package unit present, default layout: nothing is written, the packaged unit is enabled
+        std::fs::write(system.path().join(UNIT_NAME), "[Unit]\n").unwrap();
+        service.enable(data.path(), 8765, exe.path(), true).unwrap();
+        assert!(!service.unit_path().exists());
+        assert_eq!(*calls.borrow(), [["enable", "--now", UNIT_NAME]]);
+        assert!(service.start().is_ok());
+        assert!(service.status().unwrap().installed);
+        // a custom port or data directory is not what the package serves: a user unit is written
+        let other = tempfile::tempdir().unwrap();
+        service
+            .enable(data.path(), 9000, exe.path(), false)
+            .unwrap();
+        assert!(service.unit_path().is_file());
+        std::fs::remove_file(service.unit_path()).unwrap();
+        service
+            .enable(other.path(), 8765, exe.path(), false)
+            .unwrap();
+        assert!(service.unit_path().is_file());
+    }
+
+    #[test]
     fn unit_quotes_paths_and_hardens() {
         let text = unit_text(
             Path::new("/opt/ç %kapi $\"\\f"),
@@ -403,6 +689,7 @@ mod tests {
             "ProtectSystem=strict",
             "RuntimeDirectory=kapi",
             "RuntimeDirectoryMode=0700",
+            "RuntimeDirectoryPreserve=yes",
             "UMask=0077",
         ] {
             assert!(

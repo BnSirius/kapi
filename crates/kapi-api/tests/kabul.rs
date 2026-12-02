@@ -273,7 +273,7 @@ async fn panel_assets_are_byte_identical_to_the_recorded_hashes() {
     )
     .unwrap();
     let files = manifest["files"].as_array().unwrap();
-    assert_eq!(files.len(), 41);
+    assert_eq!(files.len(), 42);
     for entry in files {
         let url = entry["url"].as_str().unwrap();
         let reply = world.send("GET", url, &[], None).await;

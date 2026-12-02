@@ -533,6 +533,7 @@
               "owner",
               "view",
               "local",
+              "setup",
               null
             ],
             "type": [
@@ -544,7 +545,7 @@
             "type": "boolean"
           },
           "read_only": {
-            "description": "Yalnız oturum açıkken bulunur; `owner` dışındaki oturumlar salt okunurdur (`local`: parolasız masaüstü oturumu, yönetim uçları `403 PASSWORD_REQUIRED`).",
+            "description": "Yalnız oturum açıkken bulunur; `owner` ve `setup` dışındaki oturumlar salt okunurdur (`local`: parolasız masaüstü oturumu, yönetim uçları `403 PASSWORD_REQUIRED`; `setup`: masaüstü ilk açılış sihirbazının oturumu, 7.4a).",
             "type": "boolean"
           }
         },
@@ -555,8 +556,9 @@
         ],
         "type": "object"
       },
-      "CalendarItem": {
+      "CalendarEpisode": {
         "additionalProperties": false,
+        "description": "Yaklaşan bölüm: takip edilen ya da geçmişten türeyen (ve takibi bırakılmamış) dizi.",
         "properties": {
           "air_date": {
             "type": "string"
@@ -570,6 +572,12 @@
               "null"
             ]
           },
+          "kind": {
+            "enum": [
+              "episode"
+            ],
+            "type": "string"
+          },
           "season": {
             "type": "integer"
           },
@@ -581,8 +589,44 @@
           "air_date",
           "episode",
           "episode_name",
+          "kind",
           "season",
           "show"
+        ],
+        "type": "object"
+      },
+      "CalendarItem": {
+        "description": "`kind` ayırır: `episode` | `movie`.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CalendarEpisode"
+          },
+          {
+            "$ref": "#/components/schemas/CalendarMovie"
+          }
+        ]
+      },
+      "CalendarMovie": {
+        "additionalProperties": false,
+        "description": "Takip edilen filmin TMDB birincil çıkış tarihi (7.2, K29). `movie.followed` hep true; `image_event` hep null (afiş `/v1/image/discover/movie/{tmdb_id}`).",
+        "properties": {
+          "air_date": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "movie"
+            ],
+            "type": "string"
+          },
+          "movie": {
+            "$ref": "#/components/schemas/ShowRef"
+          }
+        },
+        "required": [
+          "air_date",
+          "kind",
+          "movie"
         ],
         "type": "object"
       },
@@ -756,6 +800,37 @@
         ],
         "type": "object"
       },
+      "DeviceKeyEnrolled": {
+        "additionalProperties": false,
+        "description": "Cihaz anahtarı anahtar zincirine kayıtlı (zaten kayıtlıysa da `200`).",
+        "properties": {
+          "enrolled": {
+            "const": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enrolled"
+        ],
+        "type": "object"
+      },
+      "DeviceKeyStatus": {
+        "additionalProperties": false,
+        "description": "`enrolled`: bu cihazın yuvası kasada var. `keyring_available`: `secret-tool` benzeri bir anahtar zinciri aracı görünüyor (servisin çalıştığı garanti değil).",
+        "properties": {
+          "enrolled": {
+            "type": "boolean"
+          },
+          "keyring_available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enrolled",
+          "keyring_available"
+        ],
+        "type": "object"
+      },
       "Empty": {
         "additionalProperties": false,
         "description": "Boş JSON nesnesi.",
@@ -873,6 +948,107 @@
           "work"
         ],
         "type": "string"
+      },
+      "FollowBody": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "description": "Görüntüleme yedeği (TMDB bilinmezken); boşluklar tekleştirilir, 200 karaktere kesilir.",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FollowItem": {
+        "additionalProperties": false,
+        "description": "Takip listesi satırı. `name`: izleme geçmişi adı, yoksa TMDB adı, yoksa takip anında istemcinin yolladığı başlık, o da yoksa `null`.",
+        "properties": {
+          "added_at": {
+            "type": "string"
+          },
+          "image_event": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "poster_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tmdb_id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added_at",
+          "image_event",
+          "kind",
+          "name",
+          "poster_path",
+          "tmdb_id"
+        ],
+        "type": "object"
+      },
+      "FollowList": {
+        "additionalProperties": false,
+        "description": "Yeni takip eden önce. `enriched=false`: TMDB yapılandırılmamış ya da eksik kaldı (ad/afiş eksik olabilir).",
+        "properties": {
+          "enriched": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FollowItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "enriched",
+          "items"
+        ],
+        "type": "object"
+      },
+      "FollowState": {
+        "additionalProperties": false,
+        "properties": {
+          "followed": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "type": "string"
+          },
+          "tmdb_id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "followed",
+          "kind",
+          "tmdb_id"
+        ],
+        "type": "object"
       },
       "HandoffRecord": {
         "additionalProperties": false,
@@ -2373,6 +2549,11 @@
               "number",
               "null"
             ]
+          },
+          "tmdb_id": {
+            "description": "Yalnız /v1/stats/* `movies` ve `shows` satırlarında, kimliği bilinen başlıklarda (Trakt olayının TMDB kimliği; dizide `show_tmdb_id`; grupta birden çok varsa en küçüğü); bilinmiyorsa alan yoktur. /v1/summary taşımaz.",
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -2573,7 +2754,7 @@
       },
       "SetupBody": {
         "additionalProperties": false,
-        "description": "`code`: günlükte bir kez yazılan kurulum kodu (büyük/küçük harf ve `-` önemsiz). `password`: en az 12 karakter (`kapi init` ile aynı kural). `device_name`: 1-128 karakter. `timezone`: IANA adı (`PUT /v1/settings` ile aynı denetim).",
+        "description": "`code`: yalnız sunucu rolünün kodlu kurulumunda ve orada zorunlu (günlükte bir kez yazılan kod; büyük/küçük harf ve `-` önemsiz); masaüstü sihirbazında yoktur (gönderilirse `400 FIELD_UNKNOWN`). `password`: en az 12 karakter (`kapi init` ile aynı kural). `device_name`: 1-128 karakter. `timezone`: IANA adı (`PUT /v1/settings` ile aynı denetim).",
         "properties": {
           "code": {
             "type": "string"
@@ -2589,21 +2770,148 @@
           }
         },
         "required": [
-          "code",
           "password"
+        ],
+        "type": "object"
+      },
+      "SetupEnvironment": {
+        "additionalProperties": false,
+        "description": "Yalnız sabit boole değerler (ana makine adı, sürüm, yol, bucket adı yok). `installed_hint` yalnız PATH'teki çalıştırılabilir dosya adlarından ve XDG `applications` dizinlerindeki `.desktop` dosya adlarından çıkarılan bir ipucudur (içerik okunmaz, AW/SP veri dizinlerine bakılmaz); kesin cevap kaynağın `POST /v1/sources/{name}/test` sonucudur.",
+        "properties": {
+          "activitywatch": {
+            "additionalProperties": false,
+            "properties": {
+              "installed_hint": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "installed_hint"
+            ],
+            "type": "object"
+          },
+          "keyring": {
+            "additionalProperties": false,
+            "properties": {
+              "available": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "available"
+            ],
+            "type": "object"
+          },
+          "superproductivity": {
+            "additionalProperties": false,
+            "properties": {
+              "installed_hint": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "installed_hint"
+            ],
+            "type": "object"
+          },
+          "systemd_user": {
+            "additionalProperties": false,
+            "properties": {
+              "available": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "available"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "activitywatch",
+          "keyring",
+          "superproductivity",
+          "systemd_user"
+        ],
+        "type": "object"
+      },
+      "SetupFinishBody": {
+        "additionalProperties": false,
+        "description": "Cihaz anahtarı kayıtlı değilse `ack_no_device_key: true` (kullanıcı parolayla devam etmeyi bilerek seçti) gerekir.",
+        "properties": {
+          "ack_no_device_key": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "SetupFinished": {
+        "additionalProperties": false,
+        "properties": {
+          "device_key": {
+            "type": "boolean"
+          },
+          "finished": {
+            "const": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "device_key",
+          "finished"
+        ],
+        "type": "object"
+      },
+      "SetupResumeBody": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "SetupResumeResult": {
+        "additionalProperties": false,
+        "description": "`recovery_key` doluysa önceki kurtarma anahtarı hiç onaylanmamıştı ve yenisiyle değiştirildi (eskisi geçersiz); yalnız bu yanıtta döner, çekirdek saklamaz. `null`: anahtar daha önce onaylanmıştı.",
+        "properties": {
+          "recovery_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "recovery_key"
         ],
         "type": "object"
       },
       "SetupStatus": {
         "additionalProperties": false,
-        "description": "Kurulum modunda (`kapi serve --setup`, kasa yok) döner. `code_active: false`: deneme tavanı aşıldı, kod geçersiz; sunucuyu yeniden başlat.",
+        "description": "Kurulum modunda döner. Sunucu rolünün kodlu kurulumunda (`kapi serve --setup`, kasa yok) yalnız `setup_required` ve `code_active` bulunur; `code_active: false`: deneme tavanı aşıldı, kod geçersiz, sunucuyu yeniden başlat. Masaüstü sihirbazında (`kapi serve --setup-app`, 7.4a) `code_active` hep `false`, `mode` `app` ve `stage`: `fresh` (kasa yok), `resume` (yarım kurulumun kasası kilitli, parola istenir) ya da `wizard` (kasa açık, sihirbaz sürüyor).",
         "properties": {
           "code_active": {
             "type": "boolean"
           },
+          "mode": {
+            "const": "app",
+            "type": "string"
+          },
           "setup_required": {
             "const": true,
             "type": "boolean"
+          },
+          "stage": {
+            "enum": [
+              "fresh",
+              "resume",
+              "wizard"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -2614,7 +2922,17 @@
       },
       "ShowRef": {
         "additionalProperties": false,
+        "description": "`image_event`: başlığın görünüm süzgecinden geçen EN YENİ izleme olayının kimliği (`GET /v1/image/events/{id}`); görünür olay yoksa (takip listesindeki izlenmemiş dizi, film) `null` ve afiş `poster_path` doluysa `GET /v1/image/discover/{kind}/{tmdb_id}` ile gelir. Görünümün gizlediği olay asla dönmez. `followed`: başlık takip listesinde (açıkça takip edilmiş) mi; görünümün göremediği takip `false` görünür.",
         "properties": {
+          "followed": {
+            "type": "boolean"
+          },
+          "image_event": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -2629,6 +2947,8 @@
           }
         },
         "required": [
+          "followed",
+          "image_event",
           "name",
           "poster_path",
           "tmdb_id"
@@ -3889,6 +4209,55 @@
         ],
         "type": "object"
       },
+      "SyncBundleIndex": {
+        "additionalProperties": false,
+        "description": "K31: VDS'in (çağıranın değil, yanıtlayanın) yazdığı mühürlü paketlerin dizini. `through`: yazarın en büyük `last_seq`'i (paket yoksa 0).",
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "bytes": {
+                  "type": "integer"
+                },
+                "first_seq": {
+                  "type": "integer"
+                },
+                "hash": {
+                  "type": "string"
+                },
+                "last_seq": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "bytes",
+                "first_seq",
+                "hash",
+                "last_seq"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "through": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "author",
+          "group_id",
+          "items",
+          "through"
+        ],
+        "type": "object"
+      },
       "SyncCapsule": {
         "additionalProperties": false,
         "properties": {
@@ -4173,12 +4542,16 @@
       },
       "SyncJoinBody": {
         "additionalProperties": false,
+        "description": "7.6: `folder` isteğe bağlıdır; B'de (VDS'ye HTTPS ile itilen bilgisayar) klasör verilmez ve ayarlanmaz.",
         "properties": {
           "fingerprint": {
             "type": "string"
           },
           "folder": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "invite": {
             "type": "string"
@@ -4192,7 +4565,6 @@
         },
         "required": [
           "fingerprint",
-          "folder",
           "invite"
         ],
         "type": "object"
@@ -4230,7 +4602,10 @@
         "additionalProperties": false,
         "properties": {
           "folder": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "kx_fingerprint": {
             "type": "string"
@@ -4787,6 +5162,28 @@
         ],
         "type": "object"
       },
+      "SyncReadEnvelope": {
+        "additionalProperties": false,
+        "description": "K31 önbellek kipi, VDS tarafı: izin listesindeki bir `GET`'in iç sonucu. Dış durum her zaman 200'dür (ulaşım hatası ile okumanın kendi cevabı karışmasın); `status` iç `GET`'in durumu, `body` iç JSON gövdesi (gövdesizse `null`). Yerel taraf yalnız `status` 200/202 ve 4xx (401/408/429 hariç) olanları cevap sayar.",
+        "properties": {
+          "body": {},
+          "status": {
+            "type": "integer"
+          },
+          "v": {
+            "enum": [
+              1
+            ],
+            "type": "integer"
+          }
+        },
+        "required": [
+          "body",
+          "status",
+          "v"
+        ],
+        "type": "object"
+      },
       "SyncReject": {
         "additionalProperties": false,
         "description": "HTTPS senkron alıcısının (`/v1/sync/packets|control|keys`, `GET /v1/sync/heads|control/{revision}|keys`) hata gövdesi. `detail` duruma göre sabit metin, `code` sabit büyük harfli koddur; imza doğrulanmadan önceki her ret `401 SYNC_AUTH` (V11). `expected_seq`/`expected_revision` yalnız GAP/WAIT_CONTROL'de bulunur.",
@@ -5243,8 +5640,12 @@
       },
       "TitleResult": {
         "additionalProperties": false,
-        "description": "TMDB sonucundan kapi-sources `discover.rs` normalize eder; yalnız bu yedi alan geçer (sağlayıcı yanıtı AYNEN geçmez). Test: `kapi-sources/tests/discover.rs`.",
+        "description": "TMDB sonucundan kapi-sources `discover.rs` normalize eder; yalnız ilk yedi alan geçer (sağlayıcı yanıtı AYNEN geçmez), `followed`ı API ekler. Test: `kapi-sources/tests/discover.rs`.",
         "properties": {
+          "followed": {
+            "description": "Başlık takip listesinde mi (7.2). Görünümün göremediği takip `false` görünür.",
+            "type": "boolean"
+          },
           "genres": {
             "items": {
               "type": "string"
@@ -5286,6 +5687,7 @@
           }
         },
         "required": [
+          "followed",
           "genres",
           "kind",
           "overview",
@@ -5523,6 +5925,149 @@
         },
         "type": "object"
       },
+      "UpdateBody": {
+        "additionalProperties": false,
+        "description": "Otomatik güncelleme denetimini aç/kapat.",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "UpdateHint": {
+        "additionalProperties": false,
+        "description": "`command`: kuruluma göre gösterilecek komut (paket yöneticisi asla çalıştırılmaz; tar.gz'de `kapi update apply`); `null`: komut yok (AppImage, bilinmeyen). `apply_supported`: `kapi update apply` bu kurulumda çalışır.",
+        "properties": {
+          "apply_supported": {
+            "type": "boolean"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "apply_supported",
+          "command"
+        ],
+        "type": "object"
+      },
+      "UpdateStatus": {
+        "additionalProperties": false,
+        "description": "Önbellekteki güncelleme denetimi (7.5a, K28); bu uç ağa çıkmaz. `checked_at`: son denetimin unix saniyesi. `security`: yalnız yeni sürüm güvenlik düzeltmesi içeriyorsa `true`. `error`: son denetimin sabit kodu (imzası doğrulanmayan bildirim yok sayılır: `signature`; derlemede imza anahtarı yer tutucuysa `no_key`; geçerlilik süresi dolmuş bildirim: `expired`; daha önce görülenden eski bildirim: `rollback`). `security` ayrıca kurulu sürüm imzalı en düşük sürümün altındaysa `true` olur.",
+        "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "current": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_key",
+                  "fetch",
+                  "too_large",
+                  "signature",
+                  "manifest",
+                  "expired",
+                  "rollback"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hint": {
+            "$ref": "#/components/schemas/UpdateHint"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "package": {
+            "enum": [
+              "aur",
+              "deb",
+              "rpm",
+              "appimage",
+              "tarball",
+              "docker",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "released": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "security": {
+            "type": "boolean"
+          },
+          "update_available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checked_at",
+          "current",
+          "enabled",
+          "error",
+          "hint",
+          "latest",
+          "notes_url",
+          "package",
+          "released",
+          "security",
+          "update_available"
+        ],
+        "type": "object"
+      },
       "UpdateViewBody": {
         "additionalProperties": false,
         "properties": {
@@ -5646,6 +6191,158 @@
           "kind",
           "name",
           "seconds"
+        ],
+        "type": "object"
+      },
+      "VdsCopyStatus": {
+        "additionalProperties": false,
+        "description": "K31 tam kopya durumu (içeriksiz; ağa çıkmaz). `active`: `read_mode=full` ve bir HTTPS hedefi var, yani çalışan işçi VDS'in mühürlü paketlerini indiriyor. `last_attempt_at|last_ok_at`: son deneme/son başarılı tur (unix saniye) ya da `null`. `error`: son turun sabit kodu (`COPY_SERVER_UNKNOWN|COPY_AUTH|COPY_BAD_REPLY|COPY_GAP|COPY_BAD_BUNDLE|COPY_REJECTED|COPY_STORE`) ya da `null`. `imported_total`: bugüne kadar içe alınan paket sayısı. `through`: VDS yazarının bu kasadaki konumu (uygulanan son sıra). `cache`e dönmek indirilmiş veriyi silmez.",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "imported_total": {
+            "type": "integer"
+          },
+          "last_attempt_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "last_ok_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "through": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "error",
+          "imported_total",
+          "last_attempt_at",
+          "last_ok_at",
+          "through"
+        ],
+        "type": "object"
+      },
+      "VdsReadMode": {
+        "additionalProperties": false,
+        "description": "K31: B bilgisayarın okuma biçimi. `cache` (varsayılan): uygulama VDS'ye sorar, son sonucu kasada şifreli tutar, çevrimdışıyken eskimiş diye işaretleyerek gösterir. `full`: tüm veri bu bilgisayara iner ve yerelden okunur; `cache`'ten çıkınca tutulan yanıtlar silinir. Cihaz başına bir kasa ayarıdır (`vds.read_mode`); senkronize edilmez, dışa aktarılmaz.",
+        "properties": {
+          "read_mode": {
+            "enum": [
+              "cache",
+              "full"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "read_mode"
+        ],
+        "type": "object"
+      },
+      "VdsReadModeBody": {
+        "additionalProperties": false,
+        "description": "Yeni okuma biçimi.",
+        "properties": {
+          "read_mode": {
+            "enum": [
+              "cache",
+              "full"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "read_mode"
+        ],
+        "type": "object"
+      },
+      "VdsStatus": {
+        "additionalProperties": false,
+        "description": "7.6: bu bilgisayarın bağlı olduğu VDS (içeriksiz; ağa çıkmaz). `mode`: `vds` HTTPS hedefi ayarlıysa (B), `pairing` hedefsiz açık bir katılım varken, aksi `local` (C ya da VDS'nin kendisi). `origin`: hedefin `https://ana[:port]` kökü (yol yok); hedef `https` değilse `null`; kabuk VDS penceresini yalnız bu değere kilitler. `server_device_id|server_status|acked_through`: `GET /v1/sync/status` `push` nesnesiyle aynı; `push_error` son itme hatasının sabit kodu (`PUSH_*`). `joining`: `requested|confirmed|null`. `read_mode` (K31): kayıtlı okuma seçimi `cache|full`, yoksa `cache`. `reads_from_vds`: yalnız `mode=vds` ve `read_mode=cache` iken `true` (uygulamanın okumaları VDS üzerinden gider, bkz. `GET /v1/sync/read`); `full` iken uygulama bu bilgisayara indirilen yerel kopyayı okur, o zaman `false`. `copy` (K31 tam kopya): her zaman bir nesne (bkz. `VdsCopyStatus`); `cache` kipinde ya da hedefsiz `active=false`.",
+        "properties": {
+          "acked_through": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "copy": {
+            "$ref": "#/components/schemas/VdsCopyStatus"
+          },
+          "joining": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "enum": [
+              "local",
+              "pairing",
+              "vds"
+            ],
+            "type": "string"
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "push_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "read_mode": {
+            "enum": [
+              "cache",
+              "full"
+            ],
+            "type": "string"
+          },
+          "reads_from_vds": {
+            "type": "boolean"
+          },
+          "server_device_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "server_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "acked_through",
+          "copy",
+          "joining",
+          "mode",
+          "origin",
+          "push_error",
+          "read_mode",
+          "reads_from_vds",
+          "server_device_id",
+          "server_status"
         ],
         "type": "object"
       },
@@ -5976,6 +6673,80 @@
         ],
         "type": "object"
       },
+      "WizardProgress": {
+        "additionalProperties": false,
+        "description": "Sihirbazın kaldığı yer (kasa ayarı `setup.wizard`); yalnız yarıda kalan kurulumu sürdürmek içindir. Varsayılan: `step: recovery`, `recovery_ack: false`, `skipped: []`.",
+        "properties": {
+          "recovery_ack": {
+            "type": "boolean"
+          },
+          "skipped": {
+            "items": {
+              "enum": [
+                "device_key",
+                "sources",
+                "checks"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "step": {
+            "enum": [
+              "welcome",
+              "environment",
+              "password",
+              "recovery",
+              "device_key",
+              "sources",
+              "checks",
+              "finish"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "recovery_ack",
+          "skipped",
+          "step"
+        ],
+        "type": "object"
+      },
+      "WizardProgressBody": {
+        "additionalProperties": false,
+        "description": "Yalnız verilen alanlar değişir. `recovery_ack` yalnız `true` olabilir (geri alınamaz); `skipped` yinelenenleri tekilleştirilir ve yerine yazılır.",
+        "properties": {
+          "recovery_ack": {
+            "const": true,
+            "type": "boolean"
+          },
+          "skipped": {
+            "items": {
+              "enum": [
+                "device_key",
+                "sources",
+                "checks"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "step": {
+            "enum": [
+              "welcome",
+              "environment",
+              "password",
+              "recovery",
+              "device_key",
+              "sources",
+              "checks",
+              "finish"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Wrapped": {
         "additionalProperties": false,
         "description": "`GET /v1/wrapped/{year}` (8.3). Görünümün kapattığı tür/bölüm `null`dır; veri yoksa bölüm sıfır sayılı ve boş listeli döner. `partial` yalnız içinde bulunulan yıl için true'dur, `through` verinin geldiği an (tam dakika, UTC). Süre uydurulmaz. Sonuç ≤ 256 KiB.",
@@ -6088,6 +6859,335 @@
         ],
         "type": "object"
       },
+      "WrappedBusiestDays": {
+        "additionalProperties": false,
+        "description": "`GET /v1/wrapped/{year}/busiest-days` (K19): bölüm başına en yoğun 5 gün (`games`: o gün başlayan oturum sayısı). `partial` yalnız içinde bulunulan yıl için true'dur, `through` verinin geldiği an (tam dakika, UTC). Görünümün kapattığı tür/bölüm `null`dır.",
+        "properties": {
+          "games": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedDays"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "music": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedDays"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "period": {
+            "$ref": "#/components/schemas/StatsPeriod"
+          },
+          "through": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedDaysUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedDays"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "year": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "games",
+          "music",
+          "partial",
+          "period",
+          "through",
+          "usage",
+          "watch",
+          "year"
+        ],
+        "type": "object"
+      },
+      "WrappedDayPartCounts": {
+        "additionalProperties": false,
+        "description": "Olayın (dinleme, izleme, oyun oturumu) başladığı yerel saate göre sayılar.",
+        "properties": {
+          "parts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "type": "integer"
+                },
+                "part": {
+                  "enum": [
+                    "night",
+                    "morning",
+                    "afternoon",
+                    "evening"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "count",
+                "part"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "parts",
+          "total"
+        ],
+        "type": "object"
+      },
+      "WrappedDayPartDef": {
+        "additionalProperties": false,
+        "properties": {
+          "end_hour": {
+            "type": "integer"
+          },
+          "part": {
+            "enum": [
+              "night",
+              "morning",
+              "afternoon",
+              "evening"
+            ],
+            "type": "string"
+          },
+          "start_hour": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "end_hour",
+          "part",
+          "start_hour"
+        ],
+        "type": "object"
+      },
+      "WrappedDayPartSeconds": {
+        "additionalProperties": false,
+        "description": "ActivityWatch saatlik satırının başladığı yerel saate göre uygulama saniyeleri.",
+        "properties": {
+          "parts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "part": {
+                  "enum": [
+                    "night",
+                    "morning",
+                    "afternoon",
+                    "evening"
+                  ],
+                  "type": "string"
+                },
+                "seconds": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "part",
+                "seconds"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "parts",
+          "total"
+        ],
+        "type": "object"
+      },
+      "WrappedDayParts": {
+        "additionalProperties": false,
+        "description": "`GET /v1/wrapped/{year}/day-parts` (K19): gecenin (00-06), sabahın (06-12), öğleden sonranın (12-18) ve akşamın (18-24) kullanıcının yerel saatindeki dağılımı. `partial` yalnız içinde bulunulan yıl için true'dur, `through` verinin geldiği an (tam dakika, UTC). Görünümün kapattığı tür/bölüm `null`dır.",
+        "properties": {
+          "day_parts": {
+            "items": {
+              "$ref": "#/components/schemas/WrappedDayPartDef"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "games": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedDayPartCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "music": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedDayPartCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "period": {
+            "$ref": "#/components/schemas/StatsPeriod"
+          },
+          "through": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedDayPartSeconds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedDayPartCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "year": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day_parts",
+          "games",
+          "music",
+          "partial",
+          "period",
+          "through",
+          "usage",
+          "watch",
+          "year"
+        ],
+        "type": "object"
+      },
+      "WrappedDays": {
+        "additionalProperties": false,
+        "description": "En çok olay görülen en çok 5 yerel gün (eşitlikte en erken); olaysız gün listelenmez.",
+        "properties": {
+          "days": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "type": "integer"
+                },
+                "date": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "count",
+                "date"
+              ],
+              "type": "object"
+            },
+            "maxItems": 5,
+            "type": "array"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "type": "object"
+      },
+      "WrappedDaysUsage": {
+        "additionalProperties": false,
+        "description": "En çok uygulama saniyesi olan en çok 5 yerel gün.",
+        "properties": {
+          "days": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "seconds": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "date",
+                "seconds"
+              ],
+              "type": "object"
+            },
+            "maxItems": 5,
+            "type": "array"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "type": "object"
+      },
       "WrappedGames": {
         "additionalProperties": false,
         "description": "`games` bölümü; `achievements` görünüm başarım türünü kapatmışsa (public dahil) `null`. `seconds` yalnız kaynak süre veriyorsa dolu, yoksa `null`.",
@@ -6116,6 +7216,335 @@
           "achievements",
           "top_games",
           "total"
+        ],
+        "type": "object"
+      },
+      "WrappedGenreSection": {
+        "additionalProperties": false,
+        "description": "`events`: yılda sayılan olay; `events_with_genres`: bunlardan `meta.genres` listesi taşıyanlar. Tür sağlayıcıdan sorgulanmaz, uydurulmaz.",
+        "properties": {
+          "events": {
+            "type": "integer"
+          },
+          "events_with_genres": {
+            "type": "integer"
+          },
+          "top_genres": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "count",
+                "name"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          }
+        },
+        "required": [
+          "events",
+          "events_with_genres",
+          "top_genres"
+        ],
+        "type": "object"
+      },
+      "WrappedGenres": {
+        "additionalProperties": false,
+        "description": "`GET /v1/wrapped/{year}/genres` (K19): kayıtlı olayların `meta.genres` listelerinden tür sayıları. Hiçbir kaynak şu an bu alanı yazmadığı için genellikle `available: false` ve boş listeler döner. `partial` yalnız içinde bulunulan yıl için true'dur, `through` verinin geldiği an (tam dakika, UTC). Görünümün kapattığı tür/bölüm `null`dır.",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "music": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedGenreSection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "period": {
+            "$ref": "#/components/schemas/StatsPeriod"
+          },
+          "through": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedGenreSection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "year": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available",
+          "music",
+          "partial",
+          "period",
+          "through",
+          "watch",
+          "year"
+        ],
+        "type": "object"
+      },
+      "WrappedMonthly": {
+        "additionalProperties": false,
+        "description": "`GET /v1/wrapped/{year}/monthly-top` (K19): yılın 12 yerel ayının her biri için ilk 5 (müzik: sanatçı, parça; izleme: dizi, film; oyun; uygulama). Henüz gelmemiş ya da verisiz ay boş listelerle yer alır. `partial` yalnız içinde bulunulan yıl için true'dur, `through` verinin geldiği an (tam dakika, UTC). Görünümün kapattığı tür/bölüm `null`dır.",
+        "properties": {
+          "games": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedMonthlyGames"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "music": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedMonthlyMusic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "period": {
+            "$ref": "#/components/schemas/StatsPeriod"
+          },
+          "through": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedMonthlyUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrappedMonthlyWatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "year": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "games",
+          "music",
+          "partial",
+          "period",
+          "through",
+          "usage",
+          "watch",
+          "year"
+        ],
+        "type": "object"
+      },
+      "WrappedMonthlyGames": {
+        "additionalProperties": false,
+        "description": "Oyun süresi ay sınırında yerel günlere göre bölünür; önceki aydan taşan süre için satırın `count` değeri 0 olabilir.",
+        "properties": {
+          "months": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "month": {
+                  "pattern": "^[0-9]{4}-[0-9]{2}$",
+                  "type": "string"
+                },
+                "top_games": {
+                  "items": {
+                    "$ref": "#/components/schemas/RankingRow"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "month",
+                "top_games"
+              ],
+              "type": "object"
+            },
+            "maxItems": 12,
+            "minItems": 12,
+            "type": "array"
+          }
+        },
+        "required": [
+          "months"
+        ],
+        "type": "object"
+      },
+      "WrappedMonthlyMusic": {
+        "additionalProperties": false,
+        "properties": {
+          "months": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "month": {
+                  "pattern": "^[0-9]{4}-[0-9]{2}$",
+                  "type": "string"
+                },
+                "top_artists": {
+                  "items": {
+                    "$ref": "#/components/schemas/RankingRow"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                },
+                "top_tracks": {
+                  "items": {
+                    "$ref": "#/components/schemas/RankingRow"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "month",
+                "top_artists",
+                "top_tracks"
+              ],
+              "type": "object"
+            },
+            "maxItems": 12,
+            "minItems": 12,
+            "type": "array"
+          }
+        },
+        "required": [
+          "months"
+        ],
+        "type": "object"
+      },
+      "WrappedMonthlyUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "months": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "month": {
+                  "pattern": "^[0-9]{4}-[0-9]{2}$",
+                  "type": "string"
+                },
+                "top_apps": {
+                  "items": {
+                    "$ref": "#/components/schemas/RankingRow"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "month",
+                "top_apps"
+              ],
+              "type": "object"
+            },
+            "maxItems": 12,
+            "minItems": 12,
+            "type": "array"
+          }
+        },
+        "required": [
+          "months"
+        ],
+        "type": "object"
+      },
+      "WrappedMonthlyWatch": {
+        "additionalProperties": false,
+        "properties": {
+          "months": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "month": {
+                  "pattern": "^[0-9]{4}-[0-9]{2}$",
+                  "type": "string"
+                },
+                "top_movies": {
+                  "items": {
+                    "$ref": "#/components/schemas/RankingRow"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                },
+                "top_shows": {
+                  "items": {
+                    "$ref": "#/components/schemas/RankingRow"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "month",
+                "top_movies",
+                "top_shows"
+              ],
+              "type": "object"
+            },
+            "maxItems": 12,
+            "minItems": 12,
+            "type": "array"
+          }
+        },
+        "required": [
+          "months"
         ],
         "type": "object"
       },
@@ -6319,6 +7748,12 @@
         "description": "Panel çerezi (https'te `__Host-kapi_session`); admin + owner görünümü. GET dışı yöntemlerde `X-Kapi-CSRF` başlığı = `kapi_csrf` çerezi gerekir, `Origin` varsa eşleşmeli.",
         "in": "cookie",
         "name": "kapi_session",
+        "type": "apiKey"
+      },
+      "setupSession": {
+        "description": "Masaüstü sihirbazının tek kullanımlık *kurulum oturumu* (7.4a; `kapi serve --setup-app`): kabuk `POST /v1/app/setup-login` ile kod alır, pencere `GET /app/local-login?code=…&step=2` ile çereze çevirir (`kapi_app` HttpOnly + `kapi_app_csrf`). TCP eşi ve `Host` loopback, doğrudan atlama; GET dışı yöntemlerde `X-Kapi-CSRF` = `kapi_app_csrf` çerezi gerekir, `Origin` varsa eşleşmeli. Yalnız sihirbaz uçlarına ve dar bir yönetim kümesine (kaynak bağlama, TMDB, ayarlar, cihaz, kurtarma anahtarı yenileme) yetkilidir; diğer her uç `403 PASSWORD_REQUIRED`.",
+        "in": "cookie",
+        "name": "kapi_app",
         "type": "apiKey"
       }
     }
@@ -7584,6 +9019,68 @@
         }
       }
     },
+    "/v1/app/setup-login": {
+      "post": {
+        "operationId": "appSetupLogin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalLoginCode"
+                }
+              }
+            },
+            "description": "`code`: 43 karakter base64url; en çok 8 açık kod (yerel giriş kodlarıyla ortak), bellekte, tek kullanımlık. `Cache-Control: no-store`."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          }
+        },
+        "security": [
+          {
+            "localControl": []
+          }
+        ],
+        "summary": "Masaüstü sihirbazı için tek kullanımlık, 30 sn'lik kurulum kodu üret (7.4a; yalnız sihirbaz çalışırken).",
+        "x-kapi-auth": {
+          "note": "Yalnız `Authorization: Bearer kapi_local_...`; TCP eşi ve Host loopback; gövde yok ya da `{}`; sihirbaz yoksa 404 (kimlikten önce). Kod `GET /app/local-login?code=…&step=2` ile kurulum oturumuna (`setup`) çevrilir ve `/app/kurulum`'a yönlendirir.",
+          "principals": [
+            "local-control"
+          ]
+        },
+        "x-kapi-body-limit": 256,
+        "x-kapi-host-checked": true,
+        "x-kapi-setup-only": true
+      }
+    },
     "/v1/device": {
       "get": {
         "operationId": "getDevice",
@@ -7691,6 +9188,130 @@
         "x-kapi-body-limit": 1024
       }
     },
+    "/v1/device/key": {
+      "get": {
+        "operationId": "getDeviceKey",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceKeyStatus"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Bu cihazın anahtarı anahtar zincirinde kayıtlı mı (7.4d onarım).",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı.",
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        },
+        "x-kapi-notes": "404: bu çekirdekte masaüstü anahtar zinciri bağlayıcısı yok (sunucu rolü)."
+      },
+      "post": {
+        "operationId": "postDeviceKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "description": "Gövde yok ya da `{}`.",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceKeyEnrolled"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Kasa parolayla açıkken cihaz anahtarını anahtar zincirine kaydet (7.4d onarım; kapi sonraki açılışta kendiliğinden açılır).",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı.",
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        },
+        "x-kapi-body-limit": 256,
+        "x-kapi-notes": "404 bu çekirdekte masaüstü anahtar zinciri bağlayıcısı yok (sunucu rolü); 409 DEVICE_KEYRING_UNAVAILABLE anahtar zinciri yok/yazılamadı; 504 DEVICE_KEYRING_TIMEOUT 20 sn içinde yanıt yok. Parolasız yerel oturum (7.3) `403 PASSWORD_REQUIRED`; yönetim oturumu için önce `POST /v1/panel/login`."
+      }
+    },
     "/v1/discover/calendar": {
       "get": {
         "operationId": "getDiscoverCalendar",
@@ -7756,7 +9377,7 @@
             "appSession": []
           }
         ],
-        "summary": "Yaklaşan bölümler (TMDB gerekir).",
+        "summary": "Yaklaşan bölümler ve takip edilen filmlerin çıkış tarihleri (TMDB gerekir).",
         "x-kapi-auth": {
           "principals": [
             "bearer",
@@ -7837,6 +9458,243 @@
           "scope": "read",
           "view": "token"
         }
+      }
+    },
+    "/v1/discover/follows": {
+      "get": {
+        "description": "Sahip görünümü tüm takipleri görür; başka görünüm yalnız kendi görünür izleme geçmişindeki başlıkları. TMDB yapılandırılmışsa ad ve afişler doldurulur (önbellekli, en çok 16 dizi + 8 film); yapılandırılmamışsa liste yine döner.",
+        "operationId": "getDiscoverFollows",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowList"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "Takip listesi (görünümün görebildiği başlıklar).",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
+      }
+    },
+    "/v1/discover/follows/{kind}/{tmdb_id}": {
+      "delete": {
+        "description": "Film kaydı silinir (geçmişten türeyen film satırı yoktur). Bırakılan diziyi yeniden takibe almak `PUT` ile olur.",
+        "operationId": "deleteDiscoverFollow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "show"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tmdb_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,10}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowState"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "Takibi bırak (idempotent). Dizi `bırakıldı` diye kaydedilir: izleme geçmişi diziyi takvime geri getirmez.",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı. `app-session` yalnızca parolasız yerel masaüstü oturumudur (`kind=local`, CSRF'li) ve yalnız bu iki uca yazabilir; görünüme bağlı `/app` oturumu 403.",
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        }
+      },
+      "put": {
+        "description": "TMDB'ye sorulmaz; kimlik doğrulanmaz (bilinmeyen kimlik takvimde satır üretmez). Liste dolu ve eski bırakma kaydı kalmamışsa 409 `CONFLICT` (en çok 500 kayıt). Geçersiz `kind`/`tmdb_id` 404; sorgu parametresi 400.",
+        "operationId": "putDiscoverFollow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "show"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tmdb_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,10}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowBody"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowState"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "Diziyi ya da filmi takip et (idempotent; bırakılmış diziyi yeniden takibe alır).",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı. `app-session` yalnızca parolasız yerel masaüstü oturumudur (`kind=local`, CSRF'li) ve yalnız bu iki uca yazabilir; görünüme bağlı `/app` oturumu 403.",
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        },
+        "x-kapi-body-limit": 1024
       }
     },
     "/v1/discover/recommendations": {
@@ -8212,6 +10070,110 @@
           ]
         },
         "x-kapi-body-limit": 256
+      }
+    },
+    "/v1/image/discover/{kind}/{tmdb_id}": {
+      "get": {
+        "description": "Sunucu RAM'inde son gösterilen en çok 512 `(token, kind, tmdb_id)` afiş referansı tutulur; eşlemede olmayan, görünümü değişen, geçersiz `kind`/`tmdb_id` her şey 404'tür (açık TMDB vekili değil). Sorgu parametresi kabul edilmez (400). Dış çekim kapısı 4 eşzamanlı (429 + Retry-After: 1).",
+        "operationId": "getDiscoverImage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "show"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tmdb_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,10}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Görsel baytları (jpeg|png|webp|gif); `GET /v1/image/events/{id}` ile aynı başlıklar."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "Keşif afişi: yalnız aynı token'a aynı görünümde `recommendations`/`similar` ile gösterilmiş başlığın afişi (istemci dosya adı ya da URL veremez).",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
       }
     },
     "/v1/image/events/{event_id}": {
@@ -9616,12 +11578,18 @@
             "$ref": "#/components/responses/Error404"
           }
         },
-        "security": [],
+        "security": [
+          {},
+          {
+            "setupSession": []
+          }
+        ],
         "summary": "Kurulum durumu (yalnız kurulum modunda; yoksa 404).",
         "x-kapi-auth": {
-          "note": "Yalnız kurulum modunda (`kapi serve --setup`, kasa yok) vardır; başka her durumda 404. Kurulum kodu gövdededir (günlükten tek kullanımlık).",
+          "note": "İki biçim, aynı yol. (1) Sunucu rolünün kodlu kurulumu (`kapi serve --setup`, kasa yok): kimlik yok, kurulum kodu gövdededir (günlükten tek kullanımlık). (2) Masaüstü sihirbazı (`kapi serve --setup-app`, 7.4a): kod yoktur; `POST` yalnız kurulum oturumuyla çalışır (oturumsuz `401`). Kurulum modu dışında her durumda 404.",
           "principals": [
-            "none"
+            "none",
+            "setup-session"
           ]
         },
         "x-kapi-host-checked": true,
@@ -9653,6 +11621,9 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -9672,17 +11643,360 @@
             "$ref": "#/components/responses/Error500"
           }
         },
-        "security": [],
-        "summary": "İlk kurulum: kasayı oluştur; kurtarma anahtarı yanıtta bir kez döner, sunucu kilitli kalır (yalnız kurulum modunda; yoksa 404).",
+        "security": [
+          {},
+          {
+            "setupSession": []
+          }
+        ],
+        "summary": "İlk kurulum: kasayı oluştur; kurtarma anahtarı yanıtta bir kez döner. Sunucu rolünde kasa kilitli kalır; masaüstü sihirbazında açık kalır (yalnız kurulum modunda; yoksa 404).",
         "x-kapi-auth": {
-          "note": "Yalnız kurulum modunda (`kapi serve --setup`, kasa yok) vardır; başka her durumda 404. Kurulum kodu gövdededir (günlükten tek kullanımlık).",
+          "note": "İki biçim, aynı yol. (1) Sunucu rolünün kodlu kurulumu (`kapi serve --setup`, kasa yok): kimlik yok, kurulum kodu gövdededir (günlükten tek kullanımlık). (2) Masaüstü sihirbazı (`kapi serve --setup-app`, 7.4a): kod yoktur; `POST` yalnız kurulum oturumuyla çalışır (oturumsuz `401`). Kurulum modu dışında her durumda 404.",
           "principals": [
-            "none"
+            "none",
+            "setup-session"
           ]
         },
         "x-kapi-body-limit": 4096,
         "x-kapi-host-checked": true,
-        "x-kapi-notes": "403 SETUP_CODE_WRONG / SETUP_CODE_VOID / SETUP_INSECURE_TRANSPORT; 429 beklemede (5 yanlıştan sonra 5 sn, ikiye katlanır, en çok 300 sn; toplam 20 yanlışta kod geçersiz); 400 ACCOUNT_PASSWORD_SHORT / TIMEZONE_INVALID / FIELD_INVALID (kod doğruysa deneme saymaz); 409 SETUP_FAILED kasa bu arada başka yoldan oluştu; ikinci çağrı 404.",
+        "x-kapi-notes": "Kodlu kurulum: 403 SETUP_CODE_WRONG / SETUP_CODE_VOID / SETUP_INSECURE_TRANSPORT; 429 beklemede (5 yanlıştan sonra 5 sn, ikiye katlanır, en çok 300 sn; toplam 20 yanlışta kod geçersiz); 400 ACCOUNT_PASSWORD_SHORT / TIMEZONE_INVALID / FIELD_INVALID (kod doğruysa deneme saymaz); 409 SETUP_FAILED kasa bu arada başka yoldan oluştu; ikinci çağrı 404. Masaüstü sihirbazı: kod alanı yok (FIELD_UNKNOWN), oturumsuz 401, eş/Host/CSRF/Origin ihlali 403/400, kasa varken (resume/wizard) 404, 500 SETUP_FAILED (geri alınır, yeniden denenebilir).",
+        "x-kapi-setup-only": true
+      }
+    },
+    "/v1/setup/device-key": {
+      "post": {
+        "operationId": "postSetupDeviceKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "description": "Gövde yok ya da `{}`.",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceKeyEnrolled"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        },
+        "security": [
+          {
+            "setupSession": []
+          }
+        ],
+        "summary": "Cihaz anahtarını çekirdekte anahtar zincirine kaydet (kasa açık; 20 sn zaman aşımı).",
+        "x-kapi-auth": {
+          "note": "Yalnız masaüstü sihirbazı çalışırken (`kapi serve --setup-app`) vardır; bittiğinde ve normal çekirdekte 404. Kurulum oturumu şart (oturumsuz 401); TCP eşi ve `Host` loopback, GET dışı yöntemlerde CSRF + `Origin`.",
+          "principals": [
+            "setup-session"
+          ]
+        },
+        "x-kapi-body-limit": 256,
+        "x-kapi-host-checked": true,
+        "x-kapi-notes": "409 SETUP_KEYRING_UNAVAILABLE anahtar zinciri yok/yazılamadı (kasa değişmez; kullanıcı parolayla devam edebilir); 409 SETUP_STAGE kasa açık değil; 504 SETUP_KEYRING_TIMEOUT 20 sn içinde yanıt yok. Zaten kayıtlıysa 200 (yeniden denenebilir).",
+        "x-kapi-setup-only": true
+      }
+    },
+    "/v1/setup/environment": {
+      "get": {
+        "operationId": "getSetupEnvironment",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupEnvironment"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          }
+        },
+        "security": [
+          {
+            "setupSession": []
+          }
+        ],
+        "summary": "Makinenin sunduğu şeyler: anahtar zinciri, systemd kullanıcı yöneticisi, AW/SP \"kurulu görünüyor\" ipuçları.",
+        "x-kapi-auth": {
+          "note": "Yalnız masaüstü sihirbazı çalışırken (`kapi serve --setup-app`) vardır; bittiğinde ve normal çekirdekte 404. Kurulum oturumu şart (oturumsuz 401); TCP eşi ve `Host` loopback, GET dışı yöntemlerde CSRF + `Origin`.",
+          "principals": [
+            "setup-session"
+          ]
+        },
+        "x-kapi-host-checked": true,
+        "x-kapi-setup-only": true
+      }
+    },
+    "/v1/setup/finish": {
+      "post": {
+        "operationId": "postSetupFinish",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupFinishBody"
+              }
+            }
+          },
+          "description": "Gövde yok ya da bir JSON nesnesi.",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupFinished"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          }
+        },
+        "security": [
+          {
+            "setupSession": []
+          }
+        ],
+        "summary": "Kurulumu bitir: işaret dosyası silinir, kurulum uçları kalıcı olarak 404 olur, çekirdek yanıttan sonra temiz kapanır.",
+        "x-kapi-auth": {
+          "note": "Yalnız masaüstü sihirbazı çalışırken (`kapi serve --setup-app`) vardır; bittiğinde ve normal çekirdekte 404. Kurulum oturumu şart (oturumsuz 401); TCP eşi ve `Host` loopback, GET dışı yöntemlerde CSRF + `Origin`.",
+          "principals": [
+            "setup-session"
+          ]
+        },
+        "x-kapi-body-limit": 256,
+        "x-kapi-host-checked": true,
+        "x-kapi-notes": "409 SETUP_NEEDS_DEVICE_KEY_ACK cihaz anahtarı kayıtlı değil ve `ack_no_device_key: true` verilmedi; 409 SETUP_STAGE kasa açık değil.",
+        "x-kapi-setup-only": true
+      }
+    },
+    "/v1/setup/resume": {
+      "post": {
+        "operationId": "resumeSetup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupResumeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupResumeResult"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          }
+        },
+        "security": [
+          {
+            "setupSession": []
+          }
+        ],
+        "summary": "Yarım kalan kurulumun kasasını parolayla aç (masaüstü sihirbazı, kasa kilitli).",
+        "x-kapi-auth": {
+          "note": "Yalnız masaüstü sihirbazı çalışırken (`kapi serve --setup-app`) vardır; bittiğinde ve normal çekirdekte 404. Kurulum oturumu şart (oturumsuz 401); TCP eşi ve `Host` loopback, GET dışı yöntemlerde CSRF + `Origin`.",
+          "principals": [
+            "setup-session"
+          ]
+        },
+        "x-kapi-body-limit": 4096,
+        "x-kapi-host-checked": true,
+        "x-kapi-notes": "401 yanlış parola (oturum sürer; giriş sınırlayıcısı: istemci başına 5 başarısızlık sonrası 429 + Retry-After); 409 SETUP_STAGE kasa kilitli değil ya da henüz yok.",
+        "x-kapi-setup-only": true
+      }
+    },
+    "/v1/setup/wizard": {
+      "get": {
+        "operationId": "getSetupWizard",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WizardProgress"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          }
+        },
+        "security": [
+          {
+            "setupSession": []
+          }
+        ],
+        "summary": "Sihirbazın kaldığı yer (kasa açıkken).",
+        "x-kapi-auth": {
+          "note": "Yalnız masaüstü sihirbazı çalışırken (`kapi serve --setup-app`) vardır; bittiğinde ve normal çekirdekte 404. Kurulum oturumu şart (oturumsuz 401); TCP eşi ve `Host` loopback, GET dışı yöntemlerde CSRF + `Origin`.",
+          "principals": [
+            "setup-session"
+          ]
+        },
+        "x-kapi-host-checked": true,
+        "x-kapi-setup-only": true
+      },
+      "put": {
+        "operationId": "putSetupWizard",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WizardProgressBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WizardProgress"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          }
+        },
+        "security": [
+          {
+            "setupSession": []
+          }
+        ],
+        "summary": "Sihirbazın ilerlemesini kaydet (sabit sözlük; `recovery_ack` yalnız açılır).",
+        "x-kapi-auth": {
+          "note": "Yalnız masaüstü sihirbazı çalışırken (`kapi serve --setup-app`) vardır; bittiğinde ve normal çekirdekte 404. Kurulum oturumu şart (oturumsuz 401); TCP eşi ve `Host` loopback, GET dışı yöntemlerde CSRF + `Origin`.",
+          "principals": [
+            "setup-session"
+          ]
+        },
+        "x-kapi-body-limit": 1024,
+        "x-kapi-host-checked": true,
         "x-kapi-setup-only": true
       }
     },
@@ -11313,6 +13627,18 @@
                     },
                     {
                       "$ref": "#/components/schemas/Wrapped"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WrappedMonthly"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WrappedDayParts"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WrappedBusiestDays"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WrappedGenres"
                     }
                   ]
                 }
@@ -11444,6 +13770,143 @@
           "view": "owner"
         },
         "x-kapi-body-limit": 1024
+      }
+    },
+    "/v1/sync/bundles/index/{after}": {
+      "get": {
+        "operationId": "getSyncBundleIndex",
+        "parameters": [
+          {
+            "description": "Bu sıradan sonra biten paketler; sayı değilse `400 BAD_CURSOR`.",
+            "in": "path",
+            "name": "after",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncBundleIndex"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/SyncReject400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SyncReject401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SyncReject403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SyncReject404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SyncReject409"
+          },
+          "413": {
+            "$ref": "#/components/responses/SyncReject413"
+          },
+          "426": {
+            "$ref": "#/components/responses/SyncReject426"
+          },
+          "429": {
+            "$ref": "#/components/responses/SyncReject429"
+          },
+          "503": {
+            "$ref": "#/components/responses/SyncReject503"
+          }
+        },
+        "security": [
+          {
+            "deviceSignature": []
+          }
+        ],
+        "summary": "K31 tam kopya: VDS'in kendi mühürlü paketlerinin dizini (`last_seq > after`, en çok 64 kayıt, ilk sıraya göre).",
+        "x-kapi-auth": {
+          "note": "`X-Kapi-Auth: <device_id>.<ts>.<b64url imza>`; alıcı kapalıysa 404 (`Error`).",
+          "principals": [
+            "device-signature"
+          ]
+        }
+      }
+    },
+    "/v1/sync/bundles/{first_seq}": {
+      "get": {
+        "operationId": "getSyncBundle",
+        "parameters": [
+          {
+            "description": "Paketin ilk sırası; yoksa `404 BUNDLE_UNKNOWN`, sayı değilse `400 BAD_CURSOR`.",
+            "in": "path",
+            "name": "first_seq",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.kapi.sync-packet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Paket baytları (kapi-sync paketi; içe alıcı doğrular)."
+          },
+          "400": {
+            "$ref": "#/components/responses/SyncReject400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SyncReject401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SyncReject403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SyncReject404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SyncReject409"
+          },
+          "413": {
+            "$ref": "#/components/responses/SyncReject413"
+          },
+          "426": {
+            "$ref": "#/components/responses/SyncReject426"
+          },
+          "429": {
+            "$ref": "#/components/responses/SyncReject429"
+          },
+          "503": {
+            "$ref": "#/components/responses/SyncReject503"
+          }
+        },
+        "security": [
+          {
+            "deviceSignature": []
+          }
+        ],
+        "summary": "K31 tam kopya: VDS'in tek mühürlü paketi (ham bayt, en çok 4 MiB).",
+        "x-kapi-auth": {
+          "note": "`X-Kapi-Auth: <device_id>.<ts>.<b64url imza>`; alıcı kapalıysa 404 (`Error`).",
+          "principals": [
+            "device-signature"
+          ]
+        }
       }
     },
     "/v1/sync/capsule": {
@@ -12217,14 +14680,18 @@
           },
           {
             "ownerSession": []
+          },
+          {
+            "setupSession": []
           }
         ],
         "summary": "Gruba katılmayı başlat (katılan cihaz).",
         "x-kapi-auth": {
-          "note": "Token'ın görünümü `owner` olmalı.",
+          "note": "Token'ın görünümü `owner` olmalı. `setup-session`: masaüstü sihirbazı (7.6, \"bu bilgisayarı bağla\"); yalnız bu uçlar: durum, `join`, `join-confirm`, `join-finish`, `PUT push-target`.",
           "principals": [
             "bearer",
-            "owner-session"
+            "owner-session",
+            "setup-session"
           ],
           "scope": "admin",
           "view": "owner"
@@ -12283,14 +14750,18 @@
           },
           {
             "ownerSession": []
+          },
+          {
+            "setupSession": []
           }
         ],
         "summary": "Owner teklifini onayla (katılan cihaz).",
         "x-kapi-auth": {
-          "note": "Token'ın görünümü `owner` olmalı.",
+          "note": "Token'ın görünümü `owner` olmalı. `setup-session`: masaüstü sihirbazı (7.6, \"bu bilgisayarı bağla\"); yalnız bu uçlar: durum, `join`, `join-confirm`, `join-finish`, `PUT push-target`.",
           "principals": [
             "bearer",
-            "owner-session"
+            "owner-session",
+            "setup-session"
           ],
           "scope": "admin",
           "view": "owner"
@@ -12349,14 +14820,18 @@
           },
           {
             "ownerSession": []
+          },
+          {
+            "setupSession": []
           }
         ],
         "summary": "Katılımı bitir (katılan cihaz).",
         "x-kapi-auth": {
-          "note": "Token'ın görünümü `owner` olmalı.",
+          "note": "Token'ın görünümü `owner` olmalı. `setup-session`: masaüstü sihirbazı (7.6, \"bu bilgisayarı bağla\"); yalnız bu uçlar: durum, `join`, `join-confirm`, `join-finish`, `PUT push-target`.",
           "principals": [
             "bearer",
-            "owner-session"
+            "owner-session",
+            "setup-session"
           ],
           "scope": "admin",
           "view": "owner"
@@ -12772,19 +15247,97 @@
           },
           {
             "ownerSession": []
+          },
+          {
+            "setupSession": []
           }
         ],
         "summary": "HTTPS hedefini ayarla (`kapi sync push-target`); paketler klasör yerine sunucuya gider.",
         "x-kapi-auth": {
-          "note": "Token'ın görünümü `owner` olmalı.",
+          "note": "Token'ın görünümü `owner` olmalı. `setup-session`: masaüstü sihirbazı (7.6, \"bu bilgisayarı bağla\"); yalnız bu uçlar: durum, `join`, `join-confirm`, `join-finish`, `PUT push-target`.",
           "principals": [
             "bearer",
-            "owner-session"
+            "owner-session",
+            "setup-session"
           ],
           "scope": "admin",
           "view": "owner"
         },
         "x-kapi-body-limit": 1024
+      }
+    },
+    "/v1/sync/read": {
+      "get": {
+        "operationId": "getSyncRead",
+        "parameters": [
+          {
+            "description": "Hedef: mutlak `/v1/...` yolu + kanonik sorgu (en çok 1024 bayt; yüzde-kodlanmış). Bozuk hedef `400 READ_TARGET`.",
+            "in": "query",
+            "name": "p",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncReadEnvelope"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/SyncReject400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SyncReject401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SyncReject403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SyncReject404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SyncReject409"
+          },
+          "413": {
+            "$ref": "#/components/responses/SyncReject413"
+          },
+          "426": {
+            "$ref": "#/components/responses/SyncReject426"
+          },
+          "429": {
+            "$ref": "#/components/responses/SyncReject429"
+          },
+          "502": {
+            "$ref": "#/components/responses/SyncReject502"
+          },
+          "503": {
+            "$ref": "#/components/responses/SyncReject503"
+          },
+          "504": {
+            "$ref": "#/components/responses/SyncReject504"
+          }
+        },
+        "security": [
+          {
+            "deviceSignature": []
+          }
+        ],
+        "summary": "K31 önbellek kipi: eşlenmiş cihazın imzalı okuması. `p` bir izin listesi `GET` hedefidir (mutlak `/v1/...` yolu ve kanonik sorgusu); VDS onu sahip görünümünün `read` yetkisiyle iç `GET` olarak çalıştırır.",
+        "x-kapi-auth": {
+          "note": "`X-Kapi-Auth: <device_id>.<ts>.<b64url imza>`; imza ayrı bir alanda (`kapi-read-v1`) `{group_id, device_id, method:GET, path:<p>, ts}` üzerindedir, 60 sn pencere. Alıcı kapalıysa 404 (`Error`). Yalnız izin listesi: `timeline`, `usage`, `stats/*`, `wrapped/*`, `discover/{continue,calendar,follows}`, `productivity[/worklog]`, `summary`, `summary/jobs/{id}`; yazma, admin, token, görünüm, kaynak, senkron/kontrol, canlı (`now`, `stream`), medya/görsel ve dışarı çağıran keşif uçları `403 READ_FORBIDDEN`. Cihaz başına tek istek ve ayrı hız/bayt bütçesi (429 `RATE_LIMITED`).",
+          "principals": [
+            "device-signature"
+          ]
+        },
+        "x-kapi-notes": "502 READ_TOO_LARGE (iç yanıt 2 MiB'tan büyük), 504 READ_TIMEOUT (iç GET 15 sn'de bitmedi)."
       }
     },
     "/v1/sync/reject": {
@@ -13076,14 +15629,18 @@
           },
           {
             "ownerSession": []
+          },
+          {
+            "setupSession": []
           }
         ],
         "summary": "Senkron durumu (içeriksiz).",
         "x-kapi-auth": {
-          "note": "Token'ın görünümü `owner` olmalı.",
+          "note": "Token'ın görünümü `owner` olmalı. `setup-session`: masaüstü sihirbazı (7.6, \"bu bilgisayarı bağla\"); yalnız bu uçlar: durum, `join`, `join-confirm`, `join-finish`, `PUT push-target`.",
           "principals": [
             "bearer",
-            "owner-session"
+            "owner-session",
+            "setup-session"
           ],
           "scope": "admin",
           "view": "owner"
@@ -13390,6 +15947,125 @@
         "x-kapi-body-limit": 4096
       }
     },
+    "/v1/update": {
+      "get": {
+        "operationId": "getUpdate",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatus"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin|control"
+            ]
+          },
+          {
+            "localControl": []
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Güncelleme denetiminin durumu (7.5a, K28; önbellekten, ağa çıkmaz).",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı. Tepsinin yerel `control` yetkisi yalnız okuyabilir.",
+          "principals": [
+            "bearer",
+            "local-control",
+            "owner-session"
+          ],
+          "scope": "admin|control",
+          "view": "owner"
+        },
+        "x-kapi-notes": "404: bu çekirdekte güncelleme hizmeti yok."
+      },
+      "put": {
+        "operationId": "putUpdate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatus"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Otomatik güncelleme denetimini aç/kapat (varsayılan açık); yeni durumu döner.",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı.",
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        },
+        "x-kapi-body-limit": 256,
+        "x-kapi-notes": "Denetim GitHub'a IP adresi ve `kapi/<sürüm>` kullanıcı aracısını gönderir; kasa verisi gitmez (docs/PAKETLEME.md)."
+      }
+    },
     "/v1/usage": {
       "get": {
         "operationId": "getUsage",
@@ -13530,6 +16206,187 @@
           "scope": "read",
           "view": "token"
         }
+      }
+    },
+    "/v1/vds": {
+      "get": {
+        "operationId": "getVds",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VdsStatus"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read|control"
+            ]
+          },
+          {
+            "localControl": []
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          },
+          {
+            "setupSession": []
+          }
+        ],
+        "summary": "Bu bilgisayarın bağlı olduğu VDS (7.6; yerel/B; ağa çıkmaz).",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı. Tepsi/kabuk yerel `control` yetkisiyle okur.",
+          "principals": [
+            "bearer",
+            "local-control",
+            "owner-session",
+            "app-session",
+            "setup-session"
+          ],
+          "scope": "read|control",
+          "view": "owner"
+        }
+      }
+    },
+    "/v1/vds/read-mode": {
+      "get": {
+        "operationId": "getVdsReadMode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VdsReadMode"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read|control"
+            ]
+          },
+          {
+            "localControl": []
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          },
+          {
+            "setupSession": []
+          }
+        ],
+        "summary": "B bilgisayarın okuma biçimi (K31): önbellek ya da tam kopya; ağa çıkmaz.",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı. Tepsi/kabuk yerel `control` yetkisiyle okur.",
+          "principals": [
+            "bearer",
+            "local-control",
+            "owner-session",
+            "app-session",
+            "setup-session"
+          ],
+          "scope": "read|control",
+          "view": "owner"
+        }
+      },
+      "put": {
+        "operationId": "putVdsReadMode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VdsReadModeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VdsReadMode"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "setupSession": []
+          }
+        ],
+        "summary": "Okuma biçimini seç (K31); yeni değeri döner. `full`'a geçmek tutulan yanıtları siler.",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı. `setup-session`: masaüstü sihirbazı. Parolasız yerel `/app` oturumu YAZAMAZ (veri konumunu ve indirmeyi değiştirir; parola ister).",
+          "principals": [
+            "bearer",
+            "owner-session",
+            "setup-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        },
+        "x-kapi-body-limit": 256
       }
     },
     "/v1/views": {
@@ -14062,6 +16919,382 @@
           "view": "token"
         }
       }
+    },
+    "/v1/wrapped/{year}/busiest-days": {
+      "get": {
+        "operationId": "getWrappedBusiestDays",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "description": "1970 ile içinde bulunulan yerel yıl arası; gelecek yıl 400.",
+              "pattern": "^[0-9]{4}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "IANA saat dilimi; bu istek için kasa ayarını geçersiz kılar. Bilinmeyen ad `400 TIMEZONE_INVALID`.",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrappedBusiestDays"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPending"
+                }
+              }
+            },
+            "description": "Hesap bitmedi."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "En yoğun günler (K19).",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
+      }
+    },
+    "/v1/wrapped/{year}/day-parts": {
+      "get": {
+        "operationId": "getWrappedDayParts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "description": "1970 ile içinde bulunulan yerel yıl arası; gelecek yıl 400.",
+              "pattern": "^[0-9]{4}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "IANA saat dilimi; bu istek için kasa ayarını geçersiz kılar. Bilinmeyen ad `400 TIMEZONE_INVALID`.",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrappedDayParts"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPending"
+                }
+              }
+            },
+            "description": "Hesap bitmedi."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "Günün bölümlerine göre dağılım (K19).",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
+      }
+    },
+    "/v1/wrapped/{year}/genres": {
+      "get": {
+        "operationId": "getWrappedGenres",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "description": "1970 ile içinde bulunulan yerel yıl arası; gelecek yıl 400.",
+              "pattern": "^[0-9]{4}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "IANA saat dilimi; bu istek için kasa ayarını geçersiz kılar. Bilinmeyen ad `400 TIMEZONE_INVALID`.",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrappedGenres"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPending"
+                }
+              }
+            },
+            "description": "Hesap bitmedi."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "Kayıtlı olaylardaki türler (K19).",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
+      }
+    },
+    "/v1/wrapped/{year}/monthly-top": {
+      "get": {
+        "operationId": "getWrappedMonthlyTop",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "description": "1970 ile içinde bulunulan yerel yıl arası; gelecek yıl 400.",
+              "pattern": "^[0-9]{4}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "IANA saat dilimi; bu istek için kasa ayarını geçersiz kılar. Bilinmeyen ad `400 TIMEZONE_INVALID`.",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrappedMonthly"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPending"
+                }
+              }
+            },
+            "description": "Hesap bitmedi."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "Yılın her ayı için ilk 5 (K19).",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
+      }
     }
   },
   "x-kapi-common-errors": {
@@ -14100,8 +17333,10 @@
       "unknown-parameter-rejected": [
         "/v1/stats/*",
         "/v1/wrapped/{year}",
+        "/v1/wrapped/{year}/*",
         "/v1/discover/*",
-        "/v1/image/events/{event_id}"
+        "/v1/image/events/{event_id}",
+        "/v1/image/discover/{kind}/{tmdb_id}"
       ]
     }
   }

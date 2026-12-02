@@ -155,7 +155,7 @@ impl SetupGate {
     }
 }
 
-fn failure(status: u16, code: &'static str, text: &'static str) -> Fail {
+pub(crate) fn failure(status: u16, code: &'static str, text: &'static str) -> Fail {
     let mut fail = Fail::coded(status, code);
     fail.text = Some(text);
     fail
@@ -200,7 +200,7 @@ pub fn status(state: S<'_>, _ctx: &Ctx) -> R {
     ok(&json!({"setup_required": true, "code_active": !gate.voided()}))
 }
 
-fn optional_text(body: &Map<String, Value>, key: &str) -> Result<Option<String>, Fail> {
+pub(crate) fn optional_text(body: &Map<String, Value>, key: &str) -> Result<Option<String>, Fail> {
     match body.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => Ok(Some(text.clone())),
@@ -208,14 +208,14 @@ fn optional_text(body: &Map<String, Value>, key: &str) -> Result<Option<String>,
     }
 }
 
-enum Provision {
+pub(crate) enum Provision {
     Exists,
     Failed,
 }
 
 /// Creates the key file and the database, applies the optional name and time zone, locks again.
 /// Any failure after the key file exists removes what this call created (the code stays valid).
-fn provision(
+pub(crate) fn provision(
     vault: &Arc<Vault>,
     data_dir: &Path,
     password: &str,
@@ -252,7 +252,8 @@ fn provision(
 }
 
 /// The only names a setup can have created; nothing else in the directory is ever touched.
-const SETUP_FILES: [&str; 5] = [
+const SETUP_FILES: [&str; 6] = [
+    kapi_store::SETUP_MARKER_NAME,
     kapi_store::KEYFILE_NAME,
     "kapi.db",
     "kapi.db-wal",
@@ -263,7 +264,7 @@ const SETUP_FILES: [&str; 5] = [
 /// Removes the files a failed setup created, so the next attempt starts clean. Only called after
 /// `create_keys` succeeded (a pre-existing key file ends setup earlier), and only fixed names are
 /// removed, so a user's `kapi.db.yedek` next to them survives.
-fn rollback(data_dir: &Path) {
+pub(crate) fn rollback(data_dir: &Path) {
     for name in SETUP_FILES {
         let _ = std::fs::remove_file(data_dir.join(name));
     }

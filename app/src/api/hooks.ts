@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { getReadState, subscribeReadState, type ReadState } from './client';
 import {
-  getDiscoverCalendar, getDiscoverContinue, getSession, getDiscoverRecommendations, getDiscoverSimilar, getNow, getStatsDetail,
+  getDiscoverCalendar, getDiscoverContinue, getDiscoverFollows, getSession, getDiscoverRecommendations, getDiscoverSimilar, getNow, getStatsDetail,
   getStatsSeries, getStatsSummary, getStatsTop, type PeriodParams, type SeedParams, type SeriesParams, type TopParams,
 } from './endpoints';
 import type { DetailSection } from './types';
@@ -43,6 +44,11 @@ export function useDiscoverContinue(limit?: number, o?: QueryOptions) {
 
 export function useDiscoverCalendar(days?: number, o?: QueryOptions) {
   return useQuery(`discover-calendar|${days ?? ''}`, (s) => getDiscoverCalendar(days, { signal: s }), o);
+}
+
+/** Takip listesi (`GET /v1/discover/follows`). */
+export function useDiscoverFollows(o?: QueryOptions) {
+  return useQuery('discover-follows', (s) => getDiscoverFollows({ signal: s }), o);
 }
 
 export function useDiscoverRecommendations(p: SeedParams = {}, o?: QueryOptions) {
@@ -94,4 +100,12 @@ export function useNow(intervalMs: number = NOW_POLL_MS) {
   }, [intervalMs, tick]);
 
   return q;
+}
+
+/**
+ * K31: son okuma eskimiş bir kopyadan mı geldi (`staleAt` doluysa evet; değer VDS'nin o kopyayı verdiği andır).
+ * Genel bir "çevrimdışı, son bilinen veri" şeridi içindir; tek bir sorgunun kaynağı için `onMeta` kullanılır.
+ */
+export function useReadState(): ReadState {
+  return useSyncExternalStore(subscribeReadState, getReadState, getReadState);
 }

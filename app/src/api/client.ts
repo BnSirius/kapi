@@ -22,13 +22,78 @@ export const timing = {
   concurrency: 3,
 };
 
+// ---- K31 önbellek kipi: yanıtın nereden geldiği ----------------------------------------------
+
+/** B bilgisayarda (VDS'ye eşli, okuma biçimi `cache`) izin listesindeki okumalara çekirdek bu başlıkları ekler. */
+export const SOURCE_HEADER = 'X-Kapi-Source';
+export const STALE_HEADER = 'X-Kapi-Stale';
+
+/** `vds`: VDS şimdi yanıtladı; `cache`: VDS yanıt vermedi, kasadaki son kopya (eskimiş). */
+export type ReadSource = 'vds' | 'cache';
+
+/**
+ * Bir okumanın kaynağı. `source` yoksa yanıt yerel veridir (B değil, tam kopya ya da izin listesi dışı). `staleAt`
+ * yalnız `cache` iken dolu: VDS'nin o kopyayı verdiği an (RFC 3339 UTC), şimdi değil.
+ */
+export interface ReadMeta {
+  source: ReadSource | null;
+  staleAt: string | null;
+}
+
+export function readMetaOf(res: Pick<Response, 'headers'>): ReadMeta {
+  const source = res.headers.get(SOURCE_HEADER);
+  if (source === 'vds') return { source, staleAt: null };
+  if (source === 'cache') return { source, staleAt: res.headers.get(STALE_HEADER) };
+  return { source: null, staleAt: null };
+}
+
+/** Uygulamanın son okuması eskimiş kopyadan mı geldi? Genel "eskimiş veri" uyarısı için; ayrıntı `onMeta` ile. */
+export interface ReadState {
+  /** Son VDS-kaynaklı okuma kopyaysa onun zamanı; son okuma taze ya da yerelse `null`. */
+  staleAt: string | null;
+}
+
+let readState: ReadState = { staleAt: null };
+const readListeners = new Set<() => void>();
+
+export const getReadState = (): ReadState => readState;
+
+export function subscribeReadState(fn: () => void): () => void {
+  readListeners.add(fn);
+  return () => void readListeners.delete(fn);
+}
+
+function noteRead(meta: ReadMeta): void {
+  if (!meta.source) return;
+  const staleAt = meta.source === 'cache' ? meta.staleAt ?? '' : null;
+  if (staleAt === readState.staleAt) return;
+  readState = { staleAt };
+  for (const fn of [...readListeners]) fn();
+}
+
+/** Yalnız testler: durumu sıfırlar. */
+export function resetReadState(): void {
+  readState = { staleAt: null };
+}
+
 export type Query = Record<string, string | number | boolean | null | undefined>;
 
 export interface RequestOptions {
+  /** `PUT`/`POST`: JSON gövde (yoksa gövdesiz gider). */
+  body?: unknown;
+  /**
+   * 401'de `/app/giris`'e yönlendirme yerine hatayı fırlat (kurulum sihirbazı: yanlış parola da 401 verir ve
+   * kurulum oturumu yokken giriş sayfasının anlamı yoktur).
+   */
+  keep401?: boolean;
+  /** 429'da bekleyip yeniden deneme (varsayılan açık); parola sınırlayıcısında kullanıcıya süre gösterilir. */
+  noRetry429?: boolean;
   signal?: AbortSignal;
   query?: Query;
   /** Sunucu 202 verip iş kuyruğa girdiğinde (her yeniden başlatmada) çağrılır: "hesaplanıyor" göstermek için. */
   onPending?: (jobId: string) => void;
+  /** Son (200) yanıtın kaynağı: taze VDS, eskimiş kopya ya da yerel (K31). `GET` içindir. */
+  onMeta?: (meta: ReadMeta) => void;
 }
 
 // ---- 401 yönlendirmesi -----------------------------------------------------------------------
@@ -127,6 +192,8 @@ function release(): void {
 export interface RawResponse<T> {
   status: number;
   data: T;
+  /** K31: yanıtın kaynağı (`source: null` = yerel). */
+  meta?: ReadMeta;
 }
 
 function retryAfterSeconds(res: Response): number | null {
@@ -147,9 +214,13 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, body, retryAfterSeconds(res));
 }
 
-async function send<T>(method: 'GET' | 'DELETE', path: string, opts: RequestOptions): Promise<RawResponse<T>> {
+type Method = 'GET' | 'PUT' | 'POST' | 'DELETE';
+
+async function send<T>(method: Method, path: string, opts: RequestOptions): Promise<RawResponse<T>> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (method !== 'GET') headers[CSRF_HEADER] = csrfToken();
+  const hasBody = (method === 'PUT' || method === 'POST') && opts.body !== undefined;
+  if (hasBody) headers['Content-Type'] = 'application/json';
   await acquire(opts.signal);
   let res: Response;
   try {
@@ -159,6 +230,7 @@ async function send<T>(method: 'GET' | 'DELETE', path: string, opts: RequestOpti
       credentials: 'same-origin',
       cache: 'no-store',
       signal: opts.signal,
+      ...(hasBody ? { body: JSON.stringify(opts.body) } : {}),
     });
   } catch (e) {
     if (isAbort(e) || opts.signal?.aborted) throw isAbort(e) ? e : abortError();
@@ -168,13 +240,16 @@ async function send<T>(method: 'GET' | 'DELETE', path: string, opts: RequestOpti
   }
   if (res.status === 401) {
     const err = await parseError(res);
-    unauthorizedHandler();
+    if (!opts.keep401) unauthorizedHandler();
     throw err;
   }
   if (res.status === 204) return { status: 204, data: undefined as T };
   if (!res.ok) throw await parseError(res);
   try {
-    return { status: res.status, data: (await res.json()) as T };
+    const meta = readMetaOf(res);
+    const data = (await res.json()) as T;
+    if (method === 'GET' && res.status === 200) noteRead(meta);
+    return { status: res.status, data, meta };
   } catch (e) {
     if (isAbort(e)) throw e;
     throw new ApiError(0, { detail: L('Yanıt çözülemedi.', 'Could not read the response.'), code: 'BAD_RESPONSE' });
@@ -182,12 +257,12 @@ async function send<T>(method: 'GET' | 'DELETE', path: string, opts: RequestOpti
 }
 
 /** 429'da `Retry-After` kadar bekleyip sınırlı sayıda yeniden dener. */
-export async function request<T>(method: 'GET' | 'DELETE', path: string, opts: RequestOptions = {}): Promise<RawResponse<T>> {
+export async function request<T>(method: Method, path: string, opts: RequestOptions = {}): Promise<RawResponse<T>> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await send<T>(method, path, opts);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 429 && attempt < timing.maxRetries429) {
+      if (e instanceof ApiError && e.status === 429 && !opts.noRetry429 && attempt < timing.maxRetries429) {
         await sleep((e.retryAfter ?? timing.retryDefaultMs / 1000) * 1000, opts.signal);
         continue;
       }
@@ -201,6 +276,14 @@ export async function request<T>(method: 'GET' | 'DELETE', path: string, opts: R
 const isPending = (d: unknown): d is JobPending =>
   !!d && typeof d === 'object' && (d as JobPending).status === 'pending' && typeof (d as JobPending).job_id === 'string';
 
+/**
+ * Yazma: `PUT`/`POST`/`DELETE` + JSON yanıt. Takip listesi (7.2) sunucuda yalnız parolasız yerel oturuma ve sahip
+ * oturumuna açıktır (görünüme bağlı oturumda 403); `POST` ve kaynak yazımları yalnız kurulum sihirbazı (7.4b) içindir.
+ */
+export async function writeJson<T>(method: 'PUT' | 'POST' | 'DELETE', path: string, opts: RequestOptions = {}): Promise<T> {
+  return (await request<T>(method, path, opts)).data;
+}
+
 /** Sunucuya "bu işi bırak" der; hata yutulur (iş zaten 120 sn'de düşer). */
 function cancelJob(id: string): void {
   void send('DELETE', `/v1/summary/jobs/${encodeURIComponent(id)}`, {}).catch(() => undefined);
@@ -208,7 +291,7 @@ function cancelJob(id: string): void {
 
 class JobStale extends Error {}
 
-async function pollJob<T>(id: string, signal?: AbortSignal): Promise<T> {
+async function pollJob<T>(id: string, signal?: AbortSignal, onMeta?: (meta: ReadMeta) => void): Promise<T> {
   const started = Date.now();
   let interval = timing.pollInitialMs;
   try {
@@ -221,7 +304,10 @@ async function pollJob<T>(id: string, signal?: AbortSignal): Promise<T> {
         if (e instanceof ApiError && e.status === 409) throw new JobStale();
         throw e;
       }
-      if (res.status === 200 && !isPending(res.data)) return res.data as T;
+      if (res.status === 200 && !isPending(res.data)) {
+        if (res.meta) onMeta?.(res.meta);
+        return res.data as T;
+      }
       if (Date.now() - started > timing.pollTimeoutMs) {
         cancelJob(id);
         throw new ApiError(408, { code: 'JOB_TIMEOUT', detail: L('Hesaplama çok uzun sürdü.', 'The calculation took too long.') });
@@ -241,10 +327,13 @@ async function pollJob<T>(id: string, signal?: AbortSignal): Promise<T> {
 export async function getJson<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   for (let restart = 0; ; restart++) {
     const res = await request<T | JobPending>('GET', path, opts);
-    if (res.status !== 202 || !isPending(res.data)) return res.data as T;
+    if (res.status !== 202 || !isPending(res.data)) {
+      if (res.meta) opts.onMeta?.(res.meta);
+      return res.data as T;
+    }
     opts.onPending?.(res.data.job_id);
     try {
-      return await pollJob<T>(res.data.job_id, opts.signal);
+      return await pollJob<T>(res.data.job_id, opts.signal, opts.onMeta);
     } catch (e) {
       if (e instanceof JobStale && restart < timing.maxJobRestarts) continue;
       if (e instanceof JobStale) throw new ApiError(409, { code: 'JOB_STALE', detail: L('Veri hesaplanırken değişti.', 'The data changed while being computed.') });

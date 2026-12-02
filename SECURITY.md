@@ -5,7 +5,7 @@
 Please do not open a public issue for security problems. Report them privately through GitHub:
 **Security → Report a vulnerability** on <https://github.com/BnSirius/kapi/security/advisories/new>.
 
-Include what you found, how to reproduce it and which version or commit you tested. Do not include real
+Include what you found, how to reproduce it, which version or commit you tested and how you run kapi (package, Docker or source; desktop or server). Do not include real
 personal data, tokens or vault files; synthetic examples are enough.
 
 You will get an answer as soon as possible. kapi is a one-person project, so there is no fixed response time.
@@ -18,7 +18,8 @@ Only the latest commit on `main` is supported. There are no maintained release b
 ## Scope
 
 In scope: the `kapi` server and API, the admin panel, the summary app, the tray and the Tauri window, the sync
-protocol, the vault encryption and the Docker setup in `deploy/docker/`.
+protocol, the vault encryption, the update check and its signature verification, the release and packaging
+pipeline (`.github/workflows/`, `packaging/`) and the Docker setup in `deploy/docker/`.
 
 Out of scope: vulnerabilities in third-party services kapi talks to (Last.fm, Trakt, Steam and so on), and
 setups that expose kapi to the internet without a TLS reverse proxy.

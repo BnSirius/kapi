@@ -10,7 +10,7 @@
 //! workspace, so the default [`NoCodec`] keeps no image (metadata only). See the R5b report.
 use crate::http::{read_bounded, BoxFuture, Headers, Method, Request, Transport, IO_TIMEOUT};
 use kapi_model::normalize;
-use kapi_store::{media as cache, Database};
+use kapi_store::{media as cache, track_length, Database};
 use serde_json::{json, Map, Value};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::{Arc, Mutex};
@@ -600,6 +600,7 @@ impl Network<'_> {
                 "api_key",
                 "artist",
                 "album",
+                "track",
                 "autocorrect",
                 "format",
             ],
@@ -880,6 +881,15 @@ impl Target {
             "episode" => 3,
             _ => 0,
         };
+        if target.kind == "track_length" {
+            // K33: a track length is looked up by artist and title only.
+            return (target.provider == "musicbrainz"
+                && target.ids.is_empty()
+                && !target.artist.is_empty()
+                && !target.title.is_empty()
+                && target.album.is_empty())
+            .then_some(target);
+        }
         (target.provider != "tmdb" || target.ids.len() == needed).then_some(target)
     }
 }
@@ -1073,6 +1083,107 @@ fn canonical_uuid(value: &Value) -> Option<String> {
             &hex[20..]
         )
     })
+}
+
+/// K33: how long a track is. MusicBrainz first (the `length` of the first matching recording,
+/// milliseconds), then, when the user has a Last.fm key, Last.fm `track.getInfo`. Both go
+/// through the shared pace (1 request/second) and back-off windows. Only a rate limit or an
+/// upstream fault is an error (retry later); no length found is a plain `not_found`.
+async fn lookup_track_length(net: &mut Network<'_>, target: &Target) -> Res<Outcome> {
+    let mut result =
+        json!({"status": "not_found", "provider": "musicbrainz", "kind": "track_length"});
+    // Whether Last.fm could be asked at all (kept for the diagnosis, like the cover fallback).
+    result["lastfm"] = json!(net.lastfm_key.is_some());
+    let found = match musicbrainz_length(net, target).await? {
+        Some(seconds) => Some((seconds, "musicbrainz")),
+        None => lastfm_length(net, target)
+            .await?
+            .map(|seconds| (seconds, "lastfm")),
+    };
+    if let Some((seconds, source)) = found {
+        result["status"] = json!("ready");
+        result["length_s"] = json!(seconds);
+        result["length_source"] = json!(source);
+    }
+    Ok((result, None))
+}
+
+/// A length in milliseconds as a whole number of seconds in `1..=MAX_LENGTH_S`.
+fn length_seconds(millis: i64) -> Option<i64> {
+    let seconds = (millis + 500) / 1000;
+    (1..=kapi_store::track_length::MAX_LENGTH_S)
+        .contains(&seconds)
+        .then_some(seconds)
+}
+
+async fn musicbrainz_length(net: &mut Network<'_>, target: &Target) -> Res<Option<i64>> {
+    let query = format!(
+        "recording:{} AND artist:{}",
+        quoted(&target.title),
+        quoted(&target.artist)
+    );
+    let Some(search) = net
+        .json(
+            "https://musicbrainz.org/ws/2/recording",
+            &[("query", &query), ("fmt", "json"), ("limit", "5")],
+        )
+        .await?
+    else {
+        return Ok(None);
+    };
+    let candidates = match search.get("recordings") {
+        None => return Ok(None),
+        Some(Value::Array(items)) => items,
+        Some(_) => return fail("invalid_response"),
+    };
+    Ok(candidates.iter().take(5).find_map(|item| {
+        let title_ok = item
+            .get("title")
+            .and_then(Value::as_str)
+            .is_some_and(|t| normalize(t) == target.title);
+        if !item.is_object() || !title_ok || !artist_matches(item, &target.artist) {
+            return None;
+        }
+        length_seconds(item.get("length")?.as_i64()?)
+    }))
+}
+
+async fn lastfm_length(net: &mut Network<'_>, target: &Target) -> Res<Option<i64>> {
+    let Some(key) = net.lastfm_key.clone() else {
+        return Ok(None);
+    };
+    let params = [
+        ("method", "track.getInfo"),
+        ("api_key", key.as_str()),
+        ("artist", target.artist.as_str()),
+        ("track", target.title.as_str()),
+        ("autocorrect", "1"),
+        ("format", "json"),
+    ];
+    let body = match net
+        .json(&format!("https://{LASTFM_API_HOST}/2.0/"), &params)
+        .await
+    {
+        Ok(Some(body)) => body,
+        Ok(None) => return Ok(None),
+        Err(MediaError(reason @ ("rate_limited" | "upstream_error"))) => return fail(reason),
+        Err(_) => return Ok(None),
+    };
+    if let Some(code) = body.get("error") {
+        return if code.as_i64() == Some(29) {
+            net.limit(LASTFM_API_HOST, "lastfm_29", MIN_WAIT);
+            fail("rate_limited")
+        } else {
+            Ok(None)
+        };
+    }
+    // `duration` is milliseconds as a string (`"0"` when Last.fm does not know it).
+    let millis = match body.get("track").and_then(|t| t.get("duration")) {
+        Some(Value::String(text)) => text.trim().parse::<i64>().ok(),
+        Some(Value::Number(number)) => number.as_i64(),
+        _ => None,
+    };
+    Ok(millis.and_then(length_seconds))
 }
 
 /// MusicBrainz release + Cover Art Archive; when the archive has no cover (no match, no
@@ -1477,7 +1588,20 @@ impl MediaService {
         } else {
             None
         };
-        if let Some(entry) = cache::cached(db, key).map_err(internal)? {
+        if target.kind == "track_length" {
+            // K33: answered from the track length cache, never from the media cache.
+            if let Some(entry) = track_length::get(db, key).map_err(internal)? {
+                let now = (self.clocks.unix)();
+                if entry.is_live(now) {
+                    return Ok(EnrichPlan::Ready(match entry.length_s {
+                        Some(s) => {
+                            json!({"status": "ready", "kind": "track_length", "length_s": s})
+                        }
+                        None => json!({"status": "not_found", "kind": "track_length"}),
+                    }));
+                }
+            }
+        } else if let Some(entry) = cache::cached(db, key).map_err(internal)? {
             let now = (self.clocks.unix)();
             if entry.is_live(now, lastfm_key.is_some()) {
                 let mut metadata = entry.metadata;
@@ -1521,6 +1645,8 @@ impl MediaService {
             Ok(mut network) => {
                 let done = if target.provider == "tmdb" {
                     tmdb(&mut network, &target).await
+                } else if target.kind == "track_length" {
+                    lookup_track_length(&mut network, &target).await
                 } else {
                     music(&mut network, &target).await
                 };
@@ -1560,6 +1686,7 @@ impl MediaService {
         };
         Fetched {
             key: task.key,
+            length: target.kind == "track_length",
             metadata,
             image,
             retry_at,
@@ -1568,6 +1695,34 @@ impl MediaService {
 
     /// Phase 3 (under the caller's lock, after it re-verified the exact event): store it.
     pub fn commit_enrich(&self, db: &Database, fetched: Fetched) -> Result<Value, JobError> {
+        if fetched.length {
+            let length = fetched
+                .metadata
+                .get("length_s")
+                .and_then(Value::as_i64)
+                .filter(|_| {
+                    fetched.metadata.get("status").and_then(Value::as_str) == Some("ready")
+                });
+            let source = match fetched
+                .metadata
+                .get("length_source")
+                .and_then(Value::as_str)
+            {
+                Some("lastfm") => "lastfm",
+                Some("musicbrainz") => "musicbrainz",
+                _ => "none",
+            };
+            track_length::put(
+                db,
+                &fetched.key,
+                length,
+                source,
+                fetched.retry_at,
+                (self.clocks.unix)(),
+            )
+            .map_err(|_| JobError::Other("internal"))?;
+            return Ok(fetched.metadata);
+        }
         let stored = fetched
             .image
             .as_ref()
@@ -1627,6 +1782,8 @@ pub enum EnrichPlan {
 /// A finished fetch waiting for the caller to re-verify and commit it.
 pub struct Fetched {
     key: String,
+    /// A track length answer (K33): stored in `track_lengths`, not in the media cache.
+    length: bool,
     metadata: Value,
     image: Option<Sanitized>,
     retry_at: f64,

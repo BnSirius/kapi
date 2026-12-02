@@ -1,8 +1,8 @@
 """Desktop shell measurement tool (7.1 prototype), run by the USER on their own desktop.
 
     python3 -I -S scripts/shell-measure.py --label tauri --runs 5 --idle-seconds 30 \
-        --size target/agent/release/kapi-shell-tauri --json tauri.json \
-        -- target/agent/release/kapi-shell-tauri --url 'http://127.0.0.1:18474/app/?senaryo=dolu'
+        --size target/agent/release/kapi-app --json tauri.json \
+        -- target/agent/release/kapi-app --url 'http://127.0.0.1:18474/app/?senaryo=dolu'
 
 The command must print the line `kapi-shell: ready` on stdout once its window has loaded.
 Per run: startup time (spawn -> ready), summed PSS of the process tree at "loaded"

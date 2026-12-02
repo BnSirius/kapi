@@ -11,6 +11,9 @@ pub enum Input {
     Retry,
     /// The worker that asked the core for a login code finished.
     FetchDone,
+    /// 7.4c: the first-run wizard finished and the normal core is installed: move an open window
+    /// on to the app. No window (the user closed it meanwhile) means nothing to do.
+    SetupFinished,
     /// The webview window was destroyed (user closed it).
     WindowDestroyed,
     /// Tray "Tray'den çık": leave the program (the core service keeps running).
@@ -83,6 +86,12 @@ impl WindowState {
             }
             Input::Retry if self.quitting || self.fetching => Action::None,
             Input::Retry => {
+                self.wanted = true;
+                self.fetching = true;
+                Action::Fetch
+            }
+            Input::SetupFinished if self.quitting || self.fetching || !self.window => Action::None,
+            Input::SetupFinished => {
                 self.wanted = true;
                 self.fetching = true;
                 Action::Fetch
@@ -186,6 +195,26 @@ mod tests {
         assert_eq!(s.apply(Retry), Fetch);
         assert_eq!(s.apply(Retry), None, "double click");
         assert_eq!(s.apply(FetchDone), Present);
+    }
+
+    #[test]
+    fn a_finished_wizard_moves_an_open_window_on_and_never_reopens_a_closed_one() {
+        let mut s = tray_mode();
+        s.apply(Show);
+        s.apply(FetchDone); // wizard page shown
+        assert_eq!(s.apply(SetupFinished), Fetch);
+        assert_eq!(s.apply(SetupFinished), None, "already fetching");
+        assert_eq!(s.apply(FetchDone), Present);
+        // the window was closed while the service was being installed
+        s.apply(WindowDestroyed);
+        assert_eq!(s.apply(SetupFinished), None);
+        assert!(!s.has_window());
+        // and after quit nothing happens either
+        let mut s = tray_mode();
+        s.apply(Show);
+        s.apply(FetchDone);
+        s.apply(Quit);
+        assert_eq!(s.apply(SetupFinished), None);
     }
 
     #[test]

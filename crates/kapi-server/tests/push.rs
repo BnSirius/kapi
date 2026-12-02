@@ -103,6 +103,8 @@ async fn the_owner_pushes_through_the_real_sender_and_frees_its_outbox_after_the
         runner_factory: kapi_server::adapters::runner_factory_for(Role::Server),
         media: None,
         setup: None,
+        setup_app: None,
+        desktop_host: None,
     };
     let server = tokio::spawn(run_server(options, listener, async {
         let _ = stopped.await;

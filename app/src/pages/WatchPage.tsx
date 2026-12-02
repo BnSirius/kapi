@@ -14,8 +14,8 @@ const config = (): SectionConfig => ({
   title: L('İzleme', 'Watching'),
   leaderLabel: L('Dönemin en çok izlenen dizisi', 'Top show of the period'),
   rankings: [
-    { kind: 'shows', label: L('Diziler', 'Shows'), visual: 'poster', ratio: '2:3', rank: 'count', countLabel: L('bölüm', 'episodes'), countOne: 'episode' },
-    { kind: 'movies', label: L('Filmler', 'Movies'), visual: 'poster', ratio: '2:3', rank: 'count', countLabel: L('izleme', 'watches'), countOne: 'watch' },
+    { kind: 'shows', label: L('Diziler', 'Shows'), visual: 'poster', ratio: '2:3', rank: 'count', countLabel: L('bölüm', 'episodes'), countOne: 'episode', follow: 'show' },
+    { kind: 'movies', label: L('Filmler', 'Movies'), visual: 'poster', ratio: '2:3', rank: 'count', countLabel: L('izleme', 'watches'), countOne: 'watch', follow: 'movie' },
     { kind: 'episodes', label: L('Bölümler', 'Episodes'), visual: 'poster', ratio: '2:3', rank: 'count', countLabel: L('izleme', 'watches'), countOne: 'watch', split: true },
   ],
   stats: (d) => {

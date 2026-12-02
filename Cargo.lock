@@ -1015,6 +1015,7 @@ dependencies = [
 name = "kapi-server"
 version = "0.1.0"
 dependencies = [
+ "hex",
  "kapi-api",
  "kapi-crypto",
  "kapi-desktop",
@@ -1023,7 +1024,9 @@ dependencies = [
  "kapi-store",
  "kapi-sync-io",
  "libc",
+ "reqwest",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
 ]

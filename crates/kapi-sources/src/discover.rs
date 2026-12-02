@@ -1,5 +1,5 @@
-//! 7.0.2 discovery: TMDB recommendations, similar titles and show details (seasons, next
-//! episode) for the `/v1/discover/*` routes (`docs/KESIF-API.md`).
+//! 7.0.2 discovery: TMDB recommendations, similar titles, show details (seasons, next
+//! episode) and movie details (release date, 7.2) for the `/v1/discover/*` routes (`docs/KESIF-API.md`).
 //!
 //! Only content identifiers (a TMDB id) ever leave the process; the application's TMDB read
 //! access token is handed in per call by the API (read under its lock) and goes to
@@ -54,15 +54,30 @@ impl Kind {
 /// One upstream question. The id is the only thing a caller can vary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Call {
-    Recommendations { kind: Kind, id: i64 },
-    Similar { kind: Kind, id: i64 },
-    Show { id: i64 },
+    Recommendations {
+        kind: Kind,
+        id: i64,
+    },
+    Similar {
+        kind: Kind,
+        id: i64,
+    },
+    Show {
+        id: i64,
+    },
+    /// Movie details: the primary release date of a followed movie (7.2 calendar).
+    Movie {
+        id: i64,
+    },
 }
 
 impl Call {
     fn id(self) -> i64 {
         match self {
-            Self::Recommendations { id, .. } | Self::Similar { id, .. } | Self::Show { id } => id,
+            Self::Recommendations { id, .. }
+            | Self::Similar { id, .. }
+            | Self::Show { id }
+            | Self::Movie { id } => id,
         }
     }
 
@@ -76,6 +91,7 @@ impl Call {
             Self::Recommendations { kind, .. } => format!("{}/{id}/recommendations", kind.path()),
             Self::Similar { kind, .. } => format!("{}/{id}/similar", kind.path()),
             Self::Show { .. } => format!("tv/{id}"),
+            Self::Movie { .. } => format!("movie/{id}"),
         };
         url::Url::parse(&format!("https://api.themoviedb.org/3/{path}")).ok()
     }
@@ -314,6 +330,7 @@ impl Discovery {
         let value = match call {
             Call::Recommendations { kind, .. } | Call::Similar { kind, .. } => list(&raw, kind)?,
             Call::Show { id } => show(&raw, id)?,
+            Call::Movie { id } => movie(&raw, id)?,
         };
         self.remember(call, &value);
         Ok(value)
@@ -531,4 +548,20 @@ fn show(raw: &Value, id: i64) -> Result<Value, DiscoverError> {
         episode_ref(map.get("last_episode_to_air")),
     );
     Ok(Value::Object(out))
+}
+
+/// Movie details: only the display fields and the primary release date (`release_date`).
+fn movie(raw: &Value, id: i64) -> Result<Value, DiscoverError> {
+    let map = raw.as_object().ok_or(DiscoverError::Upstream)?;
+    if map.get("id").and_then(Value::as_i64) != Some(id) {
+        return Err(DiscoverError::Upstream);
+    }
+    Ok(json!({
+        "tmdb_id": id,
+        "title": text(map.get("title"), TITLE_CHARS),
+        "year": year(map.get("release_date")),
+        "poster_path": poster(map.get("poster_path")),
+        "status": text(map.get("status"), 40),
+        "release_date": date(map.get("release_date")),
+    }))
 }

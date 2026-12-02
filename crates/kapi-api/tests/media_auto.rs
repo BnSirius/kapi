@@ -51,6 +51,8 @@ impl Fake {
 struct Task {
     key: String,
     provider: String,
+    /// A K33 track length target (stored in `track_lengths`, recorded as provider `length`).
+    length: bool,
 }
 
 impl MediaBackend for Fake {
@@ -74,7 +76,15 @@ impl MediaBackend for Fake {
         }
         // the real service's own cache rule
         let now = clock_seconds(&self.state.lock().unwrap().as_ref().unwrap().cfg.clock);
-        if let Some(entry) = kapi_store::media::cached(db, key).unwrap() {
+        let length = target["kind"] == "track_length";
+        if length {
+            if kapi_store::track_length::get(db, key)
+                .unwrap()
+                .is_some_and(|entry| entry.is_live(now))
+            {
+                return Ok(MediaPlan::Ready(json!({"status": "ready"})));
+            }
+        } else if let Some(entry) = kapi_store::media::cached(db, key).unwrap() {
             if entry.is_live(now, false) {
                 return Ok(MediaPlan::Ready(entry.metadata));
             }
@@ -82,14 +92,19 @@ impl MediaBackend for Fake {
         Ok(MediaPlan::Fetch(Box::new(Task {
             key: key.to_owned(),
             provider: target["provider"].as_str().unwrap().to_owned(),
+            length,
         })))
     }
     fn fetch_enrich(&self, task: Opaque) -> Result<Opaque, MediaFail> {
         let task = task.downcast::<Task>().map_err(|_| MediaFail::Other)?;
-        self.fetched
-            .lock()
-            .unwrap()
-            .push((task.provider.clone(), task.key.clone()));
+        self.fetched.lock().unwrap().push((
+            if task.length {
+                "length".to_owned()
+            } else {
+                task.provider.clone()
+            },
+            task.key.clone(),
+        ));
         let state = self.state.lock().unwrap().clone().unwrap();
         if let Some(hook) = self.hook.lock().unwrap().as_ref() {
             hook(&state);
@@ -106,6 +121,19 @@ impl MediaBackend for Fake {
         }
         let task = fetched.downcast::<Task>().map_err(|_| MediaFail::Other)?;
         let state = self.state.lock().unwrap().clone().unwrap();
+        if task.length {
+            kapi_store::track_length::put(
+                db,
+                &task.key,
+                Some(200),
+                "musicbrainz",
+                0.0,
+                clock_seconds(&state.cfg.clock),
+            )
+            .unwrap();
+            self.commits.fetch_add(1, Ordering::SeqCst);
+            return Ok(json!({"status": "ready", "kind": "track_length", "length_s": 200}));
+        }
         let metadata = self
             .answer
             .lock()
@@ -132,6 +160,7 @@ fn opts() -> AutoOptions {
         busy_delay: Duration::ZERO,
         idle_delay: Duration::ZERO,
         music_per_round: 2,
+        length_per_round: 0,
         tmdb_per_round: 2,
         tmdb_gap: Duration::ZERO,
         page: 3,
@@ -727,5 +756,95 @@ async fn results_are_counted_the_rejected_host_is_kept_and_not_found_is_retried_
     assert_eq!(
         auto["last_results"],
         json!({"ready": 0, "ready_no_cover": 1, "not_found": 0, "unavailable": {}})
+    );
+}
+
+// ---- K33: track lengths ------------------------------------------------------------------------
+
+fn instant(id: &str, artist: &str, title: &str, minute: u32) -> Event {
+    Event::from_value(&json!({
+        "id": id, "kind": "instant", "type": "listen", "source": "lastfm",
+        "device_id": DEVICE, "dedup_key": format!("lastfm:{id}"),
+        "title": title, "subtitle": artist, "started_at": at(minute),
+        "meta": {"artist": artist, "album": null},
+    }))
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn listens_without_a_duration_get_their_track_length_looked_up_within_the_quota() {
+    let (world, fake, admin) = world().await;
+    submit(
+        &world,
+        &[
+            instant("a1", "Sanatçı", "Bir", 1),
+            instant("a2", "Sanatçı", "Bir", 2), // same track: one lookup
+            instant("a3", "Sanatçı", "İki", 3),
+            instant("a4", "Sanatçı", "Üç", 4),
+            listen("s1", "Sanatçı", "Albüm", 5), // reported 30 s: nothing to estimate
+        ],
+    );
+    put_config(&world, &admin, config_music()).await;
+    let lengths = AutoOptions {
+        music_per_round: 0,
+        length_per_round: 2,
+        ..opts()
+    };
+    let report = media_auto::round(&world.app.state, &lengths).await;
+    assert_eq!(report.outcome, Outcome::Worked);
+    assert_eq!(report.processed, 2);
+    assert_eq!(
+        fake.providers(),
+        ["length", "length"],
+        "quota of two lengths"
+    );
+    let second = media_auto::round(&world.app.state, &lengths).await;
+    assert_eq!(
+        second.processed, 1,
+        "the third track, the first two are cached"
+    );
+    assert_eq!(fake.fetches(), 3);
+    let third = media_auto::round(&world.app.state, &lengths).await;
+    assert_eq!(third.outcome, Outcome::Idle);
+    assert_eq!(fake.fetches(), 3, "answered lengths are not asked again");
+    // the answer is in the length cache, and a cover tally never counts it
+    let key = kapi_store::track_length::key("sanatçi", "bir");
+    assert_eq!(
+        kapi_store::track_length::get(&world.live().db, &key)
+            .unwrap()
+            .unwrap()
+            .length_s,
+        Some(200)
+    );
+    let status = media_auto::status(&world.live().db);
+    assert_eq!(status["total_results"]["ready"], 0);
+    assert_eq!(status["total_processed"], 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rate_limited_music_provider_stops_length_lookups_for_the_round() {
+    let (world, fake, admin) = world().await;
+    submit(
+        &world,
+        &[
+            instant("a1", "Sanatçı", "Bir", 1),
+            instant("a2", "Sanatçı", "İki", 2),
+            instant("a3", "Sanatçı", "Üç", 3),
+        ],
+    );
+    put_config(&world, &admin, config_music()).await;
+    *fake.limited.lock().unwrap() = Some("musicbrainz".to_owned());
+    let lengths = AutoOptions {
+        music_per_round: 0,
+        length_per_round: 5,
+        ..opts()
+    };
+    let report = media_auto::round(&world.app.state, &lengths).await;
+    assert_eq!(report.outcome, Outcome::Failed("rate_limited"));
+    assert_eq!(fake.fetches(), 0);
+    assert_eq!(
+        fake.plans.load(Ordering::SeqCst),
+        1,
+        "the breaker ends the round after one plan"
     );
 }

@@ -11,6 +11,7 @@ use kapi_store::{device, Database, Error, Origin};
 use kapi_sync::canonical::{cj, parse_strict};
 use kapi_sync::model::{Authorization, Body, Record, Target};
 use serde_json::{json, Value};
+use sha2::Digest;
 use std::sync::{Arc, Mutex};
 
 const DEVICE: &str = "00000000-0000-4000-8000-000000000001";
@@ -690,6 +691,158 @@ fn new_store_rule_redacts_unsealed_matching_items_and_keeps_their_seq() {
     let seqs: Vec<u64> = env.records().iter().map(|(r, _)| r.seq).collect();
     assert_eq!(seqs, [1, 2]);
     assert!(env.records().iter().all(|(r, _)| r.source.is_none()));
+}
+
+fn sp_secret_scan(env: &Env) {
+    let tasks = vec![
+        task("a", "Gizli Gorev", None, false, false),
+        task("b", "Zararsiz Gorev", None, false, false),
+    ];
+    let days = vec![day("a", "Gizli Gorev", "2026-11-15", None)];
+    assert!(env.ingest.replace_productivity(&tasks, &days).unwrap());
+}
+fn unsealed_text(env: &Env) -> Vec<(i64, String, String)> {
+    env.db()
+        .read(|c| {
+            c.all(
+                "SELECT seq, type, CAST(payload AS TEXT) FROM sync_outbox \
+                 WHERE sealed_packet_id IS NULL ORDER BY seq",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        })
+        .unwrap()
+}
+fn counters(env: &Env) -> (i64, i64, i64) {
+    env.db()
+        .read(|c| {
+            Ok(c.one(
+                "SELECT normal_records, normal_bytes, redact_epoch FROM sync_group",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?
+            .unwrap())
+        })
+        .unwrap()
+}
+fn seal_first(env: &Env, count: u64) {
+    let limits = outbox::BatchLimits {
+        max_records: count,
+        max_bytes: outbox::MAX_BATCH_BYTES,
+    };
+    let batch = env
+        .db()
+        .read(|c| outbox::next_batch(c, &limits))
+        .unwrap()
+        .unwrap();
+    let bytes = b"synthetic packet".to_vec();
+    let hash = hex::encode(sha2::Sha256::digest(&bytes));
+    env.db()
+        .transaction(|c| {
+            outbox::seal(
+                c,
+                &outbox::SealedPacket {
+                    first_seq: batch.first_seq(),
+                    last_seq: batch.last_seq(),
+                    hash: &hash,
+                    prev_hash: outbox::ZERO_HASH,
+                    header: b"{}",
+                    packet: &bytes,
+                    required_receivers_json: "[]",
+                    batch_redact_epoch: batch.redact_epoch,
+                    at: Utc::now(),
+                },
+            )
+        })
+        .unwrap();
+}
+
+#[test]
+fn new_store_rule_aborts_the_unsealed_sp_generation_and_queues_a_filtered_one() {
+    let env = env();
+    env.enable();
+    sp_secret_scan(&env);
+    assert_eq!(
+        env.types(),
+        ["snapshot.begin", "snapshot.chunk", "snapshot.commit"]
+    );
+    assert!(env.ingest.add_store_rule("title", "Gizli Gorev").unwrap());
+    assert_eq!(
+        env.types(),
+        [
+            "redacted",
+            "redacted",
+            "snapshot.abort",
+            "snapshot.begin",
+            "snapshot.chunk",
+            "snapshot.commit"
+        ]
+    );
+    let records = env.records();
+    let Body::SnapshotAbort(abort) = &records[2].0.body else {
+        panic!()
+    };
+    assert_eq!((records[2].0.seq, abort.generation), (3, 1));
+    assert_eq!(abort.reason.as_str(), "policy");
+    let (Body::SnapshotBegin(begin), Body::SnapshotCommit(commit)) =
+        (&records[3].0.body, &records[5].0.body)
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (begin.generation, begin.task_count, begin.day_count),
+        (2, 1, 0)
+    );
+    assert_eq!(commit.generation, 2);
+    for (seq, kind, text) in unsealed_text(&env) {
+        assert!(!text.contains("Gizli"), "seq {seq} {kind} leaks");
+    }
+    // Counters match the rows.
+    let (records_n, bytes, _) = counters(&env);
+    let (sum, n): (i64, i64) = env
+        .db()
+        .read(|c| {
+            Ok(
+                c.one("SELECT SUM(bytes), COUNT(*) FROM sync_outbox", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?
+                .unwrap(),
+            )
+        })
+        .unwrap();
+    assert_eq!((records_n, bytes), (n, sum));
+}
+
+#[test]
+fn non_matching_rule_leaves_the_sp_generation_intact() {
+    let env = env();
+    env.enable();
+    sp_secret_scan(&env);
+    let before = unsealed_text(&env);
+    assert!(env.ingest.add_store_rule("title", "Baska Sey").unwrap());
+    assert_eq!(unsealed_text(&env), before);
+}
+
+#[test]
+fn sealed_sp_generation_is_history_and_untouched() {
+    let env = env();
+    env.enable();
+    sp_secret_scan(&env);
+    seal_first(&env, 3);
+    assert!(env.ingest.add_store_rule("title", "Gizli Gorev").unwrap());
+    // Sealed records drop their payload, so read the types straight from the table.
+    let types: Vec<String> = env
+        .db()
+        .read(|c| {
+            c.all("SELECT type FROM sync_outbox ORDER BY seq", [], |r| {
+                r.get(0)
+            })
+        })
+        .unwrap();
+    assert_eq!(
+        types,
+        ["snapshot.begin", "snapshot.chunk", "snapshot.commit"]
+    );
 }
 
 // ---- import origin ---------------------------------------------------------------------------

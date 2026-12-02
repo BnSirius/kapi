@@ -9,14 +9,22 @@
 //! the policy barrier (`handlers2::gated`), which re-resolves the reference immediately before
 //! the bytes leave, so a view or token revoked during the fetch still wins.
 //!
+//! `GET /v1/image/discover/{kind}/{tmdb_id}` serves the poster of a title that `recommendations`
+//! or `similar` showed this very token under this very view (`discover_routes::Posters`, RAM
+//! only). The client never names a poster file; a title that is not in that memory, a bad
+//! `kind` or a bad id is a plain 404, so the route is not an open TMDB proxy. Everything after
+//! the reference is resolved (fetch, policy barrier, headers) is shared with the event route.
+//!
 //! No query is accepted (`?url=` is a 400, after authorization). Public mode has no image
 //! route at all.
 use crate::bridge::kview;
+use crate::discover_routes::TitleKind;
 use crate::handlers::S;
 use crate::handlers2::{blocking, gated, target_for};
 use crate::http::{Ctx, Fail, R};
 use crate::runner::{ImageFail, ImageRef};
 use crate::state::{dbf, AppState};
+use crate::util::ascii_int;
 use kapi_model::{Event, Source};
 use kapi_store::queries;
 use serde_json::Value;
@@ -78,13 +86,46 @@ fn resolve(state: &AppState, ctx: &Ctx, event_id: &str) -> Result<ImageRef, Fail
         .ok_or_else(|| Fail::new(404))
 }
 
+/// A remembered discovery poster (`kind` / `tmdb_id` are path text, validated here).
+fn resolve_discover(state: &AppState, ctx: &Ctx, kind: &str, id: &str) -> Result<ImageRef, Fail> {
+    let (_, info, view) = state.read_view(ctx)?;
+    if !ctx.query.0.is_empty() {
+        return Err(Fail::query_invalid());
+    }
+    let kind = TitleKind::parse(kind).ok_or_else(|| Fail::new(404))?;
+    let id = ascii_int(id)
+        .filter(|n| (1..=2_147_483_647).contains(n) && id.len() <= 10)
+        .ok_or_else(|| Fail::new(404))?;
+    state
+        .discover_posters
+        .lookup(&info.id, &view.payload(), kind, id)
+        .map(ImageRef::Tmdb)
+        .ok_or_else(|| Fail::new(404))
+}
+
 pub async fn image(state: S<'_>, ctx: C) -> R {
     let event_id = ctx.param(0).to_owned();
+    serve(state, ctx, move |state, ctx| resolve(state, ctx, &event_id)).await
+}
+
+pub async fn discover_image(state: S<'_>, ctx: C) -> R {
+    let (kind, id) = (ctx.param(0).to_owned(), ctx.param(1).to_owned());
+    serve(state, ctx, move |state, ctx| {
+        resolve_discover(state, ctx, &kind, &id)
+    })
+    .await
+}
+
+/// Resolve under the mutex, fetch without it, then re-resolve inside the policy barrier.
+async fn serve<F>(state: S<'_>, ctx: C, resolver: F) -> R
+where
+    F: Fn(&AppState, &Ctx) -> Result<ImageRef, Fail> + Clone + Send + 'static,
+{
     let reference = {
-        let id = event_id.clone();
+        let resolver = resolver.clone();
         blocking(state, &ctx, move |state, ctx| {
             let _guard = state.mutex.lock();
-            resolve(state, ctx, &id)
+            resolver(state, ctx)
         })
         .await?
     };
@@ -104,7 +145,7 @@ pub async fn image(state: S<'_>, ctx: C) -> R {
     let check_ctx = Arc::clone(&ctx);
     let valid = move || {
         let _guard = checker.mutex.lock();
-        if resolve(&checker, &check_ctx, &event_id)? == reference {
+        if resolver(&checker, &check_ctx)? == reference {
             Ok(())
         } else {
             Err(Fail::new(404))

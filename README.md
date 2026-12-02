@@ -179,8 +179,12 @@ document is in Turkish); a machine readable schema is in `spec/openapi/kapi.json
 
 - Your data stays in the vault you run, encrypted on disk. The vault key is protected by your password and,
   optionally, by a device key in the Secret Service.
-- kapi has no analytics, no telemetry and no update check. It contacts outside services only for the sources
-  you enable and the media providers you configure.
+- kapi has no analytics and no telemetry. It contacts outside services for the sources you enable and the
+  media providers you configure. It also checks for new releases: about once a day it fetches a small signed
+  file (`latest.json`) from the GitHub release of this repository and verifies the signature. GitHub sees your IP
+  address and the kapi version; no vault data, account or device identifier is sent. The check never installs
+  anything. You can turn it off in the panel (or set `enabled` to `false` in `update.json` in the data
+  directory); when it is off, no request is made.
 - API keys and tokens are stored encrypted in the vault, never in plain configuration files, and are not
   written to logs.
 - The server listens on `127.0.0.1` by default. For remote access put it behind a TLS reverse proxy (the

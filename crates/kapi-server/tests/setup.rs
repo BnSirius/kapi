@@ -75,6 +75,8 @@ fn options(data: std::path::PathBuf, role: Role, log: &Log) -> ServeOptions {
             kdf: KDF,
             log: Arc::new(move |line| sink.lock().unwrap().push(line.to_owned())),
         }),
+        setup_app: None,
+        desktop_host: None,
     }
 }
 

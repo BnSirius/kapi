@@ -1194,6 +1194,41 @@ pub fn redact_unsealed(c: &Conn<'_>, seq: u64) -> Result<bool> {
     Ok(true)
 }
 
+/// Convert an **unsealed** `snapshot.commit` in place (same `seq`, `op_id` and source
+/// binding) into a `snapshot.abort` carrying `payload` (canonical body bytes, §5: a
+/// filtered Super Productivity generation is aborted, never edited). Returns `false` for a
+/// sealed record, a missing `seq`, or a record that is not a `snapshot.commit`. Counters
+/// follow the byte change and the redaction epoch is bumped like [`redact_unsealed`].
+pub fn abort_unsealed_commit(c: &Conn<'_>, seq: u64, payload: &[u8]) -> Result<bool> {
+    require_transaction(c)?;
+    if group(c)?.is_none() {
+        return Ok(false);
+    }
+    let row: Option<(String, i64, Option<i64>)> = c.one(
+        "SELECT type, bytes, sealed_packet_id FROM sync_outbox WHERE seq = ?",
+        [to_i64(seq)?],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let Some((record_type, bytes, sealed)) = row else {
+        return Ok(false);
+    };
+    if sealed.is_some() || record_type != "snapshot.commit" {
+        return Ok(false);
+    }
+    let new_bytes = line_upper_bound("snapshot.abort", true, payload.len()) as i64;
+    // Both types are normal class; the commit's queue accounting stays in that class.
+    c.execute(
+        "UPDATE sync_outbox SET type = 'snapshot.abort', payload = ?, bytes = ? WHERE seq = ?",
+        params![payload, new_bytes, to_i64(seq)?],
+    )?;
+    c.execute(
+        "UPDATE sync_group SET normal_bytes = normal_bytes - ?, redact_epoch = redact_epoch + 1 \
+         WHERE id = 1",
+        [bytes - new_bytes],
+    )?;
+    Ok(true)
+}
+
 // ---- sealing and acknowledgement ------------------------------------------------------
 
 /// A finished packet to persist (§3.2: bytes and range are committed to SQLCipher

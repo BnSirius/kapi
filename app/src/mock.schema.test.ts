@@ -11,7 +11,7 @@ const spec = JSON.parse(specSource) as Schema;
 const catalog = catalogJson as unknown as Json;
 
 interface MockResult { status: number; body: Json; headers: Record<string, string> }
-interface Mock { request(url: string, init?: { method?: string }): Promise<MockResult> }
+interface Mock { request(url: string, init?: { method?: string; body?: string }): Promise<MockResult> }
 const create = (options: Record<string, string> = {}): Mock => {
   const scope: Record<string, unknown> = { __KAPI_MOCK_CATALOG: catalog };
   // Betiği sahte `window` ile çalıştır: fetch sarmalamaz, yalnız createMock'u dışa verir.
@@ -107,7 +107,7 @@ function urls(): string[] {
     '/v1/stats/series?start=2025-11-01&end=2025-11-09&bucket=hour');
   for (const k of KINDS) out.push(`/v1/stats/top?kind=${k}&period=2025-11`, `/v1/stats/top?kind=${k}&period=all&limit=100`, `/v1/stats/top?kind=${k}&start=2025-11-01&end=2025-11-08`);
   out.push('/v1/discover/continue', '/v1/discover/continue?limit=3', '/v1/discover/calendar', '/v1/discover/calendar?days=90',
-    '/v1/discover/recommendations', '/v1/discover/recommendations?kind=show&tmdb_id=7002&limit=5', '/v1/discover/similar?kind=movie&tmdb_id=9001');
+    '/v1/discover/recommendations', '/v1/discover/recommendations?kind=show&tmdb_id=7002&limit=5', '/v1/discover/similar?kind=movie&tmdb_id=9001', '/v1/discover/follows');
   out.push('/v1/wrapped/2023', '/v1/wrapped/2024', '/v1/wrapped/2025', `/v1/wrapped/${new Date().getFullYear()}`, '/v1/wrapped/2025?tz=Europe/Istanbul');
   return out;
 }
@@ -191,6 +191,61 @@ describe('mock içerik tutarlılığı', () => {
       expect((r.body as Schema).code).toBe('QUERY_INVALID');
     }
     expect((await mock.request('/v1/stats/detail/yok?period=2025')).status).toBe(404);
+  });
+});
+
+describe('takip listesi (7.2)', () => {
+  const write = async (mock: Mock, method: 'PUT' | 'DELETE', url: string, status = 200): Promise<Json> => {
+    const res = await mock.request(url, { method });
+    expect(res.status, `${method} ${url}`).toBe(status);
+    if (status === 200) {
+      const errors: string[] = [];
+      validate(resolve('#/components/schemas/FollowState'), res.body, '$', errors);
+      expect(errors, errors.join('\n')).toEqual([]);
+    }
+    return res.body;
+  };
+  it('PUT/DELETE şemaya uyar; takvim, öneri ve liste aynı durumu görür', async () => {
+    const mock = create();
+    // film başlangıçta takipte: takvimde film satırı ve listede bir kayıt
+    const cal0 = (await check(mock, '/v1/discover/calendar')) as Schema;
+    expect(cal0.items.some((i: Schema) => i.kind === 'movie' && i.movie.followed === true)).toBe(true);
+    expect(cal0.items.some((i: Schema) => i.kind === 'episode')).toBe(true);
+    const list0 = (await check(mock, '/v1/discover/follows')) as Schema;
+    expect(list0.items.map((i: Schema) => [i.kind, i.tmdb_id])).toEqual([['movie', 9001]]);
+    // yeni dizi: öneride followed true, listede en yeni önde
+    expect(await write(mock, 'PUT', '/v1/discover/follows/show/9002')).toEqual({ followed: true, kind: 'show', tmdb_id: 9002 });
+    const recs = (await check(mock, '/v1/discover/recommendations')) as Schema;
+    expect(recs.results.find((r: Schema) => r.tmdb_id === 9002).followed).toBe(true);
+    const list1 = (await check(mock, '/v1/discover/follows')) as Schema;
+    expect(list1.items.map((i: Schema) => i.tmdb_id)).toEqual([9002, 9001]);
+    expect(list1.items[0].name).toBe('Demirci Kızı');
+    // geçmişten gelen dizi bırakılınca takvimden düşer; yeniden takip edince döner
+    const showId = (cal0.items.find((i: Schema) => i.kind === 'episode') as Schema).show.tmdb_id as number;
+    await write(mock, 'DELETE', `/v1/discover/follows/show/${showId}`);
+    const cal1 = (await check(mock, '/v1/discover/calendar')) as Schema;
+    expect(cal1.items.some((i: Schema) => i.kind === 'episode' && i.show.tmdb_id === showId)).toBe(false);
+    await write(mock, 'PUT', `/v1/discover/follows/show/${showId}`);
+    const cal2 = (await check(mock, '/v1/discover/calendar')) as Schema;
+    expect(cal2.items.find((i: Schema) => i.kind === 'episode' && i.show.tmdb_id === showId).show.followed).toBe(true);
+    // film bırakılınca takvimden ve listeden gider
+    await write(mock, 'DELETE', '/v1/discover/follows/movie/9001');
+    const cal3 = (await check(mock, '/v1/discover/calendar')) as Schema;
+    expect(cal3.items.some((i: Schema) => i.kind === 'movie')).toBe(false);
+  });
+  it('geçersiz tür/kimlik 404, sorgu 400; yerel oturum yazabilir; bos senaryoda liste boş', async () => {
+    const mock = create();
+    for (const u of ['/v1/discover/follows/anime/1', '/v1/discover/follows/show/0', '/v1/discover/follows/show/abc', '/v1/discover/follows/show/99999999999']) await write(mock, 'PUT', u, 404);
+    await write(mock, 'PUT', '/v1/discover/follows/show/1?x=1', 400);
+    await write(create({ senaryo: 'yerel' }), 'PUT', '/v1/discover/follows/show/9002');
+    expect(await check(create({ senaryo: 'bos' }), '/v1/discover/follows')).toEqual({ enriched: true, items: [] });
+  });
+  it('gorsel=0: poster_path null (afiş istenmez)', async () => {
+    const mock = create({ gorsel: '0' });
+    const cal = (await check(mock, '/v1/discover/calendar')) as Schema;
+    expect(cal.items.every((i: Schema) => (i.kind === 'movie' ? i.movie : i.show).poster_path === null)).toBe(true);
+    const list = (await check(mock, '/v1/discover/follows')) as Schema;
+    expect(list.items.every((i: Schema) => i.poster_path === null && i.image_event === null)).toBe(true);
   });
 });
 
@@ -305,5 +360,142 @@ describe('hata ve 202 senaryoları', () => {
     const mock = create({ senaryo: 'oturumsuz' });
     expect((await mock.request('/v1/now')).status).toBe(401);
     expect(((await mock.request('/v1/app/session')).body as Schema).authenticated).toBe(false);
+  });
+});
+
+// ---- kurulum sihirbazı (7.4b) mock'u: her yanıt spec/openapi/kapi.json şemasına uyar ----------------------------------------
+const lower = (m: string) => m.toLowerCase();
+async function call(mock: Mock, method: string, url: string, body?: unknown, expectStatus = 200): Promise<Json> {
+  const res = await mock.request(url, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  expect(res.status, `${method} ${url}: ${JSON.stringify(res.body)}`).toBe(expectStatus);
+  const path = url.split('?')[0]!.replace(/^\/v1\/sources\/(?!trakt\/auth)[^/]+(\/test)?$/, (_m, t: string | undefined) => `/v1/sources/{name}${t ?? ''}`);
+  const op = spec.paths[path]?.[lower(method)];
+  expect(op, `${method} ${path} spec'te yok`).toBeTruthy();
+  const response = op.responses[String(expectStatus)];
+  const schema = expectStatus < 300 ? response?.content?.['application/json']?.schema : spec.components.schemas.Error;
+  if (expectStatus === 204) return res.body;
+  expect(schema, `${method} ${path} ${expectStatus} şeması`).toBeTruthy();
+  const errors: string[] = [];
+  validate(schema, res.body, '$', errors);
+  expect(errors, `${method} ${url}\n${errors.join('\n')}`).toEqual([]);
+  return res.body;
+}
+const k = (options: Record<string, string> = {}) => create({ senaryo: 'kurulum', gecikme: '0', ...options });
+
+describe('kurulum senaryosu', () => {
+  it('oturum kind:"setup"; aşama devam ekranında locked:true; oturum=yok authenticated:false', async () => {
+    expect(await call(k(), 'GET', '/v1/app/session')).toEqual({ authenticated: true, kind: 'setup', locked: false, read_only: false });
+    expect(((await call(k({ asama: 'resume' }), 'GET', '/v1/app/session')) as Schema).locked).toBe(true);
+    expect(((await call(k({ oturum: 'yok' }), 'GET', '/v1/app/session')) as Schema).authenticated).toBe(false);
+  });
+
+  it('sıfırdan tam akış: her yanıt şemaya uyar, sunucu kuralları (kısa parola, FIELD_UNKNOWN, aşama) işler', async () => {
+    const m = k();
+    expect(await call(m, 'GET', '/v1/setup')).toEqual({ code_active: false, mode: 'app', setup_required: true, stage: 'fresh' });
+    await call(m, 'GET', '/v1/setup/environment');
+    // aşama fresh: kasa uçları 409 SETUP_STAGE, diğer uçlar 503 SETUP_REQUIRED
+    await call(m, 'POST', '/v1/setup/device-key', undefined, 409);
+    await call(m, 'GET', '/v1/sources', undefined, 503);
+    await call(m, 'POST', '/v1/setup', { password: 'kisa' }, 400);
+    await call(m, 'POST', '/v1/setup', { password: 'yeterince-uzun-parola', code: 'x' }, 400);
+    await call(m, 'POST', '/v1/setup', { password: 'yeterince-uzun-parola', timezone: 'Mars!!' }, 400);
+    const made = (await call(m, 'POST', '/v1/setup', { password: 'yeterince-uzun-parola', device_name: 'Masaüstü', timezone: 'Europe/Istanbul' })) as Schema;
+    expect(typeof made.recovery_key).toBe('string');
+    await call(m, 'POST', '/v1/setup', { password: 'yeterince-uzun-parola' }, 404);
+    expect(await call(m, 'GET', '/v1/setup/wizard')).toEqual({ step: 'recovery', recovery_ack: false, skipped: [] });
+    await call(m, 'PUT', '/v1/setup/wizard', { recovery_ack: false }, 400);
+    await call(m, 'PUT', '/v1/setup/wizard', { step: 'yok' }, 400);
+    await call(m, 'PUT', '/v1/setup/wizard', { recovery_ack: true, step: 'device_key' });
+    expect(await call(m, 'POST', '/v1/setup/device-key')).toEqual({ enrolled: true });
+    // dar küme: kaynak, medya, ayar, cihaz; dışı 403 PASSWORD_REQUIRED
+    await call(m, 'GET', '/v1/sources');
+    await call(m, 'GET', '/v1/now', undefined, 403);
+    await call(m, 'GET', '/v1/sources/lastfm');
+    await call(m, 'GET', '/v1/media/config');
+    await call(m, 'GET', '/v1/settings');
+    await call(m, 'GET', '/v1/device');
+    await call(m, 'PUT', '/v1/device', { name: 'Dizüstü' });
+    await call(m, 'PUT', '/v1/settings', { timezone: 'Europe/Istanbul' });
+    const done = await call(m, 'POST', '/v1/setup/finish', {});
+    expect(done).toEqual({ finished: true, device_key: true });
+  });
+
+  it('anahtar zinciri: yok 409, zaman 504, ikinci denemede çalışır; bitirmek için onay ister', async () => {
+    const none = k({ asama: 'wizard', adim: 'device_key', anahtar: 'yok' });
+    expect(((await call(none, 'GET', '/v1/setup/environment')) as Schema).keyring).toEqual({ available: false });
+    expect(((await call(none, 'POST', '/v1/setup/device-key', undefined, 409)) as Schema).code).toBe('SETUP_KEYRING_UNAVAILABLE');
+    expect(((await call(none, 'POST', '/v1/setup/finish', {}, 409)) as Schema).code).toBe('SETUP_NEEDS_DEVICE_KEY_ACK');
+    await call(none, 'POST', '/v1/setup/finish', { ack_no_device_key: true });
+    expect(((await call(k({ asama: 'wizard', anahtar: 'zaman' }), 'POST', '/v1/setup/device-key', undefined, 504)) as Schema).code).toBe('SETUP_KEYRING_TIMEOUT');
+    const second = k({ asama: 'wizard', anahtar: 'ikinci' });
+    await call(second, 'POST', '/v1/setup/device-key', undefined, 409);
+    await call(second, 'POST', '/v1/setup/device-key');
+  });
+
+  it('devam: resume parolayı ister (yanlis 401), onaysız anahtar yenilenir; onaylıysa null; wizard aşamasında anahtar yenileme', async () => {
+    const fresh = k({ asama: 'resume' });
+    await call(fresh, 'POST', '/v1/setup/resume', { password: 'yanlis' }, 401);
+    expect(((await call(fresh, 'POST', '/v1/setup/resume', { password: 'dogru-parola-12' })) as Schema).recovery_key).toEqual(expect.any(String));
+    await call(fresh, 'POST', '/v1/setup/resume', { password: 'dogru-parola-12' }, 409);
+    const acked = k({ asama: 'resume', adim: 'sources' });
+    expect(await call(acked, 'POST', '/v1/setup/resume', { password: 'dogru-parola-12' })).toEqual({ recovery_key: null });
+    expect(await call(acked, 'GET', '/v1/setup/wizard')).toEqual({ step: 'sources', recovery_ack: true, skipped: [] });
+    const open = k({ asama: 'wizard' });
+    await call(open, 'POST', '/v1/account/recovery-key', { password: 'yanlis' }, 400);
+    expect(((await call(open, 'POST', '/v1/account/recovery-key', { password: 'dogru-parola-12' })) as Schema).recovery_key).toEqual(expect.any(String));
+  });
+
+  it('kaynaklar: liste, kaydet, test sonuçları (altı biçim), müzik tek seçim, geçmiş kuralları, Trakt cihaz akışı, TMDB', async () => {
+    const m = k({ asama: 'wizard', adim: 'sources' });
+    const list = (await call(m, 'GET', '/v1/sources')) as Schema[];
+    expect(list.map((x) => x.name)).toEqual(['lastfm', 'listenbrainz', 'maloja', 'koito', 'trakt', 'steam', 'hardcover', 'activitywatch', 'superproductivity']);
+    // test sonuçları her kaynak türü için şemaya uyar
+    await call(m, 'POST', '/v1/sources/lastfm/test', { username: 'ornek', api_key: 'a'.repeat(32) });
+    const bad = (await call(m, 'POST', '/v1/sources/lastfm/test', { username: 'hatali', api_key: 'a'.repeat(32) })) as Schema;
+    expect(bad).toMatchObject({ ok: false, reason: 'lastfm_user_not_found' });
+    for (const n of ['listenbrainz', 'maloja', 'koito', 'steam', 'hardcover', 'activitywatch', 'superproductivity', 'trakt']) await call(m, 'POST', `/v1/sources/${n}/test`);
+    await call(m, 'POST', '/v1/sources/lastfm/test', { evil: 1 }, 400);
+    // müzik tek seçim
+    await call(m, 'PUT', '/v1/sources/lastfm', { enabled: true, username: 'ornek', api_key: 'a'.repeat(32), backfill_on_first_enable: 'days', backfill_days: 365 });
+    expect(((await call(m, 'GET', '/v1/sources/lastfm')) as Schema).settings).toMatchObject({ enabled: true, api_key_set: true, username: 'ornek' });
+    await call(m, 'PUT', '/v1/sources/listenbrainz', { enabled: true, username: 'x' }, 400);
+    await call(m, 'PUT', '/v1/sources/listenbrainz', { enabled: true, username: 'x', replace_music_source: true });
+    expect(((await call(m, 'GET', '/v1/sources')) as Schema[]).filter((x) => x.enabled).map((x) => x.name)).toEqual(['listenbrainz']);
+    // geçmiş kuralları
+    await call(m, 'PUT', '/v1/sources/activitywatch', { enabled: true, backfill_on_first_enable: 'all' }, 400);
+    await call(m, 'PUT', '/v1/sources/activitywatch', { enabled: true, backfill_on_first_enable: 'days', backfill_days: 91 }, 400);
+    await call(m, 'PUT', '/v1/sources/trakt', { enabled: true, client_id: 'c', backfill_on_first_enable: 'previous_source' }, 400);
+    await call(m, 'PUT', '/v1/sources/trakt', { enabled: true, client_id: 'c', backfill_on_first_enable: 'all' });
+    await call(m, 'PUT', '/v1/sources/yok', { enabled: true }, 404);
+    // Trakt cihaz akışı: pending → connected
+    expect(await call(m, 'POST', '/v1/sources/trakt/auth')).toMatchObject({ user_code: expect.any(String), verification_url: 'https://trakt.tv/activate' });
+    const states: string[] = [];
+    for (let i = 0; i < 3; i++) states.push(((await call(m, 'GET', '/v1/sources/trakt/auth')) as Schema).state);
+    expect(states).toEqual(['pending', 'connected', 'connected']);
+    const denied = k({ asama: 'wizard', trakt: 'reddedildi' });
+    await call(denied, 'POST', '/v1/sources/trakt/auth');
+    await call(denied, 'GET', '/v1/sources/trakt/auth');
+    expect(await call(denied, 'GET', '/v1/sources/trakt/auth')).toEqual({ reason: 'trakt_auth_denied', state: 'expired' });
+    // TMDB
+    expect(((await call(m, 'POST', '/v1/media/tmdb/test')) as Schema).ok).toBe(false);
+    await call(m, 'PUT', '/v1/media/config', { tmdb_enabled: true, tmdb_token: 'tk', music_enabled: false, user_agent: '' });
+    expect(((await call(m, 'POST', '/v1/media/tmdb/test')) as Schema).ok).toBe(true);
+    expect(((await call(m, 'GET', '/v1/media/config')) as Schema)).toMatchObject({ tmdb_enabled: true, tmdb_token_set: true });
+  });
+
+  it('ortam=bos: AW/SP kurulu görünmez ve denetim başarısız; ortam=tam: pencere + AFK izleyicisi var', async () => {
+    const empty = k({ asama: 'wizard', ortam: 'bos' });
+    expect(await call(empty, 'GET', '/v1/setup/environment')).toMatchObject({ activitywatch: { installed_hint: false }, superproductivity: { installed_hint: false } });
+    expect(await call(empty, 'POST', '/v1/sources/activitywatch/test')).toMatchObject({ ok: false, reason: 'aw_unreachable' });
+    const full = k({ asama: 'wizard' });
+    expect(await call(full, 'POST', '/v1/sources/activitywatch/test')).toMatchObject({ ok: true, watchers: { window: true, afk: true } });
+    expect(await call(full, 'POST', '/v1/sources/superproductivity/test')).toMatchObject({ ok: false, reason: 'superproductivity_auth_required' });
+    expect(await call(full, 'POST', '/v1/sources/superproductivity/test', { token: 't' })).toMatchObject({ ok: true });
+  });
+
+  it('kasa=hata: kurulum 500 SETUP_FAILED, kasa oluşmaz', async () => {
+    const m = k({ kasa: 'hata' });
+    expect(((await call(m, 'POST', '/v1/setup', { password: 'yeterince-uzun-parola' }, 500)) as Schema).code).toBe('SETUP_FAILED');
+    expect(((await call(m, 'GET', '/v1/setup')) as Schema).stage).toBe('fresh');
   });
 });

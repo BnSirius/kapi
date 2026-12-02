@@ -5,8 +5,8 @@ import test from 'node:test';
 const EN = process.env.KAPI_TEST_LANG === 'en';
 globalThis.localStorage = { getItem: key => (key === 'kapi.lang' ? (EN ? 'en' : 'tr') : null), setItem() {} };
 const TEXT = EN
-  ? 'The server starts locked after every restart; sources do not collect data until you unlock it.'
-  : 'Sunucu her yeniden başladığında kilitli açılır; kilidi açana kadar kaynaklar veri toplamaz.';
+  ? 'The server starts locked after every restart; you must unlock it from the panel with your password. While it is locked, collecting and reading stop.'
+  : 'Sunucu her yeniden başladığında kilitli açılır; panelden parolanla açman gerekir. Kilitliyken toplama ve okuma durur.';
 
 class Element {
   constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.handlers = {}; this.value = ''; }

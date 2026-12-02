@@ -278,6 +278,15 @@ pub fn rotate_recovery_key_with(
         }
         file_touched = true;
         vault.finish_recovery_rotation(&rotation)?;
+        // Same transaction: the anti-rollback mark follows the key file (a rolled back
+        // transaction leaves the lower mark, which is still <= the file).
+        c.execute(
+            crate::vault::RAISE_GENERATION_SQL,
+            [
+                crate::vault::GENERATION_SETTING,
+                &vault.generation().to_string(),
+            ],
+        )?;
         after_write()
     });
     if let Err(error) = outcome {

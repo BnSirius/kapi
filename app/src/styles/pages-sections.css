@@ -112,3 +112,6 @@
 @media (prefers-reduced-motion: reduce) {
   .k-board__panel, .k-rankcard, .k-rank__row, .k-rank__bar i { animation: none; }
 }
+
+/* İzle: sıralama satırındaki takip düğmesi (7.2 FollowButton'ı; satır düzenini bozmaz). */
+.k-rank__follow, .k-rankcard .k-rank__follow { margin-top: var(--s-1); }

@@ -459,3 +459,135 @@ async fn the_pull_routes_need_a_receiver_a_device_signature_and_an_unlocked_vaul
         503
     );
 }
+
+/// A raw-body GET: status, content type and the bytes.
+async fn get_raw(world: &World, path: &str, auth: Option<&str>) -> (u16, Option<String>, Vec<u8>) {
+    let mut builder = Request::builder()
+        .method("GET")
+        .uri(path)
+        .header(header::HOST, "127.0.0.1:8765");
+    if let Some(auth) = auth {
+        builder = builder.header("x-kapi-auth", auth);
+    }
+    let response = world
+        .app
+        .handle(
+            builder.body(Body::empty()).unwrap(),
+            Some("127.0.0.1".parse().unwrap()),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("aborted"));
+    let (parts, body) = response.into_parts();
+    let bytes = body.collect().await.unwrap().to_bytes().to_vec();
+    let ct = parts
+        .headers
+        .get("content-type")
+        .map(|v| v.to_str().unwrap().to_owned());
+    (parts.status.as_u16(), ct, bytes)
+}
+
+/// K31 full copy: a paired device fetches the index and one sealed bundle of the VDS through the
+/// real router; the packet body comes back raw with the packet content type.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paired_device_fetches_the_bundle_index_and_a_bundle_through_the_router() {
+    // Desktop role (no receiver): the routes do not exist.
+    let plain = World::new();
+    plain.unlock().await;
+    for path in ["/v1/sync/bundles/index/0", "/v1/sync/bundles/1"] {
+        assert_eq!(get(&plain, path, None).await.status, 404, "{path}");
+    }
+
+    let rig = rig(Some(PushLimits::default())).await;
+    // The VDS (the world) seals its own packets.
+    let vds = rig.world.live().db.clone();
+    let clock: IngestClock = Arc::new(Utc::now);
+    let event = Event::from_value(&json!({"id": kapi_store::new_id().unwrap(), "kind": "span",
+        "type": "listen", "source": "lastfm", "device_id": DEVICE,
+        "dedup_key": "lastfm:vds-1", "title": "VDS parçası", "subtitle": "Örnek Grup",
+        "started_at": "2026-11-11T09:00:00Z", "duration_s": 30,
+        "meta": {"artist": "Örnek Grup"}}))
+    .unwrap();
+    Ingest::with_clock(vds.clone(), clock)
+        .submit_events(&[event])
+        .unwrap();
+    let mut sealer = SyncWorker::new(
+        vds,
+        Arc::new(SystemClock),
+        WorkerConfig {
+            export_wait: Duration::ZERO,
+            serve_packets: true,
+            ..WorkerConfig::default()
+        },
+    );
+    let report = sealer.tick();
+    assert_eq!(report.error, None, "{report:?}");
+
+    let keys = rig.owner.db.read(control::device_keys).unwrap().unwrap();
+    let trust = kapi_sync_io::StoredTrust::load(&rig.owner.db)
+        .unwrap()
+        .unwrap();
+    let sign = |path: &str| {
+        kapi_sync_io::sign_request(
+            &keys.sign_seed,
+            &kapi_sync_io::Trust::group_id(&trust),
+            OWNER,
+            path,
+            rig.world.app.state.clock().micros() / 1_000_000,
+        )
+        .unwrap()
+    };
+
+    let index_path = "/v1/sync/bundles/index/0";
+    let (status, ct, body) = get_raw(&rig.world, index_path, Some(&sign(index_path))).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(ct.as_deref(), Some("application/json"));
+    let index: Value = serde_json::from_slice(&body).unwrap();
+    let items = index["items"].as_array().unwrap();
+    assert!(!items.is_empty(), "{index}");
+    assert!(index["through"].as_u64().unwrap() >= 1);
+    let first = items[0]["first_seq"].as_u64().unwrap();
+    let bytes = items[0]["bytes"].as_u64().unwrap() as usize;
+
+    let bundle_path = format!("/v1/sync/bundles/{first}");
+    let (status, ct, body) = get_raw(&rig.world, &bundle_path, Some(&sign(&bundle_path))).await;
+    assert_eq!(status, 200);
+    assert_eq!(ct.as_deref(), Some(PACKET));
+    assert_eq!(body.len(), bytes);
+    assert!(!body.is_empty() && body.len() <= kapi_store::sync_outbox::MAX_PACKET_BYTES);
+
+    // Unknown bundle: fixed 404 code, bad cursor: 400 (both only after authentication).
+    let unknown = "/v1/sync/bundles/999999";
+    let miss = get(&rig.world, unknown, Some(&sign(unknown))).await;
+    assert_eq!(
+        (miss.status, miss.body["code"].clone()),
+        (404, json!("BUNDLE_UNKNOWN"))
+    );
+    let bad = "/v1/sync/bundles/index/x";
+    let bad = get(&rig.world, bad, Some(&sign(bad))).await;
+    assert_eq!(
+        (bad.status, bad.body["code"].clone()),
+        (400, json!("BAD_CURSOR"))
+    );
+
+    // No header, a stranger's signature, a signature for another path: all the same 401.
+    for path in [index_path, bundle_path.as_str()] {
+        let none = get(&rig.world, path, None).await;
+        assert_eq!(
+            (none.status, none.body["code"].clone()),
+            (401, json!("SYNC_AUTH")),
+            "{path}"
+        );
+        assert_eq!(none.cache.as_deref(), Some("no-store"));
+        let stranger = get(&rig.world, path, Some(&signed(path))).await;
+        assert_eq!(stranger.status, 401, "{path}");
+        assert_eq!(stranger.body["code"], json!("SYNC_AUTH"));
+    }
+    let wrong = get(&rig.world, &bundle_path, Some(&sign(index_path))).await;
+    assert_eq!(
+        (wrong.status, wrong.body["code"].clone()),
+        (401, json!("SYNC_AUTH"))
+    );
+    // Not a read-through route: the owner token path never serves bundles.
+    let owner_read = get(&rig.world, &bundle_path, None).await;
+    assert_eq!(owner_read.status, 401);
+}

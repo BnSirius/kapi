@@ -129,7 +129,7 @@ fn migration_14_is_additive_goes_from_13_and_survives_reopen() {
         .execute("UPDATE schema_version SET version = 13", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(19));
+    assert_eq!(env.db.schema_version().unwrap(), Some(21));
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     for table in TRUST_TABLES {
@@ -168,7 +168,7 @@ fn migration_14_is_additive_goes_from_13_and_survives_reopen() {
         .execute("DELETE FROM sync_controls WHERE 0", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(19));
+    assert_eq!(env.db.schema_version().unwrap(), Some(21));
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn migration_15_is_additive_goes_from_14_and_guards_pair_state() {
         .execute("UPDATE schema_version SET version = 14", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(19));
+    assert_eq!(env.db.schema_version().unwrap(), Some(21));
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     assert_eq!(env.count("sync_pair_owner"), 0);
@@ -206,7 +206,7 @@ fn migration_15_is_additive_goes_from_14_and_guards_pair_state() {
         .execute("UPDATE sync_pair_owner SET state = 'open'", [])
         .is_err());
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(19));
+    assert_eq!(env.db.schema_version().unwrap(), Some(21));
 }
 
 // ---- genesis ----------------------------------------------------------------------------

@@ -391,6 +391,22 @@ pub enum Section {
     /// 8.3 yearly highlights (`/v1/wrapped/{year}`, `docs/WRAPPED.md`). `Some(t)`: the year is
     /// still running and the data runs through `t`.
     Wrapped(Option<Utc>),
+    /// K19 extra documents of the wrapped year (`/v1/wrapped/{year}/...`): same year period,
+    /// view filter, local calendar and `through` semantics, one separate document per part.
+    WrappedPart(WrappedPart, Option<Utc>),
+}
+
+/// The separate wrapped sub-documents (K19, `docs/WRAPPED.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrappedPart {
+    /// Top five of every month (`/monthly-top`).
+    Monthly,
+    /// Listens, watches, game sessions and app seconds by part of the local day (`/day-parts`).
+    DayParts,
+    /// The most active local days (`/busiest-days`).
+    Days,
+    /// Genre counts from stored `meta.genres` lists (`/genres`).
+    Genres,
 }
 
 const ALL_TYPES: [bool; 7] = [true; 7];
@@ -421,7 +437,13 @@ impl Section {
             Self::Work => "work",
             Self::Top(_) => "top",
             Self::Wrapped(_) => "wrapped",
+            Self::WrappedPart(..) => "wrapped_part",
         }
+    }
+
+    /// The yearly wrapped document or one of its K19 parts.
+    pub(crate) fn is_wrapped(self) -> bool {
+        matches!(self, Self::Wrapped(_) | Self::WrappedPart(..))
     }
 
     /// Event types a section needs (`None`: every type the view allows).
@@ -429,6 +451,9 @@ impl Section {
         Some(match self {
             Self::Summary | Self::Series => return None,
             Self::Wrapped(_) => &["listen", "watch", "read", "game", "achievement"],
+            // books and achievements carry no time of day and no per-day activity worth ranking
+            Self::WrappedPart(WrappedPart::Genres, _) => &["listen", "watch"],
+            Self::WrappedPart(..) => &["listen", "watch", "game"],
             Self::Music => &["listen"],
             Self::Watch => &["watch"],
             Self::Games => &["game", "achievement"],
@@ -457,6 +482,10 @@ impl Section {
             Self::Usage => vec![APPS, DOMAINS, DEVICES],
             Self::Work => vec![TASKS, PROJECTS],
             Self::Wrapped(_) => vec![TRACKS, ARTISTS, ALBUMS, MOVIES, SHOWS, BOOKS, GAMES, APPS],
+            Self::WrappedPart(WrappedPart::Monthly, _) => {
+                vec![TRACKS, ARTISTS, MOVIES, SHOWS, GAMES, APPS]
+            }
+            Self::WrappedPart(..) => Vec::new(),
             Self::Top(kind) => vec![kind],
         }
     }
@@ -472,6 +501,7 @@ impl Section {
             Self::Usage => [false; 7],
             Self::Work => [false, false, false, false, false, false, true],
             Self::Wrapped(_) => [true, true, true, true, true, false, false],
+            Self::WrappedPart(..) => [true, true, false, true, false, false, false],
             Self::Top(_) => [false; 7],
         }
     }
@@ -480,6 +510,7 @@ impl Section {
     pub(crate) fn reads_usage(self) -> bool {
         match self {
             Self::Summary | Self::Series | Self::Usage | Self::Wrapped(_) => true,
+            Self::WrappedPart(part, _) => part != WrappedPart::Genres,
             Self::Top(kind) => matches!(kind, APPS | DOMAINS | DEVICES),
             _ => false,
         }
@@ -495,7 +526,7 @@ impl Section {
     }
 
     pub(crate) fn max_limit(self) -> i64 {
-        if matches!(self, Self::Summary | Self::Wrapped(_)) {
+        if matches!(self, Self::Summary) || self.is_wrapped() {
             MAX_SUMMARY_LIMIT
         } else {
             MAX_LIMIT
@@ -507,6 +538,10 @@ impl Section {
 pub const WRAPPED_LIMIT: i64 = 5;
 /// Most finished books listed by the wrapped document.
 pub const WRAPPED_BOOKS: usize = 50;
+/// Days listed per section by the busiest-days document.
+pub const WRAPPED_DAYS: usize = 5;
+/// Genres listed per section by the genres document.
+pub const WRAPPED_GENRES: usize = 10;
 
 /// The ranking names of `/v1/stats/top?kind=`.
 pub fn top_kind(text: &str) -> Option<usize> {
@@ -566,6 +601,14 @@ impl StatsQuery {
         view.show_device_names || self.section != Section::Top(DEVICES)
     }
 
+    /// A K19 part of the wrapped year of `period`: same year, daily buckets, no comparison.
+    pub fn wrapped_part(part: WrappedPart, period: Period, through: Option<Utc>) -> Self {
+        Self {
+            section: Section::WrappedPart(part, through),
+            ..Self::wrapped(period, through)
+        }
+    }
+
     /// Re-checks every bound; the endpoints call it before authorization-dependent work and
     /// [`crate::summary_jobs`] again before a job starts, whatever built the value.
     pub fn validate(&self) -> Result<()> {
@@ -603,7 +646,7 @@ impl StatsQuery {
         if matches!(self.section, Section::Series) && self.grain == Grain::None {
             return Err(bad("Seri için kova gerekli"));
         }
-        if matches!(self.section, Section::Wrapped(_))
+        if self.section.is_wrapped()
             && (self.period.kind != PeriodKind::Year
                 || self.previous.is_some()
                 || self.grain != Grain::Day

@@ -60,7 +60,7 @@ fn old_backfill_key_is_converted_and_everything_else_is_kept() {
         .unwrap();
     db.close();
     let db = Arc::new(Database::open(vault.clone(), path).unwrap());
-    assert_eq!(db.schema_version().unwrap(), Some(19));
+    assert_eq!(db.schema_version().unwrap(), Some(21));
 
     assert_eq!(
         stored(&db, "source:lastfm").unwrap(),

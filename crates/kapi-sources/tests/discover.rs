@@ -159,7 +159,10 @@ async fn recommendations_are_normalized_to_the_needed_fields_only() {
     );
     let contract = contract::Contract::load();
     for item in got["results"].as_array().unwrap() {
-        contract.check_schema("TitleResult", item);
+        // the API adds `followed` to what the service normalizes
+        let mut item = item.clone();
+        item["followed"] = json!(false);
+        contract.check_schema("TitleResult", &item);
     }
     let text = got.to_string();
     for leaked in [
@@ -196,7 +199,10 @@ async fn long_overviews_are_cut_on_a_character_boundary() {
     assert!(overview.ends_with('…'));
     assert_eq!(got["results"][0]["kind"], "show");
     assert_eq!(got["results"][0]["year"], 2001);
-    contract::Contract::load().check_schema("TitleResult", &got["results"][0]);
+    // the API adds `followed` to what the service normalizes (checked in `kapi-api/tests/discover.rs`)
+    let mut item = got["results"][0].clone();
+    item["followed"] = json!(false);
+    contract::Contract::load().check_schema("TitleResult", &item);
 }
 
 #[tokio::test]
@@ -230,6 +236,43 @@ async fn show_details_keep_seasons_and_the_next_episode_only() {
     assert_eq!(
         discovery.get(TOKEN, Call::Show { id: 98 }).await,
         Err(DiscoverError::Upstream)
+    );
+}
+
+#[tokio::test]
+async fn movie_details_keep_the_primary_release_date_only() {
+    let (net, discovery, _) = rig(Limits::default());
+    net.on(
+        "movie/77",
+        ok(json!({
+            "id": 77, "title": "Film", "release_date": "2026-12-11", "poster_path": "/m1.jpg",
+            "status": "Post Production", "overview": "gizli", "budget": 5,
+            "release_dates": {"results": [{"iso_3166_1": "US"}]},
+        })),
+    );
+    let got = discovery.get(TOKEN, Call::Movie { id: 77 }).await.unwrap();
+    assert_eq!(
+        got,
+        json!({"tmdb_id": 77, "title": "Film", "year": 2026, "poster_path": "/m1.jpg",
+               "status": "Post Production", "release_date": "2026-12-11"})
+    );
+    assert_eq!(net.urls(), ["https://api.themoviedb.org/3/movie/77"]);
+    // no date (or a malformed one) is `null`, never passed through
+    net.on(
+        "movie/78",
+        ok(json!({"id": 78, "title": "Tarihsiz", "release_date": "bugün"})),
+    );
+    let got = discovery.get(TOKEN, Call::Movie { id: 78 }).await.unwrap();
+    assert_eq!(got["release_date"], Value::Null);
+    // an answer for another id is refused
+    net.on("movie/79", ok(json!({"id": 5, "title": "Başka"})));
+    assert_eq!(
+        discovery.get(TOKEN, Call::Movie { id: 79 }).await,
+        Err(DiscoverError::Upstream)
+    );
+    assert_eq!(
+        discovery.get(TOKEN, Call::Movie { id: 0 }).await,
+        Err(DiscoverError::NotFound)
     );
 }
 

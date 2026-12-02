@@ -270,3 +270,47 @@ describe('model yardımcıları', () => {
     expect(pts[13]).toEqual({ key: '13:00', label: '13', value: 150 });
   });
 });
+
+describe('İzle: takip düğmesi (tmdb_id)', () => {
+  it('tmdb_id olan dizi satırlarında düğme vardır, olmayanlarda yoktur; tıklama takip isteği atar', async () => {
+    stubApi();
+    const calls: { url: string; method: string }[] = [];
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      calls.push({ url, method: init?.method ?? 'GET' });
+      return inner(input, init);
+    });
+    mount('/izleme');
+    await waitFor(() => expect(document.querySelector('.k-rankcard')).toBeTruthy(), { timeout: 5000 });
+    const cards = Array.from(document.querySelectorAll('.k-rankcard'));
+    expect(cards.length).toBeGreaterThan(0);
+    // sahte katalogdaki her dizinin kimliği vardır
+    for (const card of cards) expect(card.querySelector('.dc-follow')).toBeTruthy();
+    expect(calls.some((c) => c.url.includes('/v1/discover/follows') && c.method === 'GET')).toBe(true);
+    const button = cards[0]!.querySelector('button.dc-follow__btn') as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(calls.some((c) => /\/v1\/discover\/follows\/show\/\d+$/.test(c.url) && c.method === 'PUT')).toBe(true));
+  });
+
+  it('Filmler sekmesinde kimliği bilinmeyen film için düğme yoktur; müzik sayfası takip listesi istemez', async () => {
+    stubApi();
+    mount('/izleme');
+    await waitFor(() => expect(document.querySelector('.k-board')).toBeTruthy(), { timeout: 5000 });
+    fireEvent.click(screen.getByRole('tab', { name: 'Filmler' }));
+    await waitFor(() => expect(document.querySelectorAll('.k-rankcard, .k-rank__row').length).toBeGreaterThan(0));
+    const rows = Array.from(document.querySelectorAll('.k-rankcard, .k-rank__row'));
+    const withButton = rows.filter((r) => r.querySelector('.dc-follow')).length;
+    expect(withButton).toBeGreaterThan(0);
+    expect(withButton).toBeLessThan(rows.length);
+    cleanup();
+    clearQueryCache();
+    stubApi();
+    urls = [];
+    mount('/muzik');
+    await waitFor(() => expect(document.querySelector('.k-rankcard')).toBeTruthy(), { timeout: 5000 });
+    expect(document.querySelector('.dc-follow')).toBeNull();
+    expect(urls.some((u) => u.includes('/v1/discover/follows'))).toBe(false);
+  });
+});

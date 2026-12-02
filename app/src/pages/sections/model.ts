@@ -30,6 +30,8 @@ export interface RankSpec {
   round?: boolean;
   /** Ad "Ana · Alt" biçimindeyse (parça, albüm, bölüm, kitap) ikiye ayrılır. */
   split?: boolean;
+  /** Satırda `tmdb_id` varsa takip düğmesi gösterilir (yalnız `movies`/`shows`). */
+  follow?: 'movie' | 'show';
 }
 
 /** Hero'daki büyük sayı. */

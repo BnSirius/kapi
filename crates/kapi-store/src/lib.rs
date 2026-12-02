@@ -6,6 +6,7 @@
 mod database;
 pub mod device;
 pub mod export;
+pub mod follows;
 pub mod ingest;
 pub mod media;
 pub mod ownership;
@@ -26,7 +27,10 @@ pub mod sync_outbox;
 pub mod sync_pairing;
 pub mod sync_state;
 pub mod tokens;
+pub mod track_length;
 mod vault;
+pub mod vds_cache;
+pub mod vds_read_mode;
 pub mod views;
 pub use database::{Conn, Database, DeviceIdSource, Origin};
 pub use kapi_crypto::KdfParams;
@@ -37,7 +41,9 @@ pub fn new_id() -> Result<String> {
 }
 pub use kapi_model::ModelError;
 use std::fmt;
-pub use vault::{slot_aad, KeyringBackend, RecoveryRotation, Vault, KEYFILE_NAME};
+pub use vault::{
+    slot_aad, KeyringBackend, RecoveryRotation, Vault, KEYFILE_NAME, SETUP_MARKER_NAME,
+};
 
 pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
@@ -46,6 +52,8 @@ pub enum Error {
     Invalid,
     PasswordTooShort,
     KeyfileExists,
+    /// The key file is older than one this installation has already used (K38 anti-rollback).
+    KeyfileRollback,
     DeviceExists,
     Backend,
     /// The reference `ValueError`: a stable contract message, never user secrets.
@@ -74,6 +82,7 @@ impl fmt::Debug for Error {
             Self::Invalid => f.write_str("Invalid"),
             Self::PasswordTooShort => f.write_str("PasswordTooShort"),
             Self::KeyfileExists => f.write_str("KeyfileExists"),
+            Self::KeyfileRollback => f.write_str("KeyfileRollback"),
             Self::DeviceExists => f.write_str("DeviceExists"),
             Self::Backend => f.write_str("Backend"),
             Self::Value(_) => f.write_str("Value(..)"),
@@ -99,6 +108,7 @@ impl fmt::Display for Error {
             Self::Invalid => "Geçersiz değer veya biçim",
             Self::PasswordTooShort => "Parola en az 12 karakter olmalı",
             Self::KeyfileExists => "Anahtar dosyası zaten var",
+            Self::KeyfileRollback => "Anahtar dosyası eski bir sürüme döndürülmüş",
             Self::DeviceExists => "Cihaz zaten kayıtlı",
             Self::Backend => "Anahtar zinciri kullanılamıyor",
             Self::ViewMissing => "Görünüm bulunamadı",

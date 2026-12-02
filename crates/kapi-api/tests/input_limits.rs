@@ -368,6 +368,9 @@ fn default_path_value(op: &Op, name: &str, schema: &Value) -> String {
         "section" => schema["enum"][0].as_str().unwrap_or("music").to_owned(),
         "revision" => "1".to_owned(),
         "name" => "lastfm".to_owned(),
+        // 7.2 watch list: a real title reference, so the body rules are reached
+        "kind" if op.template.starts_with("/v1/discover/follows/") => "show".to_owned(),
+        "tmdb_id" if op.template.starts_with("/v1/discover/follows/") => "7".to_owned(),
         "id" if op.template.starts_with("/v1/views") => "owner".to_owned(),
         _ => "x".to_owned(),
     }

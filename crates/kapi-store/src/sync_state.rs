@@ -56,6 +56,9 @@ pub fn push_target(c: &Conn<'_>) -> Result<Option<PushTarget>> {
     }))
 }
 pub fn set_push_target(c: &Conn<'_>, target: &PushTarget) -> Result<()> {
+    // answers kept from another VDS must never be shown for this one, whichever door (HTTP,
+    // CLI, join) changed the target
+    crate::vds_cache::clear(c)?;
     c.put_setting_json(
         PUSH_TARGET_KEY,
         &json!({"url": target.url, "server_device_id": target.server_device_id}),
@@ -63,6 +66,7 @@ pub fn set_push_target(c: &Conn<'_>, target: &PushTarget) -> Result<()> {
 }
 /// Back to the folder transport.
 pub fn clear_push_target(c: &Conn<'_>) -> Result<()> {
+    crate::vds_cache::clear(c)?;
     c.put_setting_json(PUSH_TARGET_KEY, &Value::Null)
 }
 

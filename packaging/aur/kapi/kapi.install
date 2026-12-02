@@ -1,0 +1,13 @@
+post_install() {
+  echo "kapi: ilk açılışta uygulamayı menüden ya da 'kapi' komutuyla başlat; kurulum sihirbazı kasayı oluşturur."
+  echo "kapi: oturum açılışında kendiliğinden başlar (/etc/xdg/autostart/kapi.desktop); servis birimi /usr/lib/systemd/user/kapi.service."
+}
+
+post_upgrade() {
+  echo "kapi: çalışan servisi yeniden başlat: systemctl --user restart kapi"
+}
+
+post_remove() {
+  echo "kapi: paket kaldırıldı. Kullanıcı verisi (~/.local/share/kapi) silinmedi; silmek istersen elle sil."
+  echo "kapi: kullanıcı birimi daha önce etkinleştirildiyse artık boşta kalan bağı temizle: systemctl --user disable kapi"
+}

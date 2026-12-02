@@ -1,10 +1,21 @@
 import { useMemo, useState } from 'react';
 import { useStatsTop, type RankingRow, type StatsDetail } from '../../api';
+import { useDiscoverFollows } from '../../api/hooks';
 import { EmptyState, ErrorState, initialOf, Poster, SectionHeader, Shelf, ShelfItem, Skeleton } from '../../components';
 import { formatPercent } from '../../lib/format';
 import type { SourceKey } from '../../lib/sources';
 import { primaryText, RANK_PAGE, rankValue, secondaryText, splitName, TOP_COUNT, type RankSpec } from './model';
 import { L } from '../../lib/i18n';
+import { FollowButton } from '../FollowButton';
+
+/** Takip edilen başlıkların `tür:kimlik` kümesi (yok: liste henüz gelmedi ya da alınamadı). */
+type Followed = ReadonlySet<string> | undefined;
+
+/** Takip düğmesi: yalnız `follow` türlü sıralamada ve kimliği bilinen satırda. */
+function RowFollow({ row, spec, followed, title }: { row: RankingRow; spec: RankSpec; followed: Followed; title: string }) {
+  if (!spec.follow || !row.tmdb_id) return null;
+  return <FollowButton className="k-rank__follow" kind={spec.follow} tmdbId={row.tmdb_id} title={title} followed={followed?.has(`${spec.follow}:${row.tmdb_id}`) ?? false} />;
+}
 
 interface ListProps {
   rows: RankingRow[];
@@ -18,10 +29,11 @@ interface ListProps {
   total?: number;
   className?: string;
   label: string;
+  followed?: Followed;
 }
 
 /** Numaralı yoğun liste: küçük görsel (ya da baş harf), ad, alt bilgi, değer ve oran çubuğu. */
-export function RankList({ rows, spec, source, startAt = 1, max, total, className, label }: ListProps) {
+export function RankList({ rows, spec, source, startAt = 1, max, total, className, label, followed }: ListProps) {
   const top = max ?? Math.max(0, ...rows.map((r) => rankValue(r, spec)));
   return (
     <ol className={['k-rank', className].filter(Boolean).join(' ')} data-source={source} aria-label={label}>
@@ -43,6 +55,7 @@ export function RankList({ rows, spec, source, startAt = 1, max, total, classNam
             <span className="k-rank__main">
               <span className="k-rank__name" title={row.name}>{title}</span>
               {sub && <span className="k-rank__sub">{sub}</span>}
+              <RowFollow row={row} spec={spec} followed={followed} title={title} />
             </span>
             <span className="k-rank__val k-num">
               <strong>{primaryText(row, spec)}</strong>
@@ -62,7 +75,7 @@ export function RankList({ rows, spec, source, startAt = 1, max, total, classNam
   );
 }
 
-function Shelfcards({ rows, spec, source }: { rows: RankingRow[]; spec: RankSpec; source: SourceKey }) {
+function Shelfcards({ rows, spec, source, followed }: { rows: RankingRow[]; spec: RankSpec; source: SourceKey; followed: Followed }) {
   return (
     <>
       {rows.map((row, i) => {
@@ -81,6 +94,7 @@ function Shelfcards({ rows, spec, source }: { rows: RankingRow[]; spec: RankSpec
                 <strong>{primaryText(row, spec)}</strong>
                 {second && <span> · {second}</span>}
               </p>
+              <RowFollow row={row} spec={spec} followed={followed} title={title} />
             </article>
           </ShelfItem>
         );
@@ -89,7 +103,7 @@ function Shelfcards({ rows, spec, source }: { rows: RankingRow[]; spec: RankSpec
   );
 }
 
-function Rows({ rows, spec, source, scopeLabel }: { rows: RankingRow[]; spec: RankSpec; source: SourceKey; scopeLabel: string }) {
+function Rows({ rows, spec, source, scopeLabel, followed }: { rows: RankingRow[]; spec: RankSpec; source: SourceKey; scopeLabel: string; followed: Followed }) {
   const [all, setAll] = useState(false);
   if (rows.length === 0) {
     return (
@@ -108,7 +122,7 @@ function Rows({ rows, spec, source, scopeLabel }: { rows: RankingRow[]; spec: Ra
     <>
       {poster && (
         <Shelf title={L(`${spec.label} · ilk ${head.length}`, `${spec.label} · top ${head.length}`)} subtitle={scopeLabel} className="k-rankshelf">
-          <Shelfcards rows={head} spec={spec} source={source} />
+          <Shelfcards rows={head} spec={spec} source={source} followed={followed} />
         </Shelf>
       )}
       {rest.length > 0 && (
@@ -118,7 +132,7 @@ function Rows({ rows, spec, source, scopeLabel }: { rows: RankingRow[]; spec: Ra
             title={poster ? L(`${TOP_COUNT + 1}. sıradan devamı`, `From #${TOP_COUNT + 1} on`) : spec.label}
             subtitle={poster ? undefined : scopeLabel}
           />
-          <RankList rows={shown} spec={spec} source={source} startAt={poster ? TOP_COUNT + 1 : 1} max={max} label={L(`${spec.label} sıralaması`, `${spec.label} ranking`)} />
+          <RankList rows={shown} spec={spec} source={source} startAt={poster ? TOP_COUNT + 1 : 1} max={max} label={L(`${spec.label} sıralaması`, `${spec.label} ranking`)} followed={followed} />
           {rest.length > RANK_PAGE && (
             <button type="button" className="k-btn k-ranklist__more" onClick={() => setAll((a) => !a)}>
               {all ? L('Daha az göster', 'Show less') : L(`Tümünü göster (${rest.length})`, `Show all (${rest.length})`)}
@@ -130,7 +144,7 @@ function Rows({ rows, spec, source, scopeLabel }: { rows: RankingRow[]; spec: Ra
   );
 }
 
-function TopRows({ spec, source }: { spec: RankSpec; source: SourceKey }) {
+function TopRows({ spec, source, followed }: { spec: RankSpec; source: SourceKey; followed: Followed }) {
   const q = useStatsTop({ kind: spec.kind, period: 'all', limit: 100 });
   if (q.error && !q.data) return <ErrorState error={q.error} onRetry={q.refetch} title={L('Tüm zamanlar alınamadı', 'Could not load all-time data')} />;
   if (!q.data) {
@@ -141,7 +155,7 @@ function TopRows({ spec, source }: { spec: RankSpec; source: SourceKey }) {
       </div>
     );
   }
-  return <Rows rows={q.data.items} spec={spec} source={source} scopeLabel={L('Tüm zamanlar', 'All time')} />;
+  return <Rows rows={q.data.items} spec={spec} source={source} scopeLabel={L('Tüm zamanlar', 'All time')} followed={followed} />;
 }
 
 export interface RankingBoardProps {
@@ -156,6 +170,9 @@ export function RankingBoard({ detail, specs, source, periodLabel }: RankingBoar
   const available = useMemo(() => specs.filter((s) => detail.rankings[s.kind] !== undefined), [specs, detail]);
   const [kind, setKind] = useState<string>(specs[0]?.kind ?? '');
   const [allTime, setAllTime] = useState(false);
+  // Takip durumu yalnız takip düğmeli sıralaması olan sayfada (İzle) istenir; tek istek tüm satırlara yeter.
+  const follows = useDiscoverFollows({ enabled: specs.some((s) => s.follow) });
+  const followed = useMemo<Followed>(() => (follows.data ? new Set(follows.data.items.map((i) => `${i.kind}:${i.tmdb_id}`)) : undefined), [follows.data]);
   const spec = available.find((s) => s.kind === kind) ?? available[0];
   if (!spec) return null;
   return (
@@ -189,9 +206,9 @@ export function RankingBoard({ detail, specs, source, periodLabel }: RankingBoar
       </div>
       <div className="k-board__panel" id="k-board-panel" role="tabpanel" aria-labelledby={available.length > 1 ? `k-board-tab-${spec.kind}` : undefined} key={`${spec.kind}|${allTime}`}>
         {allTime ? (
-          <TopRows spec={spec} source={source} />
+          <TopRows spec={spec} source={source} followed={followed} />
         ) : (
-          <Rows rows={detail.rankings[spec.kind] ?? []} spec={spec} source={source} scopeLabel={periodLabel} />
+          <Rows rows={detail.rankings[spec.kind] ?? []} spec={spec} source={source} scopeLabel={periodLabel} followed={followed} />
         )}
       </div>
     </section>

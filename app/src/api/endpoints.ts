@@ -1,6 +1,6 @@
-import { getJson, type Query } from './client';
+import { getJson, writeJson, type Query } from './client';
 import type {
-  AppSession, CalendarResponse, Wrapped, ContinueResponse, DetailSection, NowState, RankingKind,
+  AppSession, CalendarResponse, FollowList, FollowState, Wrapped, WrappedBusiestDays, WrappedDayParts, WrappedGenres, WrappedMonthly, ContinueResponse, DetailSection, NowState, RankingKind,
   StatsDetail, StatsSeries, StatsSummary, StatsTop, SummaryResult, PeriodBucket, TitleList,
 } from './types';
 
@@ -28,6 +28,15 @@ export const getSession = (o: Sig = {}) => getJson<AppSession>('/v1/app/session'
  */
 export const getWrapped = (year: number, o: Sig & { tz?: string; onPending?: (jobId: string) => void } = {}) =>
   getJson<Wrapped>(`/v1/wrapped/${encodeURIComponent(String(year))}`, { signal: o.signal, onPending: o.onPending, query: { tz: o.tz } });
+
+type WrappedOpts = Sig & { tz?: string; onPending?: (jobId: string) => void };
+const wrappedPart = <T>(year: number, part: string, o: WrappedOpts) =>
+  getJson<T>(`/v1/wrapped/${encodeURIComponent(String(year))}/${part}`, { signal: o.signal, onPending: o.onPending, query: { tz: o.tz } });
+/** K19 ek belgeleri: her biri ayrı uç, aynı yetki/görünüm/yıl sınırı/`partial` kuralları (`docs/WRAPPED.md`). */
+export const getWrappedMonthlyTop = (year: number, o: WrappedOpts = {}) => wrappedPart<WrappedMonthly>(year, 'monthly-top', o);
+export const getWrappedDayParts = (year: number, o: WrappedOpts = {}) => wrappedPart<WrappedDayParts>(year, 'day-parts', o);
+export const getWrappedBusiestDays = (year: number, o: WrappedOpts = {}) => wrappedPart<WrappedBusiestDays>(year, 'busiest-days', o);
+export const getWrappedGenres = (year: number, o: WrappedOpts = {}) => wrappedPart<WrappedGenres>(year, 'genres', o);
 
 export const getNow = (o: Sig = {}) => getJson<NowState>('/v1/now', o);
 
@@ -84,5 +93,23 @@ export const getDiscoverRecommendations = (p: SeedParams = {}, o: Sig = {}) =>
 export const getDiscoverSimilar = (p: Required<Pick<SeedParams, 'kind' | 'tmdbId'>> & { limit?: number }, o: Sig = {}) =>
   getJson<TitleList>('/v1/discover/similar', { ...o, query: { kind: p.kind, tmdb_id: p.tmdbId, limit: p.limit } });
 
+export const getDiscoverFollows = (o: Sig = {}) => getJson<FollowList>('/v1/discover/follows', o);
+
+const followPath = (kind: 'movie' | 'show', tmdbId: number) => `/v1/discover/follows/${kind}/${Math.trunc(tmdbId)}`;
+
+/** Diziyi/filmi takip et (idempotent). `title` TMDB bilinmezken görüntüleme yedeğidir. */
+export const putDiscoverFollow = (kind: 'movie' | 'show', tmdbId: number, title?: string, o: Sig = {}) =>
+  writeJson<FollowState>('PUT', followPath(kind, tmdbId), { signal: o.signal, body: title ? { title } : undefined });
+
+/** Takibi bırak (idempotent); bırakılan dizi izleme geçmişi olsa da takvime dönmez. */
+export const deleteDiscoverFollow = (kind: 'movie' | 'show', tmdbId: number, o: Sig = {}) =>
+  writeJson<FollowState>('DELETE', followPath(kind, tmdbId), o);
+
 /** Görsel proxy adresi (img src). Olay kimliği dışında bir şey kabul edilmez. */
 export const eventImageUrl = (eventId: string) => `/v1/image/events/${encodeURIComponent(eventId)}`;
+
+/**
+ * Keşif afişi adresi: yalnız `recommendations`/`similar`/`calendar`/`continue`/`follows` ile gösterilmiş başlıklar için çalışır
+ * (sunucu eşlemeyi kendi tutar; dosya adı ya da URL verilmez).
+ */
+export const discoverImageUrl = (kind: 'movie' | 'show', tmdbId: number) => `/v1/image/discover/${kind}/${Math.trunc(tmdbId)}`;

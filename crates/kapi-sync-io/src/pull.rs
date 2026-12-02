@@ -45,6 +45,15 @@ pub const MAX_CAPSULE_BYTES: usize = 4096;
 /// Largest `heads` answer (device positions included) the client reads.
 pub const MAX_HEADS_BYTES: usize = 16 * 1024;
 const AUTH_DOMAIN: &[u8] = b"kapi-pull-v1\0";
+/// 7.6 (K31 cache mode): the signature of a read-through request has its own domain, so a
+/// signed pull can never be replayed as a read and the other way round.
+const READ_DOMAIN: &[u8] = b"kapi-read-v1\0";
+/// `GET /v1/sync/read?p=<target>`: the VDS runs the read-only `target` for the signing device.
+pub const READ_PATH: &str = "/v1/sync/read";
+/// Longest `target` (path and query) a read request may name, in bytes.
+pub const MAX_READ_TARGET: usize = 1024;
+/// Largest answer the client accepts from a read-through request.
+pub const MAX_READ_BYTES: usize = 2 << 20;
 const AUTH_SKEW_S: i64 = 60;
 /// A mailbox capsule lives this long (SENKRON-PROTOKOL §8: TTL 10 minutes).
 const MAILBOX_TTL_S: i64 = 600;
@@ -55,11 +64,11 @@ const MAX_FETCH: usize = 16;
 const MAX_UPLOAD: usize = 8;
 const MAX_PEERS: usize = 64;
 
-fn message(group_id: &str, device_id: &str, path: &str, ts: i64) -> Result<Vec<u8>> {
+fn message(domain: &[u8], group_id: &str, device_id: &str, path: &str, ts: i64) -> Result<Vec<u8>> {
     let body = cj(&json!({
         "group_id": group_id, "device_id": device_id, "method": "GET", "path": path, "ts": ts,
     }))?;
-    Ok([AUTH_DOMAIN, &body].concat())
+    Ok([domain, &body].concat())
 }
 
 /// The `x-kapi-auth` value of a `GET` of `path` at unix second `ts`.
@@ -70,8 +79,39 @@ pub fn sign_request(
     path: &str,
     ts: i64,
 ) -> Result<String> {
-    let signature = sign(seed, &message(group_id, device_id, path, ts)?);
+    let signature = sign(seed, &message(AUTH_DOMAIN, group_id, device_id, path, ts)?);
     Ok(format!("{device_id}.{ts}.{}", encode_b64url(&signature)))
+}
+
+/// The `x-kapi-auth` value of a read-through `GET` of `target` (an absolute `/v1/...` path with
+/// its canonical query), signed in the read domain.
+pub fn sign_read_request(
+    seed: &Key,
+    group_id: &str,
+    device_id: &str,
+    target: &str,
+    ts: i64,
+) -> Result<String> {
+    let signature = sign(
+        seed,
+        &message(READ_DOMAIN, group_id, device_id, target, ts)?,
+    );
+    Ok(format!("{device_id}.{ts}.{}", encode_b64url(&signature)))
+}
+
+/// The request path (with its query) that carries `target`: `/v1/sync/read?p=<percent-encoded>`.
+pub fn read_request_path(target: &str) -> String {
+    let mut out = String::with_capacity(READ_PATH.len() + 3 + target.len() * 3);
+    out.push_str(READ_PATH);
+    out.push_str("?p=");
+    for byte in target.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 // ---- receiver -------------------------------------------------------------------------
@@ -83,16 +123,16 @@ pub struct PullBody {
     pub body: Vec<u8>,
 }
 
-struct Caller {
-    trust: StoredTrust,
-    id: String,
-    me: String,
+pub(crate) struct Caller {
+    pub(crate) trust: StoredTrust,
+    pub(crate) id: String,
+    pub(crate) me: String,
     keys: control::DeviceKeys,
     _global: crate::https::GlobalPermit,
     _device: crate::https::DevicePermit,
 }
 
-fn now_s(clock: &dyn Clock) -> i64 {
+pub(crate) fn now_s(clock: &dyn Clock) -> i64 {
     clock.now().micros().div_euclid(1_000_000)
 }
 
@@ -138,6 +178,7 @@ fn authenticate(
     gate: &PushGate,
     client: &str,
     header: Option<&str>,
+    domain: &[u8],
     path: &str,
 ) -> std::result::Result<Caller, Reject> {
     let now = clock.now().micros();
@@ -166,11 +207,15 @@ fn authenticate(
         .and_then(|b| b.try_into().ok())
         .ok_or_else(auth)?;
     let bad = Reject::auth;
-    let msg = message(&trust.group_id(), id, path, ts).map_err(|_| bad())?;
+    let msg = message(domain, &trust.group_id(), id, path, ts).map_err(|_| bad())?;
     kapi_crypto::verify(&device.sign_pk, &msg, &signature).map_err(|_| bad())?;
     // Authenticated: only now is the server-wide byte budget spent.
     gate.charge_global(now, 512)?;
-    let device_permit = gate.admit_device(id, now, 512)?;
+    let device_permit = if domain == READ_DOMAIN {
+        gate.admit_device_read(id, now)?
+    } else {
+        gate.admit_device(id, now, 512)?
+    };
     Ok(Caller {
         trust,
         id: id.to_owned(),
@@ -179,6 +224,40 @@ fn authenticate(
         _global: global,
         _device: device_permit,
     })
+}
+
+/// An authenticated read-through caller: the permits (one request in flight per device, two
+/// server wide) are held until this is dropped, i.e. while the VDS runs the read.
+pub struct ReadPermit {
+    pub device_id: String,
+    _global: crate::https::GlobalPermit,
+    _device: crate::https::DevicePermit,
+}
+
+/// Authenticates a read-through request for `target` exactly like a pull (known, active,
+/// non-server device; Ed25519 signature in the read domain over group, device, `GET`, target
+/// and a 60 second timestamp; the same budgets). A revoked device gets the generic `401`.
+pub fn authenticate_read(
+    db: &Database,
+    clock: &dyn Clock,
+    gate: &PushGate,
+    client: &str,
+    auth: Option<&str>,
+    target: &str,
+) -> std::result::Result<ReadPermit, Reject> {
+    let caller = authenticate(db, clock, gate, client, auth, READ_DOMAIN, target)?;
+    Ok(ReadPermit {
+        device_id: caller.id,
+        _global: caller._global,
+        _device: caller._device,
+    })
+}
+
+impl ReadPermit {
+    /// Counts the answer's bytes against the device's per-minute read budget.
+    pub fn spend(&self, bytes: usize) {
+        self._device.spend_read(bytes);
+    }
 }
 
 fn mailbox(db: &Database) -> std::result::Result<serde_json::Map<String, Value>, Reject> {
@@ -211,8 +290,11 @@ pub fn serve_pull_from(
     auth: Option<&str>,
     path: &str,
 ) -> std::result::Result<PullBody, Reject> {
-    let caller = authenticate(db, clock, gate, client, auth, path)?;
+    let caller = authenticate(db, clock, gate, client, auth, AUTH_DOMAIN, path)?;
     let now = now_s(clock);
+    if path.starts_with(crate::copy::BUNDLES_PREFIX) {
+        return crate::copy::serve(db, gate, &caller, now, path);
+    }
     if path == HEADS_PATH {
         return heads(db, &caller, gate, now);
     }
@@ -596,4 +678,31 @@ pub fn pull_round(
         }
     }
     Ok(report)
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+
+    #[test]
+    fn the_read_request_path_encodes_every_reserved_byte() {
+        assert_eq!(
+            read_request_path("/v1/stats/top?limit=5&period=2026-W47"),
+            "/v1/sync/read?p=%2Fv1%2Fstats%2Ftop%3Flimit%3D5%26period%3D2026-W47"
+        );
+        assert_eq!(
+            read_request_path("/v1/x y"),
+            "/v1/sync/read?p=%2Fv1%2Fx%20y"
+        );
+    }
+
+    #[test]
+    fn a_read_signature_is_not_a_pull_signature() {
+        let seed = Key::random().unwrap();
+        let (group, device, path) = ("g", "d", "/v1/sync/heads");
+        let pull = sign_request(&seed, group, device, path, 100).unwrap();
+        let read = sign_read_request(&seed, group, device, path, 100).unwrap();
+        assert_ne!(pull, read);
+        assert!(read.starts_with("d.100."));
+    }
 }

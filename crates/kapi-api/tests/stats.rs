@@ -3224,3 +3224,134 @@ fn the_synchronous_memory_path_reports_the_same_distinct_counts() {
     assert_eq!(memory["totals"]["watch"], sql["totals"]["watch"]);
     assert_eq!(distinct(&memory["totals"]["watch"]), (3, 1));
 }
+
+// ---- tmdb_id (movie / show rows of the stats rankings) -----------------------------------------------
+
+fn with_meta(mut value: Value, extra: Value) -> Value {
+    for (key, item) in extra.as_object().unwrap() {
+        value["meta"][key] = item.clone();
+    }
+    value
+}
+
+fn tmdb_world() -> (Store, View) {
+    let e = Item::Event;
+    let all = vec![
+        // the same movie watched twice, once without an id (older sync): one row, count 2, id kept
+        rec(e(with_meta(
+            movie("m1", "2026-11-17T10:00:00Z", "Film A", 100),
+            json!({"tmdb_id": 603}),
+        ))),
+        rec(e(movie("m2", "2026-11-18T10:00:00Z", "Film A", 100))),
+        // a movie that never had an id: null/absent
+        rec(e(movie("m3", "2026-11-19T10:00:00Z", "Film B", 100))),
+        // two ids on one title (bad data): the smallest wins, deterministically
+        rec(e(with_meta(
+            movie("m4", "2026-11-19T11:00:00Z", "Film C", 100),
+            json!({"tmdb_id": 900}),
+        ))),
+        rec(e(with_meta(
+            movie("m5", "2026-11-19T12:00:00Z", "Film C", 100),
+            json!({"tmdb_id": 700}),
+        ))),
+        // episodes use the show's id, never the episode's own `tmdb_id`
+        rec(e(with_meta(
+            episode(
+                "e1",
+                "2026-11-17T20:00:00Z",
+                "Bölüm 1",
+                "Dizi X",
+                1,
+                1,
+                1500,
+            ),
+            json!({"show_tmdb_id": 1396, "tmdb_id": 62085}),
+        ))),
+        rec(e(with_meta(
+            episode(
+                "e2",
+                "2026-11-18T20:00:00Z",
+                "Bölüm 2",
+                "Dizi X",
+                1,
+                2,
+                1500,
+            ),
+            json!({"show_tmdb_id": 1396}),
+        ))),
+        rec(e(episode(
+            "e3",
+            "2026-11-18T21:00:00Z",
+            "Bölüm 1",
+            "Dizi Y",
+            1,
+            1,
+            1500,
+        ))),
+        // hidden by title: its id must not appear anywhere
+        secret(
+            e(with_meta(
+                movie("h1", "2026-11-20T10:00:00Z", "Gizli Film", 100),
+                json!({"tmdb_id": 31337}),
+            )),
+            &["title:Gizli Film"],
+        ),
+        // a nonsense id is ignored
+        rec(e(with_meta(
+            movie("m6", "2026-11-20T11:00:00Z", "Film D", 100),
+            json!({"tmdb_id": -5}),
+        ))),
+    ];
+    let s = store();
+    load(&s, &all.iter().collect::<Vec<_>>());
+    let cfg = Cfg {
+        name: "tmdb",
+        types: event_type_names(),
+        usage: vec!["app", "domain"],
+        names: true,
+        rules: vec![("title", "Gizli Film")],
+        public: false,
+    };
+    let view = make_view(&s, &cfg, true);
+    (s, view)
+}
+
+fn row<'a>(rows: &'a Value, name: &str) -> &'a Value {
+    rows.as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == name)
+        .unwrap_or_else(|| panic!("no row {name}"))
+}
+
+#[test]
+fn watch_rows_carry_the_tmdb_id_when_known_and_never_a_hidden_one() {
+    let (s, view) = tmdb_world();
+    let week = run(&s, &view, &by_period(Section::Watch, "2026-W47", 20));
+    let r = &week["rankings"];
+    // grouping stays by title: the id-less watch joins the row that has an id
+    assert_eq!(row(&r["movies"], "Film A")["count"], 2);
+    assert_eq!(row(&r["movies"], "Film A")["tmdb_id"], 603);
+    assert!(row(&r["movies"], "Film B").get("tmdb_id").is_none());
+    assert_eq!(row(&r["movies"], "Film B")["count"], 1);
+    assert_eq!(row(&r["movies"], "Film C")["tmdb_id"], 700);
+    assert!(row(&r["movies"], "Film D").get("tmdb_id").is_none());
+    assert_eq!(row(&r["shows"], "Dizi X")["tmdb_id"], 1396);
+    assert_eq!(row(&r["shows"], "Dizi X")["count"], 2);
+    assert!(row(&r["shows"], "Dizi Y").get("tmdb_id").is_none());
+    // episodes, other kinds and `id` never take it
+    for ep in r["episodes"].as_array().unwrap() {
+        assert!(ep.get("tmdb_id").is_none() && ep.get("id").is_none());
+    }
+    for movie in r["movies"].as_array().unwrap() {
+        assert!(movie.get("id").is_none());
+    }
+    // hidden title: neither the row nor its id
+    assert!(!week.to_string().contains("31337"));
+    assert!(!week.to_string().contains("Gizli Film"));
+    // top and the overview report the same ids
+    let top = run(&s, &view, &top("movies", Period::all(&Zone::utc()), 20));
+    assert_eq!(row(&top["items"], "Film A")["tmdb_id"], 603);
+    let all = run(&s, &view, &by_period(Section::Summary, "2026-W47", 20));
+    assert_eq!(row(&all["rankings"]["shows"], "Dizi X")["tmdb_id"], 1396);
+}

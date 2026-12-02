@@ -10,8 +10,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/app.js",
-      "sha256": "652ad57640938eda10a41d21a7f7bd7388ca051ac8acd7f97b6f306ce78e2d02",
-      "size": 21289,
+      "sha256": "e4357f6ad63b292d03ba3c92e4bd6bd6ded70664b7759dcba82d9656d20f6461",
+      "size": 21402,
       "url": "/panel/assets/app.js"
     },
     {
@@ -255,9 +255,16 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/ui.js",
-      "sha256": "2606aa6c614c4b6531cbae4cec2a7880d1961272823764605c2a3f5f9a1e1f6c",
-      "size": 7170,
+      "sha256": "2208343eff9cbef8ebd9782aa3afb53a6d95b83e32ab94630b77570bcb9a11b5",
+      "size": 7250,
       "url": "/panel/assets/views/ui.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/update.js",
+      "sha256": "0eda143aef44fa97afc640f416aed0c4b46812b2b065bcc6497db6acfa809506",
+      "size": 7867,
+      "url": "/panel/assets/views/update.js"
     },
     {
       "content_type": "text/javascript; charset=utf-8",
@@ -283,8 +290,8 @@
     {
       "content_type": "text/html; charset=utf-8",
       "path": "index.html",
-      "sha256": "00d8379199b77bab9799264bcdefbc810f1b28318428237ec6274fd0c554807b",
-      "size": 6943,
+      "sha256": "a01a968f69aebdfe237b90eab408371de1b23f1e874672478e173c8c849104e2",
+      "size": 7157,
       "url": "/panel/"
     }
   ],

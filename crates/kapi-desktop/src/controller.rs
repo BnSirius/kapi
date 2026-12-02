@@ -7,8 +7,12 @@
 use crate::autostart::LoginService;
 use crate::client::Control;
 use crate::lifecycle::parent_alive;
-use crate::model::{menu_model, Kind, MenuItem, TrayState, POLL_SECONDS};
+use crate::model::{
+    menu_model, update_menu_item, vds_menu_item, Kind, MenuItem, TrayState, UpdateNotice,
+    POLL_SECONDS, UPDATE_POLL_SECONDS, VDS_POLL_SECONDS,
+};
 use crate::startup::{LoginStartup, LoginStartupState};
+use crate::vds::VdsOrigin;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -19,6 +23,13 @@ pub const DEBOUNCE: Duration = Duration::from_millis(500);
 pub trait Ui {
     fn render(&mut self, tooltip: &str, icon: &str, menu: &[MenuItem]);
     fn open_url(&mut self, url: &str);
+    /// 7.6: `true` when this program can show the VDS panel window (the shell can; the old
+    /// standalone tray cannot, so it never shows the entry).
+    fn supports_vds(&self) -> bool {
+        false
+    }
+    /// 7.6: open the VDS panel window for this validated origin (`https://host[:port]`).
+    fn open_vds(&mut self, _origin: &str) {}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +60,10 @@ pub struct Controller<C: Control, S: LoginService, U: Ui> {
     startup_state: LoginStartupState,
     clock: Box<dyn Fn() -> Duration>,
     last_action: Option<(String, Option<u32>, Duration)>,
+    update: Option<UpdateNotice>,
+    update_due: Option<Duration>,
+    vds: Option<VdsOrigin>,
+    vds_due: Option<Duration>,
 }
 
 impl<C: Control, S: LoginService, U: Ui> Controller<C, S, U> {
@@ -65,6 +80,10 @@ impl<C: Control, S: LoginService, U: Ui> Controller<C, S, U> {
                 Box::new(move || start.elapsed())
             },
             last_action: None,
+            update: None,
+            update_due: None,
+            vds: None,
+            vds_due: None,
         };
         controller.render();
         controller
@@ -81,9 +100,70 @@ impl<C: Control, S: LoginService, U: Ui> Controller<C, S, U> {
     }
 
     fn render(&mut self) {
-        let menu = menu_model(&self.state, &self.startup_state);
-        self.ui
-            .render(&self.state.tooltip(), self.state.icon(), &menu);
+        let mut menu = menu_model(&self.state, &self.startup_state);
+        let mut tooltip = self.state.tooltip();
+        if let Some(notice) = &self.update {
+            let item = update_menu_item(notice);
+            tooltip.push('\n');
+            tooltip.push_str(&item.text);
+            // After the two status lines, before "Paneli aç".
+            menu.insert(2, item);
+        }
+        if let (Some(origin), true) = (&self.vds, self.ui.supports_vds()) {
+            // Right after "Paneli aç".
+            let at = menu
+                .iter()
+                .position(|i| i.action == "panel")
+                .map_or(2, |i| i + 1);
+            menu.insert(at, vds_menu_item(origin));
+        }
+        self.ui.render(&tooltip, self.state.icon(), &menu);
+    }
+
+    /// Asks the local core which VDS is paired, every [`VDS_POLL_SECONDS`] and only while it is
+    /// unlocked. Failures are silent and keep the last known answer.
+    fn refresh_vds(&mut self) {
+        if !self.ui.supports_vds()
+            || !matches!(
+                self.state.kind,
+                Kind::Active | Kind::Paused | Kind::Degraded
+            )
+        {
+            return;
+        }
+        let now = (self.clock)();
+        if self.vds_due.is_some_and(|due| now < due) {
+            return;
+        }
+        self.vds_due = Some(now + Duration::from_secs(VDS_POLL_SECONDS));
+        if let Ok(origin) = self.client.vds_origin() {
+            if origin != self.vds {
+                self.vds = origin;
+                self.render();
+            }
+        }
+    }
+
+    /// Asks the local core for the cached update status, at most every [`UPDATE_POLL_SECONDS`]
+    /// and only while it is unlocked. Failures are silent and keep the last known answer.
+    fn refresh_update(&mut self) {
+        if !matches!(
+            self.state.kind,
+            Kind::Active | Kind::Paused | Kind::Degraded
+        ) {
+            return;
+        }
+        let now = (self.clock)();
+        if self.update_due.is_some_and(|due| now < due) {
+            return;
+        }
+        self.update_due = Some(now + Duration::from_secs(UPDATE_POLL_SECONDS));
+        if let Ok(notice) = self.client.update_notice() {
+            if notice != self.update {
+                self.update = notice;
+                self.render();
+            }
+        }
     }
 
     fn apply(&mut self, state: Option<TrayState>, startup: LoginStartupState) {
@@ -116,21 +196,49 @@ impl<C: Control, S: LoginService, U: Ui> Controller<C, S, U> {
                 let state = self.client.poll();
                 let startup = self.startup.refresh(false, false);
                 self.apply(Some(state), startup);
+                self.refresh_update();
+                self.refresh_vds();
             }
         }
         Flow::Continue
+    }
+
+    /// Fresh identity check right before the browser is pointed at the loopback panel. When the
+    /// core is down or cannot prove who it is, nothing is opened and the tray shows why.
+    fn verified_for_panel(&mut self) -> bool {
+        let state = self.client.poll();
+        let ok = state.kind.panel_openable();
+        let startup = self.startup.refresh(false, false);
+        self.apply(Some(state), startup);
+        ok
     }
 
     pub fn handle(&mut self, event: Event) -> Flow {
         match event {
             Event::Tick => self.request(None, None),
             Event::Activated => {
-                let url = self.client.panel_url();
-                self.ui.open_url(&url);
+                if self.verified_for_panel() {
+                    let url = self.client.panel_url();
+                    self.ui.open_url(&url);
+                }
                 Flow::Continue
             }
             Event::Menu { action, minutes } => match action.as_str() {
                 "panel" => self.handle(Event::Activated),
+                "update" => {
+                    if self.verified_for_panel() {
+                        let url = format!("{}#/guncelleme", self.client.panel_url());
+                        self.ui.open_url(&url);
+                    }
+                    Flow::Continue
+                }
+                "vds" => {
+                    if let Some(origin) = &self.vds {
+                        let origin = origin.as_origin();
+                        self.ui.open_vds(&origin);
+                    }
+                    Flow::Continue
+                }
                 "quit" => Flow::Quit,
                 "pause" | "resume" | "lock" | "autostart" => {
                     let now = (self.clock)();
@@ -180,6 +288,12 @@ mod tests {
         polls: Rc<RefCell<Vec<TrayState>>>,
         commands: Rc<RefCell<Vec<(String, Option<u32>)>>>,
         result: Rc<RefCell<Option<TrayState>>>,
+        /// `None`: the update call fails; `Some(x)`: the core answered `x`.
+        update: Rc<RefCell<Option<Option<UpdateNotice>>>>,
+        update_calls: Rc<std::cell::Cell<u32>>,
+        /// `None`: the VDS call fails; `Some(x)`: the core answered `x`.
+        vds: Rc<RefCell<Option<Option<VdsOrigin>>>>,
+        vds_calls: Rc<std::cell::Cell<u32>>,
     }
 
     impl Control for FakeClient {
@@ -205,12 +319,22 @@ mod tests {
         fn panel_url(&self) -> String {
             "http://127.0.0.1:8765/panel".to_owned()
         }
+        fn update_notice(&self) -> Result<Option<UpdateNotice>, &'static str> {
+            self.update_calls.set(self.update_calls.get() + 1);
+            self.update.borrow().clone().ok_or("x")
+        }
+        fn vds_origin(&self) -> Result<Option<VdsOrigin>, &'static str> {
+            self.vds_calls.set(self.vds_calls.get() + 1);
+            self.vds.borrow().clone().ok_or("x")
+        }
     }
 
     #[derive(Default)]
     struct FakeUi {
         renders: Vec<(String, String, Vec<MenuItem>)>,
         opened: Vec<String>,
+        vds_capable: bool,
+        opened_vds: Vec<String>,
     }
 
     impl Ui for FakeUi {
@@ -220,6 +344,12 @@ mod tests {
         }
         fn open_url(&mut self, url: &str) {
             self.opened.push(url.to_owned());
+        }
+        fn supports_vds(&self) -> bool {
+            self.vds_capable
+        }
+        fn open_vds(&mut self, origin: &str) {
+            self.opened_vds.push(origin.to_owned());
         }
     }
 
@@ -370,6 +500,51 @@ mod tests {
     }
 
     #[test]
+    fn the_panel_is_never_opened_for_an_unreachable_or_unverified_core() {
+        for kind in [Kind::Unreachable, Kind::Unverified] {
+            for event in [
+                Event::Activated,
+                Event::Menu {
+                    action: "panel".into(),
+                    minutes: None,
+                },
+                Event::Menu {
+                    action: "update".into(),
+                    minutes: None,
+                },
+            ] {
+                let (mut c, client, _) = controller(None);
+                client.polls.borrow_mut().push(TrayState::new(kind));
+                assert_eq!(c.handle(event), Flow::Continue);
+                assert!(c.ui.opened.is_empty(), "{kind:?}");
+                assert_eq!(c.state().kind, kind, "the tray shows the fresh state");
+                assert_eq!(c.ui.renders.last().unwrap().1, "grey");
+            }
+        }
+    }
+
+    #[test]
+    fn a_verified_core_opens_the_same_urls_even_when_locked() {
+        for kind in [Kind::Active, Kind::Locked, Kind::Paused, Kind::Degraded] {
+            let (mut c, client, _) = controller(None);
+            client.polls.borrow_mut().push(TrayState::new(kind));
+            c.handle(Event::Activated);
+            client.polls.borrow_mut().push(TrayState::new(kind));
+            c.handle(Event::Menu {
+                action: "update".into(),
+                minutes: None,
+            });
+            assert_eq!(
+                c.ui.opened,
+                [
+                    "http://127.0.0.1:8765/panel",
+                    "http://127.0.0.1:8765/panel#/guncelleme"
+                ]
+            );
+        }
+    }
+
+    #[test]
     fn panel_quit_and_unknown_menu_actions() {
         let (mut c, _, _) = controller(None);
         c.handle(Event::Activated);
@@ -392,6 +567,137 @@ mod tests {
             }),
             Flow::Quit
         );
+    }
+
+    fn notice(security: bool) -> Option<UpdateNotice> {
+        Some(UpdateNotice {
+            version: "0.2.0".into(),
+            security,
+        })
+    }
+
+    #[test]
+    fn an_available_update_gets_a_menu_entry_that_opens_the_update_section() {
+        let (mut c, client, _) = controller(None);
+        *client.update.borrow_mut() = Some(notice(false));
+        c.handle(Event::Tick);
+        let items = menu(&c);
+        assert_eq!(items[2].text, "Güncelleme var: v0.2.0");
+        assert_eq!(items[2].action, "update");
+        assert_eq!(items[3].action, "panel");
+        assert!(c.ui.renders.last().unwrap().0.contains("Güncelleme var"));
+        c.handle(Event::Menu {
+            action: "update".into(),
+            minutes: None,
+        });
+        assert_eq!(c.ui.opened, ["http://127.0.0.1:8765/panel#/guncelleme"]);
+    }
+
+    #[test]
+    fn the_update_status_is_polled_rarely_and_failures_keep_the_last_answer() {
+        let now = Rc::new(std::cell::Cell::new(Duration::ZERO));
+        let (c, client, _) = controller(None);
+        let clock = Rc::clone(&now);
+        let mut c = c.with_clock(move || clock.get());
+        *client.update.borrow_mut() = Some(notice(true));
+        c.handle(Event::Tick);
+        c.handle(Event::Tick);
+        assert_eq!(client.update_calls.get(), 1, "not on every status poll");
+        assert!(menu(&c)[2].text.starts_with("Güvenlik güncellemesi"));
+        // a failing call later keeps the entry; a clean "no update" removes it
+        *client.update.borrow_mut() = None;
+        now.set(Duration::from_secs(UPDATE_POLL_SECONDS));
+        c.handle(Event::Tick);
+        assert_eq!(client.update_calls.get(), 2);
+        assert_eq!(menu(&c)[2].action, "update");
+        *client.update.borrow_mut() = Some(None);
+        now.set(Duration::from_secs(2 * UPDATE_POLL_SECONDS));
+        c.handle(Event::Tick);
+        assert!(menu(&c).iter().all(|i| i.action != "update"));
+    }
+
+    #[test]
+    fn no_update_call_while_locked_or_unreachable() {
+        let (mut c, client, _) = controller(None);
+        client.polls.borrow_mut().push(TrayState::new(Kind::Locked));
+        *client.update.borrow_mut() = Some(notice(false));
+        c.handle(Event::Tick);
+        assert_eq!(client.update_calls.get(), 0);
+        assert!(menu(&c).iter().all(|i| i.action != "update"));
+    }
+
+    fn paired() -> Option<VdsOrigin> {
+        Some(VdsOrigin::from_origin("https://vds.example.com").unwrap())
+    }
+
+    #[test]
+    fn a_paired_vds_gets_an_entry_after_the_local_panel_that_opens_the_vds_window() {
+        let (mut c, client, _) = controller(None);
+        c.ui.vds_capable = true;
+        *client.vds.borrow_mut() = Some(paired());
+        c.handle(Event::Tick);
+        let items = menu(&c);
+        let panel = items.iter().position(|i| i.action == "panel").unwrap();
+        assert_eq!(items[panel + 1].action, "vds");
+        assert_eq!(items[panel + 1].text, "VDS paneli (vds.example.com)");
+        c.handle(Event::Menu {
+            action: "vds".into(),
+            minutes: None,
+        });
+        assert_eq!(c.ui.opened_vds, ["https://vds.example.com"]);
+        assert!(c.ui.opened.is_empty(), "never through the system browser");
+    }
+
+    #[test]
+    fn no_vds_entry_without_pairing_support_or_while_locked() {
+        // not paired
+        let (mut c, client, _) = controller(None);
+        c.ui.vds_capable = true;
+        *client.vds.borrow_mut() = Some(None);
+        c.handle(Event::Tick);
+        assert!(menu(&c).iter().all(|i| i.action != "vds"));
+        // paired but this program cannot show the window (old kapi-tray): not even asked
+        let (mut c, client, _) = controller(None);
+        *client.vds.borrow_mut() = Some(paired());
+        c.handle(Event::Tick);
+        assert!(menu(&c).iter().all(|i| i.action != "vds"));
+        assert_eq!(client.vds_calls.get(), 0);
+        // locked
+        let (mut c, client, _) = controller(None);
+        c.ui.vds_capable = true;
+        client.polls.borrow_mut().push(TrayState::new(Kind::Locked));
+        *client.vds.borrow_mut() = Some(paired());
+        c.handle(Event::Tick);
+        assert_eq!(client.vds_calls.get(), 0);
+        assert!(menu(&c).iter().all(|i| i.action != "vds"));
+        // a stray "vds" event with no known VDS opens nothing
+        c.handle(Event::Menu {
+            action: "vds".into(),
+            minutes: None,
+        });
+        assert!(c.ui.opened_vds.is_empty());
+    }
+
+    #[test]
+    fn the_vds_is_polled_rarely_and_failures_keep_the_last_answer() {
+        let now = Rc::new(std::cell::Cell::new(Duration::ZERO));
+        let (c, client, _) = controller(None);
+        let clock = Rc::clone(&now);
+        let mut c = c.with_clock(move || clock.get());
+        c.ui.vds_capable = true;
+        *client.vds.borrow_mut() = Some(paired());
+        c.handle(Event::Tick);
+        c.handle(Event::Tick);
+        assert_eq!(client.vds_calls.get(), 1);
+        *client.vds.borrow_mut() = None;
+        now.set(Duration::from_secs(VDS_POLL_SECONDS));
+        c.handle(Event::Tick);
+        assert_eq!(client.vds_calls.get(), 2);
+        assert!(menu(&c).iter().any(|i| i.action == "vds"));
+        *client.vds.borrow_mut() = Some(None);
+        now.set(Duration::from_secs(2 * VDS_POLL_SECONDS));
+        c.handle(Event::Tick);
+        assert!(menu(&c).iter().all(|i| i.action != "vds"));
     }
 
     #[test]

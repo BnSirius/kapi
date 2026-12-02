@@ -316,6 +316,129 @@ pub fn status(state: S, ctx: &Ctx) -> R {
     ok(&status_json(&live, now(state))?)
 }
 
+/// `scheme://host[:port]` of a validated HTTPS push URL, `None` for anything else (the CLI
+/// also accepts loopback `http`, which is never an origin the shell may open).
+fn https_origin(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    Some(format!("https://{authority}"))
+}
+
+/// A worker error that is a fixed `PUSH_*` style code (never free text).
+fn fixed_code(code: Option<&str>) -> Option<String> {
+    code.filter(|c| {
+        c.len() <= 64
+            && c.bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    })
+    .map(str::to_owned)
+}
+
+/// `GET /v1/vds` (7.6): which VDS this computer is bound to. Owner view; `read` or the shell's
+/// local `control` credential. Content-free: the HTTPS origin the owner typed, ids, counters
+/// and fixed codes. It never touches the network.
+///
+/// `mode`: `vds` once an HTTPS push target is set (B), `pairing` while a join is open without a
+/// target yet, else `local` (C, or a VDS itself). `origin` is `null` unless the target is `https`.
+/// `read_mode` (K31) is the stored `cache|full` choice (default `cache`). `reads_from_vds` is
+/// `true` only in B mode with `read_mode` `cache`: the app's reads go through the VDS (see
+/// `vds_read`); with `full` the app reads the local copy that this computer downloads, so
+/// `reads_from_vds` stays `false`. `copy` (K31 full copy) is always an object (`active` is
+/// `false` in cache mode or without a target; counters and the fixed `error` code of the last
+/// round otherwise); it is content-free and never touches the network.
+pub fn vds(state: S, ctx: &Ctx) -> R {
+    let _guard = state.mutex.lock();
+    let info = state.authorize(ctx, "read", &["control"])?;
+    if info.view != "owner" {
+        return Err(Fail::new(403));
+    }
+    let live = state.require_unlocked()?;
+    let (status, join, read_mode) = live
+        .db
+        .read(|c| {
+            Ok((
+                sync_state::status(c)?,
+                pairing::join_status(c)?.map(|(s, _)| s),
+                kapi_store::vds_read_mode::get(c)?,
+            ))
+        })
+        .map_err(dbf)?;
+    let copy = kapi_sync_io::copy::status(&live.db).map_err(dbf)?;
+    let me = status.as_ref().map(|s| s.device_id.as_str());
+    let push = push_json(&live, me)?;
+    let joining = join.filter(|s| s == "requested" || s == "confirmed");
+    let mode = if !push.is_null() {
+        "vds"
+    } else if joining.is_some() {
+        "pairing"
+    } else {
+        "local"
+    };
+    let origin = push
+        .get("url")
+        .and_then(Value::as_str)
+        .and_then(https_origin);
+    let error = fixed_code(
+        status
+            .as_ref()
+            .and_then(|s| s.worker.as_ref())
+            .and_then(|w| w.get("error"))
+            .and_then(Value::as_str),
+    )
+    .filter(|_| !push.is_null());
+    ok(&json!({
+        "mode": mode,
+        "origin": origin,
+        "server_device_id": push.get("server_device_id").cloned().unwrap_or(Value::Null),
+        "server_status": push.get("server_status").cloned().unwrap_or(Value::Null),
+        "acked_through": push.get("acked_through").cloned().unwrap_or(Value::Null),
+        "push_error": error,
+        "joining": joining,
+        "read_mode": read_mode.name(),
+        "reads_from_vds": mode == "vds" && read_mode == kapi_store::vds_read_mode::ReadMode::Cache,
+        "copy": copy.to_json(),
+    }))
+}
+
+/// `GET /v1/vds/read-mode` (K31): `{"read_mode": "cache"|"full"}`. Owner view; `read` or the
+/// shell's local `control` credential, like `GET /v1/vds`. Never touches the network.
+pub fn read_mode_get(state: S, ctx: &Ctx) -> R {
+    let _guard = state.mutex.lock();
+    let info = state.authorize(ctx, "read", &["control"])?;
+    if info.view != "owner" {
+        return Err(Fail::new(403));
+    }
+    let live = state.require_unlocked()?;
+    let mode = live.db.read(kapi_store::vds_read_mode::get).map_err(dbf)?;
+    ok(&json!({"read_mode": mode.name()}))
+}
+
+/// `PUT /v1/vds/read-mode {"read_mode": "cache"|"full"}` (K31): owner view, `admin` scope (the
+/// same gate as following a title; the wizard's setup session is allowed by
+/// `webapp::setup_allowed`). Switching to `full` drops the kept answers. A change wakes the sync
+/// worker, which the full copy hooks into. Answers like the `GET`.
+pub fn read_mode_put(state: S, ctx: &Ctx) -> R {
+    let body = object(ctx, &["read_mode"])?;
+    let mode = match body.get("read_mode") {
+        Some(Value::String(text)) => {
+            kapi_store::vds_read_mode::ReadMode::parse(text).ok_or_else(Fail::field_invalid)?
+        }
+        None => return Err(Fail::field_missing()),
+        Some(_) => return Err(Fail::field_type()),
+    };
+    let _guard = state.mutex.lock();
+    let live = owner_only(state, ctx)?;
+    live.db
+        .transaction(|c| kapi_store::vds_read_mode::set(c, mode))
+        .map_err(dbf)?;
+    state.vds_reads.reset();
+    state.wake_sync();
+    ok(&json!({"read_mode": mode.name()}))
+}
+
 // ---- on/off, folder -------------------------------------------------------------------------
 
 /// Retry-After gate shared with unlock/login: wrong secrets on these routes count there.
@@ -496,7 +619,12 @@ pub fn finalize(state: S, ctx: &Ctx) -> R {
 
 pub fn join(state: S, ctx: &Ctx) -> R {
     let body = object(ctx, &["folder", "invite", "fingerprint", "name"])?;
-    let folder = text(&body, "folder", MAX_PATH)?;
+    // 7.6: B mode needs no folder (packets go to the VDS over HTTPS); `null`/absent keeps the
+    // folder unset. A present folder is validated as before.
+    let folder = match body.get("folder") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(text(&body, "folder", MAX_PATH)?),
+    };
     let invite = text(&body, "invite", MAX_MESSAGE)?;
     let typed = text(&body, "fingerprint", MAX_SHORT)?;
     let name = match body.get("name") {
@@ -517,10 +645,16 @@ pub fn join(state: S, ctx: &Ctx) -> R {
             .unwrap_or_else(|_| "Yeni cihaz".to_owned()),
     };
     let started = pairing::join_begin(&live.db, &invite, &typed, &name, at).map_err(sync_fail)?;
-    let path = prepare_folder(&folder)?;
-    live.db
-        .transaction(|c| sync_state::set_folder(c, &path))
-        .map_err(sync_fail)?;
+    let path = match folder {
+        Some(folder) => {
+            let path = prepare_folder(&folder)?;
+            live.db
+                .transaction(|c| sync_state::set_folder(c, &path))
+                .map_err(sync_fail)?;
+            Some(path)
+        }
+        None => None,
+    };
     ok(&json!({
         "request": started.request, "owner_fingerprint": started.owner_fingerprint,
         "sign_fingerprint": started.sign_fingerprint, "kx_fingerprint": started.kx_fingerprint,
@@ -754,6 +888,8 @@ pub fn push_target_put(state: S, ctx: &Ctx) -> R {
         .map_err(|_| Fail::coded(409, codes::SYNC_PUSH_SERVER))?;
     live.db
         .transaction(|c| {
+            // answers kept from another VDS must never be shown for this one
+            kapi_store::vds_cache::clear(c)?;
             sync_state::set_push_target(
                 c,
                 &sync_state::PushTarget {
@@ -763,6 +899,7 @@ pub fn push_target_put(state: S, ctx: &Ctx) -> R {
             )
         })
         .map_err(sync_fail)?;
+    state.vds_reads.reset();
     state.wake_sync();
     let me = live.db.read(sync_state::status).map_err(dbf)?;
     ok(&push_json(
@@ -778,8 +915,12 @@ pub fn push_target_delete(state: S, ctx: &Ctx) -> R {
     let live = owner_only(state, ctx)?;
     require_on(&live)?;
     live.db
-        .transaction(sync_state::clear_push_target)
+        .transaction(|c| {
+            kapi_store::vds_cache::clear(c)?;
+            sync_state::clear_push_target(c)
+        })
         .map_err(sync_fail)?;
+    state.vds_reads.reset();
     state.wake_sync();
     no_content()
 }
@@ -874,5 +1015,39 @@ pub fn rotate_recovery_key(state: S, ctx: &Ctx) -> R {
         Ok(key) => ok(&json!({ "recovery_key": key.as_str() })),
         Err(StoreError::Unlock) => Err(wrong(state, ctx, codes::ACCOUNT_PASSWORD_WRONG)),
         Err(other) => Err(dbf(other)),
+    }
+}
+
+#[cfg(test)]
+mod vds_tests {
+    use super::{fixed_code, https_origin};
+
+    #[test]
+    fn the_origin_is_scheme_host_and_port_of_an_https_target_only() {
+        assert_eq!(
+            https_origin("https://kapi.example.test/vds/x").as_deref(),
+            Some("https://kapi.example.test")
+        );
+        assert_eq!(
+            https_origin("https://kapi.example.test:8443").as_deref(),
+            Some("https://kapi.example.test:8443")
+        );
+        for bad in [
+            "http://127.0.0.1:8080",
+            "https://",
+            "https:///x",
+            "https://u:p@kapi.example.test",
+            "ftp://kapi.example.test",
+            "kapi.example.test",
+        ] {
+            assert_eq!(https_origin(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_fixed_codes_pass() {
+        assert_eq!(fixed_code(Some("PUSH_403")).as_deref(), Some("PUSH_403"));
+        assert_eq!(fixed_code(Some("push failed at 10.0.0.1")), None);
+        assert_eq!(fixed_code(None), None);
     }
 }

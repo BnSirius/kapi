@@ -9,6 +9,9 @@ pub enum Nav {
     Deny,
     /// A link on one of the local pages that asks the shell to do something (no IPC involved).
     Action(Action),
+    /// An allowlisted external page (see [`external_allowed`]): hand it to the system browser,
+    /// never load it in the window.
+    OpenExternal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +19,52 @@ pub enum Action {
     Retry,
     /// Open the core's management panel in the default browser.
     OpenPanel,
+    /// 7.4c: unlock the core, then show the device-key repair screen (`/app/kurulum/onarim`).
+    Repair,
+}
+
+/// Where the repair screen lives (7.4d); opened by the shell only after a local session exists.
+pub const REPAIR_PATH: &str = "/app/kurulum/onarim";
+
+/// The only pages outside the core the shell opens, always in the system browser: the Trakt
+/// device-code confirmation pages the wizard links to. Exact origins (https, default port, no
+/// userinfo), exact path, no query or fragment. Everything else stays denied.
+const EXTERNAL_HOSTS: [&str; 2] = ["trakt.tv", "auth.trakt.tv"];
+const EXTERNAL_PATH: &str = "/activate";
+
+pub fn external_allowed(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.path() == EXTERNAL_PATH
+        && url
+            .host_str()
+            .is_some_and(|host| EXTERNAL_HOSTS.contains(&host))
+}
+
+/// `true` when `url` is a finished page of the core's app root (`/app/`), where a pending
+/// follow-up page (repair) may be opened: the local login has just redirected there.
+pub fn is_app_root(core: &Url, url: &Url) -> bool {
+    url.origin() == core.origin() && matches!(url.path(), "/app" | "/app/")
+}
+
+/// The follow-up page `path` on the core's origin.
+pub fn page_url(base: &Url, path: &str) -> Url {
+    let mut url = base.clone();
+    url.set_path(path);
+    url.set_query(None);
+    url
+}
+
+/// 7.4c: the first-run wizard's entry. `step=2` consumes the code at once (no intermediate page);
+/// the server answers `303 /app/kurulum` and sets the setup session. Carries a secret: never log.
+pub fn setup_login_url(base: &Url, code: &str) -> Url {
+    let mut url = login_url(base, code);
+    url.query_pairs_mut().append_pair("step", "2");
+    url
 }
 
 /// Navigation is locked to the core's origin. The local error pages (`tauri://localhost`, only
@@ -23,6 +72,9 @@ pub enum Action {
 pub fn decide(core: &Url, target: &Url, local_page_shown: bool) -> Nav {
     if target.origin() == core.origin() {
         return Nav::Allow;
+    }
+    if external_allowed(target) {
+        return Nav::OpenExternal;
     }
     if !local_page_shown {
         return Nav::Deny;
@@ -33,6 +85,7 @@ pub fn decide(core: &Url, target: &Url, local_page_shown: bool) -> Nav {
     match (target.scheme(), target.path()) {
         ("kapi-action", "retry") => Nav::Action(Action::Retry),
         ("kapi-action", "panel") => Nav::Action(Action::OpenPanel),
+        ("kapi-action", "repair") => Nav::Action(Action::Repair),
         _ => Nav::Deny,
     }
 }
@@ -123,6 +176,124 @@ mod tests {
         ] {
             assert_eq!(decide(&core, &u(denied), true), Nav::Deny, "{denied}");
         }
+    }
+
+    #[test]
+    fn repair_is_a_local_page_action_only() {
+        let core = u("http://127.0.0.1:8765");
+        assert_eq!(
+            decide(&core, &u("kapi-action:repair"), true),
+            Nav::Action(Action::Repair)
+        );
+        assert_eq!(decide(&core, &u("kapi-action:repair"), false), Nav::Deny);
+        assert_eq!(decide(&core, &u("kapi-action:repair/x"), true), Nav::Deny);
+    }
+
+    #[test]
+    fn the_two_trakt_pages_are_the_only_external_targets() {
+        for ok in [
+            "https://trakt.tv/activate",
+            "https://auth.trakt.tv/activate",
+            "https://TRAKT.TV/activate",
+            "https://trakt.tv:443/activate",
+            "https://trakt.tv/./activate",
+        ] {
+            assert!(external_allowed(&u(ok)), "{ok}");
+        }
+        for bad in [
+            "http://trakt.tv/activate",
+            "http://auth.trakt.tv/activate",
+            "https://trakt.tv:8443/activate",
+            "https://trakt.tv:80/activate",
+            "https://user@trakt.tv/activate",
+            "https://trakt.tv@evil.example/activate",
+            "https://trakt.tv:pw@evil.example/activate",
+            "https://evil.example/activate",
+            "https://evil.example/trakt.tv/activate",
+            "https://trakt.tv.evil.example/activate",
+            "https://evil-trakt.tv/activate",
+            "https://eviltrakt.tv/activate",
+            "https://www.trakt.tv/activate",
+            "https://api.trakt.tv/activate",
+            "https://x.auth.trakt.tv/activate",
+            "https://trakt.tv./activate",
+            "https://trakt.tv/activate/",
+            "https://trakt.tv/activate?code=A",
+            "https://trakt.tv/activate#x",
+            "https://trakt.tv/",
+            "https://trakt.tv/activateX",
+            "https://trakt.tv/%61ctivate",
+            "https://trakt.tv/activate%2f",
+            "https://trakt.tv/oauth/authorize",
+            "https://trakt.tv/x/../oauth",
+            "https://trakt.tv%2eevil.example/activate",
+            "https://trakt.tv\\@evil.example/activate",
+            "https://127.0.0.1/activate",
+            "https://[::1]/activate",
+            "https://203.0.113.5/activate",
+            "ftp://trakt.tv/activate",
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "file:///activate",
+            "kapi-action:retry",
+            "tauri://localhost/activate",
+        ] {
+            // Some of these do not even parse; an unparsable URL is never opened either.
+            if let Ok(url) = Url::parse(bad) {
+                assert!(!external_allowed(&url), "{bad}");
+            }
+        }
+    }
+
+    #[test]
+    fn external_pages_are_opened_outside_and_never_navigated_to() {
+        let core = u("http://127.0.0.1:8765");
+        for shown in [false, true] {
+            assert_eq!(
+                decide(&core, &u("https://trakt.tv/activate"), shown),
+                Nav::OpenExternal
+            );
+            assert_eq!(
+                decide(&core, &u("https://trakt.tv/activate/x"), shown),
+                Nav::Deny
+            );
+            assert_eq!(
+                decide(&core, &u("https://example.com/activate"), shown),
+                Nav::Deny
+            );
+        }
+    }
+
+    #[test]
+    fn setup_login_url_consumes_the_code_in_one_step_on_the_core_origin() {
+        let base = u("http://127.0.0.1:8799");
+        let url = setup_login_url(&base, "ab-_9");
+        assert_eq!(
+            url.as_str(),
+            "http://127.0.0.1:8799/app/local-login?code=ab-_9&step=2"
+        );
+        assert_eq!(url.origin(), base.origin());
+    }
+
+    #[test]
+    fn follow_up_pages_open_only_from_the_app_root_of_the_core() {
+        let core = u("http://127.0.0.1:8765");
+        assert!(is_app_root(&core, &u("http://127.0.0.1:8765/app/")));
+        assert!(is_app_root(&core, &u("http://127.0.0.1:8765/app")));
+        for no in [
+            "http://127.0.0.1:8765/app/giris",
+            "http://127.0.0.1:8765/app/local-login?code=x",
+            "http://127.0.0.1:8765/app/kurulum",
+            "http://127.0.0.1:8766/app/",
+            "https://127.0.0.1:8765/app/",
+            "tauri://localhost/kilitli.html",
+        ] {
+            assert!(!is_app_root(&core, &u(no)), "{no}");
+        }
+        assert_eq!(
+            page_url(&core, REPAIR_PATH).as_str(),
+            "http://127.0.0.1:8765/app/kurulum/onarim"
+        );
     }
 
     #[test]

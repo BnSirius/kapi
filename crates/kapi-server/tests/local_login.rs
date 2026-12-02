@@ -40,11 +40,13 @@ impl KeyringBackend for Memory {
 const PASSWORD: &str = "synthetic-password-1";
 
 fn cli(memory: &Arc<Memory>, args: &[&str]) -> i32 {
+    let shared = |memory: &Arc<Memory>| -> Arc<dyn Fn() -> Result<Shared, kapi_desktop::DesktopError> + Send + Sync> {
+        let memory = memory.clone();
+        Arc::new(move || Ok(Shared(memory.clone())))
+    };
     let desktop = Desktop {
-        keyring: {
-            let memory = memory.clone();
-            Arc::new(move || Ok(Shared(memory.clone())))
-        },
+        keyring: shared(memory),
+        enroll_keyring: shared(memory),
         systemctl: Arc::new(|_| Ok(0)),
         config_home: None,
         executable: None,
@@ -77,6 +79,8 @@ fn options(data: &str, port: u16) -> ServeOptions {
         runner_factory: None,
         media: None,
         setup: None,
+        setup_app: None,
+        desktop_host: None,
     }
 }
 

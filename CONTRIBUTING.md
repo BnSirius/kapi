@@ -23,6 +23,23 @@ for f in panel/tests/*.mjs; do node "$f"; done
 
 CI runs the same checks plus `cargo deny check`. A pull request should keep all of them green.
 
+## Isolated runner and your own data
+
+kapi handles very personal data, so the project runs build and test code in an isolated environment, and you
+should do the same with your own data:
+
+- Never point tests, scripts or development builds at your real kapi data (`~/.local/share/kapi`,
+  `~/.config/kapi`), your ActivityWatch data, keyring or real accounts (Last.fm, Trakt, Steam, Hardcover, ...).
+- On Linux with Bubblewrap you can run any check through `scripts/agent-safe-run.py`. It starts the command in
+  new network, PID and IPC namespaces with a clean environment and a temporary HOME, and refuses to run if the
+  isolation cannot be set up:
+
+  ```sh
+  /usr/bin/python3 -I -S scripts/agent-safe-run.py --rust /usr/bin/python3 -I -S scripts/rust-check.py
+  /usr/bin/python3 -I -S scripts/agent-safe-run.py node panel/tests/media.mjs
+  /usr/bin/python3 -I -S scripts/agent-safe-run.py node app/node_modules/vitest/vitest.mjs run --root app --configLoader runner
+  ```
+
 ## Rules for changes
 
 - Tests and fixtures use synthetic data only. Never commit real listening history, account names, API keys,
@@ -40,4 +57,5 @@ yourself. Passing checks and agent reviews are not a substitute for that.
 ## License
 
 By contributing you agree that your contribution is licensed under AGPL-3.0-or-later, the license of this
-project.
+project. Only submit code you wrote or have the right to license that way, and do not copy code from other
+projects unless its license is compatible and you say so in the pull request.

@@ -48,6 +48,8 @@ fn csrf_cookie_name(https: bool) -> &'static str {
 }
 /// Token id of the passwordless local session (no such token exists; never looked up).
 const LOCAL_TOKEN_ID: &str = "local-app";
+/// Same for the wizard's setup session.
+const SETUP_TOKEN_ID: &str = "local-setup";
 /// 7.3 local login code: lifetime in seconds and how many may be outstanding.
 pub const LOCAL_CODE_TTL: i64 = 30;
 const LOCAL_CODE_MAX: usize = 8;
@@ -109,6 +111,18 @@ pub struct AppSession {
     /// 7.3: passwordless local session (desktop app): read endpoints only, owner view, no token
     /// behind it; management calls answer `403 PASSWORD_REQUIRED`.
     pub local: bool,
+    /// 7.4a: one-time *setup session* of the desktop wizard (implies `local`). It authorizes only
+    /// the wizard routes and the narrow [`setup_allowed`] set while the wizard is unfinished.
+    pub setup: bool,
+}
+
+/// What a single-use code of the desktop shell turns into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodeKind {
+    /// 7.3: read-only local session.
+    Local,
+    /// 7.4a: setup session (only while the wizard is active).
+    Setup,
 }
 
 /// Memory-only, like the panel sessions: a restart or a vault lock logs everyone out.
@@ -132,17 +146,21 @@ impl AppSessions {
     }
     /// `(identifier, csrf)`; only hashes are kept.
     pub fn create(&self, token_id: &str) -> Option<(String, String)> {
-        self.insert(token_id, false)
+        self.insert(token_id, false, false)
     }
     /// 7.3: a read-only local session (see [`AppSession::local`]).
     pub fn create_local(&self) -> Option<(String, String)> {
-        self.insert(LOCAL_TOKEN_ID, true)
+        self.insert(LOCAL_TOKEN_ID, true, false)
+    }
+    /// 7.4a: a setup session (see [`AppSession::setup`]).
+    pub fn create_setup(&self) -> Option<(String, String)> {
+        self.insert(SETUP_TOKEN_ID, true, true)
     }
     /// Password change: local sessions end (they are not tied to any token or panel session).
     pub fn clear_local(&self) {
         lock(&self.entries).retain(|_, s| !s.local);
     }
-    fn insert(&self, token_id: &str, local: bool) -> Option<(String, String)> {
+    fn insert(&self, token_id: &str, local: bool, setup: bool) -> Option<(String, String)> {
         let current = (self.clock)();
         let mut entries = lock(&self.entries);
         self.prune(&mut entries, current);
@@ -162,6 +180,7 @@ impl AppSessions {
                 created: current,
                 touched: current,
                 local,
+                setup,
             },
         );
         Some((identifier, csrf))
@@ -192,7 +211,7 @@ impl AppSessions {
 pub struct LocalCodes {
     clock: Clock,
     /// `(sha256 hex of the code, issued at)`, oldest first.
-    entries: Mutex<VecDeque<(String, Utc)>>,
+    entries: Mutex<VecDeque<(String, Utc, CodeKind)>>,
 }
 
 impl LocalCodes {
@@ -202,11 +221,15 @@ impl LocalCodes {
             entries: Mutex::new(VecDeque::new()),
         }
     }
-    fn prune(&self, entries: &mut VecDeque<(String, Utc)>, current: Utc) {
-        entries.retain(|(_, at)| current.micros_since(*at) < LOCAL_CODE_TTL * 1_000_000);
+    fn prune(&self, entries: &mut VecDeque<(String, Utc, CodeKind)>, current: Utc) {
+        entries.retain(|(_, at, _)| current.micros_since(*at) < LOCAL_CODE_TTL * 1_000_000);
     }
     /// A fresh code (43 base64url characters); the oldest outstanding one makes room at 8.
     pub fn issue(&self) -> Option<String> {
+        self.issue_kind(CodeKind::Local)
+    }
+    /// [`LocalCodes::issue`] for a given kind (setup codes share the same eight slots).
+    pub fn issue_kind(&self, kind: CodeKind) -> Option<String> {
         let code = token_urlsafe()?;
         let current = (self.clock)();
         let mut entries = lock(&self.entries);
@@ -214,19 +237,21 @@ impl LocalCodes {
         while entries.len() >= LOCAL_CODE_MAX {
             entries.pop_front();
         }
-        entries.push_back((sha256_hex(&code), current));
+        entries.push_back((sha256_hex(&code), current, kind));
         Some(code)
     }
-    /// Consumes the code when it is outstanding and unexpired (one use only).
-    pub fn consume(&self, code: &str) -> bool {
+    /// Consumes the code when it is outstanding and unexpired (one use only); returns its kind.
+    pub fn consume(&self, code: &str) -> Option<CodeKind> {
         let hash = sha256_hex(code);
         let current = (self.clock)();
         let mut entries = lock(&self.entries);
         self.prune(&mut entries, current);
         let position = entries
             .iter()
-            .position(|(known, _)| same_bytes(known.as_bytes(), hash.as_bytes()));
-        position.is_some_and(|at| entries.remove(at).is_some())
+            .position(|(known, _, _)| same_bytes(known.as_bytes(), hash.as_bytes()));
+        position
+            .and_then(|at| entries.remove(at))
+            .map(|(_, _, kind)| kind)
     }
     pub fn clear(&self) {
         lock(&self.entries).clear();
@@ -268,16 +293,97 @@ pub fn read_allowed(method: &str, path: &str) -> bool {
     match method {
         "GET" => {
             path == "/v1/now"
+                // 7.6: the paired VDS (origin + state), so the app can say "B mode" and the
+                // shell can lock a window to it; owner view only (the route checks)
+                || path == "/v1/vds"
+                // K31: how this computer reads (cache / full copy); changing it needs the password
+                || path == "/v1/vds/read-mode"
                 || path == "/v1/summary"
                 || path.starts_with("/v1/summary/jobs/")
                 || path.starts_with("/v1/stats/")
                 || path.starts_with("/v1/wrapped/")
                 || path.starts_with("/v1/discover/")
                 || path.starts_with("/v1/image/events/")
+                || path.starts_with("/v1/image/discover/")
         }
         "DELETE" => path.starts_with("/v1/summary/jobs/"),
         _ => false,
     }
+}
+
+/// 7.2 (K29): the one write the passwordless local session has, the owner's watch list
+/// (`PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}`). Following a title changes no
+/// collected data, so it does not ask for the password; a view-bound app session never gets it.
+pub fn follow_write_allowed(method: &str, path: &str) -> bool {
+    if !matches!(method, "PUT" | "DELETE") {
+        return false;
+    }
+    let Some(rest) = path.strip_prefix("/v1/discover/follows/") else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    parts.len() == 2 && parts.iter().all(|part| !part.is_empty())
+}
+
+/// 7.4a: what a *setup session* may call besides the `/v1/setup*` wizard routes (which
+/// authenticate it themselves): the source binding, the TMDB key, the time zone and device
+/// name, the update-check switch, a fresh recovery key and (7.6) the joiner half of the sync pairing with the VDS
+/// target. No tokens, export, other sync routes, password change, data deletion or any `DELETE`.
+pub fn setup_allowed(method: &str, path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').collect();
+    match (method, segments.as_slice()) {
+        ("GET", ["", "v1", "sources"])
+        | ("GET" | "PUT", ["", "v1", "sources", _])
+        | ("POST", ["", "v1", "sources", _, "test"])
+        | ("GET" | "POST", ["", "v1", "sources", "trakt", "auth"])
+        | ("GET" | "PUT", ["", "v1", "media", "config"])
+        | ("POST", ["", "v1", "media", "tmdb", "test"])
+        | ("GET" | "PUT", ["", "v1", "settings"])
+        | ("GET" | "PUT", ["", "v1", "device"])
+        // 7.4c: the update-check opt-out the wizard offers next to the finish button (K28)
+        | ("GET" | "PUT", ["", "v1", "update"])
+        | ("POST", ["", "v1", "account", "recovery-key"])
+        // 7.6: "bu bilgisayarı bağla" (B): the joiner half of the pairing (the owner approves on
+        // the VDS), the HTTPS target and the read-only status. No folder, enable, invite, revoke, leave.
+        | ("GET", ["", "v1", "sync", "status"])
+        | ("POST", ["", "v1", "sync", "join" | "join-confirm" | "join-finish"])
+        | ("PUT", ["", "v1", "sync", "push-target"])
+        | ("GET", ["", "v1", "vds"])
+        // K31: the wizard offers the cache / full copy choice next to the VDS target
+        | ("GET" | "PUT", ["", "v1", "vds", "read-mode"]) => {
+            // `{name}` is exactly one non-empty segment
+            segments.iter().skip(1).all(|part| !part.is_empty())
+        }
+        _ => false,
+    }
+}
+
+/// 7.4a: the setup session of this request (cookie only), while the wizard is active. The
+/// wizard routes authenticate with this: direct loopback hop and loopback `Host` (no
+/// `--allowed-host`), a live setup session, and for non-GET the double-submit CSRF + `Origin`.
+/// No cookie or an unknown/ended session is `401`.
+pub fn setup_auth(state: &AppState, ctx: &Ctx) -> Result<AppSession, Fail> {
+    local_only(state, ctx)?;
+    let cookie = ctx.cookie(cookie_name(ctx.scheme == "https"));
+    let session = state
+        .app_sessions
+        .get(cookie.as_deref(), true)
+        .filter(|s| s.setup && state.app_setup_phase().is_some())
+        .ok_or_else(Fail::unauthorized)?;
+    check_csrf(ctx, &session)?;
+    Ok(session)
+}
+
+/// The setup session of the request cookie, without CSRF (page serving and `session`).
+fn peek_setup(state: &AppState, ctx: &Ctx) -> bool {
+    if state.app_setup_phase().is_none() {
+        return false;
+    }
+    let cookie = ctx.cookie(cookie_name(ctx.scheme == "https"));
+    state
+        .app_sessions
+        .get(cookie.as_deref(), true)
+        .is_some_and(|s| s.setup)
 }
 
 /// The live app session of this request, with the token's *current* read view; a revoked token
@@ -317,6 +423,38 @@ pub fn principal(state: &AppState, ctx: &Ctx, live: &Live) -> Result<Option<Toke
     let Some((session, view)) = live_session(state, ctx, live)? else {
         return Ok(None);
     };
+    if session.setup {
+        // 7.4a: the wizard's own gate: only while the wizard is unlocked and running, and only
+        // the narrow `setup_allowed` set; anything else needs the password.
+        let wizard = state.app_setup_phase() == Some(crate::wizard::Phase::Wizard);
+        if !(wizard && setup_allowed(&ctx.method, &ctx.path)) {
+            return Err(Fail::coded(403, crate::codes::PASSWORD_REQUIRED));
+        }
+        check_csrf(ctx, &session)?;
+        return Ok(Some(TokenInfo {
+            id: session.token_id,
+            name: "app-setup".into(),
+            scopes: BTreeSet::from(["admin".to_owned()]),
+            view: "owner".into(),
+            created_at: session.created,
+            last_used_at: Some(session.touched),
+            revoked_at: None,
+        }));
+    }
+    if session.local && follow_write_allowed(&ctx.method, &ctx.path) {
+        check_csrf(ctx, &session)?;
+        return Ok(Some(TokenInfo {
+            id: session.token_id,
+            name: "app-local".into(),
+            // `admin` only for these two routes (the path gate above); the handler still
+            // requires the owner view, which a local session always has.
+            scopes: BTreeSet::from(["admin".to_owned()]),
+            view,
+            created_at: session.created,
+            last_used_at: Some(session.touched),
+            revoked_at: None,
+        }));
+    }
     if !read_allowed(&ctx.method, &ctx.path) {
         // The one central read-only gate of the local session (7.3): every management route
         // authorizes through here, so none needs its own check.
@@ -432,9 +570,8 @@ fn no_store(response: &mut Resp) {
     set_header(response, "referrer-policy", "no-referrer");
 }
 
-/// `POST /v1/app/local-login`: `Bearer <local-control credential>` only (no cookie, no token)
-/// mints a single-use code for [`local_login_redeem`].
-pub fn local_login(state: S, ctx: &Ctx) -> R {
+/// Shared by both code-minting routes: control credential only, loopback only, empty body.
+fn mint(state: S, ctx: &Ctx, kind: CodeKind) -> R {
     local_only(state, ctx)?;
     // Body rules first, like every other body-reading route (nothing to learn from them).
     if let Some(map) = crate::http::optional_object(ctx)? {
@@ -463,11 +600,35 @@ pub fn local_login(state: S, ctx: &Ctx) -> R {
         .acquire()
         .ok_or_else(|| Fail::with(429, "retry-after", "1"))?;
     let _guard = state.mutex.lock();
-    state.require_unlocked()?;
-    let code = state.local_codes.issue().ok_or_else(|| Fail::new(500))?;
+    match kind {
+        CodeKind::Local => {
+            state.require_unlocked()?;
+        }
+        CodeKind::Setup => {
+            if state.app_setup_phase().is_none() {
+                return Err(Fail::new(404));
+            }
+        }
+    }
+    let code = state
+        .local_codes
+        .issue_kind(kind)
+        .ok_or_else(|| Fail::new(500))?;
     let mut response = ok(&json!({"code": code, "expires_in": LOCAL_CODE_TTL}))?;
     no_store(&mut response);
     Ok(response)
+}
+
+/// `POST /v1/app/local-login`: `Bearer <local-control credential>` only (no cookie, no token)
+/// mints a single-use code for [`local_login_redeem`].
+pub fn local_login(state: S, ctx: &Ctx) -> R {
+    mint(state, ctx, CodeKind::Local)
+}
+
+/// 7.4a `POST /v1/app/setup-login`: the same exchange for the desktop wizard (`404` unless the
+/// wizard is active). The code turns into a *setup session* at `/app/local-login`.
+pub fn setup_login(state: S, ctx: &Ctx) -> R {
+    mint(state, ctx, CodeKind::Setup)
 }
 
 /// `GET /app/local-login?code=...`: a well-formed code first gets a no-cookie interstitial page
@@ -502,10 +663,14 @@ pub fn local_login_redeem(state: S, ctx: &Ctx) -> R {
         }
     }
     let _guard = state.mutex.lock();
-    let valid = well_formed.is_some_and(|code| state.local_codes.consume(code));
-    let session = (valid && state.live().is_some())
-        .then(|| state.app_sessions.create_local())
-        .flatten();
+    let kind = well_formed.and_then(|code| state.local_codes.consume(code));
+    let session = match kind {
+        Some(CodeKind::Local) if state.live().is_some() => state.app_sessions.create_local(),
+        Some(CodeKind::Setup) if state.app_setup_phase().is_some() => {
+            state.app_sessions.create_setup()
+        }
+        _ => None,
+    };
     let mut response = crate::util::empty(303);
     no_store(&mut response);
     let Some((identifier, csrf)) = session else {
@@ -517,7 +682,12 @@ pub fn local_login_redeem(state: S, ctx: &Ctx) -> R {
         .app_sessions
         .remove(ctx.cookie(cookie_name(https)).as_deref());
     let flags = cookie_flags(https);
-    set_header(&mut response, "location", "/app/");
+    let landing = if kind == Some(CodeKind::Setup) {
+        "/app/kurulum"
+    } else {
+        "/app/"
+    };
+    set_header(&mut response, "location", landing);
     append_cookie(
         &mut response,
         &format!(
@@ -566,6 +736,10 @@ pub fn logout(state: S, ctx: &Ctx) -> R {
 /// Who is looking: `"owner"` (panel session), `"view"` (app session), `"local"` (7.3 passwordless
 /// read-only session of the desktop app) or `None`.
 fn kind_of(state: &AppState, ctx: &Ctx) -> Result<Option<&'static str>, Fail> {
+    // 7.4a: the wizard's session needs no vault (the key file may not exist yet).
+    if peek_setup(state, ctx) {
+        return Ok(Some("setup"));
+    }
     let Some(live) = state.live() else {
         return Ok(None);
     };
@@ -592,7 +766,7 @@ pub fn session(state: S, ctx: &Ctx) -> R {
     let kind = kind_of(state, ctx)?;
     let mut body = json!({"authenticated": kind.is_some(), "kind": kind, "locked": locked});
     if let Some(kind) = kind {
-        body["read_only"] = json!(kind != "owner");
+        body["read_only"] = json!(!matches!(kind, "owner" | "setup"));
     }
     ok(&body)
 }
@@ -744,15 +918,97 @@ mod tests {
     }
 
     #[test]
+    fn setup_set_is_narrow_and_includes_only_the_update_switch() {
+        assert!(setup_allowed("GET", "/v1/update"));
+        assert!(setup_allowed("PUT", "/v1/update"));
+        for (method, path) in [
+            ("POST", "/v1/update"),
+            ("DELETE", "/v1/update"),
+            ("GET", "/v1/update/"),
+            ("GET", "/v1/update/x"),
+            ("PUT", "/v1/updates"),
+            ("GET", "/v1/tokens"),
+            ("DELETE", "/v1/sources/lastfm"),
+        ] {
+            assert!(!setup_allowed(method, path), "{method} {path}");
+        }
+    }
+
+    #[test]
     fn allow_list_is_read_only() {
         assert!(read_allowed("GET", "/v1/stats/summary"));
         assert!(read_allowed("GET", "/v1/now"));
         assert!(read_allowed("GET", "/v1/image/events/e1"));
+        assert!(read_allowed("GET", "/v1/image/discover/show/100"));
         assert!(read_allowed("DELETE", "/v1/summary/jobs/j"));
         assert!(!read_allowed("GET", "/v1/tokens"));
         assert!(!read_allowed("GET", "/v1/stream"));
         assert!(!read_allowed("POST", "/v1/stats/summary"));
         assert!(!read_allowed("GET", "/v1/stats"));
         assert!(!read_allowed("GET", "/v1/sources"));
+        assert!(read_allowed("GET", "/v1/discover/follows"));
+        // the watch list is the local session's only write; never a view-bound session's
+        assert!(!read_allowed("PUT", "/v1/discover/follows/show/1"));
+        assert!(follow_write_allowed("PUT", "/v1/discover/follows/show/1"));
+        assert!(follow_write_allowed(
+            "DELETE",
+            "/v1/discover/follows/movie/99"
+        ));
+        for (method, path) in [
+            ("GET", "/v1/discover/follows/show/1"),
+            ("POST", "/v1/discover/follows/show/1"),
+            ("PUT", "/v1/discover/follows"),
+            ("PUT", "/v1/discover/follows/"),
+            ("PUT", "/v1/discover/follows/show"),
+            ("PUT", "/v1/discover/follows/show/"),
+            ("PUT", "/v1/discover/follows/show/1/x"),
+            ("PUT", "/v1/discover/calendar"),
+            ("PUT", "/v1/settings"),
+        ] {
+            assert!(!follow_write_allowed(method, path), "{method} {path}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod setup_vds_tests {
+    use super::{read_allowed, setup_allowed};
+
+    #[test]
+    fn the_setup_session_gets_the_joiner_half_of_the_pairing_and_nothing_else_of_sync() {
+        for (method, path) in [
+            ("GET", "/v1/sync/status"),
+            ("POST", "/v1/sync/join"),
+            ("POST", "/v1/sync/join-confirm"),
+            ("POST", "/v1/sync/join-finish"),
+            ("PUT", "/v1/sync/push-target"),
+            ("GET", "/v1/vds"),
+            ("GET", "/v1/vds/read-mode"),
+            ("PUT", "/v1/vds/read-mode"),
+        ] {
+            assert!(setup_allowed(method, path), "{method} {path}");
+        }
+        for (method, path) in [
+            ("POST", "/v1/sync/enable"),
+            ("POST", "/v1/sync/invite"),
+            ("POST", "/v1/sync/approve"),
+            ("POST", "/v1/sync/finalize"),
+            ("POST", "/v1/sync/revoke"),
+            ("POST", "/v1/sync/leave"),
+            ("PUT", "/v1/sync/folder"),
+            ("DELETE", "/v1/sync/push-target"),
+            ("GET", "/v1/sync/packets"),
+            ("POST", "/v1/sync/join/x"),
+            ("PUT", "/v1/vds"),
+            ("POST", "/v1/vds/read-mode"),
+            ("DELETE", "/v1/vds/read-mode"),
+            ("GET", "/v1/vds/read-mode/x"),
+        ] {
+            assert!(!setup_allowed(method, path), "{method} {path}");
+        }
+        assert!(read_allowed("GET", "/v1/vds"));
+        assert!(!read_allowed("PUT", "/v1/vds"));
+        assert!(read_allowed("GET", "/v1/vds/read-mode"));
+        assert!(!read_allowed("PUT", "/v1/vds/read-mode"));
     }
 }

@@ -1,0 +1,32 @@
+# AUR: kapi-bin (docs/PAKETLEME.md). Takes the desktop tarball of the GitHub release (core `kapi` +
+# window program `kapi-app` + the packaging files), builds nothing.
+#
+# After every release: bump pkgver, run `updpkgsums`, `makepkg --printsrcinfo > .SRCINFO`.
+# The checksum below is a placeholder until the first release exists; makepkg refuses nothing
+# with SKIP, so replace it before publishing to the AUR.
+pkgname=kapi-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Personal data archive: collects your own activity and media history on your machine'
+arch=('x86_64')
+url='https://github.com/BnSirius/kapi'
+license=('AGPL-3.0-or-later')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'libsecret')
+optdepends=('gnome-keyring: Secret Service for the device key (or KWallet)')
+provides=('kapi')
+conflicts=('kapi')
+install=kapi.install
+source=("kapi-${pkgver}-x86_64-desktop.tar.gz::${url}/releases/download/v${pkgver}/kapi-${pkgver}-x86_64-desktop.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "kapi-${pkgver}-x86_64-desktop"
+  install -Dm755 kapi "${pkgdir}/usr/bin/kapi"
+  install -Dm755 kapi-app "${pkgdir}/usr/lib/kapi/kapi-app"
+  install -Dm644 packaging/markers/aur "${pkgdir}/usr/lib/kapi/package-type"
+  install -Dm644 packaging/systemd/kapi.packaged.service "${pkgdir}/usr/lib/systemd/user/kapi.service"
+  install -Dm644 packaging/xdg/kapi-autostart.desktop "${pkgdir}/etc/xdg/autostart/kapi.desktop"
+  install -Dm644 packaging/xdg/kapi.desktop "${pkgdir}/usr/share/applications/kapi.desktop"
+  install -Dm644 packaging/icons/kapi.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/kapi.svg"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

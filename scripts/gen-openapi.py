@@ -570,7 +570,7 @@ schemas["HandoffRecord"] = obj(
 schemas["ReleaseBody"] = obj({"target": {"type": "string", "description": "`server` veya hedef cihaz kimliği (uuid)."}})
 
 # --- summary / stats
-RANK_ROW = obj({"name": STR, "count": INT, "seconds": {"type": ["number", "null"]}, "estimated_count": INT, "id": opt(STR), "image_event": opt(STR)})
+RANK_ROW = obj({"name": STR, "count": INT, "seconds": {"type": ["number", "null"]}, "estimated_count": INT, "id": opt(STR), "image_event": opt(STR), "tmdb_id": opt({"type": "integer", "minimum": 1, "description": "Yalnız /v1/stats/* `movies` ve `shows` satırlarında, kimliği bilinen başlıklarda (Trakt olayının TMDB kimliği; dizide `show_tmdb_id`; grupta birden çok varsa en küçüğü); bilinmiyorsa alan yoktur. /v1/summary taşımaz."})})
 schemas["RankingRow"] = RANK_ROW
 TOTAL = obj({"count": INT, "duration_s": {"type": ["number", "null"]}, "duration_known_count": INT, "estimated_count": INT})
 schemas["Total"] = TOTAL
@@ -714,8 +714,81 @@ schemas["Wrapped"] = obj(
     description="`GET /v1/wrapped/{year}` (8.3). Görünümün kapattığı tür/bölüm `null`dır; veri yoksa bölüm sıfır sayılı ve boş listeli döner. `partial` yalnız içinde bulunulan yıl için true'dur, `through` verinin geldiği an (tam dakika, UTC). Süre uydurulmaz. Sonuç ≤ 256 KiB.",
 )
 
+# --- wrapped extra documents (K19): separate endpoints, one per document
+_WRAPPED_HEAD = {
+    "year": INT,
+    "period": ref("StatsPeriod"),
+    "partial": BOOL,
+    "through": nul(TS),
+}
+_WRAPPED_HEAD_DOC = "`partial` yalnız içinde bulunulan yıl için true'dur, `through` verinin geldiği an (tam dakika, UTC). Görünümün kapattığı tür/bölüm `null`dır."
+schemas["WrappedMonthlyMusic"] = obj(
+    {"months": arr(obj({"month": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$"}, "top_artists": arr(ref("RankingRow"), maxItems=5), "top_tracks": arr(ref("RankingRow"), maxItems=5)}), minItems=12, maxItems=12)},
+)
+schemas["WrappedMonthlyWatch"] = obj(
+    {"months": arr(obj({"month": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$"}, "top_shows": arr(ref("RankingRow"), maxItems=5), "top_movies": arr(ref("RankingRow"), maxItems=5)}), minItems=12, maxItems=12)},
+)
+schemas["WrappedMonthlyGames"] = obj(
+    {"months": arr(obj({"month": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$"}, "top_games": arr(ref("RankingRow"), maxItems=5)}), minItems=12, maxItems=12)},
+    description="Oyun süresi ay sınırında yerel günlere göre bölünür; önceki aydan taşan süre için satırın `count` değeri 0 olabilir.",
+)
+schemas["WrappedMonthlyUsage"] = obj(
+    {"months": arr(obj({"month": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}$"}, "top_apps": arr(ref("RankingRow"), maxItems=5)}), minItems=12, maxItems=12)},
+)
+schemas["WrappedMonthly"] = obj(
+    {**_WRAPPED_HEAD, "music": nul(ref("WrappedMonthlyMusic")), "watch": nul(ref("WrappedMonthlyWatch")), "games": nul(ref("WrappedMonthlyGames")), "usage": nul(ref("WrappedMonthlyUsage"))},
+    description="`GET /v1/wrapped/{year}/monthly-top` (K19): yılın 12 yerel ayının her biri için ilk 5 (müzik: sanatçı, parça; izleme: dizi, film; oyun; uygulama). Henüz gelmemiş ya da verisiz ay boş listelerle yer alır. " + _WRAPPED_HEAD_DOC,
+)
+_PART_NAME = {"type": "string", "enum": ["night", "morning", "afternoon", "evening"]}
+schemas["WrappedDayPartDef"] = obj({"part": _PART_NAME, "start_hour": INT, "end_hour": INT})
+schemas["WrappedDayPartCounts"] = obj(
+    {"total": INT, "parts": arr(obj({"part": _PART_NAME, "count": INT}), minItems=4, maxItems=4)},
+    description="Olayın (dinleme, izleme, oyun oturumu) başladığı yerel saate göre sayılar.",
+)
+schemas["WrappedDayPartSeconds"] = obj(
+    {"total": INT, "parts": arr(obj({"part": _PART_NAME, "seconds": INT}), minItems=4, maxItems=4)},
+    description="ActivityWatch saatlik satırının başladığı yerel saate göre uygulama saniyeleri.",
+)
+schemas["WrappedDayParts"] = obj(
+    {**_WRAPPED_HEAD, "day_parts": arr(ref("WrappedDayPartDef"), minItems=4, maxItems=4), "music": nul(ref("WrappedDayPartCounts")), "watch": nul(ref("WrappedDayPartCounts")), "games": nul(ref("WrappedDayPartCounts")), "usage": nul(ref("WrappedDayPartSeconds"))},
+    description="`GET /v1/wrapped/{year}/day-parts` (K19): gecenin (00-06), sabahın (06-12), öğleden sonranın (12-18) ve akşamın (18-24) kullanıcının yerel saatindeki dağılımı. " + _WRAPPED_HEAD_DOC,
+)
+schemas["WrappedDays"] = obj(
+    {"days": arr(obj({"date": STR, "count": INT}), maxItems=5)},
+    description="En çok olay görülen en çok 5 yerel gün (eşitlikte en erken); olaysız gün listelenmez.",
+)
+schemas["WrappedDaysUsage"] = obj(
+    {"days": arr(obj({"date": STR, "seconds": INT}), maxItems=5)},
+    description="En çok uygulama saniyesi olan en çok 5 yerel gün.",
+)
+schemas["WrappedBusiestDays"] = obj(
+    {**_WRAPPED_HEAD, "music": nul(ref("WrappedDays")), "watch": nul(ref("WrappedDays")), "games": nul(ref("WrappedDays")), "usage": nul(ref("WrappedDaysUsage"))},
+    description="`GET /v1/wrapped/{year}/busiest-days` (K19): bölüm başına en yoğun 5 gün (`games`: o gün başlayan oturum sayısı). " + _WRAPPED_HEAD_DOC,
+)
+schemas["WrappedGenreSection"] = obj(
+    {
+        "events": INT,
+        "events_with_genres": INT,
+        "top_genres": arr(obj({"name": STR, "count": INT}), maxItems=10),
+    },
+    description="`events`: yılda sayılan olay; `events_with_genres`: bunlardan `meta.genres` listesi taşıyanlar. Tür sağlayıcıdan sorgulanmaz, uydurulmaz.",
+)
+schemas["WrappedGenres"] = obj(
+    {**_WRAPPED_HEAD, "available": BOOL, "music": nul(ref("WrappedGenreSection")), "watch": nul(ref("WrappedGenreSection"))},
+    description="`GET /v1/wrapped/{year}/genres` (K19): kayıtlı olayların `meta.genres` listelerinden tür sayıları. Hiçbir kaynak şu an bu alanı yazmadığı için genellikle `available: false` ve boş listeler döner. " + _WRAPPED_HEAD_DOC,
+)
+
 # --- discover
-schemas["ShowRef"] = obj({"tmdb_id": INT, "name": STR, "poster_path": nul("string")})
+schemas["ShowRef"] = obj(
+    {
+        "tmdb_id": INT,
+        "name": STR,
+        "poster_path": nul("string"),
+        "image_event": nul("string"),
+        "followed": BOOL,
+    },
+    description="`image_event`: başlığın görünüm süzgecinden geçen EN YENİ izleme olayının kimliği (`GET /v1/image/events/{id}`); görünür olay yoksa (takip listesindeki izlenmemiş dizi, film) `null` ve afiş `poster_path` doluysa `GET /v1/image/discover/{kind}/{tmdb_id}` ile gelir. Görünümün gizlediği olay asla dönmez. `followed`: başlık takip listesinde (açıkça takip edilmiş) mi; görünümün göremediği takip `false` görünür.",
+)
 schemas["NextEpisode"] = obj({"season": INT, "episode": INT, "air_date": nul("string")})
 schemas["ContinueItem"] = obj(
     {
@@ -726,7 +799,15 @@ schemas["ContinueItem"] = obj(
     }
 )
 schemas["ContinueResponse"] = obj({"items": arr(ref("ContinueItem")), "enriched": BOOL})
-schemas["CalendarItem"] = obj({"show": ref("ShowRef"), "season": INT, "episode": INT, "air_date": STR, "episode_name": nul("string")})
+schemas["CalendarEpisode"] = obj(
+    {"kind": {"type": "string", "enum": ["episode"]}, "show": ref("ShowRef"), "season": INT, "episode": INT, "air_date": STR, "episode_name": nul("string")},
+    description="Yaklaşan bölüm: takip edilen ya da geçmişten türeyen (ve takibi bırakılmamış) dizi.",
+)
+schemas["CalendarMovie"] = obj(
+    {"kind": {"type": "string", "enum": ["movie"]}, "movie": ref("ShowRef"), "air_date": STR},
+    description="Takip edilen filmin TMDB birincil çıkış tarihi (7.2, K29). `movie.followed` hep true; `image_event` hep null (afiş `/v1/image/discover/movie/{tmdb_id}`).",
+)
+schemas["CalendarItem"] = {"oneOf": [ref("CalendarEpisode"), ref("CalendarMovie")], "description": "`kind` ayırır: `episode` | `movie`."}
 schemas["CalendarResponse"] = obj({"from": STR, "to": STR, "items": arr(ref("CalendarItem")), "partial": BOOL})
 schemas["TitleResult"] = obj(
     {
@@ -737,9 +818,27 @@ schemas["TitleResult"] = obj(
         "genres": arr(STR, maxItems=3),
         "overview": {"type": "string", "maxLength": 240, "description": "Boşluklar tekleştirilmiş, 240 karaktere kesilmiş (kesilirse `…`); TMDB'de yoksa boş metin."},
         "poster_path": {"type": ["string", "null"], "description": "`/<alnum>.jpg|png` ya da `null` (güvensiz yol elenir)."},
+        "followed": {**BOOL, "description": "Başlık takip listesinde mi (7.2). Görünümün göremediği takip `false` görünür."},
     },
-    description="TMDB sonucundan kapi-sources `discover.rs` normalize eder; yalnız bu yedi alan geçer (sağlayıcı yanıtı AYNEN geçmez). Test: `kapi-sources/tests/discover.rs`.",
+    description="TMDB sonucundan kapi-sources `discover.rs` normalize eder; yalnız ilk yedi alan geçer (sağlayıcı yanıtı AYNEN geçmez), `followed`ı API ekler. Test: `kapi-sources/tests/discover.rs`.",
 )
+schemas["FollowItem"] = obj(
+    {
+        "kind": {"type": "string", "enum": ["movie", "show"]},
+        "tmdb_id": INT,
+        "name": nul("string"),
+        "poster_path": nul("string"),
+        "image_event": nul("string"),
+        "added_at": STR,
+    },
+    description="Takip listesi satırı. `name`: izleme geçmişi adı, yoksa TMDB adı, yoksa takip anında istemcinin yolladığı başlık, o da yoksa `null`.",
+)
+schemas["FollowList"] = obj(
+    {"items": arr(ref("FollowItem")), "enriched": BOOL},
+    description="Yeni takip eden önce. `enriched=false`: TMDB yapılandırılmamış ya da eksik kaldı (ad/afiş eksik olabilir).",
+)
+schemas["FollowState"] = obj({"kind": {"type": "string", "enum": ["movie", "show"]}, "tmdb_id": INT, "followed": BOOL})
+schemas["FollowBody"] = obj({"title": opt({"type": "string", "maxLength": 200, "description": "Görüntüleme yedeği (TMDB bilinmezken); boşluklar tekleştirilir, 200 karaktere kesilir."})})
 schemas["TitleList"] = obj(
     {"seed": nul(obj({"kind": {"type": "string", "enum": ["movie", "show"]}, "tmdb_id": INT, "title": nul("string")})), "results": arr(ref("TitleResult"))}
 )
@@ -778,7 +877,7 @@ schemas["ProductivityDayPage"] = obj({"items": arr(ref("ProductivityDay")), "nex
 
 # --- sessions
 schemas["PanelSession"] = obj({"authenticated": BOOL, "locked": BOOL})
-schemas["AppSession"] = obj({"authenticated": BOOL, "kind": {"type": ["string", "null"], "enum": ["owner", "view", "local", None]}, "locked": BOOL, "read_only": {**BOOL, "x-opt": True, "description": "Yalnız oturum açıkken bulunur; `owner` dışındaki oturumlar salt okunurdur (`local`: parolasız masaüstü oturumu, yönetim uçları `403 PASSWORD_REQUIRED`)."}})
+schemas["AppSession"] = obj({"authenticated": BOOL, "kind": {"type": ["string", "null"], "enum": ["owner", "view", "local", "setup", None]}, "locked": BOOL, "read_only": {**BOOL, "x-opt": True, "description": "Yalnız oturum açıkken bulunur; `owner` ve `setup` dışındaki oturumlar salt okunurdur (`local`: parolasız masaüstü oturumu, yönetim uçları `403 PASSWORD_REQUIRED`; `setup`: masaüstü ilk açılış sihirbazının oturumu, 7.4a)."}})
 schemas["LocalLoginCode"] = obj({"code": STR, "expires_in": INT})
 schemas["AppLoginBody"] = obj({"token": STR})
 
@@ -891,9 +990,57 @@ schemas["SyncApproveBody"] = obj({"pair_id": STR, "fingerprint": STR})
 schemas["SyncOffer"] = obj({"offer": STR})
 schemas["SyncConfirmBody"] = obj({"confirm": STR})
 schemas["SyncFinalized"] = obj({"device_id": STR, "revision": INT, "complete": STR}, description="`complete`: katılan cihazın `join-finish`e vereceği eşleştirme metni (`kapi-pair1.complete.…`).")
-schemas["SyncJoinBody"] = obj({"folder": STR, "invite": STR, "fingerprint": STR, "name": opt(nul("string"))}, req=["folder", "invite", "fingerprint"])
+schemas["SyncJoinBody"] = obj(
+    {"folder": opt(nul("string")), "invite": STR, "fingerprint": STR, "name": opt(nul("string"))},
+    req=["invite", "fingerprint"],
+    description="7.6: `folder` isteğe bağlıdır; B'de (VDS'ye HTTPS ile itilen bilgisayar) klasör verilmez ve ayarlanmaz.",
+)
 schemas["SyncJoinStarted"] = obj(
-    {"request": STR, "owner_fingerprint": STR, "sign_fingerprint": STR, "kx_fingerprint": STR, "folder": STR}
+    {"request": STR, "owner_fingerprint": STR, "sign_fingerprint": STR, "kx_fingerprint": STR, "folder": nul("string")}
+)
+schemas["VdsCopyStatus"] = obj(
+    {
+        "active": BOOL,
+        "last_attempt_at": nul("integer"),
+        "last_ok_at": nul("integer"),
+        "error": nul("string"),
+        "imported_total": INT,
+        "through": INT,
+    },
+    description="K31 tam kopya durumu (içeriksiz; ağa çıkmaz). `active`: `read_mode=full` ve bir HTTPS hedefi var, yani çalışan işçi VDS'in mühürlü paketlerini indiriyor. `last_attempt_at|last_ok_at`: son deneme/son başarılı tur (unix saniye) ya da `null`. `error`: son turun sabit kodu (`COPY_SERVER_UNKNOWN|COPY_AUTH|COPY_BAD_REPLY|COPY_GAP|COPY_BAD_BUNDLE|COPY_REJECTED|COPY_STORE`) ya da `null`. `imported_total`: bugüne kadar içe alınan paket sayısı. `through`: VDS yazarının bu kasadaki konumu (uygulanan son sıra). `cache`e dönmek indirilmiş veriyi silmez.",
+)
+schemas["VdsStatus"] = obj(
+    {
+        "mode": {"type": "string", "enum": ["local", "pairing", "vds"]},
+        "origin": nul("string"),
+        "server_device_id": nul("string"),
+        "server_status": nul("string"),
+        "acked_through": nul("integer"),
+        "push_error": nul("string"),
+        "joining": nul("string"),
+        "read_mode": {"type": "string", "enum": ["cache", "full"]},
+        "reads_from_vds": BOOL,
+        "copy": ref("VdsCopyStatus"),
+    },
+    description="7.6: bu bilgisayarın bağlı olduğu VDS (içeriksiz; ağa çıkmaz). `mode`: `vds` HTTPS hedefi ayarlıysa (B), `pairing` hedefsiz açık bir katılım varken, aksi `local` (C ya da VDS'nin kendisi). `origin`: hedefin `https://ana[:port]` kökü (yol yok); hedef `https` değilse `null`; kabuk VDS penceresini yalnız bu değere kilitler. `server_device_id|server_status|acked_through`: `GET /v1/sync/status` `push` nesnesiyle aynı; `push_error` son itme hatasının sabit kodu (`PUSH_*`). `joining`: `requested|confirmed|null`. `read_mode` (K31): kayıtlı okuma seçimi `cache|full`, yoksa `cache`. `reads_from_vds`: yalnız `mode=vds` ve `read_mode=cache` iken `true` (uygulamanın okumaları VDS üzerinden gider, bkz. `GET /v1/sync/read`); `full` iken uygulama bu bilgisayara indirilen yerel kopyayı okur, o zaman `false`. `copy` (K31 tam kopya): her zaman bir nesne (bkz. `VdsCopyStatus`); `cache` kipinde ya da hedefsiz `active=false`.",
+)
+schemas["SyncBundleIndex"] = obj(
+    {
+        "group_id": STR,
+        "author": STR,
+        "through": INT,
+        "items": {"type": "array", "items": obj({"first_seq": INT, "last_seq": INT, "hash": STR, "bytes": INT})},
+    },
+    description="K31: VDS'in (çağıranın değil, yanıtlayanın) yazdığı mühürlü paketlerin dizini. `through`: yazarın en büyük `last_seq`'i (paket yoksa 0).",
+)
+schemas["VdsReadMode"] = obj(
+    {"read_mode": {"type": "string", "enum": ["cache", "full"]}},
+    description="K31: B bilgisayarın okuma biçimi. `cache` (varsayılan): uygulama VDS'ye sorar, son sonucu kasada şifreli tutar, çevrimdışıyken eskimiş diye işaretleyerek gösterir. `full`: tüm veri bu bilgisayara iner ve yerelden okunur; `cache`'ten çıkınca tutulan yanıtlar silinir. Cihaz başına bir kasa ayarıdır (`vds.read_mode`); senkronize edilmez, dışa aktarılmaz.",
+)
+schemas["VdsReadModeBody"] = obj({"read_mode": {"type": "string", "enum": ["cache", "full"]}}, description="Yeni okuma biçimi.")
+schemas["SyncReadEnvelope"] = obj(
+    {"v": {"type": "integer", "enum": [1]}, "status": INT, "body": {}},
+    description="K31 önbellek kipi, VDS tarafı: izin listesindeki bir `GET`'in iç sonucu. Dış durum her zaman 200'dür (ulaşım hatası ile okumanın kendi cevabı karışmasın); `status` iç `GET`'in durumu, `body` iç JSON gövdesi (gövdesizse `null`). Yerel taraf yalnız `status` 200/202 ve 4xx (401/408/429 hariç) olanları cevap sayar.",
 )
 schemas["SyncOfferBody"] = obj({"offer": STR})
 schemas["SyncConfirm"] = obj({"confirm": STR})
@@ -935,14 +1082,72 @@ schemas["SyncGranted"] = obj({"granted": {}}, req=["granted"])
 schemas["PasswordChangeBody"] = obj({"current": STR, "new": {"type": "string", "minLength": 12}})
 schemas["RecoveryRotateBody"] = obj({"password": STR})
 schemas["RecoveryKey"] = obj({"recovery_key": STR}, description="Yalnız bir kez döner.")
+WIZARD_STEPS = ["welcome", "environment", "password", "recovery", "device_key", "sources", "checks", "finish"]
+WIZARD_SKIPPABLE = ["device_key", "sources", "checks"]
 schemas["SetupStatus"] = obj(
-    {"setup_required": {"type": "boolean", "const": True}, "code_active": BOOL},
-    description="Kurulum modunda (`kapi serve --setup`, kasa yok) döner. `code_active: false`: deneme tavanı aşıldı, kod geçersiz; sunucuyu yeniden başlat.",
+    {
+        "setup_required": {"type": "boolean", "const": True},
+        "code_active": BOOL,
+        "mode": opt({"type": "string", "const": "app"}),
+        "stage": opt({"type": "string", "enum": ["fresh", "resume", "wizard"]}),
+    },
+    description="Kurulum modunda döner. Sunucu rolünün kodlu kurulumunda (`kapi serve --setup`, kasa yok) yalnız `setup_required` ve `code_active` bulunur; `code_active: false`: deneme tavanı aşıldı, kod geçersiz, sunucuyu yeniden başlat. Masaüstü sihirbazında (`kapi serve --setup-app`, 7.4a) `code_active` hep `false`, `mode` `app` ve `stage`: `fresh` (kasa yok), `resume` (yarım kurulumun kasası kilitli, parola istenir) ya da `wizard` (kasa açık, sihirbaz sürüyor).",
 )
 schemas["SetupBody"] = obj(
-    {"code": STR, "password": STR, "device_name": opt(STR), "timezone": opt(STR)},
-    description="`code`: günlükte bir kez yazılan kurulum kodu (büyük/küçük harf ve `-` önemsiz). `password`: en az 12 karakter (`kapi init` ile aynı kural). `device_name`: 1-128 karakter. `timezone`: IANA adı (`PUT /v1/settings` ile aynı denetim).",
+    {"code": opt(STR), "password": STR, "device_name": opt(STR), "timezone": opt(STR)},
+    description="`code`: yalnız sunucu rolünün kodlu kurulumunda ve orada zorunlu (günlükte bir kez yazılan kod; büyük/küçük harf ve `-` önemsiz); masaüstü sihirbazında yoktur (gönderilirse `400 FIELD_UNKNOWN`). `password`: en az 12 karakter (`kapi init` ile aynı kural). `device_name`: 1-128 karakter. `timezone`: IANA adı (`PUT /v1/settings` ile aynı denetim).",
 )
+schemas["SetupResumeBody"] = obj({"password": STR})
+schemas["SetupResumeResult"] = obj(
+    {"recovery_key": nul("string")},
+    description="`recovery_key` doluysa önceki kurtarma anahtarı hiç onaylanmamıştı ve yenisiyle değiştirildi (eskisi geçersiz); yalnız bu yanıtta döner, çekirdek saklamaz. `null`: anahtar daha önce onaylanmıştı.",
+)
+schemas["SetupEnvironment"] = obj(
+    {
+        "keyring": obj({"available": BOOL}),
+        "systemd_user": obj({"available": BOOL}),
+        "activitywatch": obj({"installed_hint": BOOL}),
+        "superproductivity": obj({"installed_hint": BOOL}),
+    },
+    description="Yalnız sabit boole değerler (ana makine adı, sürüm, yol, bucket adı yok). `installed_hint` yalnız PATH'teki çalıştırılabilir dosya adlarından ve XDG `applications` dizinlerindeki `.desktop` dosya adlarından çıkarılan bir ipucudur (içerik okunmaz, AW/SP veri dizinlerine bakılmaz); kesin cevap kaynağın `POST /v1/sources/{name}/test` sonucudur.",
+)
+schemas["DeviceKeyEnrolled"] = obj({"enrolled": {"type": "boolean", "const": True}}, description="Cihaz anahtarı anahtar zincirine kayıtlı (zaten kayıtlıysa da `200`).")
+schemas["DeviceKeyStatus"] = obj({"enrolled": BOOL, "keyring_available": BOOL}, description="`enrolled`: bu cihazın yuvası kasada var. `keyring_available`: `secret-tool` benzeri bir anahtar zinciri aracı görünüyor (servisin çalıştığı garanti değil).")
+schemas["UpdateHint"] = obj(
+    {"command": nul(STR), "apply_supported": BOOL},
+    description="`command`: kuruluma göre gösterilecek komut (paket yöneticisi asla çalıştırılmaz; tar.gz'de `kapi update apply`); `null`: komut yok (AppImage, bilinmeyen). `apply_supported`: `kapi update apply` bu kurulumda çalışır.",
+)
+schemas["UpdateStatus"] = obj(
+    {
+        "enabled": BOOL,
+        "current": STR,
+        "checked_at": nul(INT),
+        "latest": nul(STR),
+        "update_available": BOOL,
+        "security": BOOL,
+        "released": nul(STR),
+        "notes_url": nul(STR),
+        "package": {"type": "string", "enum": ["aur", "deb", "rpm", "appimage", "tarball", "docker", "unknown"]},
+        "hint": ref("UpdateHint"),
+        "error": nul({"type": "string", "enum": ["no_key", "fetch", "too_large", "signature", "manifest", "expired", "rollback"]}),
+    },
+    description="Önbellekteki güncelleme denetimi (7.5a, K28); bu uç ağa çıkmaz. `checked_at`: son denetimin unix saniyesi. `security`: yalnız yeni sürüm güvenlik düzeltmesi içeriyorsa `true`. `error`: son denetimin sabit kodu (imzası doğrulanmayan bildirim yok sayılır: `signature`; derlemede imza anahtarı yer tutucuysa `no_key`; geçerlilik süresi dolmuş bildirim: `expired`; daha önce görülenden eski bildirim: `rollback`). `security` ayrıca kurulu sürüm imzalı en düşük sürümün altındaysa `true` olur.",
+)
+schemas["UpdateBody"] = obj({"enabled": BOOL}, description="Otomatik güncelleme denetimini aç/kapat.")
+schemas["WizardProgress"] = obj(
+    {"step": {"type": "string", "enum": WIZARD_STEPS}, "recovery_ack": BOOL, "skipped": arr({"type": "string", "enum": WIZARD_SKIPPABLE})},
+    description="Sihirbazın kaldığı yer (kasa ayarı `setup.wizard`); yalnız yarıda kalan kurulumu sürdürmek içindir. Varsayılan: `step: recovery`, `recovery_ack: false`, `skipped: []`.",
+)
+schemas["WizardProgressBody"] = obj(
+    {
+        "step": opt({"type": "string", "enum": WIZARD_STEPS}),
+        "recovery_ack": opt({"type": "boolean", "const": True}),
+        "skipped": opt(arr({"type": "string", "enum": WIZARD_SKIPPABLE})),
+    },
+    description="Yalnız verilen alanlar değişir. `recovery_ack` yalnız `true` olabilir (geri alınamaz); `skipped` yinelenenleri tekilleştirilir ve yerine yazılır.",
+)
+schemas["SetupFinishBody"] = obj({"ack_no_device_key": opt(BOOL)}, description="Cihaz anahtarı kayıtlı değilse `ack_no_device_key: true` (kullanıcı parolayla devam etmeyi bilerek seçti) gerekir.")
+schemas["SetupFinished"] = obj({"finished": {"type": "boolean", "const": True}, "device_key": BOOL})
 schemas["SyncPacketAck"] = obj(
     {"status": {"type": "string", "enum": ["applied", "duplicate"]}, "ack_seq": INT, "ack_id": STR, "receipt": STR}
 )
@@ -1043,6 +1248,7 @@ AUTH_SCHEMES = {
     "local-control": "localControl",
     "owner-session": "ownerSession",
     "app-session": "appSession",
+    "setup-session": "setupSession",
     "lb-token": "lbToken",
     "device-signature": "deviceSignature",
 }
@@ -1279,6 +1485,14 @@ op("GET", "/v1/export", "exportData", "Veriyi dışa aktar (NDJSON ya da tek tü
 
 op("GET", "/v1/device", "getDevice", "Bu cihazın kimliği ve adı.", ADMIN_OWNER, {"200": jr(ref("Device"))}, AUTHED)
 op("PUT", "/v1/device", "putDevice", "Cihazı yeniden adlandır (SSE akışlarını kapatır).", ADMIN_OWNER, {"200": jr(ref("Device"))}, AUTHED + [400, 413], rbody=body(ref("DeviceBody")), limit=1024)
+op("GET", "/v1/device/key", "getDeviceKey", "Bu cihazın anahtarı anahtar zincirinde kayıtlı mı (7.4d onarım).", ADMIN_OWNER, {"200": jr(ref("DeviceKeyStatus"))}, AUTHED + [404], extra={"x-kapi-notes": "404: bu çekirdekte masaüstü anahtar zinciri bağlayıcısı yok (sunucu rolü)."})
+op("POST", "/v1/device/key", "postDeviceKey", "Kasa parolayla açıkken cihaz anahtarını anahtar zincirine kaydet (7.4d onarım; kapi sonraki açılışta kendiliğinden açılır).", ADMIN_OWNER, {"200": jr(ref("DeviceKeyEnrolled"))}, AUTHED + [400, 404, 409, 413, 504],
+   rbody=body(obj({}), required=False, desc="Gövde yok ya da `{}`."), limit=256,
+   extra={"x-kapi-notes": "404 bu çekirdekte masaüstü anahtar zinciri bağlayıcısı yok (sunucu rolü); 409 DEVICE_KEYRING_UNAVAILABLE anahtar zinciri yok/yazılamadı; 504 DEVICE_KEYRING_TIMEOUT 20 sn içinde yanıt yok. Parolasız yerel oturum (7.3) `403 PASSWORD_REQUIRED`; yönetim oturumu için önce `POST /v1/panel/login`."})
+
+op("GET", "/v1/update", "getUpdate", "Güncelleme denetiminin durumu (7.5a, K28; önbellekten, ağa çıkmaz).", auth(["bearer", "local-control", "owner-session"], "admin|control", "owner", "Token'ın görünümü `owner` olmalı. Tepsinin yerel `control` yetkisi yalnız okuyabilir."), {"200": jr(ref("UpdateStatus"))}, AUTHED + [404], extra={"x-kapi-notes": "404: bu çekirdekte güncelleme hizmeti yok."})
+op("PUT", "/v1/update", "putUpdate", "Otomatik güncelleme denetimini aç/kapat (varsayılan açık); yeni durumu döner.", ADMIN_OWNER, {"200": jr(ref("UpdateStatus"))}, AUTHED + [400, 404, 413], rbody=body(ref("UpdateBody")), limit=256,
+   extra={"x-kapi-notes": "Denetim GitHub'a IP adresi ve `kapi/<sürüm>` kullanıcı aracısını gönderir; kasa verisi gitmez (docs/PAKETLEME.md)."})
 
 # ---- views
 VID = P("id")
@@ -1309,6 +1523,11 @@ op("GET", "/v1/media/events/{event_id}/image", "getMediaImage", "Olay görseli."
 op("GET", "/v1/image/events/{event_id}", "getImageProxy", "Görsel vekili (kapi dış CDN'den çeker; istemci URL veremez).", READ_APP,
    {"200": {"description": "Görsel baytları (jpeg|png|webp|gif).", "content": {t: {"schema": {"type": "string", "format": "binary"}} for t in ("image/jpeg", "image/png", "image/webp", "image/gif")}}},
    AUTHED + [400, 404, 429, 502], params=[EID], extra={"description": "Sorgu parametresi kabul edilmez (400). Dış çekim kapısı 4 eşzamanlı (429 + Retry-After: 1)."})
+op("GET", "/v1/image/discover/{kind}/{tmdb_id}", "getDiscoverImage", "Keşif afişi: yalnız aynı token'a aynı görünümde `recommendations`/`similar` ile gösterilmiş başlığın afişi (istemci dosya adı ya da URL veremez).", READ_APP,
+   {"200": {"description": "Görsel baytları (jpeg|png|webp|gif); `GET /v1/image/events/{id}` ile aynı başlıklar.", "content": {t: {"schema": {"type": "string", "format": "binary"}} for t in ("image/jpeg", "image/png", "image/webp", "image/gif")}}},
+   AUTHED + [400, 404, 429, 502],
+   params=[P("kind", {"type": "string", "enum": ["movie", "show"]}), P("tmdb_id", {"type": "string", "pattern": "^[0-9]{1,10}$"})],
+   extra={"description": "Sunucu RAM'inde son gösterilen en çok 512 `(token, kind, tmdb_id)` afiş referansı tutulur; eşlemede olmayan, görünümü değişen, geçersiz `kind`/`tmdb_id` her şey 404'tür (açık TMDB vekili değil). Sorgu parametresi kabul edilmez (400). Dış çekim kapısı 4 eşzamanlı (429 + Retry-After: 1)."})
 
 # ---- summary / stats
 DEV = Q("device_id", {"type": "string", "minLength": 1, "maxLength": 128})
@@ -1317,7 +1536,7 @@ JOBERR = AUTHED + [400, 404, 409, 422, 429]
 op("GET", "/v1/summary", "getSummary", "Aylık/yıllık özet (200 sonuç ya da 202 iş).", READ_APP, JOBOK, AUTHED + [400, 409, 422, 429],
    params=[Q("year", {"type": "integer", "minimum": 1970, "maximum": 9998}, req=True), Q("month", {"type": "integer", "minimum": 1, "maximum": 12}), Q("limit", LIMIT(1, 20, 10)), DEV, TZ])
 op("GET", "/v1/summary/jobs/{id}", "getSummaryJob", "Özet/istatistik işini ilerlet.", READ_APP,
-   {"200": jr({"oneOf": [ref("SummaryResult"), ref("StatsSummary"), ref("StatsDetail"), ref("StatsSeries"), ref("StatsTop"), ref("Wrapped")]}, "Sonuç (işi başlatan uca bağlı)."), "202": jr(ref("JobPending"), "Hesap bitmedi.")},
+   {"200": jr({"oneOf": [ref("SummaryResult"), ref("StatsSummary"), ref("StatsDetail"), ref("StatsSeries"), ref("StatsTop"), ref("Wrapped"), ref("WrappedMonthly"), ref("WrappedDayParts"), ref("WrappedBusiestDays"), ref("WrappedGenres")]}, "Sonuç (işi başlatan uca bağlı)."), "202": jr(ref("JobPending"), "Hesap bitmedi.")},
    JOBERR, params=[P("id", desc="Uuid (`job_id`).")])
 op("DELETE", "/v1/summary/jobs/{id}", "cancelSummaryJob", "İşi iptal et.", READ_APP, {"204": nocontent()}, AUTHED + [404, 429], params=[P("id")])
 PERIOD = Q("period", {"type": "string", "description": "`2026` | `2026-11` | `2026-W47` | `2026-11-19` (kasa/`tz` saat diliminin yerel takvimi)."})
@@ -1334,15 +1553,35 @@ op("GET", "/v1/stats/top", "getStatsTop", "Tek sıralama (serbest aralık ya da 
    params=[Q("kind", {"type": "string", "enum": STATS_RANKS}, req=True), Q("period", {"type": "string", "description": "Ya da `all`."}), Q("start", STR), Q("end", STR), Q("limit", LIMIT(1, 100, 10)), DEV, TZ])
 op("GET", "/v1/wrapped/{year}", "getWrapped", "Yıllık öne çıkanlar (8.3).", READ_APP, {"200": jr(ref("Wrapped")), "202": jr(ref("JobPending"), "Hesap bitmedi.")}, STATS_ERR,
    params=[P("year", {"type": "string", "pattern": "^[0-9]{4}$", "description": "1970 ile içinde bulunulan yerel yıl arası; gelecek yıl 400."}), TZ])
+_WYEAR = P("year", {"type": "string", "pattern": "^[0-9]{4}$", "description": "1970 ile içinde bulunulan yerel yıl arası; gelecek yıl 400."})
+for _path, _id, _summary, _schema in [
+    ("monthly-top", "getWrappedMonthlyTop", "Yılın her ayı için ilk 5 (K19).", "WrappedMonthly"),
+    ("day-parts", "getWrappedDayParts", "Günün bölümlerine göre dağılım (K19).", "WrappedDayParts"),
+    ("busiest-days", "getWrappedBusiestDays", "En yoğun günler (K19).", "WrappedBusiestDays"),
+    ("genres", "getWrappedGenres", "Kayıtlı olaylardaki türler (K19).", "WrappedGenres"),
+]:
+    op("GET", "/v1/wrapped/{year}/" + _path, _id, _summary, READ_APP, {"200": jr(ref(_schema)), "202": jr(ref("JobPending"), "Hesap bitmedi.")}, STATS_ERR, params=[_WYEAR, TZ])
 
 # ---- discover
 DISC = AUTHED + [400, 429]
 op("GET", "/v1/discover/continue", "getDiscoverContinue", "Yarım kalan diziler ve sıradaki bölüm.", READ_APP, {"200": jr(ref("ContinueResponse"))}, DISC + [404], params=[Q("limit", LIMIT(1, 12, 10))])
-op("GET", "/v1/discover/calendar", "getDiscoverCalendar", "Yaklaşan bölümler (TMDB gerekir).", READ_APP, {"200": jr(ref("CalendarResponse"))}, DISC + [404, 409, 502], params=[Q("days", LIMIT(1, 90, 30))])
+op("GET", "/v1/discover/calendar", "getDiscoverCalendar", "Yaklaşan bölümler ve takip edilen filmlerin çıkış tarihleri (TMDB gerekir).", READ_APP, {"200": jr(ref("CalendarResponse"))}, DISC + [404, 409, 502], params=[Q("days", LIMIT(1, 90, 30))])
 op("GET", "/v1/discover/recommendations", "getDiscoverRecommendations", "TMDB önerileri (TMDB gerekir).", READ_APP, {"200": jr(ref("TitleList"))}, DISC + [404, 409, 502],
    params=[Q("kind", {"type": "string", "enum": ["movie", "show"]}, desc="`tmdb_id` ile birlikte verilir."), Q("tmdb_id", {"type": "integer", "minimum": 1, "maximum": 2147483647}), Q("limit", LIMIT(1, 20, 10))])
 op("GET", "/v1/discover/similar", "getDiscoverSimilar", "Benzer içerik (TMDB gerekir).", READ_APP, {"200": jr(ref("TitleList"))}, DISC + [404, 409, 502],
    params=[Q("kind", {"type": "string", "enum": ["movie", "show"]}, req=True), Q("tmdb_id", {"type": "integer", "minimum": 1, "maximum": 2147483647}, req=True), Q("limit", LIMIT(1, 20, 10))])
+
+# 7.2 (K29) takip listesi: kasada şifreli, senkronlanmaz, dışa aktarılmaz
+FOLLOW_PATH = [P("kind", {"type": "string", "enum": ["movie", "show"]}), P("tmdb_id", {"type": "string", "pattern": "^[0-9]{1,10}$"})]
+ADMIN_OWNER_LOCAL = auth(["bearer", "owner-session", "app-session"], "admin", "owner", "Token'ın görünümü `owner` olmalı. `app-session` yalnızca parolasız yerel masaüstü oturumudur (`kind=local`, CSRF'li) ve yalnız bu iki uca yazabilir; görünüme bağlı `/app` oturumu 403.")
+op("GET", "/v1/discover/follows", "getDiscoverFollows", "Takip listesi (görünümün görebildiği başlıklar).", READ_APP, {"200": jr(ref("FollowList"))}, DISC + [404],
+   extra={"description": "Sahip görünümü tüm takipleri görür; başka görünüm yalnız kendi görünür izleme geçmişindeki başlıkları. TMDB yapılandırılmışsa ad ve afişler doldurulur (önbellekli, en çok 16 dizi + 8 film); yapılandırılmamışsa liste yine döner."})
+op("PUT", "/v1/discover/follows/{kind}/{tmdb_id}", "putDiscoverFollow", "Diziyi ya da filmi takip et (idempotent; bırakılmış diziyi yeniden takibe alır).", ADMIN_OWNER_LOCAL, {"200": jr(ref("FollowState"))},
+   AUTHED + [400, 404, 409, 413], params=FOLLOW_PATH, rbody=body(ref("FollowBody"), required=False), limit=1024,
+   extra={"description": "TMDB'ye sorulmaz; kimlik doğrulanmaz (bilinmeyen kimlik takvimde satır üretmez). Liste dolu ve eski bırakma kaydı kalmamışsa 409 `CONFLICT` (en çok 500 kayıt). Geçersiz `kind`/`tmdb_id` 404; sorgu parametresi 400."})
+op("DELETE", "/v1/discover/follows/{kind}/{tmdb_id}", "deleteDiscoverFollow", "Takibi bırak (idempotent). Dizi `bırakıldı` diye kaydedilir: izleme geçmişi diziyi takvime geri getirmez.", ADMIN_OWNER_LOCAL, {"200": jr(ref("FollowState"))},
+   AUTHED + [400, 404, 409], params=FOLLOW_PATH,
+   extra={"description": "Film kaydı silinir (geçmişten türeyen film satırı yoktur). Bırakılan diziyi yeniden takibe almak `PUT` ile olur."})
 
 # ---- productivity
 CUR = Q("cursor", STR)
@@ -1354,7 +1593,14 @@ op("GET", "/v1/productivity/worklog", "listWorklog", "Super Productivity çalı�
 SYNC = AUTHED + [400, 409, 413]
 SYNCA = ADMIN_OWNER
 EMPTY = body(ref("SyncEmptyBody"))
-op("GET", "/v1/sync/status", "getSyncStatus", "Senkron durumu (içeriksiz).", SYNCA, {"200": jr(ref("SyncStatus"))}, AUTHED)
+SYNCW = auth(["bearer", "owner-session", "setup-session"], "admin", "owner", "Token'ın görünümü `owner` olmalı. `setup-session`: masaüstü sihirbazı (7.6, \"bu bilgisayarı bağla\"); yalnız bu uçlar: durum, `join`, `join-confirm`, `join-finish`, `PUT push-target`.")
+op("GET", "/v1/vds", "getVds", "Bu bilgisayarın bağlı olduğu VDS (7.6; yerel/B; ağa çıkmaz).", auth(["bearer", "local-control", "owner-session", "app-session", "setup-session"], "read|control", "owner", "Token'ın görünümü `owner` olmalı. Tepsi/kabuk yerel `control` yetkisiyle okur."), {"200": jr(ref("VdsStatus"))}, AUTHED)
+VDS_READ_AUTH = auth(["bearer", "local-control", "owner-session", "app-session", "setup-session"], "read|control", "owner", "Token'ın görünümü `owner` olmalı. Tepsi/kabuk yerel `control` yetkisiyle okur.")
+op("GET", "/v1/vds/read-mode", "getVdsReadMode", "B bilgisayarın okuma biçimi (K31): önbellek ya da tam kopya; ağa çıkmaz.", VDS_READ_AUTH, {"200": jr(ref("VdsReadMode"))}, AUTHED)
+op("PUT", "/v1/vds/read-mode", "putVdsReadMode", "Okuma biçimini seç (K31); yeni değeri döner. `full`'a geçmek tutulan yanıtları siler.",
+   auth(["bearer", "owner-session", "setup-session"], "admin", "owner", "Token'ın görünümü `owner` olmalı. `setup-session`: masaüstü sihirbazı. Parolasız yerel `/app` oturumu YAZAMAZ (veri konumunu ve indirmeyi değiştirir; parola ister)."),
+   {"200": jr(ref("VdsReadMode"))}, AUTHED + [400, 413], rbody=body(ref("VdsReadModeBody")), limit=256)
+op("GET", "/v1/sync/status", "getSyncStatus", "Senkron durumu (içeriksiz).", SYNCW, {"200": jr(ref("SyncStatus"))}, AUTHED)
 op("POST", "/v1/sync/enable", "enableSync", "Senkronu aç / klasörü ayarla.", SYNCA, {"200": jr(ref("SyncStatus"))}, SYNC + [429], rbody=body(ref("SyncEnableBody")), limit=8192)
 op("POST", "/v1/sync/resume", "resumeSync", "Çalıştırıcıyı sürdür.", SYNCA, {"200": jr(ref("SyncStatus"))}, SYNC, rbody=EMPTY, limit=256)
 op("POST", "/v1/sync/disable", "disableSync", "Çalıştırıcıyı durdur.", SYNCA, {"200": jr(ref("SyncStatus"))}, SYNC, rbody=EMPTY, limit=256)
@@ -1364,25 +1610,48 @@ op("POST", "/v1/sync/request", "openSyncRequest", "Katılım isteğini aç (yetk
 op("POST", "/v1/sync/approve", "approveSyncDevice", "Cihazı onayla (parmak izi karşılaştırılır).", SYNCA, {"200": jr(ref("SyncOffer"))}, SYNC, rbody=body(ref("SyncApproveBody")), limit=1024)
 op("POST", "/v1/sync/reject", "rejectSyncPairing", "Açık daveti reddet.", SYNCA, {"204": nocontent()}, SYNC, rbody=EMPTY, limit=256)
 op("POST", "/v1/sync/finalize", "finalizeSyncPairing", "Eşleştirmeyi tamamla (owner).", SYNCA, {"200": jr(ref("SyncFinalized"))}, SYNC, rbody=body(ref("SyncConfirmBody")), limit=380000)
-op("POST", "/v1/sync/join", "joinSyncGroup", "Gruba katılmayı başlat (katılan cihaz).", SYNCA, {"200": jr(ref("SyncJoinStarted"))}, SYNC, rbody=body(ref("SyncJoinBody")), limit=380000)
-op("POST", "/v1/sync/join-confirm", "confirmSyncJoin", "Owner teklifini onayla (katılan cihaz).", SYNCA, {"200": jr(ref("SyncConfirm"))}, SYNC, rbody=body(ref("SyncOfferBody")), limit=380000)
-op("POST", "/v1/sync/join-finish", "finishSyncJoin", "Katılımı bitir (katılan cihaz).", SYNCA, {"200": jr(ref("SyncJoined"))}, SYNC, rbody=body(ref("SyncCompleteBody")), limit=380000)
+op("POST", "/v1/sync/join", "joinSyncGroup", "Gruba katılmayı başlat (katılan cihaz).", SYNCW, {"200": jr(ref("SyncJoinStarted"))}, SYNC, rbody=body(ref("SyncJoinBody")), limit=380000)
+op("POST", "/v1/sync/join-confirm", "confirmSyncJoin", "Owner teklifini onayla (katılan cihaz).", SYNCW, {"200": jr(ref("SyncConfirm"))}, SYNC, rbody=body(ref("SyncOfferBody")), limit=380000)
+op("POST", "/v1/sync/join-finish", "finishSyncJoin", "Katılımı bitir (katılan cihaz).", SYNCW, {"200": jr(ref("SyncJoined"))}, SYNC, rbody=body(ref("SyncCompleteBody")), limit=380000)
 op("POST", "/v1/sync/revoke", "revokeSyncDevice", "Cihazı iptal et (anahtar dönemi yenilenir).", SYNCA, {"200": jr(ref("SyncRevoked"))}, SYNC, rbody=body(ref("SyncDeviceBody")), limit=1024)
 op("POST", "/v1/sync/leave", "leaveSyncGroup", "Bu cihaz gruptan ayrılır (K6b): kaynakları devreder/bırakır, kuyruk boşalınca duyuru kaydı gider.", SYNCA, {"200": jr(ref("SyncLeaveStarted"))}, SYNC, rbody=body(ref("SyncLeaveBody")), limit=4096)
 op("POST", "/v1/sync/leave-approve", "approveSyncLeave", "Owner kurtarma yolu: üyenin kaynak devrini onaylar; ayrılma duyurusu geldiyse üyeyi çıkarır (anahtar dönemi yenilenir). `kapi serve` bunu kendiliğinden yapar.", SYNCA, {"200": jr(ref("SyncLeaveApproved"))}, SYNC, rbody=body(ref("SyncDeviceBody")), limit=1024)
-op("PUT", "/v1/sync/push-target", "putSyncPushTarget", "HTTPS hedefini ayarla (`kapi sync push-target`); paketler klasör yerine sunucuya gider.", SYNCA, {"200": jr(ref("SyncPushTarget"))}, SYNC, rbody=body(ref("SyncPushTargetBody")), limit=1024)
+op("PUT", "/v1/sync/push-target", "putSyncPushTarget", "HTTPS hedefini ayarla (`kapi sync push-target`); paketler klasör yerine sunucuya gider.", SYNCW, {"200": jr(ref("SyncPushTarget"))}, SYNC, rbody=body(ref("SyncPushTargetBody")), limit=1024)
 op("DELETE", "/v1/sync/push-target", "deleteSyncPushTarget", "HTTPS hedefini kaldır (`kapi sync push-clear`); klasör taşıyıcısı sürer, kuyruk korunur.", SYNCA, {"204": nocontent()}, AUTHED + [409])
 op("POST", "/v1/sync/capsule", "getSyncCapsule", "Cihaz için güncel anahtar kapsülü.", SYNCA, {"200": jr(ref("SyncCapsule"))}, SYNC, rbody=body(ref("SyncDeviceBody")), limit=1024)
 op("POST", "/v1/sync/capsule-install", "installSyncCapsule", "Anahtar kapsülünü kur.", SYNCA, {"200": jr(ref("SyncCapsuleInstalled"))}, SYNC, rbody=body(ref("SyncCapsuleBody")), limit=16384)
 op("POST", "/v1/sync/grant-activitywatch", "grantSyncActivityWatch", "Eksik ActivityWatch izinlerini ver (eski gruplar).", SYNCA, {"200": jr(ref("SyncGranted"))}, SYNC, rbody=EMPTY, limit=256)
 op("POST", "/v1/account/password", "changePassword", "Kasa parolasını değiştir.", SYNCA, {"204": nocontent()}, AUTHED + [400, 413, 429], rbody=body(ref("PasswordChangeBody")), limit=4096)
-SETUPA = auth(["none"], note="Yalnız kurulum modunda (`kapi serve --setup`, kasa yok) vardır; başka her durumda 404. Kurulum kodu gövdededir (günlükten tek kullanımlık).")
+SETUPA = auth(["none", "setup-session"], note="İki biçim, aynı yol. (1) Sunucu rolünün kodlu kurulumu (`kapi serve --setup`, kasa yok): kimlik yok, kurulum kodu gövdededir (günlükten tek kullanımlık). (2) Masaüstü sihirbazı (`kapi serve --setup-app`, 7.4a): kod yoktur; `POST` yalnız kurulum oturumuyla çalışır (oturumsuz `401`). Kurulum modu dışında her durumda 404.")
+WIZ = {"x-kapi-host-checked": True, "x-kapi-setup-only": True}
+SETUPS = auth(["setup-session"], note="Yalnız masaüstü sihirbazı çalışırken (`kapi serve --setup-app`) vardır; bittiğinde ve normal çekirdekte 404. Kurulum oturumu şart (oturumsuz 401); TCP eşi ve `Host` loopback, GET dışı yöntemlerde CSRF + `Origin`.")
 op("GET", "/v1/setup", "getSetup", "Kurulum durumu (yalnız kurulum modunda; yoksa 404).", SETUPA, {"200": jr(ref("SetupStatus"))}, [400, 404],
    extra={"x-kapi-host-checked": True, "x-kapi-setup-only": True})
-op("POST", "/v1/setup", "postSetup", "İlk kurulum: kasayı oluştur; kurtarma anahtarı yanıtta bir kez döner, sunucu kilitli kalır (yalnız kurulum modunda; yoksa 404).", SETUPA,
-   {"200": jr(ref("RecoveryKey"))}, [400, 403, 404, 409, 413, 429, 500], rbody=body(ref("SetupBody")), limit=4096,
+op("POST", "/v1/setup", "postSetup", "İlk kurulum: kasayı oluştur; kurtarma anahtarı yanıtta bir kez döner. Sunucu rolünde kasa kilitli kalır; masaüstü sihirbazında açık kalır (yalnız kurulum modunda; yoksa 404).", SETUPA,
+   {"200": jr(ref("RecoveryKey"))}, [400, 401, 403, 404, 409, 413, 429, 500], rbody=body(ref("SetupBody")), limit=4096,
    extra={"x-kapi-host-checked": True, "x-kapi-setup-only": True,
-          "x-kapi-notes": "403 SETUP_CODE_WRONG / SETUP_CODE_VOID / SETUP_INSECURE_TRANSPORT; 429 beklemede (5 yanlıştan sonra 5 sn, ikiye katlanır, en çok 300 sn; toplam 20 yanlışta kod geçersiz); 400 ACCOUNT_PASSWORD_SHORT / TIMEZONE_INVALID / FIELD_INVALID (kod doğruysa deneme saymaz); 409 SETUP_FAILED kasa bu arada başka yoldan oluştu; ikinci çağrı 404."})
+          "x-kapi-notes": "Kodlu kurulum: 403 SETUP_CODE_WRONG / SETUP_CODE_VOID / SETUP_INSECURE_TRANSPORT; 429 beklemede (5 yanlıştan sonra 5 sn, ikiye katlanır, en çok 300 sn; toplam 20 yanlışta kod geçersiz); 400 ACCOUNT_PASSWORD_SHORT / TIMEZONE_INVALID / FIELD_INVALID (kod doğruysa deneme saymaz); 409 SETUP_FAILED kasa bu arada başka yoldan oluştu; ikinci çağrı 404. Masaüstü sihirbazı: kod alanı yok (FIELD_UNKNOWN), oturumsuz 401, eş/Host/CSRF/Origin ihlali 403/400, kasa varken (resume/wizard) 404, 500 SETUP_FAILED (geri alınır, yeniden denenebilir)."})
+op("POST", "/v1/setup/resume", "resumeSetup", "Yarım kalan kurulumun kasasını parolayla aç (masaüstü sihirbazı, kasa kilitli).", SETUPS,
+   {"200": jr(ref("SetupResumeResult"))}, [400, 401, 404, 409, 413, 429], rbody=body(ref("SetupResumeBody")), limit=4096,
+   extra={**WIZ, "x-kapi-notes": "401 yanlış parola (oturum sürer; giriş sınırlayıcısı: istemci başına 5 başarısızlık sonrası 429 + Retry-After); 409 SETUP_STAGE kasa kilitli değil ya da henüz yok."})
+op("GET", "/v1/setup/environment", "getSetupEnvironment", "Makinenin sunduğu şeyler: anahtar zinciri, systemd kullanıcı yöneticisi, AW/SP \"kurulu görünüyor\" ipuçları.", SETUPS,
+   {"200": jr(ref("SetupEnvironment"))}, [400, 401, 403, 404], extra=WIZ)
+op("POST", "/v1/setup/device-key", "postSetupDeviceKey", "Cihaz anahtarını çekirdekte anahtar zincirine kaydet (kasa açık; 20 sn zaman aşımı).", SETUPS,
+   {"200": jr(ref("DeviceKeyEnrolled"))}, [400, 401, 403, 404, 409, 413, 504],
+   rbody=body(obj({}), required=False, desc="Gövde yok ya da `{}`."), limit=256,
+   extra={**WIZ, "x-kapi-notes": "409 SETUP_KEYRING_UNAVAILABLE anahtar zinciri yok/yazılamadı (kasa değişmez; kullanıcı parolayla devam edebilir); 409 SETUP_STAGE kasa açık değil; 504 SETUP_KEYRING_TIMEOUT 20 sn içinde yanıt yok. Zaten kayıtlıysa 200 (yeniden denenebilir)."})
+op("GET", "/v1/setup/wizard", "getSetupWizard", "Sihirbazın kaldığı yer (kasa açıkken).", SETUPS,
+   {"200": jr(ref("WizardProgress"))}, [400, 401, 403, 404, 409], extra=WIZ)
+op("PUT", "/v1/setup/wizard", "putSetupWizard", "Sihirbazın ilerlemesini kaydet (sabit sözlük; `recovery_ack` yalnız açılır).", SETUPS,
+   {"200": jr(ref("WizardProgress"))}, [400, 401, 403, 404, 409, 413], rbody=body(ref("WizardProgressBody")), limit=1024, extra=WIZ)
+op("POST", "/v1/setup/finish", "postSetupFinish", "Kurulumu bitir: işaret dosyası silinir, kurulum uçları kalıcı olarak 404 olur, çekirdek yanıttan sonra temiz kapanır.", SETUPS,
+   {"200": jr(ref("SetupFinished"))}, [400, 401, 403, 404, 409, 413],
+   rbody=body(ref("SetupFinishBody"), required=False, desc="Gövde yok ya da bir JSON nesnesi."), limit=256,
+   extra={**WIZ, "x-kapi-notes": "409 SETUP_NEEDS_DEVICE_KEY_ACK cihaz anahtarı kayıtlı değil ve `ack_no_device_key: true` verilmedi; 409 SETUP_STAGE kasa açık değil."})
+op("POST", "/v1/app/setup-login", "appSetupLogin", "Masaüstü sihirbazı için tek kullanımlık, 30 sn'lik kurulum kodu üret (7.4a; yalnız sihirbaz çalışırken).",
+   auth(["local-control"], note="Yalnız `Authorization: Bearer kapi_local_...`; TCP eşi ve Host loopback; gövde yok ya da `{}`; sihirbaz yoksa 404 (kimlikten önce). Kod `GET /app/local-login?code=…&step=2` ile kurulum oturumuna (`setup`) çevrilir ve `/app/kurulum`'a yönlendirir."),
+   {"200": jr(ref("LocalLoginCode"), "`code`: 43 karakter base64url; en çok 8 açık kod (yerel giriş kodlarıyla ortak), bellekte, tek kullanımlık. `Cache-Control: no-store`.")}, [400, 401, 403, 404, 413, 429],
+   rbody=body(obj({}), required=False), limit=256, extra=WIZ)
 op("POST", "/v1/account/recovery-key", "rotateRecoveryKey", "Kurtarma anahtarını yenile (yeni anahtar yalnız bir kez döner).", SYNCA, {"200": jr(ref("RecoveryKey"))}, AUTHED + [400, 413, 429], rbody=body(ref("RecoveryRotateBody")), limit=4096)
 
 # ---- sync (HTTPS receiver)
@@ -1394,9 +1663,20 @@ op("POST", "/v1/sync/control", "receiveSyncControl", "Owner kontrol belgesini al
    rbody=body({"type": "string", "format": "binary"}, ctype="application/vnd.kapi.sync-control"), limit=262144, extra={"x-kapi-anonymous-body-read": True})
 DEVSIG = auth(["device-signature"], note="`X-Kapi-Auth: <device_id>.<ts>.<b64url imza>`; alıcı kapalıysa 404 (`Error`).")
 op("GET", "/v1/sync/heads", "getSyncHeads", "Alıcının başları ve cihaz makbuzu.", DEVSIG, {"200": jr(ref("SyncHeads"))}, RECV, errkind="sync")
+op("GET", "/v1/sync/read", "getSyncRead", "K31 önbellek kipi: eşlenmiş cihazın imzalı okuması. `p` bir izin listesi `GET` hedefidir (mutlak `/v1/...` yolu ve kanonik sorgusu); VDS onu sahip görünümünün `read` yetkisiyle iç `GET` olarak çalıştırır.",
+   auth(["device-signature"], note="`X-Kapi-Auth: <device_id>.<ts>.<b64url imza>`; imza ayrı bir alanda (`kapi-read-v1`) `{group_id, device_id, method:GET, path:<p>, ts}` üzerindedir, 60 sn pencere. Alıcı kapalıysa 404 (`Error`). Yalnız izin listesi: `timeline`, `usage`, `stats/*`, `wrapped/*`, `discover/{continue,calendar,follows}`, `productivity[/worklog]`, `summary`, `summary/jobs/{id}`; yazma, admin, token, görünüm, kaynak, senkron/kontrol, canlı (`now`, `stream`), medya/görsel ve dışarı çağıran keşif uçları `403 READ_FORBIDDEN`. Cihaz başına tek istek ve ayrı hız/bayt bütçesi (429 `RATE_LIMITED`)."),
+   {"200": jr(ref("SyncReadEnvelope"))}, RECV + [502, 504], errkind="sync",
+   params=[Q("p", STR, req=True, desc="Hedef: mutlak `/v1/...` yolu + kanonik sorgu (en çok 1024 bayt; yüzde-kodlanmış). Bozuk hedef `400 READ_TARGET`.")],
+   extra={"x-kapi-notes": "502 READ_TOO_LARGE (iç yanıt 2 MiB'tan büyük), 504 READ_TIMEOUT (iç GET 15 sn'de bitmedi)."})
 op("GET", "/v1/sync/control/{revision}", "getSyncControl", "Belirli revizyonun kontrol belgesi.", DEVSIG,
    {"200": {"description": "Kontrol belgesi baytları.", "content": {"application/vnd.kapi.sync-control": {"schema": {"type": "string", "format": "binary"}}}}}, RECV, errkind="sync",
    params=[P("revision", {"type": "integer", "minimum": 1})])
+op("GET", "/v1/sync/bundles/index/{after}", "getSyncBundleIndex", "K31 tam kopya: VDS'in kendi mühürlü paketlerinin dizini (`last_seq > after`, en çok 64 kayıt, ilk sıraya göre).", DEVSIG,
+   {"200": jr(ref("SyncBundleIndex"))}, RECV, errkind="sync",
+   params=[P("after", {"type": "integer", "minimum": 0}, desc="Bu sıradan sonra biten paketler; sayı değilse `400 BAD_CURSOR`.")])
+op("GET", "/v1/sync/bundles/{first_seq}", "getSyncBundle", "K31 tam kopya: VDS'in tek mühürlü paketi (ham bayt, en çok 4 MiB).", DEVSIG,
+   {"200": {"description": "Paket baytları (kapi-sync paketi; içe alıcı doğrular).", "content": {"application/vnd.kapi.sync-packet": {"schema": {"type": "string", "format": "binary"}}}}}, RECV, errkind="sync",
+   params=[P("first_seq", {"type": "integer", "minimum": 1}, desc="Paketin ilk sırası; yoksa `404 BUNDLE_UNKNOWN`, sayı değilse `400 BAD_CURSOR`.")])
 op("GET", "/v1/sync/keys", "getSyncKeys", "Cihaz için bekleyen anahtar kapsülü.", DEVSIG,
    {"200": {"description": "Kapsül baytları.", "content": {"application/vnd.kapi.sync-capsule": {"schema": {"type": "string", "format": "binary"}}}}}, RECV, errkind="sync")
 op("POST", "/v1/sync/keys", "putSyncKeys", "Owner kapsülünü posta kutusuna yükle.", auth(["none"], note="Kapsül kendi imzasını taşır; alıcı kapalıysa 404 (`Error`)."),
@@ -1481,7 +1761,7 @@ doc = {
         "query": {
             "QUERY_INVALID": "400: sayı/tarih/liste/imleç/sınır hatası, `start >= end`, aralık ya da sınır dışı `limit` (sessiz kırpma yok).",
             "unknown-parameter": "Bilinmeyen sorgu parametresi yok sayılır (önbellek kırıcı için); istisna: `unknown-parameter-rejected` yolları 400 `QUERY_INVALID` verir.",
-            "unknown-parameter-rejected": ["/v1/stats/*", "/v1/wrapped/{year}", "/v1/discover/*", "/v1/image/events/{event_id}"],
+            "unknown-parameter-rejected": ["/v1/stats/*", "/v1/wrapped/{year}", "/v1/wrapped/{year}/*", "/v1/discover/*", "/v1/image/events/{event_id}", "/v1/image/discover/{kind}/{tmdb_id}"],
             "duplicate-parameter": "Aynı parametre birden çok kez verilirse SON değer geçerlidir.",
             "TIMEZONE_INVALID": "400: bilinmeyen `tz` adı (QUERY_INVALID yerine kendi kodu).",
         },
@@ -1501,6 +1781,7 @@ doc = {
             "localControl": {"type": "http", "scheme": "bearer", "description": "`kapi_local_<43 karakter>`: yalnız loopback yerel kontrol belirteci, yalnız `control` scope'u."},
             "ownerSession": {"type": "apiKey", "in": "cookie", "name": "kapi_session", "description": "Panel çerezi (https'te `__Host-kapi_session`); admin + owner görünümü. GET dışı yöntemlerde `X-Kapi-CSRF` başlığı = `kapi_csrf` çerezi gerekir, `Origin` varsa eşleşmeli."},
             "appSession": {"type": "apiKey", "in": "cookie", "name": "kapi_app", "description": "`/app` oturumu (https'te `__Host-kapi_app`); görünüme bağlı, yalnız okuma izinli uçlar."},
+            "setupSession": {"type": "apiKey", "in": "cookie", "name": "kapi_app", "description": "Masaüstü sihirbazının tek kullanımlık *kurulum oturumu* (7.4a; `kapi serve --setup-app`): kabuk `POST /v1/app/setup-login` ile kod alır, pencere `GET /app/local-login?code=…&step=2` ile çereze çevirir (`kapi_app` HttpOnly + `kapi_app_csrf`). TCP eşi ve `Host` loopback, doğrudan atlama; GET dışı yöntemlerde `X-Kapi-CSRF` = `kapi_app_csrf` çerezi gerekir, `Origin` varsa eşleşmeli. Yalnız sihirbaz uçlarına ve dar bir yönetim kümesine (kaynak bağlama, TMDB, ayarlar, cihaz, kurtarma anahtarı yenileme) yetkilidir; diğer her uç `403 PASSWORD_REQUIRED`."},
             "lbToken": {"type": "apiKey", "in": "header", "name": "Authorization", "description": "`Token <kapi token>` (veya `Bearer`); `scrobble.write` kapsamı gerekir."},
             "deviceSignature": {"type": "apiKey", "in": "header", "name": "X-Kapi-Auth", "description": "`<device_id>.<ts>.<base64url Ed25519 imza>` (yol ve zamana bağlı)."},
         },

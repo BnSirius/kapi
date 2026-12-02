@@ -25,10 +25,11 @@ use crate::{device, Conn, Error, Origin, Result};
 use kapi_model::{Event, ProductivityDay, ProductivityTask, UsageKind, Utc};
 use kapi_sync::canonical::cj;
 use kapi_sync::model::{
-    validate_cursor, Authorization, Body, DeviceRename, EventPut, HandoffChunk, Purge, PurgeScope,
-    Record, SnapshotBegin, SnapshotChunk, SnapshotCommit, SnapshotItem, SnapshotItemKind,
-    SourceHandoff, SourceScope, SourceSnapshotFinish, SourceSnapshotPut, Target, Tombstone,
-    UsageReplace, UsageRow, VectorEntry, EVENT_SOURCES, SNAPSHOT_CHUNK_BYTES, SNAPSHOT_CHUNK_ITEMS,
+    validate_cursor, AbortReason, Authorization, Body, DeviceRename, EventPut, HandoffChunk, Purge,
+    PurgeScope, Record, SnapshotAbort, SnapshotBegin, SnapshotChunk, SnapshotCommit, SnapshotItem,
+    SnapshotItemKind, SourceHandoff, SourceScope, SourceSnapshotFinish, SourceSnapshotPut, Target,
+    Tombstone, UsageReplace, UsageRow, VectorEntry, EVENT_SOURCES, SNAPSHOT_CHUNK_BYTES,
+    SNAPSHOT_CHUNK_ITEMS,
 };
 use rusqlite::params;
 use serde_json::{json, Map, Value};
@@ -610,7 +611,9 @@ impl Emitter {
 
     /// §5: until sealed, queued items are filtered again against the current never-store
     /// rules; a matching item keeps its `seq` as `redacted`. Covers `event.put`,
-    /// `usage.replace` and `source_snapshot.put`. Returns the number of redacted records.
+    /// `usage.replace` and `source_snapshot.put`, plus unsealed Super Productivity snapshot
+    /// generations (see [`Emitter::refilter_sp_generations`]). Returns the number of
+    /// redacted or aborted records.
     pub fn refilter_unsealed(&self, c: &Conn<'_>, rules: &[(String, String)]) -> Result<u64> {
         let (mut after, mut redacted) = (0i64, 0u64);
         loop {
@@ -648,7 +651,124 @@ impl Emitter {
                 }
             }
         }
+        redacted += self.refilter_sp_generations(c, rules)?;
         Ok(redacted)
+    }
+
+    /// §5: Super Productivity is never filtered per part. A generation whose commit is still
+    /// unsealed and whose unsealed chunks carry an item matching the new rules is dropped
+    /// whole: its unsealed `chunk`/`begin` records become `redacted`, the unsealed `commit`
+    /// becomes `snapshot.abort{policy}` at the same seq, and a fresh filtered full
+    /// generation is queued from the stored (already locally filtered) rows with the
+    /// current rules applied. A sealed commit means the generation is history and is left
+    /// alone, as is every sealed record. Returns the number of changed records.
+    fn refilter_sp_generations(&self, c: &Conn<'_>, rules: &[(String, String)]) -> Result<u64> {
+        let commits: Vec<(i64, Vec<u8>)> = c.all(
+            "SELECT seq, payload FROM sync_outbox WHERE sealed_packet_id IS NULL \
+             AND type = 'snapshot.commit' ORDER BY seq",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let mut changed = 0u64;
+        let mut aborted = false;
+        for (commit_seq, payload) in commits {
+            let commit =
+                SnapshotCommit::from_value(&serde_json::from_slice(&payload)?).map_err(contract)?;
+            let rows: Vec<(i64, String, Vec<u8>)> = c.all(
+                "SELECT seq, type, payload FROM sync_outbox WHERE sealed_packet_id IS NULL \
+                 AND seq < ? AND type IN ('snapshot.begin', 'snapshot.chunk') ORDER BY seq",
+                [commit_seq],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            let mut mine: Vec<(i64, String)> = Vec::new();
+            let mut hit = false;
+            for (seq, kind, body) in rows {
+                let value: Value = serde_json::from_slice(&body)?;
+                if kind == "snapshot.begin" {
+                    let begin = SnapshotBegin::from_value(&value).map_err(contract)?;
+                    if begin.snapshot_id == commit.snapshot_id {
+                        mine.push((seq, kind));
+                    }
+                    continue;
+                }
+                let chunk = SnapshotChunk::from_value(&value).map_err(contract)?;
+                if chunk.snapshot_id != commit.snapshot_id {
+                    continue;
+                }
+                mine.push((seq, kind));
+                hit |= chunk.items.iter().any(|item| {
+                    let field = |k: &str| item.payload.get(k).and_then(Value::as_str);
+                    let titles: Vec<String> = ["title", "project_title", "parent_title"]
+                        .into_iter()
+                        .filter_map(|k| field(k).map(str::to_owned))
+                        .collect();
+                    matches_rules(rules, &[("title", titles)])
+                });
+            }
+            if !hit {
+                continue;
+            }
+            for (seq, _) in mine {
+                if outbox::redact_unsealed(c, seq as u64)? {
+                    changed += 1;
+                }
+            }
+            let abort = SnapshotAbort {
+                snapshot_id: commit.snapshot_id,
+                generation: commit.generation,
+                reason: AbortReason::Policy,
+            };
+            let body = cj(&abort.to_value()).map_err(contract)?;
+            if outbox::abort_unsealed_commit(c, commit_seq as u64, &body)? {
+                changed += 1;
+                aborted = true;
+            }
+        }
+        if aborted {
+            // A full queue must not undo the privacy rule: the replacement is then simply
+            // left to the next SP scan (its generation counter is already past the aborted one).
+            match self.reemit_sp_generation(c, rules) {
+                Ok(()) | Err(Error::Outbox(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Queue a new full generation from the stored SP rows minus what the rules now block.
+    fn reemit_sp_generation(&self, c: &Conn<'_>, rules: &[(String, String)]) -> Result<()> {
+        let stored = |kind: &str| -> Result<Vec<Value>> {
+            c.all(
+                "SELECT payload_json FROM source_snapshots WHERE source = 'superproductivity' \
+                 AND kind = ? ORDER BY item_key",
+                [kind],
+                |r| r.get::<_, String>(0),
+            )?
+            .iter()
+            .map(|text| Ok(serde_json::from_str(text)?))
+            .collect()
+        };
+        let tasks = stored("task")?
+            .iter()
+            .map(|v| ProductivityTask::from_value(v).map_err(|_| Error::Invalid))
+            .collect::<Result<Vec<_>>>()?;
+        let days = stored("workday")?
+            .iter()
+            .map(|v| ProductivityDay::from_value(v).map_err(|_| Error::Invalid))
+            .collect::<Result<Vec<_>>>()?;
+        let by_id: HashMap<&str, &ProductivityTask> =
+            tasks.iter().map(|t| (t.task_id.as_str(), t)).collect();
+        let blocked = Ingest::blocked_tasks(rules, &tasks, &by_id)?;
+        let kept_tasks: Vec<ProductivityTask> = tasks
+            .iter()
+            .filter(|t| !blocked.contains(t.task_id.as_str()))
+            .cloned()
+            .collect();
+        let kept_days: Vec<ProductivityDay> = days
+            .into_iter()
+            .filter(|d| !blocked.contains(d.task_id.as_str()))
+            .collect();
+        self.sp_generation(c, &kept_tasks, &kept_days)
     }
 }
 

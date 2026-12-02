@@ -151,6 +151,11 @@ pub const POLICY: &[Policy] = &[
         ]),
     },
     Policy {
+        table: "track_lengths",
+        exported: &[],
+        excluded: Excluded::Table("derived track length cache"),
+    },
+    Policy {
         table: "summary_revision",
         exported: &[],
         excluded: Excluded::Table("derived summary cache"),

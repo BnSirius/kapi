@@ -10,8 +10,11 @@ mod account_cli;
 pub mod adapters;
 mod config;
 mod export_cli;
+pub mod host;
 mod sync_cli;
 mod unlock_cli;
+pub mod update;
+mod update_cli;
 
 use kapi_api::state::DeviceUnlock;
 use kapi_desktop::autostart::{self, Autostart, LoginService};
@@ -24,7 +27,7 @@ use kapi_api::serve::serve;
 use kapi_api::{App, Config};
 use kapi_model::Utc;
 use kapi_store::tokens::{TokenStore, SCOPES};
-use kapi_store::{Database, KdfParams, Vault, KEYFILE_NAME};
+use kapi_store::{Database, KdfParams, Vault, KEYFILE_NAME, SETUP_MARKER_NAME};
 use serde_json::Value;
 use std::io::{BufRead, Write};
 use std::net::IpAddr;
@@ -126,6 +129,10 @@ struct Parsed {
     no_tray: bool,
     /// 6.9: `--setup` / `KAPI_SETUP=1`; first-run setup from the panel (server role only).
     setup: bool,
+    /// 7.4a: `--setup-app`; the desktop first-run wizard (no code; command line only).
+    setup_app: bool,
+    /// 7.4a: `--exit-on-stdin-eof`; the process ends cleanly when its stdin is closed.
+    exit_on_stdin_eof: bool,
     role: Option<String>,
     allowed_hosts: Vec<String>,
     trusted_proxies: Vec<Cidr>,
@@ -156,8 +163,15 @@ fn parse(args: &[String]) -> Result<Parsed, ()> {
     let mut parsed = Parsed::default();
     let mut iter = args.iter();
     parsed.command = iter.next().ok_or(())?.clone();
-    let needs_action =
-        ["token", "device", "autostart", "sync", "recovery-key"].contains(&parsed.command.as_str());
+    let needs_action = [
+        "token",
+        "device",
+        "autostart",
+        "sync",
+        "recovery-key",
+        "update",
+    ]
+    .contains(&parsed.command.as_str());
     if ![
         "init",
         "serve",
@@ -169,6 +183,7 @@ fn parse(args: &[String]) -> Result<Parsed, ()> {
         "recovery-key",
         "unlock",
         "export",
+        "update",
     ]
     .contains(&parsed.command.as_str())
     {
@@ -199,6 +214,8 @@ fn parse(args: &[String]) -> Result<Parsed, ()> {
             "--unlock-with-device" if parsed.command == "serve" => parsed.unlock_with_device = true,
             "--no-tray" if parsed.command == "serve" => parsed.no_tray = true,
             "--setup" if parsed.command == "serve" => parsed.setup = true,
+            "--setup-app" if parsed.command == "serve" => parsed.setup_app = true,
+            "--exit-on-stdin-eof" if parsed.command == "serve" => parsed.exit_on_stdin_eof = true,
             "--role" if parsed.command == "serve" => {
                 let role = value(&mut iter)?;
                 Role::parse(&role).ok_or(())?;
@@ -217,7 +234,7 @@ fn parse(args: &[String]) -> Result<Parsed, ()> {
             "--public-cors-origin" if parsed.command == "serve" => {
                 parsed.public_cors_origins.push(value(&mut iter)?);
             }
-            "--config" if parsed.command == "serve" => {
+            "--config" if ["serve", "update"].contains(&parsed.command.as_str()) => {
                 parsed.config = Some(PathBuf::from(value(&mut iter)?))
             }
             "--max-connections" if parsed.command == "serve" => {
@@ -313,6 +330,7 @@ fn parse(args: &[String]) -> Result<Parsed, ()> {
         "token" => ["create", "list", "revoke"].contains(&parsed.action.as_str()),
         "device" => ["enroll", "revoke", "status"].contains(&parsed.action.as_str()),
         "autostart" => ["enable", "disable", "status"].contains(&parsed.action.as_str()),
+        "update" => ["check", "apply"].contains(&parsed.action.as_str()),
         "recovery-key" => parsed.action == "rotate",
         "sync" => [
             "status",
@@ -339,7 +357,9 @@ fn parse(args: &[String]) -> Result<Parsed, ()> {
         _ => true,
     };
     // `serve` may take the data dir from `KAPI_DATA_DIR` / the config file (checked after merging)
-    let complete = (parsed.data_dir.is_some() || parsed.command == "serve")
+    // `update` works without a vault: `--data-dir` only picks where the result is cached
+    let complete = (parsed.data_dir.is_some()
+        || ["serve", "update"].contains(&parsed.command.as_str()))
         && actions_ok
         && !(parsed.command == "token"
             && parsed.action == "create"
@@ -362,6 +382,9 @@ type Systemctl = Arc<dyn Fn(&[&str]) -> Result<i32, ()> + Send + Sync>;
 /// Tests inject fakes; [`Desktop::system`] is the only place that names the real backends.
 pub struct Desktop {
     pub keyring: KeyringFactory,
+    /// 7.4a: the keyring of the wizard's and the repair's device-key enrollment. Its calls are
+    /// bounded (S10); the CLI's [`Desktop::keyring`] is not.
+    pub enroll_keyring: KeyringFactory,
     pub systemctl: Systemctl,
     pub config_home: Option<PathBuf>,
     pub executable: Option<PathBuf>,
@@ -372,6 +395,10 @@ impl Desktop {
         Self {
             keyring: Arc::new(|| {
                 SecretToolBackend::system().map(|backend| Shared(Arc::new(backend)))
+            }),
+            enroll_keyring: Arc::new(|| {
+                SecretToolBackend::system_with_timeout(kapi_api::wizard::ENROLL_TIMEOUT)
+                    .map(|backend| Shared(Arc::new(backend)))
             }),
             systemctl: Arc::new(autostart::run_systemctl),
             config_home: None,
@@ -387,14 +414,90 @@ pub fn run(args: &[String], env: &mut Env) -> i32 {
 }
 
 pub fn run_with(args: &[String], env: &mut Env, desktop: &Desktop) -> i32 {
+    run_with_extras(args, env, desktop, &Extras::system())
+}
+
+/// Starts the desktop app: program path and its arguments.
+pub type LaunchFn = Box<dyn Fn(&Path, &[&str]) -> i32>;
+
+/// Builds the updater of one command line (`--data-dir` if given).
+pub type UpdaterFactory = Box<dyn Fn(Option<&Path>) -> update::Updater>;
+
+/// 7.5a: what `kapi update ...` and the argument-less launch take from the machine. Tests inject
+/// fakes; [`Extras::system`] is the only place that names the real ones.
+pub struct Extras {
+    /// Builds the updater for a command (`--data-dir` if given: where the result is cached).
+    pub updater: UpdaterFactory,
+    /// The running `kapi` binary (`kapi update apply` replaces it).
+    pub exe: Option<PathBuf>,
+    /// The packaged helper directory (`kapi-app` lives there; see [`update::libexec_dir`]).
+    pub libexec: PathBuf,
+    /// Starts the desktop app with the given arguments (the real one replaces this process);
+    /// returns an exit code.
+    pub launch: LaunchFn,
+}
+
+impl Extras {
+    pub fn system() -> Self {
+        let exe = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.canonicalize().ok());
+        let libexec = update::libexec_dir(
+            exe.as_deref(),
+            std::env::var_os("KAPI_LIBEXEC_DIR").as_deref(),
+        );
+        Self {
+            updater: Box::new(update::Updater::system),
+            exe,
+            libexec,
+            launch: Box::new(exec_app),
+        }
+    }
+}
+
+/// Name of the Tauri window program inside the libexec directory.
+pub const APP_BINARY: &str = "kapi-app";
+
+/// Replaces this process with the desktop app (no arguments, nothing passed on but the
+/// environment the app needs to open a window). Only returns when `exec` failed.
+fn exec_app(app: &Path, arguments: &[&str]) -> i32 {
+    use std::os::unix::process::CommandExt;
+    let error = std::process::Command::new(app).args(arguments).exec();
+    eprintln!("kapi: masaüstü uygulaması başlatılamadı: {}", error.kind());
+    2
+}
+
+/// `kapi` without arguments (or with the single argument `--background`, which the autostart
+/// entry uses to start the tray only): the desktop app when this install has one, otherwise the
+/// usual usage error (server and Docker builds). Looked up in `<libexec>/kapi-app` (AUR, tarball
+/// installs) and beside the `kapi` binary (the Tauri bundler puts it in `/usr/bin`).
+fn launchable_app(extras: &Extras) -> Option<PathBuf> {
+    let beside = extras
+        .exe
+        .as_deref()
+        .and_then(Path::parent)
+        .map(|dir| dir.join(APP_BINARY));
+    [Some(extras.libexec.join(APP_BINARY)), beside]
+        .into_iter()
+        .flatten()
+        .find(|app| kapi_desktop::startup::is_executable(app))
+}
+
+pub fn run_with_extras(args: &[String], env: &mut Env, desktop: &Desktop, extras: &Extras) -> i32 {
     if args.first().map(String::as_str) == Some("--version") && args.len() == 1 {
         let _ = writeln!(env.out, "kapi {VERSION}");
         return 0;
     }
+    if args.is_empty() || args == ["--background"] {
+        if let Some(app) = launchable_app(extras) {
+            let passed: Vec<&str> = args.iter().map(String::as_str).collect();
+            return (extras.launch)(&app, &passed);
+        }
+    }
     let outcome = parse(args)
         .map_err(|()| CliError::new(GENERIC))
         .and_then(|parsed| merge_settings(parsed, &std::env::vars().collect::<Vec<_>>()))
-        .and_then(|parsed| dispatch(&parsed, env, desktop));
+        .and_then(|parsed| dispatch(&parsed, env, desktop, extras));
     match outcome {
         Ok(()) => 0,
         Err(CliError(message)) => {
@@ -407,6 +510,17 @@ pub fn run_with(args: &[String], env: &mut Env, desktop: &Desktop) -> i32 {
 /// 6.2: for `serve`, fills what the command line left unset from `KAPI_*` variables, then from
 /// the config file (`--config` / `KAPI_CONFIG`). Other commands pass through untouched.
 fn merge_settings(mut parsed: Parsed, vars: &[(String, String)]) -> Result<Parsed, CliError> {
+    if parsed.command == "update" {
+        // the same data dir `serve` would use, so the CLI and the service share `update.json`
+        // (the anti-rollback mark); none found is fine here: `apply` refuses, `check` is read-only
+        if parsed.data_dir.is_none() {
+            let cli = config::Settings::default();
+            parsed.data_dir = config::resolve(cli, parsed.config.as_deref(), vars)
+                .map_err(CliError)?
+                .data_dir;
+        }
+        return Ok(parsed);
+    }
     if parsed.command != "serve" {
         return Ok(parsed);
     }
@@ -444,6 +558,36 @@ fn merge_settings(mut parsed: Parsed, vars: &[(String, String)]) -> Result<Parse
             "Sunucu rolünde --unlock-with-device kullanılamaz: sunucu yalnız web parolasıyla açılır (kilitli başlar, panelden açılır).",
         ));
     }
+    // 7.4a: the desktop wizard is a different, code-less mode: desktop role, loopback only, no
+    // device auto-unlock (the wizard enrolls the device itself), never together with `--setup`.
+    if parsed.setup_app {
+        if parsed.setup {
+            return Err(CliError::new(
+                "`--setup-app` ile `--setup` birlikte kullanılamaz: biri masaüstü, öteki sunucu kurulumudur.",
+            ));
+        }
+        if parsed
+            .role
+            .as_deref()
+            .and_then(Role::parse)
+            .unwrap_or_default()
+            != Role::Desktop
+        {
+            return Err(CliError::new(
+                "`--setup-app` yalnız masaüstü rolünde kullanılır; sunucu için `--setup` var.",
+            ));
+        }
+        if !parsed.host.as_deref().is_none_or(is_loopback) {
+            return Err(CliError::new(
+                "`--setup-app` yalnız loopback adresinde çalışır (127.0.0.1, ::1 ya da localhost).",
+            ));
+        }
+        if parsed.unlock_with_device {
+            return Err(CliError::new(
+                "`--setup-app` ile `--unlock-with-device` birlikte kullanılamaz.",
+            ));
+        }
+    }
     // 6.9: a vault-less start is for the server role only; a desktop must never open without one
     // by accident.
     if parsed.setup && parsed.role.as_deref().and_then(Role::parse) != Some(Role::Server) {
@@ -454,7 +598,7 @@ fn merge_settings(mut parsed: Parsed, vars: &[(String, String)]) -> Result<Parse
     Ok(parsed)
 }
 
-fn dispatch(parsed: &Parsed, env: &mut Env, desktop: &Desktop) -> Outcome {
+fn dispatch(parsed: &Parsed, env: &mut Env, desktop: &Desktop, extras: &Extras) -> Outcome {
     let data_dir = parsed.data_dir.clone().unwrap_or_default();
     match parsed.command.as_str() {
         "init" => init(&data_dir, env),
@@ -467,6 +611,7 @@ fn dispatch(parsed: &Parsed, env: &mut Env, desktop: &Desktop) -> Outcome {
         "recovery-key" => account_cli::rotate_recovery_key(&data_dir, env),
         "device" => device(parsed, &data_dir, env, desktop),
         "autostart" => autostart_command(parsed, &data_dir, env, desktop),
+        "update" => update_cli::run(parsed, env, extras),
         _ => Err(CliError::new("Bu komut Rust sürümünde henüz yok.")),
     }
 }
@@ -671,7 +816,12 @@ fn autostart_command(
         None => autostart::config_home().map_err(fixed)?,
     };
     let runner = Arc::clone(&desktop.systemctl);
-    let service = Autostart::new(&config, Box::new(move |args| runner(args)));
+    // a package-installed unit is enabled as it is, never shadowed by a user unit (7.5a)
+    let service = if desktop.config_home.is_some() {
+        Autostart::new(&config, Box::new(move |args| runner(args)))
+    } else {
+        Autostart::for_session(&config, Box::new(move |args| runner(args)))
+    };
     match parsed.action.as_str() {
         "enable" => {
             let executable = desktop.executable.as_deref().ok_or_else(|| {
@@ -772,6 +922,28 @@ pub struct ServeOptions {
     /// 6.9: `Some` asks for first-run setup mode. It takes effect only when the data directory
     /// has no key file yet (server role); with a vault present it is ignored and a note is logged.
     pub setup: Option<SetupOptions>,
+    /// 7.4a: `Some` asks for the desktop first-run wizard (`--setup-app`): a fresh data
+    /// directory, or one with the wizard marker. Desktop role only.
+    pub setup_app: Option<SetupAppOptions>,
+    /// 7.4a: the machine's keyring/systemd/hints for the wizard and `/v1/device/key` (desktop
+    /// role only; `None` leaves those routes at `404`).
+    pub desktop_host: Option<Arc<dyn kapi_api::wizard::DesktopHost>>,
+}
+
+/// The desktop wizard (7.4a): how the vault is derived and where its fixed-text log lines go.
+#[derive(Clone)]
+pub struct SetupAppOptions {
+    pub kdf: KdfParams,
+    pub log: Arc<dyn Fn(&str) + Send + Sync>,
+}
+
+impl SetupAppOptions {
+    pub fn stderr(kdf: KdfParams) -> Self {
+        Self {
+            kdf,
+            log: SetupOptions::stderr(kdf).log,
+        }
+    }
 }
 
 /// First-run setup (6.9): how the one-time code is announced and how the vault is derived.
@@ -824,8 +996,18 @@ fn serve_command(parsed: &Parsed, data_dir: &Path, env: &mut Env, desktop: &Desk
         }
         return Err(CliError::new("Demo modu Rust sürümünde henüz yok."));
     }
-    if !data_dir.join(KEYFILE_NAME).is_file() {
-        if !parsed.setup {
+    let keyfile = data_dir.join(KEYFILE_NAME).is_file();
+    if parsed.setup_app {
+        // 7.4a: a fresh directory starts the wizard, a directory with the wizard marker resumes
+        // it; any other vault belongs to the normal core (the shell never gets here then).
+        if keyfile && !data_dir.join(SETUP_MARKER_NAME).is_file() {
+            return Err(CliError::new(
+                "Veri dizininde kasa zaten var; ilk kurulum gerekmiyor. Normal başlatma için `kapi serve` kullan.",
+            ));
+        }
+    }
+    if !keyfile {
+        if !parsed.setup && !parsed.setup_app {
             return Err(vault_missing(data_dir));
         }
         // setup mode would create a fresh key for a database that cannot be opened with it
@@ -864,6 +1046,14 @@ fn serve_command(parsed: &Parsed, data_dir: &Path, env: &mut Env, desktop: &Desk
         runner_factory: adapters::runner_factory_for(role),
         media: adapters::media_backend(),
         setup: parsed.setup.then(|| SetupOptions::stderr(env.kdf)),
+        setup_app: parsed.setup_app.then(|| SetupAppOptions::stderr(env.kdf)),
+        desktop_host: (role == Role::Desktop).then(|| {
+            Arc::new(host::SystemHost::new(
+                Arc::clone(&desktop.enroll_keyring),
+                Arc::clone(&desktop.systemctl),
+                None,
+            )) as Arc<dyn kapi_api::wizard::DesktopHost>
+        }),
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -890,16 +1080,51 @@ fn serve_command(parsed: &Parsed, data_dir: &Path, env: &mut Env, desktop: &Desk
             &options.host,
             options.port,
             &options.data_dir,
-            !parsed.no_tray && options.role.has_tray(),
+            !parsed.no_tray && options.role.has_tray() && !parsed.setup_app,
         )
         .ok();
-        let result = run_server_with(options, listener, shutdown_signal(), unlock).await;
+        let stop = async {
+            if parsed.exit_on_stdin_eof {
+                tokio::select! {
+                    () = shutdown_signal() => {}
+                    () = stdin_closed(std::io::stdin()) => {
+                        eprintln!("kapi: stdin kapandı, sunucu duruyor");
+                    }
+                }
+            } else {
+                shutdown_signal().await;
+            }
+        };
+        let result = run_server_with(options, listener, stop, unlock).await;
         if let Some(child) = tray.as_mut() {
             kapi_desktop::lifecycle::stop_tray(child);
         }
         result.map_err(|_| CliError::new(GENERIC))
     })
 }
+
+/// Resolves when `reader` reaches end of file (or fails): the shell that started the core with a
+/// pipe as stdin is gone (`--exit-on-stdin-eof`). A plain thread, so a read that never returns
+/// cannot keep the process alive. Anything that is sent over the pipe is ignored.
+pub async fn stdin_closed(reader: impl std::io::Read + Send + 'static) {
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    std::thread::spawn(move || {
+        let mut reader = reader;
+        let mut buffer = [0u8; 256];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        let _ = tx.send(());
+    });
+    let _ = rx.await;
+}
+
+/// How long the process keeps serving after `POST /v1/setup/finish` was answered, so the answer
+/// reaches the window before the listener goes away.
+const FINISH_GRACE: std::time::Duration = std::time::Duration::from_millis(400);
 
 async fn shutdown_signal() {
     use tokio::signal::unix::{signal, SignalKind};
@@ -944,8 +1169,24 @@ pub async fn run_server_with(
         }
         other => other.clone(),
     };
+    // 7.4a: the desktop wizard (no code). A fresh directory starts it, the wizard marker resumes
+    // it; a vault without the marker is a normal one and the wizard refuses to touch it.
+    let keyfile = options.data_dir.join(KEYFILE_NAME).is_file();
+    let setup_app = match &options.setup_app {
+        Some(app) => {
+            if options.role != Role::Desktop || options.setup.is_some() {
+                return Err(std::io::Error::other("setup-app needs the desktop role"));
+            }
+            if keyfile && !options.data_dir.join(SETUP_MARKER_NAME).is_file() {
+                return Err(std::io::Error::other("vault exists"));
+            }
+            Some(app.clone())
+        }
+        None => None,
+    };
     let vault = match &setup {
         Some(_) => Vault::pending(&options.data_dir),
+        None if setup_app.is_some() && !keyfile => Vault::pending(&options.data_dir),
         None => Vault::open(&options.data_dir),
     }
     .map_err(|_| std::io::Error::other("vault"))?;
@@ -962,11 +1203,28 @@ pub async fn run_server_with(
             log: Arc::clone(&setup.log),
         });
     }
+    if let Some(app) = &setup_app {
+        (app.log)("kapi ilk açılış kurulumu: masaüstü sihirbazı bekleniyor.");
+        config.setup_app = Some(kapi_api::wizard::AppSetupConfig {
+            kdf: app.kdf,
+            log: Arc::clone(&app.log),
+            keys_exist: keyfile,
+        });
+    }
+    if options.role == Role::Desktop {
+        config.desktop_host = options.desktop_host.clone();
+    }
+    // 7.5a: the signed update check (cached status for the API, a daily background check)
+    let updater = Arc::new(update::Updater::system(Some(&options.data_dir)));
+    config.update = Some(Arc::new(update::ApiHost(Arc::clone(&updater))));
     config.identity_port = port;
     config.panel_dir = options.panel_dir;
-    config
-        .allowed_hosts
-        .extend(options.allowed_hosts.iter().map(|h| h.to_lowercase()));
+    // The wizard answers to the loopback names only (DNS rebinding): no extra host name.
+    if setup_app.is_none() {
+        config
+            .allowed_hosts
+            .extend(options.allowed_hosts.iter().map(|h| h.to_lowercase()));
+    }
     // single addresses are /32 or /128 networks; one membership check covers both forms
     config.trusted_proxy_nets = options.trusted_proxies.clone();
     // 6.8: re-validated here too, so a caller that builds `ServeOptions` by hand cannot smuggle in
@@ -996,6 +1254,8 @@ pub async fn run_server_with(
     // The owner finishes a member's departure on its own (K6b; docs/KARARLAR.md, 25 Kasım).
     config.sync_worker.auto_leave = true;
     if options.role == Role::Server {
+        // K31: the VDS keeps its own sealed packets available for pulling members.
+        config.sync_worker.serve_packets = true;
         config.sync_receiver = Some(kapi_sync_io::PushGate::default());
     }
     config.push_target_validator = Some(Arc::new(|text| {
@@ -1005,7 +1265,20 @@ pub async fn run_server_with(
     app.state.startup(device_unlock.is_some()).await;
     // V3: owner-only unlock socket, independent of the network limiter (removed on shutdown)
     let unlock_socket = kapi_api::unlock_socket::UnlockSocket::start(Arc::clone(&app.state));
-    let result = serve(app.clone(), listener, shutdown).await;
+    // 7.4a: `POST /v1/setup/finish` ends the process too (after its answer went out).
+    let finished = Arc::clone(&app.state);
+    let stop = async move {
+        tokio::select! {
+            () = shutdown => {}
+            () = async {
+                finished.setup_done.notified().await;
+                tokio::time::sleep(FINISH_GRACE).await;
+            } => {}
+        }
+    };
+    let update_task = tokio::spawn(update::background(updater));
+    let result = serve(app.clone(), listener, stop).await;
+    update_task.abort();
     drop(unlock_socket);
     app.state.shutdown().await;
     result

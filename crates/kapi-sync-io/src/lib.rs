@@ -10,6 +10,7 @@
 //! passed in.
 mod apply;
 pub mod clock;
+pub mod copy;
 pub mod error;
 pub mod exporter;
 pub mod folder;
@@ -23,6 +24,7 @@ pub mod trust;
 pub mod worker;
 
 pub use clock::{Clock, SystemClock};
+pub use copy::{copy_round, CopyLimits, CopyReport, CopyStatus};
 pub use error::{Error, Result};
 pub use exporter::{ExportConfig, Exporter, Keys, PacketInfo, Produced, RemoteHead};
 pub use folder::{ControlFile, DeviceKeys, FolderConfig, FolderSync, ReceiptDoc, ScanReport};
@@ -37,8 +39,9 @@ pub use importer::{
 pub use probe::{Fault, NoProbe, Point, Probe};
 pub use publisher::{PublishOutcome, Publisher};
 pub use pull::{
-    precheck_pull, pull_round, receive_capsule, receive_capsule_from, serve_pull, serve_pull_from,
-    sign_request, PullBody, PullReport,
+    authenticate_read, precheck_pull, pull_round, read_request_path, receive_capsule,
+    receive_capsule_from, serve_pull, serve_pull_from, sign_read_request, sign_request, PullBody,
+    PullReport, ReadPermit,
 };
 pub use stored_trust::StoredTrust;
 pub use trust::{

@@ -32,6 +32,9 @@ RUN apt-get update \
  && useradd --system --uid 10001 --gid kapi --no-create-home --shell /usr/sbin/nologin kapi \
  && install -d -o kapi -g kapi -m 0700 /data
 COPY --from=build /out/kapi /usr/local/bin/kapi
+# 7.5a: kurulum türü işareti; güncelleme denetimi "docker compose pull" komutunu gösterir (docs/PAKETLEME.md).
+# Çekirdek `<exe dizini>/../lib/kapi/package-type` dosyasını arar: /usr/local/bin/kapi -> /usr/local/lib/kapi.
+RUN install -d /usr/local/lib/kapi && echo docker > /usr/local/lib/kapi/package-type
 USER 10001:10001
 VOLUME ["/data"]
 EXPOSE 8765

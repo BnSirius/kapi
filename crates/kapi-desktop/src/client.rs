@@ -5,7 +5,8 @@
 //! private runtime directory. Only then is the derived control credential sent. No remote text
 //! ever leaves this module. Blocking: call from a worker, never a UI thread.
 use crate::identity::{decode, encode, local_control_credential, proof, read_secret, same};
-use crate::model::{map_status, validate_base_url, Kind, TrayState};
+use crate::model::{map_status, map_update, validate_base_url, Kind, TrayState, UpdateNotice};
+use crate::vds::{map_vds_origin, VdsOrigin};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -190,7 +191,22 @@ pub trait Control {
     fn poll(&self) -> TrayState;
     fn command(&self, action: &str, minutes: Option<u32>) -> Result<TrayState, &'static str>;
     fn panel_url(&self) -> String;
+    /// `Ok(None)`: the core answered and there is no update; `Err`: unknown (locked, unreachable,
+    /// refused, no update service). Callers keep what they knew. Never leaves loopback.
+    fn update_notice(&self) -> Result<Option<UpdateNotice>, &'static str> {
+        Err("yok")
+    }
+    /// 7.6: the paired VDS's origin from the local core. `Ok(None)`: no VDS paired; `Err`:
+    /// unknown (locked, unreachable, refused, no such endpoint). Never leaves loopback.
+    fn vds_origin(&self) -> Result<Option<VdsOrigin>, &'static str> {
+        Err("yok")
+    }
 }
+
+/// PLACEHOLDER (7.6, to be fixed by the core side): the one place that names the local core's
+/// endpoint for the paired VDS. Expected: `GET` with the control credential, 200 and
+/// `{"origin": "https://<vds-host>[:port]" | null}`.
+pub const VDS_ORIGIN_PATH: &str = "/v1/vds";
 
 /// Why no one-time login code could be obtained (see [`TrayClient::local_login_code`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,6 +217,34 @@ pub enum LoginError {
     Unverified,
     /// The vault is locked; no read-only session can be issued.
     Locked,
+    /// The core refused the local control credential (401/403).
+    Rejected,
+    /// Any other answer.
+    Invalid,
+}
+
+/// 7.4a: where the core's first-run wizard stands (`GET /v1/setup`, no secrets).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupStage {
+    /// No vault yet.
+    Fresh,
+    /// A vault of an unfinished wizard exists and is locked (the password is asked again).
+    Resume,
+    /// The vault is open and the wizard is running.
+    Wizard,
+}
+
+/// Why no setup answer or code could be obtained (see [`TrayClient::setup_stage`],
+/// [`TrayClient::setup_login_code`]). Separate from [`LoginError`] so the 7.3 login mapping of
+/// the shell stays exhaustive as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupLoginError {
+    /// Nothing answered on the port.
+    Unreachable,
+    /// Something answered but did not prove to be this user's kapi (or answered oddly).
+    Unverified,
+    /// The core is not running the wizard (`404`): it is a normal core, or the wizard finished.
+    NotInSetup,
     /// The core refused the local control credential (401/403).
     Rejected,
     /// Any other answer.
@@ -363,6 +407,69 @@ impl<T: Transport> TrayClient<T> {
     }
 }
 
+impl<T: Transport> TrayClient<T> {
+    fn setup_fail(error: Fail) -> SetupLoginError {
+        match error {
+            Fail::Unverified => SetupLoginError::Unverified,
+            Fail::Transport => SetupLoginError::Unreachable,
+        }
+    }
+
+    /// Whether the verified core runs the first-run wizard, and its stage (`GET /v1/setup`;
+    /// `Ok(None)` is the core's `404`: no wizard). Nothing is sent before the identity proof.
+    pub fn setup_stage(&self) -> Result<Option<SetupStage>, SetupLoginError> {
+        self.verify().map_err(Self::setup_fail)?;
+        let (code, body) = self
+            .call("GET", "/v1/setup", None, None)
+            .map_err(|e| match e {
+                Fail::Unverified => SetupLoginError::Invalid,
+                Fail::Transport => SetupLoginError::Unreachable,
+            })?;
+        match code {
+            404 => Ok(None),
+            200 => {
+                let body = body.ok_or(SetupLoginError::Invalid)?;
+                let ok = body.get("setup_required") == Some(&json!(true))
+                    && body.get("mode") == Some(&json!("app"));
+                match (ok, body.get("stage").and_then(Value::as_str)) {
+                    (true, Some("fresh")) => Ok(Some(SetupStage::Fresh)),
+                    (true, Some("resume")) => Ok(Some(SetupStage::Resume)),
+                    (true, Some("wizard")) => Ok(Some(SetupStage::Wizard)),
+                    _ => Err(SetupLoginError::Invalid),
+                }
+            }
+            _ => Err(SetupLoginError::Invalid),
+        }
+    }
+
+    /// A single-use *setup* login code (`POST /v1/app/setup-login`) for the wizard window. The
+    /// code is a secret: callers must neither log nor print it.
+    pub fn setup_login_code(&self) -> Result<String, SetupLoginError> {
+        self.verify()
+            .map_err(Self::setup_fail)
+            .and_then(|(_, credential)| {
+                let (code, body) = self
+                    .call("POST", "/v1/app/setup-login", Some(&credential), None)
+                    .map_err(|e| match e {
+                        Fail::Unverified => SetupLoginError::Invalid,
+                        Fail::Transport => SetupLoginError::Unreachable,
+                    })?;
+                match code {
+                    404 => Err(SetupLoginError::NotInSetup),
+                    401 | 403 => Err(SetupLoginError::Rejected),
+                    200 => body
+                        .as_ref()
+                        .and_then(|b| b.get("code"))
+                        .and_then(Value::as_str)
+                        .filter(|c| valid_login_code(c))
+                        .map(str::to_owned)
+                        .ok_or(SetupLoginError::Invalid),
+                    _ => Err(SetupLoginError::Invalid),
+                }
+            })
+    }
+}
+
 /// A login code goes into a URL query: only unpadded base64url characters, bounded length.
 fn valid_login_code(code: &str) -> bool {
     (16..=256).contains(&code.len())
@@ -374,6 +481,31 @@ fn valid_login_code(code: &str) -> bool {
 impl<T: Transport> Control for TrayClient<T> {
     fn panel_url(&self) -> String {
         format!("{}/panel", self.base_url)
+    }
+
+    fn update_notice(&self) -> Result<Option<UpdateNotice>, &'static str> {
+        let (locked, credential) = self.verify().map_err(|_| "ulaşılamıyor")?;
+        if locked {
+            return Err("kilitli");
+        }
+        match self.call("GET", "/v1/update", Some(&credential), None) {
+            Ok((200, Some(payload))) => match payload.get("update_available") {
+                Some(Value::Bool(_)) => Ok(map_update(&payload)),
+                _ => Err("anlaşılmadı"),
+            },
+            _ => Err("yanıt yok"),
+        }
+    }
+
+    fn vds_origin(&self) -> Result<Option<VdsOrigin>, &'static str> {
+        let (locked, credential) = self.verify().map_err(|_| "ulaşılamıyor")?;
+        if locked {
+            return Err("kilitli");
+        }
+        match self.call("GET", VDS_ORIGIN_PATH, Some(&credential), None) {
+            Ok((200, Some(payload))) => map_vds_origin(&payload),
+            _ => Err("yanıt yok"),
+        }
     }
 
     fn poll(&self) -> TrayState {
@@ -517,6 +649,90 @@ mod tests {
             seen[0].2.is_none() && seen[1].2.is_none(),
             "no bearer before the proof"
         );
+    }
+
+    #[test]
+    fn update_notice_reads_the_local_core_with_the_control_credential_and_fails_quietly() {
+        let script = Script::default();
+        let payload = json!({"update_available": true, "latest": "0.2.0", "security": true});
+        let got = run(&script, false, vec![Ok((200, Some(payload)))], |c| {
+            c.update_notice()
+        });
+        let notice = got.unwrap().unwrap();
+        assert_eq!((notice.version.as_str(), notice.security), ("0.2.0", true));
+        let seen = script.seen.borrow();
+        assert_eq!(
+            (seen[2].0.as_str(), seen[2].1.as_str()),
+            ("GET", "/v1/update")
+        );
+        assert_eq!(
+            seen[2].2.as_deref(),
+            Some(local_control_credential(&SECRET, 8765).as_str())
+        );
+        drop(seen);
+        // no update: a clean `Ok(None)`
+        let script = Script::default();
+        let none = json!({"update_available": false, "latest": null});
+        let got = run(&script, false, vec![Ok((200, Some(none)))], |c| {
+            c.update_notice()
+        });
+        assert_eq!(got, Ok(None));
+        // locked (no request), refusal, no update service, odd body: all unknown, never a panic
+        let script = Script::default();
+        assert!(run(&script, true, vec![], |c| c.update_notice()).is_err());
+        assert_eq!(
+            script.seen.borrow().len(),
+            2,
+            "no update request while locked"
+        );
+        for answer in [
+            Ok((403, None)),
+            Ok((404, None)),
+            Ok((200, Some(json!({"x": 1})))),
+            Err(TransportError::Unreachable),
+        ] {
+            let script = Script::default();
+            assert!(run(&script, false, vec![answer], |c| c.update_notice()).is_err());
+        }
+    }
+
+    #[test]
+    fn vds_origin_is_read_from_the_local_core_and_fails_quietly() {
+        let script = Script::default();
+        let payload = json!({"origin": "https://vds.example.com"});
+        let got = run(&script, false, vec![Ok((200, Some(payload)))], |c| {
+            c.vds_origin()
+        });
+        assert_eq!(got.unwrap().unwrap().as_origin(), "https://vds.example.com");
+        let seen = script.seen.borrow();
+        assert_eq!(
+            (seen[2].0.as_str(), seen[2].1.as_str()),
+            ("GET", VDS_ORIGIN_PATH)
+        );
+        assert_eq!(
+            seen[2].2.as_deref(),
+            Some(local_control_credential(&SECRET, 8765).as_str())
+        );
+        drop(seen);
+        let script = Script::default();
+        let none = json!({"origin": null});
+        assert_eq!(
+            run(&script, false, vec![Ok((200, Some(none)))], |c| c
+                .vds_origin()),
+            Ok(None)
+        );
+        let script = Script::default();
+        assert!(run(&script, true, vec![], |c| c.vds_origin()).is_err());
+        assert_eq!(script.seen.borrow().len(), 2, "no request while locked");
+        for answer in [
+            Ok((403, None)),
+            Ok((404, None)),
+            Ok((200, Some(json!({"x": 1})))),
+            Err(TransportError::Unreachable),
+        ] {
+            let script = Script::default();
+            assert!(run(&script, false, vec![answer], |c| c.vds_origin()).is_err());
+        }
     }
 
     #[test]
@@ -819,6 +1035,127 @@ mod tests {
                 |c| c.local_login_code()
             ),
             Err(LoginError::Unverified)
+        );
+    }
+
+    #[test]
+    fn setup_stage_and_setup_login_follow_the_identity_proof() {
+        let script = Script::default();
+        let code = "B".repeat(43);
+        let got = run(
+            &script,
+            false,
+            vec![Ok((
+                200,
+                Some(json!({"code": code.clone(), "expires_in": 30})),
+            ))],
+            |c| c.setup_login_code(),
+        );
+        assert_eq!(got, Ok(code));
+        let seen = script.seen.borrow();
+        assert_eq!(seen[2].1, "/v1/app/setup-login");
+        assert_eq!(
+            seen[2].2.as_deref(),
+            Some(local_control_credential(&SECRET, 8765).as_str())
+        );
+        assert!(
+            seen[0].2.is_none() && seen[1].2.is_none(),
+            "no bearer before the proof"
+        );
+        drop(seen);
+        for (code, error) in [
+            (404, SetupLoginError::NotInSetup),
+            (401, SetupLoginError::Rejected),
+            (403, SetupLoginError::Rejected),
+            (503, SetupLoginError::Invalid),
+        ] {
+            let script = Script::default();
+            assert_eq!(
+                run(&script, false, vec![Ok((code, None))], |c| c
+                    .setup_login_code()),
+                Err(error)
+            );
+        }
+        for bad in [json!({"code": "short"}), json!({"code": 5}), json!({})] {
+            let script = Script::default();
+            assert_eq!(
+                run(&script, false, vec![Ok((200, Some(bad)))], |c| c
+                    .setup_login_code()),
+                Err(SetupLoginError::Invalid)
+            );
+        }
+        let script = Script::default();
+        script.forged.set(true);
+        assert_eq!(
+            run(
+                &script,
+                false,
+                vec![Ok((200, Some(json!({"proof": "x"}))))],
+                |c| c.setup_login_code()
+            ),
+            Err(SetupLoginError::Unverified),
+            "a forged server never receives the credential"
+        );
+        assert_eq!(script.seen.borrow().len(), 2);
+        let script = Script::default();
+        assert_eq!(
+            run(
+                &script,
+                false,
+                vec![Err(TransportError::Unreachable)],
+                |c| c.setup_login_code()
+            ),
+            Err(SetupLoginError::Unreachable)
+        );
+    }
+
+    #[test]
+    fn setup_stage_maps_the_public_status_strictly() {
+        let stage = |answer: Result<(u16, Option<Value>), TransportError>| {
+            let script = Script::default();
+            run(&script, false, vec![answer], |c| c.setup_stage())
+        };
+        let body = |stage: &str| json!({"setup_required": true, "code_active": false, "mode": "app", "stage": stage});
+        assert_eq!(
+            stage(Ok((200, Some(body("fresh"))))),
+            Ok(Some(SetupStage::Fresh))
+        );
+        assert_eq!(
+            stage(Ok((200, Some(body("resume"))))),
+            Ok(Some(SetupStage::Resume))
+        );
+        assert_eq!(
+            stage(Ok((200, Some(body("wizard"))))),
+            Ok(Some(SetupStage::Wizard))
+        );
+        assert_eq!(
+            stage(Ok((404, None))),
+            Ok(None),
+            "a normal core has no wizard"
+        );
+        // the server role's coded setup is not the desktop wizard
+        let coded = json!({"setup_required": true, "code_active": true});
+        assert_eq!(stage(Ok((200, Some(coded)))), Err(SetupLoginError::Invalid));
+        assert_eq!(
+            stage(Ok((200, Some(body("other"))))),
+            Err(SetupLoginError::Invalid)
+        );
+        assert_eq!(stage(Ok((500, None))), Err(SetupLoginError::Invalid));
+        let script = Script::default();
+        script.forged.set(true);
+        assert_eq!(
+            run(
+                &script,
+                false,
+                vec![Ok((200, Some(json!({"proof": "x"}))))],
+                |c| c.setup_stage()
+            ),
+            Err(SetupLoginError::Unverified)
+        );
+        assert_eq!(
+            script.seen.borrow().len(),
+            2,
+            "nothing asked of an unverified server"
         );
     }
 }

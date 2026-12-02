@@ -1091,3 +1091,113 @@ async fn leaving_the_group_through_the_panel_routes_and_their_fixed_errors() {
         Value::Null
     );
 }
+
+/// 7.6: "bu bilgisayarı bağla" (B). The joiner needs no folder; `GET /v1/vds` says which VDS the
+/// computer is bound to (origin only for `https`, fixed codes, no network).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_joins_without_a_folder_and_reports_its_vds() {
+    let vds = Node::new(OWNER_DEVICE).await;
+    let desktop = Node::new(JOINER_DEVICE).await;
+    vds.enable().await;
+    let before = desktop.call("GET", "/v1/vds", None).await;
+    assert_eq!(before.status, 200, "{}", before.json());
+    let before = before.json();
+    assert_eq!(before["mode"], "local");
+    assert_eq!(before["origin"], Value::Null);
+    assert_eq!(before["joining"], Value::Null);
+    assert_eq!(before["reads_from_vds"], false);
+    // K31 full copy: always an object, idle in cache mode
+    assert_eq!(before["copy"]["active"], false);
+    assert_eq!(before["copy"]["imported_total"], 0);
+    assert_eq!(before["copy"]["error"], Value::Null);
+
+    let invite = vds.ok("/v1/sync/invite", json!({})).await;
+    // `folder` is optional now; a wrongly typed one is still an input error
+    let bad = desktop
+        .post(
+            "/v1/sync/join",
+            json!({"folder": 5, "invite": invite["invite"], "fingerprint": invite["owner_fingerprint"]}),
+        )
+        .await;
+    assert_eq!(bad.status, 400);
+    let started = desktop
+        .ok(
+            "/v1/sync/join",
+            json!({"invite": invite["invite"], "fingerprint": invite["owner_fingerprint"],
+                "name": "Dizüstü"}),
+        )
+        .await;
+    assert_eq!(started["folder"], Value::Null);
+    let status = desktop.call("GET", "/v1/sync/status", None).await.json();
+    assert_eq!(status["folder"], Value::Null);
+    let pairing = desktop.call("GET", "/v1/vds", None).await.json();
+    assert_eq!(pairing["mode"], "pairing");
+    assert_eq!(pairing["joining"], "requested");
+
+    let info = vds
+        .ok("/v1/sync/request", json!({"request": started["request"]}))
+        .await;
+    let offer = vds
+        .ok(
+            "/v1/sync/approve",
+            json!({"pair_id": info["pair_id"], "fingerprint": started["sign_fingerprint"]}),
+        )
+        .await;
+    let confirm = desktop
+        .ok("/v1/sync/join-confirm", json!({"offer": offer["offer"]}))
+        .await;
+    let done = vds
+        .ok("/v1/sync/finalize", json!({"confirm": confirm["confirm"]}))
+        .await;
+    desktop
+        .ok(
+            "/v1/sync/join-finish",
+            json!({"complete": done["complete"]}),
+        )
+        .await;
+    let joined = desktop.call("GET", "/v1/vds", None).await.json();
+    assert_eq!(joined["mode"], "local", "no HTTPS target yet");
+    assert_eq!(joined["joining"], Value::Null);
+
+    // the target: the origin drops path and nothing else leaks
+    let put = desktop
+        .call(
+            "PUT",
+            "/v1/sync/push-target",
+            Some(json!({"url": "https://kapi.example.test:8443/vds", "server_device_id": OWNER_DEVICE})),
+        )
+        .await;
+    assert_eq!(put.status, 200, "{}", put.json());
+    let bound = desktop.call("GET", "/v1/vds", None).await;
+    let text = String::from_utf8_lossy(&bound.body).into_owned();
+    assert!(!text.contains("/vds\""), "the path never leaves: {text}");
+    let bound = bound.json();
+    assert_eq!(bound["mode"], "vds");
+    assert_eq!(bound["origin"], "https://kapi.example.test:8443");
+    assert_eq!(bound["server_device_id"], OWNER_DEVICE);
+    assert_eq!(bound["server_status"], "active");
+
+    // clearing returns to C
+    let cleared = desktop.call("DELETE", "/v1/sync/push-target", None).await;
+    assert_eq!(cleared.status, 204);
+    assert_eq!(
+        desktop.call("GET", "/v1/vds", None).await.json()["mode"],
+        "local"
+    );
+
+    // not for anonymous callers or a view-bound token
+    let anonymous = desktop.world.send("GET", "/v1/vds", &[], None).await;
+    assert_eq!(anonymous.status, 401);
+    let tokens = desktop.world.tokens();
+    for (name, token, status) in [
+        ("read, owner view", &tokens.read, 200),
+        ("control", &tokens.control, 200),
+        ("read, other view", &tokens.private, 403),
+    ] {
+        let reply = desktop
+            .world
+            .send("GET", "/v1/vds", &[("Authorization", token)], None)
+            .await;
+        assert_eq!(reply.status, status, "{name}");
+    }
+}

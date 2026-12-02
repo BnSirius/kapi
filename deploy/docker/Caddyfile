@@ -20,6 +20,15 @@
 	# ekler; burada tekrarlanmaz. Yalnız vekil izini siliyoruz.
 	header -Server
 
+	# 7.7/A7: okuma hedefi (/v1/sync/read?...) URL sorgusunda gider; erişim günlüğü hiç
+	# tutulmasın. Caddy'de erişim günlüğü zaten varsayılan kapalıdır; `output discard` bunu
+	# açıkça kilitler (biri sonradan `log` eklese bile sorgular diske/stdout'a yazılmaz).
+	# Not: Caddy'nin kendi hata günlüğü (ör. kapi'ye ulaşılamadığında) istek adresini içerebilir;
+	# docs/DOCKER.md "Günlükler" bölümüne bak.
+	log {
+		output discard
+	}
+
 	# kapi'nin en büyük gövdesi 4 MiB'lik senkron paketidir (kapi kendi sınırını ayrıca
 	# uygular, aşana 413 verir); vekil bunun biraz üstünde keser.
 	request_body {

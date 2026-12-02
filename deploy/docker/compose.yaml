@@ -54,9 +54,9 @@ services:
 
   caddy:
     # Etiket hareketlidir. Üretimde özete sabitle (docs/DOCKER.md "İmaj sabitleme"):
-    #   docker buildx imagetools inspect caddy:2-alpine   # sha256 özetini al
-    #   image: caddy:2-alpine@sha256:<özet>
-    image: caddy:2-alpine
+    #   docker buildx imagetools inspect caddy:2.10.2-alpine   # sha256 özetini al
+    #   image: caddy:2.10.2-alpine@sha256:<özet>
+    image: caddy:2.10.2-alpine
     restart: unless-stopped
     depends_on:
       kapi:

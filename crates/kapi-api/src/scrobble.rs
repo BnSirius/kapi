@@ -279,7 +279,10 @@ struct Listen {
     artist: String,
     title: String,
     album: Option<String>,
-    /// Track length in seconds from `additional_info` (only shapes a `playing_now` lifetime).
+    /// Track length in seconds from `additional_info` (`duration_ms` / `duration`). In the
+    /// ListenBrainz format this is the length of the track, not the time listened: a stored
+    /// listen stays an instant and the length only feeds the track length cache (an *estimated*
+    /// duration at read time); `playing_now` also uses it as the lifetime.
     duration: Option<i64>,
 }
 
@@ -466,7 +469,9 @@ fn dedup_key(at: i64, artist: &str, title: &str) -> Result<String, Fail> {
 fn listen_event(device: &str, listen: &Listen, at: i64) -> Result<Event, Fail> {
     let moment =
         Utc::from_unix_seconds(at).ok_or_else(|| invalid("listened_at is out of range."))?;
-    Event::from_value(&json!({
+    // Always an instant: a client-sent length is the track length, not the time listened, so it
+    // never becomes a known duration (user decision, 2 December; it is cached as a length).
+    let value = json!({
         "kind": "instant",
         "type": "listen",
         "source": SOURCE,
@@ -476,8 +481,40 @@ fn listen_event(device: &str, listen: &Listen, at: i64) -> Result<Event, Fail> {
         "subtitle": listen.artist,
         "started_at": moment.json(),
         "meta": {"artist": listen.artist, "album": listen.album},
-    }))
-    .map_err(|_| invalid("A listen is not valid."))
+    });
+    Event::from_value(&value).map_err(|_| invalid("A listen is not valid."))
+}
+
+/// Put the track lengths clients sent into the track length cache, so the read-time estimate
+/// (and `media_auto`, which skips keys that already have a length) picks them up. Only listens
+/// that really were stored count (not paused, filtered by a rule or too far in the future). The
+/// cache is derived data: a failure here never fails the submission.
+fn remember_lengths(state: S, live: &crate::state::Live, events: &[Event], listens: &[Listen]) {
+    let now = clock_seconds(&state.cfg.clock);
+    for (event, listen) in events.iter().zip(listens) {
+        let Some(seconds) = listen
+            .duration
+            .filter(|d| (1..=kapi_store::track_length::MAX_LENGTH_S).contains(d))
+        else {
+            continue;
+        };
+        let Some(key) = kapi_store::track_length::event_key(event) else {
+            continue;
+        };
+        let stored = live
+            .db
+            .read(|c| {
+                c.one(
+                    "SELECT 1 FROM events WHERE dedup_key = ?",
+                    [&event.dedup_key],
+                    |r| r.get::<_, i64>(0),
+                )
+            })
+            .is_ok_and(|row| row.is_some());
+        if stored {
+            let _ = kapi_store::track_length::put_client(&live.db, &key, seconds, now);
+        }
+    }
 }
 
 /// How long a `playing_now` stays: the track length when given, otherwise five minutes, never
@@ -524,6 +561,7 @@ fn submit_blocking(state: S, ctx: &Ctx) -> Result<Option<Armed>, Fail> {
                 .map(|listen| listen_event(&device, listen, listen.at.unwrap_or_default()))
                 .collect::<Result<Vec<_>, _>>()?;
             live.ingest.submit_events(&events).map_err(dbf)?;
+            remember_lengths(state, &live, &events, &listens);
             Ok(None)
         }
     }

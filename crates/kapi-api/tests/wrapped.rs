@@ -650,3 +650,513 @@ async fn the_history_scan_pages_through_more_than_one_chunk_of_old_listens() {
     assert_eq!(past["music"]["distinct_artists"], 350);
     assert_eq!(past["music"]["new_artists"], 350);
 }
+
+// ---- K19: the separate extra documents ---------------------------------------------------------
+
+const PARTS: [&str; 4] = ["monthly-top", "day-parts", "busiest-days", "genres"];
+
+/// `year` may carry a query (`2025?tz=...`): it goes behind the path.
+fn part(path: &str, year: &str) -> String {
+    let (year, query) = year.split_once('?').unwrap_or((year, ""));
+    let query = if query.is_empty() {
+        String::new()
+    } else {
+        format!("?{query}")
+    };
+    format!("/v1/wrapped/{year}/{path}{query}")
+}
+
+fn days(rows: &Value) -> Vec<(String, i64)> {
+    rows["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["date"].as_str().unwrap().to_owned(),
+                row["count"]
+                    .as_i64()
+                    .or_else(|| row["seconds"].as_i64())
+                    .unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn month<'a>(section: &'a Value, key: &str) -> &'a Value {
+    section["months"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["month"] == key)
+        .unwrap_or_else(|| panic!("no month {key}"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn monthly_top_lists_the_five_of_every_local_month() {
+    let (world, t) = ready().await;
+    let doc = wrapped(&world, &t.read, &part("monthly-top", "2025")).await;
+    assert_eq!(doc["year"], 2025);
+    assert_eq!(doc["partial"], false);
+    assert_eq!(doc["through"], Value::Null);
+    assert_eq!(doc["period"]["key"], "2025");
+    for section in ["music", "watch", "games", "usage"] {
+        let months = doc[section]["months"].as_array().unwrap();
+        assert_eq!(months.len(), 12, "{section}");
+        assert_eq!(months[0]["month"], "2025-01");
+        assert_eq!(months[11]["month"], "2025-12");
+    }
+    let music = &doc["music"];
+    let march = month(music, "2025-03");
+    // one of the months holds the tie: normalized names order the single listens
+    assert_eq!(
+        names(&march["top_artists"]),
+        ["Ortak Sanatçı", "Yeni A", "Yeni B"]
+    );
+    assert_eq!(counts(&march["top_artists"]), [2, 1, 1]);
+    assert_eq!(
+        names(&march["top_tracks"]),
+        [
+            "Parça 1 · Ortak Sanatçı",
+            "Parça 2 · Yeni A",
+            "Parça 3 · Yeni B"
+        ]
+    );
+    assert_eq!(march["top_artists"][0]["seconds"], Value::Null);
+    let april = month(music, "2025-04");
+    assert_eq!(names(&april["top_artists"]), ["Yeni A"]);
+    assert_eq!(counts(&april["top_tracks"]), [2]);
+    let may = month(music, "2025-05");
+    assert_eq!(
+        names(&may["top_artists"]),
+        ["Yeni C", "Ortak Sanatçı", "Yeni A"]
+    );
+    assert_eq!(names(&month(music, "2025-06")["top_artists"]), ["Yeni A"]);
+    // 2024's listens are not in the 2025 months, and an empty month is an empty list
+    assert_eq!(month(music, "2025-01")["top_artists"], json!([]));
+    // the months of one section add up to the year's counted listens
+    let all: i64 = music["months"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| counts(&m["top_artists"]).iter().sum::<i64>())
+        .sum();
+    assert_eq!(all, 11);
+
+    let watch = &doc["watch"];
+    let february = month(watch, "2025-02");
+    assert_eq!(names(&february["top_shows"]), ["Dizi Bir", "Dizi İki"]);
+    assert_eq!(february["top_shows"][0]["seconds"], 7200);
+    assert_eq!(february["top_shows"][1]["seconds"], Value::Null);
+    assert_eq!(names(&month(watch, "2025-07")["top_movies"]), ["Film X"]);
+    assert_eq!(month(watch, "2025-07")["top_shows"], json!([]));
+
+    let games = month(&doc["games"], "2025-05");
+    assert_eq!(names(&games["top_games"]), ["Oyun Bir", "Oyun İki"]);
+    assert_eq!(games["top_games"][0]["seconds"], 3600);
+    assert_eq!(games["top_games"][1]["count"], 2);
+
+    let usage = month(&doc["usage"], "2025-03");
+    assert_eq!(names(&usage["top_apps"]), ["Editör", "Tarayıcı"]);
+    assert_eq!(usage["top_apps"][0]["seconds"], 7200);
+    assert_eq!(month(&doc["usage"], "2025-04")["top_apps"], json!([]));
+
+    // no home-made durations and a second request gives the same bytes
+    let again = get(&world, &t.read, &part("monthly-top", "2025")).await;
+    assert_eq!(again.json(), doc);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn monthly_game_time_is_split_at_the_local_month_edge() {
+    let (world, t) = ready().await;
+    // two hours across the end of April: one in each month, counted where it started
+    seed(
+        &world,
+        &[play("g-edge", "2025-04-30T23:00:00Z", "Gece Oyunu", 7200)],
+    );
+    let doc = wrapped(&world, &t.read, &part("monthly-top", "2025")).await;
+    let april = month(&doc["games"], "2025-04");
+    assert_eq!(names(&april["top_games"]), ["Gece Oyunu"]);
+    assert_eq!(april["top_games"][0]["count"], 1);
+    assert_eq!(april["top_games"][0]["seconds"], 3600);
+    let may = month(&doc["games"], "2025-05");
+    assert_eq!(
+        names(&may["top_games"]),
+        ["Gece Oyunu", "Oyun Bir", "Oyun İki"]
+    );
+    assert_eq!(may["top_games"][0]["count"], 0);
+    assert_eq!(may["top_games"][0]["seconds"], 3600);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn parts_of_the_day_follow_the_local_clock() {
+    let (world, t) = ready().await;
+    let doc = wrapped(&world, &t.read, &part("day-parts", "2025")).await;
+    assert_eq!(
+        doc["day_parts"],
+        json!([
+            {"part": "night", "start_hour": 0, "end_hour": 6},
+            {"part": "morning", "start_hour": 6, "end_hour": 12},
+            {"part": "afternoon", "start_hour": 12, "end_hour": 18},
+            {"part": "evening", "start_hour": 18, "end_hour": 24},
+        ])
+    );
+    let by = |section: &Value, key: &str| -> Vec<i64> {
+        section["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p[key].as_i64().unwrap())
+            .collect()
+    };
+    // listens at 10:00 and 11:00 UTC are morning, at 12:00 and 13:00 afternoon
+    assert_eq!(by(&doc["music"], "count"), [0, 9, 2, 0]);
+    assert_eq!(doc["music"]["total"], 11);
+    // episodes, the film and the play sessions all start at 20:00 / 18:00
+    assert_eq!(by(&doc["watch"], "count"), [0, 0, 0, 5]);
+    assert_eq!(by(&doc["games"], "count"), [0, 0, 0, 3]);
+    // app hours 09:00, 10:00 and 11:00
+    assert_eq!(by(&doc["usage"], "seconds"), [0, 10200, 0, 0]);
+    assert_eq!(doc["usage"]["total"], 10200);
+
+    // the same listens on the New York clock: 10:00Z is 06:00 EDT, the 03:30Z one is 23:30 before
+    seed(
+        &world,
+        &[listen(
+            "late",
+            "2025-06-01T03:30:00Z",
+            "Geç",
+            "Gece Sanatçı",
+        )],
+    );
+    let utc = wrapped(&world, &t.read, &part("day-parts", "2025")).await;
+    assert_eq!(by(&utc["music"], "count"), [1, 9, 2, 0]);
+    let local = wrapped(
+        &world,
+        &t.read,
+        &part("day-parts", "2025?tz=America/New_York"),
+    )
+    .await;
+    assert_eq!(local["period"]["timezone"], "America/New_York");
+    assert_eq!(by(&local["music"], "count"), [0, 11, 0, 1]);
+    // 20:00Z is 15:00 or 16:00 in New York: the evening watches become afternoon
+    assert_eq!(by(&local["watch"], "count"), [0, 0, 5, 0]);
+    assert_eq!(by(&local["games"], "count"), [0, 0, 3, 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn busiest_days_rank_by_count_and_the_earliest_day_wins_a_tie() {
+    let (world, t) = ready().await;
+    let doc = wrapped(&world, &t.read, &part("busiest-days", "2025")).await;
+    assert_eq!(
+        days(&doc["music"]),
+        [
+            ("2025-05-05".to_owned(), 4),
+            ("2025-03-10".to_owned(), 1),
+            ("2025-03-11".to_owned(), 1),
+            ("2025-03-12".to_owned(), 1),
+            ("2025-03-14".to_owned(), 1),
+        ]
+    );
+    assert_eq!(days(&doc["watch"]).len(), 5);
+    assert_eq!(days(&doc["watch"])[0], ("2025-02-01".to_owned(), 1));
+    assert_eq!(days(&doc["watch"])[4], ("2025-07-04".to_owned(), 1));
+    assert_eq!(
+        days(&doc["games"]),
+        [
+            ("2025-05-01".to_owned(), 1),
+            ("2025-05-02".to_owned(), 1),
+            ("2025-05-03".to_owned(), 1),
+        ]
+    );
+    // app seconds are the only measure of a day of usage
+    assert_eq!(days(&doc["usage"]), [("2025-03-10".to_owned(), 10200)]);
+    assert_eq!(doc["usage"]["days"][0].get("count"), None);
+
+    // a listen at 23:30 on 31 May in New York is 1 June in UTC: the day follows the zone
+    seed(
+        &world,
+        &[
+            listen("n-1", "2025-06-01T03:30:00Z", "X", "Gece Sanatçı"),
+            listen("n-2", "2025-06-01T03:40:00Z", "Y", "Gece Sanatçı"),
+            listen("n-3", "2025-06-01T03:50:00Z", "Z", "Gece Sanatçı"),
+        ],
+    );
+    let local = wrapped(
+        &world,
+        &t.read,
+        &part("busiest-days", "2025?tz=America/New_York"),
+    )
+    .await;
+    assert_eq!(days(&local["music"])[0], ("2025-05-05".to_owned(), 4));
+    assert_eq!(days(&local["music"])[1], ("2025-05-31".to_owned(), 3));
+    let utc = wrapped(&world, &t.read, &part("busiest-days", "2025")).await;
+    assert_eq!(days(&utc["music"])[1], ("2025-06-01".to_owned(), 4));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn months_and_year_edges_use_the_users_zone() {
+    let (world, t) = ready().await;
+    seed(
+        &world,
+        &[
+            // 23:30 on 31 May and 23:30 on 31 December in New York
+            listen("e-1", "2025-06-01T03:30:00Z", "Mayıs", "Kenar"),
+            listen("e-2", "2026-01-01T04:30:00Z", "Aralık", "Kenar"),
+            // 00:30 on 1 January in New York: the next year
+            listen("e-3", "2026-01-01T05:30:00Z", "Ocak", "Kenar"),
+        ],
+    );
+    let local = wrapped(
+        &world,
+        &t.read,
+        &part("monthly-top", "2025?tz=America/New_York"),
+    )
+    .await;
+    assert_eq!(local["period"]["start"], "2025-01-01T05:00:00Z");
+    let music = &local["music"];
+    assert!(names(&month(music, "2025-05")["top_artists"]).contains(&"Kenar".to_owned()));
+    assert!(!names(&month(music, "2025-06")["top_artists"]).contains(&"Kenar".to_owned()));
+    assert_eq!(names(&month(music, "2025-12")["top_artists"]), ["Kenar"]);
+    let next = wrapped(
+        &world,
+        &t.read,
+        &part("monthly-top", "2026?tz=America/New_York"),
+    )
+    .await;
+    assert_eq!(
+        names(&month(&next["music"], "2026-01")["top_artists"]),
+        ["Kenar"]
+    );
+    assert_eq!(
+        counts(&month(&next["music"], "2026-01")["top_artists"]),
+        [1]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn genres_count_only_what_the_events_carry() {
+    let (world, t) = ready().await;
+    // nothing in the stored events names a genre: an honest empty answer, never invented
+    let none = wrapped(&world, &t.read, &part("genres", "2025")).await;
+    assert_eq!(none["available"], false);
+    assert_eq!(none["music"]["events"], 11);
+    assert_eq!(none["music"]["events_with_genres"], 0);
+    assert_eq!(none["music"]["top_genres"], json!([]));
+    assert_eq!(none["watch"]["events"], 5);
+    assert_eq!(none["watch"]["top_genres"], json!([]));
+    assert_eq!(none.get("books"), None);
+
+    let film = |id: &str, title: &str, at: &str, genres: Value| {
+        ev(
+            id,
+            "watch",
+            "trakt",
+            at,
+            title,
+            None,
+            None,
+            json!({"type": "movie", "genres": genres}),
+        )
+    };
+    seed(
+        &world,
+        &[
+            film(
+                "fg-1",
+                "Film G1",
+                "2025-08-01T20:00:00Z",
+                json!(["Drama", "Komedi", " Drama "]),
+            ),
+            film("fg-2", "Film G2", "2025-08-02T20:00:00Z", json!(["drama"])),
+            film("fg-3", "Film G3", "2025-08-03T20:00:00Z", json!([])),
+            film("fg-4", "Film G4", "2024-08-03T20:00:00Z", json!(["Eski"])),
+        ],
+    );
+    let doc = wrapped(&world, &t.read, &part("genres", "2025")).await;
+    assert_eq!(doc["available"], true);
+    assert_eq!(doc["watch"]["events"], 8);
+    assert_eq!(doc["watch"]["events_with_genres"], 2);
+    let rows = &doc["watch"]["top_genres"];
+    // a genre counts once per event; the case-insensitive spelling is one genre
+    assert_eq!(names(rows), ["Drama", "Komedi"]);
+    assert_eq!(counts(rows), [2, 1]);
+    assert_eq!(doc["music"]["events_with_genres"], 0);
+
+    // a hidden title is no genre source
+    let live = world.live();
+    let state = &world.app.state;
+    let views = state.views(&live);
+    let view = views
+        .create("türsüz", &event_type_names(), &[], &[], false)
+        .unwrap();
+    views.rule(&view.id, "title", "Film G1", false).unwrap();
+    let token = format!(
+        "Bearer {}",
+        state
+            .tokens(&live)
+            .create_token("w-genres", &["read"], &view.id)
+            .unwrap()
+    );
+    let hidden = wrapped(&world, &token, &part("genres", "2025")).await;
+    assert_eq!(names(&hidden["watch"]["top_genres"]), ["drama"]);
+    assert_eq!(hidden["watch"]["events"], 7);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_view_filter_applies_to_every_extra_document() {
+    let (world, _t) = ready().await;
+    let live = world.live();
+    let state = &world.app.state;
+    let token = |view: &str| {
+        format!(
+            "Bearer {}",
+            state
+                .tokens(&live)
+                .create_token(&format!("k19-{view}"), &["read"], view)
+                .unwrap()
+        )
+    };
+    let views = state.views(&live);
+    let music = views
+        .create("yalnız müzik", &["listen"], &[], &[], false)
+        .unwrap();
+    views.rule(&music.id, "artist", "Yeni A", false).unwrap();
+    let token = token(&music.id);
+
+    let monthly = wrapped(&world, &token, &part("monthly-top", "2025")).await;
+    for section in ["watch", "games", "usage"] {
+        assert_eq!(monthly[section], Value::Null, "{section}");
+    }
+    assert_eq!(
+        names(&month(&monthly["music"], "2025-03")["top_artists"]),
+        ["Ortak Sanatçı", "Yeni B"]
+    );
+    assert_eq!(
+        month(&monthly["music"], "2025-04")["top_artists"],
+        json!([])
+    );
+
+    let parts = wrapped(&world, &token, &part("day-parts", "2025")).await;
+    assert_eq!(parts["watch"], Value::Null);
+    assert_eq!(parts["usage"], Value::Null);
+    assert_eq!(parts["music"]["total"], 6);
+    assert_eq!(parts["music"]["parts"][1]["count"], 5);
+
+    let busy = wrapped(&world, &token, &part("busiest-days", "2025")).await;
+    assert_eq!(days(&busy["music"])[0], ("2025-05-05".to_owned(), 3));
+    assert_eq!(busy["games"], Value::Null);
+
+    let genres = wrapped(&world, &token, &part("genres", "2025")).await;
+    assert_eq!(genres["music"]["events"], 6);
+    assert_eq!(genres["watch"], Value::Null);
+
+    for doc in [&monthly, &parts, &busy, &genres] {
+        let text = serde_json::to_string(doc).unwrap();
+        assert!(!text.contains("Yeni A"), "{text}");
+        assert!(!text.contains("Parça 4"), "{text}");
+    }
+
+    // a view without app usage closes the usage sections of the documents that have one
+    let no_usage = views
+        .create("kullanımsız", &event_type_names(), &[], &[], false)
+        .unwrap();
+    let token = format!(
+        "Bearer {}",
+        state
+            .tokens(&live)
+            .create_token("k19-nu", &["read"], &no_usage.id)
+            .unwrap()
+    );
+    for path in ["monthly-top", "day-parts", "busiest-days"] {
+        let doc = wrapped(&world, &token, &part(path, "2025")).await;
+        assert_eq!(doc["usage"], Value::Null, "{path}");
+        assert_ne!(doc["music"], Value::Null, "{path}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_extra_documents_check_authorization_year_and_parameters_like_the_main_one() {
+    let (world, t) = ready().await;
+    for name in PARTS {
+        for path in [
+            part(name, "2025"),
+            part(name, "2999"),
+            part(name, "abc?x=1"),
+        ] {
+            assert_eq!(
+                world.send("GET", &path, &[], None).await.status,
+                401,
+                "{path}"
+            );
+            assert_eq!(
+                world
+                    .send("GET", &path, &auth(&t.control), None)
+                    .await
+                    .status,
+                403,
+                "{path}"
+            );
+        }
+        for path in [
+            part(name, "2027"),
+            part(name, "1969"),
+            part(name, "26"),
+            part(name, "2025-11"),
+            part(name, "2025?limit=5"),
+            part(name, "2025?tz=Nope"),
+        ] {
+            let reply = world.send("GET", &path, &auth(&t.read), None).await;
+            assert_eq!(reply.status, 400, "{path}");
+        }
+        assert_eq!(
+            world
+                .send("POST", &part(name, "2025"), &auth(&t.read), None)
+                .await
+                .status,
+            405
+        );
+        // the empty year is a valid answer
+        let empty = wrapped(&world, &t.read, &part(name, "2000")).await;
+        assert_eq!(empty["year"], 2000);
+        assert_eq!(empty["partial"], false);
+        assert_eq!(empty["through"], Value::Null);
+        assert_ne!(empty["music"], Value::Null, "{name}");
+    }
+    let empty = wrapped(&world, &t.read, &part("monthly-top", "2000")).await;
+    assert!(month(&empty["music"], "2000-06")["top_artists"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    let empty = wrapped(&world, &t.read, &part("busiest-days", "2000")).await;
+    assert_eq!(empty["music"]["days"], json!([]));
+    let empty = wrapped(&world, &t.read, &part("day-parts", "2000")).await;
+    assert_eq!(empty["music"]["total"], 0);
+    assert_eq!(empty["usage"]["total"], 0);
+
+    // the running year is partial through the whole minute, exactly like the main document
+    world.seed();
+    for name in PARTS {
+        let now = wrapped(&world, &t.read, &part(name, "2026")).await;
+        assert_eq!(now["partial"], true, "{name}");
+        assert_eq!(now["through"], "2026-11-15T12:30:00Z", "{name}");
+    }
+    let busy = wrapped(&world, &t.read, &part("busiest-days", "2026")).await;
+    assert_eq!(days(&busy["music"]).iter().map(|d| d.1).sum::<i64>(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_extra_documents_follow_the_published_schema() {
+    let (world, t) = ready().await;
+    let contract = Contract { doc: load() };
+    for name in PARTS {
+        for year in ["2025", "2000", "2026"] {
+            let reply = get(&world, &t.read, &part(name, year)).await;
+            assert_eq!(reply.status, 200, "{name} {year}");
+            contract.check("GET", &format!("/v1/wrapped/{{year}}/{name}"), &reply);
+        }
+        let reply = get(&world, &t.read, &part(name, "2999")).await;
+        assert_eq!(reply.status, 400);
+        contract.check("GET", &format!("/v1/wrapped/{{year}}/{name}"), &reply);
+    }
+}

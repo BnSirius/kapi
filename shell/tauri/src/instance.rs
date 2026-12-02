@@ -233,4 +233,34 @@ mod tests {
         assert!(socket_path(Some(root.path()), 8765).is_err());
         assert!(socket_path(Some(Path::new("relative")), 8765).is_err());
     }
+
+    #[test]
+    fn the_lock_is_per_port_so_a_demo_port_never_meets_the_real_instance() {
+        use kapi_desktop::lifecycle::TrayLock;
+        let root = runtime();
+        let mut real = TrayLock::new(8765, Some(root.path())).unwrap();
+        let mut again = TrayLock::new(8765, Some(root.path())).unwrap();
+        let mut demo = TrayLock::new(8799, Some(root.path())).unwrap();
+        assert!(real.acquire().unwrap());
+        assert!(
+            !again.acquire().unwrap(),
+            "second launch, same port: not the instance"
+        );
+        assert!(demo.acquire().unwrap(), "another port is its own instance");
+        // each instance is reachable on its own socket only
+        let shown = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&shown);
+        let _listener = Listener::start(Some(root.path()), 8799, move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+        assert!(signal_show(Some(root.path()), 8765, 1, NOW).is_err());
+        signal_show(Some(root.path()), 8799, 3, NOW).unwrap();
+        assert_eq!(shown.load(Ordering::SeqCst), 1);
+        real.close();
+        assert!(
+            again.acquire().unwrap(),
+            "the lock is free once the instance ends"
+        );
+    }
 }

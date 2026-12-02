@@ -977,3 +977,141 @@ async fn a_device_that_does_not_own_the_source_refuses() {
     assert_lb_error(&reply, 403);
     assert_eq!(count(&world), 1);
 }
+
+/// `(year, month)` of a Unix time (proleptic Gregorian, UTC).
+fn year_month(unix: i64) -> (i64, i64) {
+    let z = unix.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month)
+}
+
+fn length_rows(world: &World) -> Vec<(String, Option<i64>, String)> {
+    world
+        .live()
+        .db
+        .read(|c| {
+            c.all(
+                "SELECT track_key, length_s, source FROM track_lengths ORDER BY track_key",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        })
+        .unwrap()
+}
+
+fn cached(world: &World, artist: &str, title: &str) -> Option<(Option<i64>, String)> {
+    let key = kapi_store::track_length::key(
+        &kapi_model::normalize(artist),
+        &kapi_model::normalize(title),
+    );
+    length_rows(world)
+        .into_iter()
+        .find(|row| row.0 == key)
+        .map(|row| (row.1, row.2))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_sent_length_is_the_track_length_cached_as_an_estimate_not_a_known_duration() {
+    let world = World::new();
+    world.unlock().await;
+    enable(&world, json!({"enabled": true}));
+    let secret = token(&world, &["scrobble.write"]);
+    let now = now_unix(&world);
+    // A found MusicBrainz length and a cached miss exist before the client speaks.
+    let live = world.live();
+    let put = |artist: &str, title: &str, length: Option<i64>, source: &str| {
+        let key = kapi_store::track_length::key(
+            &kapi_model::normalize(artist),
+            &kapi_model::normalize(title),
+        );
+        kapi_store::track_length::put(&live.db, &key, length, source, 9e9, 1.0).unwrap();
+    };
+    put("A", "mb", Some(300), "musicbrainz");
+    put("A", "miss", None, "none");
+    let body = json!({"listen_type": "import", "payload": [
+        {"listened_at": now - 600, "track_metadata": {"artist_name": "A", "track_name": "ms",
+            "additional_info": {"duration_ms": 215_400}}},
+        {"listened_at": now - 500, "track_metadata": {"artist_name": "A", "track_name": "secs",
+            "additional_info": {"duration": 180}}},
+        {"listened_at": now - 400, "track_metadata": {"artist_name": "A", "track_name": "none"}},
+        {"listened_at": now - 300, "track_metadata": {"artist_name": "A", "track_name": "absurd",
+            "additional_info": {"duration_ms": 999_999_999_999_i64}}},
+        {"listened_at": now - 200, "track_metadata": {"artist_name": "A", "track_name": "mb",
+            "additional_info": {"duration_ms": 100_000}}},
+        {"listened_at": now - 100, "track_metadata": {"artist_name": "A", "track_name": "miss",
+            "additional_info": {"duration_ms": 120_000}}},
+    ]});
+    let reply = post(&world, &secret, body).await;
+    assert_eq!(reply.status, 200);
+
+    // Every listen stays an instant: the client length is never a known duration.
+    let rows: Vec<(String, String, Option<i64>)> = live
+        .db
+        .read(|c| {
+            c.all(
+                "SELECT title, kind, duration_s FROM events WHERE source = 'scrobble' ORDER BY started_at",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!(rows.len(), 6);
+    assert!(
+        rows.iter().all(|r| r.1 == "instant" && r.2.is_none()),
+        "{rows:?}"
+    );
+
+    // The cache: client lengths recorded, nothing for none/absurd, MB kept, a miss overwritten.
+    assert_eq!(
+        cached(&world, "A", "ms"),
+        Some((Some(215), "client".into()))
+    );
+    assert_eq!(
+        cached(&world, "A", "secs"),
+        Some((Some(180), "client".into()))
+    );
+    assert_eq!(cached(&world, "A", "none"), None);
+    assert_eq!(cached(&world, "A", "absurd"), None);
+    assert_eq!(
+        cached(&world, "A", "mb"),
+        Some((Some(300), "musicbrainz".into()))
+    );
+    assert_eq!(
+        cached(&world, "A", "miss"),
+        Some((Some(120), "client".into()))
+    );
+
+    // The summary counts them as estimated (the cached MB length for "mb"), none as known.
+    let (year, month) = year_month(now);
+    let tokens = world.tokens();
+    let path = format!("/v1/summary?year={year}&month={month}&tz=UTC");
+    let mut reply = world
+        .send("GET", &path, &[("authorization", &tokens.read)], None)
+        .await;
+    for _ in 0..40 {
+        if reply.status != 202 {
+            break;
+        }
+        let id = reply.json()["job_id"].as_str().unwrap().to_owned();
+        reply = world
+            .send(
+                "GET",
+                &format!("/v1/summary/jobs/{id}"),
+                &[("authorization", &tokens.read)],
+                None,
+            )
+            .await;
+    }
+    assert_eq!(reply.status, 200);
+    let listen = &reply.json()["totals"]["listen"];
+    assert_eq!(listen["count"], 6);
+    assert_eq!(listen["estimated_count"], 4, "{listen}");
+    assert_eq!(listen["duration_known_count"], 4);
+    assert_eq!(listen["duration_s"], 215 + 180 + 300 + 120);
+}

@@ -13,6 +13,9 @@ pub struct Args {
     pub data_dir: Option<PathBuf>,
     /// Start with the tray icon only; the window opens on "Aç" or a second launch.
     pub background: bool,
+    /// No tray icon (and no "start at login" entry behind it): the window is the whole program and
+    /// closing it ends the program. Meant for trying the wizard with a throwaway `--data-dir`.
+    pub no_tray: bool,
     /// Development only: open this URL directly (no tray, no single instance, no local login,
     /// the program exits when the window closes). Also read from `KAPI_SHELL_URL`.
     pub dev_url: Option<String>,
@@ -29,6 +32,7 @@ pub fn parse_args(
         port: DEFAULT_PORT,
         data_dir: None,
         background: false,
+        no_tray: false,
         dev_url: env_url.filter(|v| !v.is_empty()),
         disable_dmabuf: false,
     };
@@ -65,9 +69,13 @@ pub fn parse_args(
             }
             "--url" => out.dev_url = Some(value()?),
             "--background" => out.background = true,
+            "--no-tray" => out.no_tray = true,
             "--disable-dmabuf" => out.disable_dmabuf = true,
             other => return Err(format!("bilinmeyen argüman: {other}")),
         }
+    }
+    if out.no_tray && out.background {
+        return Err("--no-tray ile --background birlikte kullanılamaz (pencere olmazdı)".into());
     }
     Ok(out)
 }
@@ -91,6 +99,7 @@ mod tests {
         let args = parse(&[], None).unwrap();
         assert_eq!((args.host.as_str(), args.port), ("127.0.0.1", 8765));
         assert!(args.dev_url.is_none() && !args.background && !args.disable_dmabuf);
+        assert!(!args.no_tray);
         assert!(args.data_dir.is_none());
     }
 
@@ -112,8 +121,28 @@ mod tests {
         .unwrap();
         assert_eq!((args.host.as_str(), args.port), ("::1", 9000));
         assert_eq!(args.data_dir, Some(PathBuf::from("/var/kapi")));
-        assert!(args.background && args.disable_dmabuf);
+        assert!(args.background && args.disable_dmabuf && !args.no_tray);
         assert_eq!(args.dev_url.as_deref(), Some("http://127.0.0.1:1/"));
+    }
+
+    #[test]
+    fn the_demo_flags_set_a_throwaway_layout() {
+        let args = parse(
+            &[
+                "--data-dir=/tmp/kapi-sihirbaz-deneme",
+                "--port",
+                "8799",
+                "--no-tray",
+            ],
+            None,
+        )
+        .unwrap();
+        assert_eq!(args.port, 8799);
+        assert_eq!(
+            args.data_dir,
+            Some(PathBuf::from("/tmp/kapi-sihirbaz-deneme"))
+        );
+        assert!(args.no_tray && !args.background);
     }
 
     #[test]
@@ -138,6 +167,7 @@ mod tests {
             &["--port", "x"],
             &["--data-dir", "relative"],
             &["--data-dir", "/a\nb"],
+            &["--no-tray", "--background"],
             &["--bogus"],
             &["positional"],
         ] {

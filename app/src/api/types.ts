@@ -20,7 +20,8 @@ export interface JobPending {
  */
 export interface AppSession {
   authenticated: boolean;
-  kind: 'owner' | 'view' | 'local' | null;
+  /** `setup`: masaüstü ilk açılış sihirbazının tek kullanımlık oturumu (7.4a); yönetim uçlarından yalnız dar kümeyi açar. */
+  kind: 'owner' | 'view' | 'local' | 'setup' | null;
   locked: boolean;
   read_only?: boolean;
 }
@@ -107,6 +108,11 @@ export interface RankingRow {
   image_event?: string;
   name: string;
   seconds: number | null;
+  /**
+   * TMDB kimliği: yalnız /v1/stats/* `movies` ve `shows` satırlarında ve kimliği bilinen başlıklarda vardır
+   * (dizide `show_tmdb_id`); bilinmiyorsa alan yoktur. `/v1/summary` taşımaz. Takip düğmesi için.
+   */
+  tmdb_id?: number;
 }
 
 export type RankingKind =
@@ -193,8 +199,13 @@ export interface SummaryResult {
 
 // ---- Keşif ---------------------------------------------------------------------------------
 
-/** `poster_path` TMDB dosya adı referansıdır; ham URL yoktur ve bu uçlar görsel proxy'ye bağlı değildir. */
-export interface ShowRef { name: string; poster_path: string | null; tmdb_id: number }
+/**
+ * `poster_path` TMDB dosya adı referansıdır (ham URL yoktur; afiş için yalnız "var mı" bilgisidir).
+ * `image_event`: başlığın görünüme göre en yeni izleme olayının kimliği (`/v1/image/events/{id}`); yoksa `null` ve
+ * `poster_path` doluysa afiş `/v1/image/discover/{kind}/{tmdb_id}` ile gelir (takip listesindeki izlenmemiş dizi, film).
+ * `followed`: başlık açıkça takip listesinde mi (geçmişten gelen takvim satırı için `false` olabilir).
+ */
+export interface ShowRef { followed: boolean; image_event: string | null; name: string; poster_path: string | null; tmdb_id: number }
 export interface NextEpisode { air_date: string | null; episode: number; season: number }
 export interface ContinueItem {
   last_watched: { episode: number; season: number; watched_at: string };
@@ -203,15 +214,33 @@ export interface ContinueItem {
   state: 'ready' | 'upcoming' | 'unknown';
 }
 export interface ContinueResponse { enriched: boolean; items: ContinueItem[] }
-export interface CalendarItem {
+export interface CalendarEpisode {
   air_date: string;
   episode: number;
   episode_name: string | null;
+  kind: 'episode';
   season: number;
   show: ShowRef;
 }
+/** Takip edilen filmin TMDB çıkış tarihi (7.2). `movie.followed` hep true. */
+export interface CalendarMovie { air_date: string; kind: 'movie'; movie: ShowRef }
+export type CalendarItem = CalendarEpisode | CalendarMovie;
 export interface CalendarResponse { from: string; items: CalendarItem[]; partial: boolean; to: string }
+
+/** Takip listesi satırı (`GET /v1/discover/follows`). `name` bilinmiyorsa `null`. */
+export interface FollowItem {
+  added_at: string;
+  image_event: string | null;
+  kind: 'movie' | 'show';
+  name: string | null;
+  poster_path: string | null;
+  tmdb_id: number;
+}
+export interface FollowList { enriched: boolean; items: FollowItem[] }
+export interface FollowState { followed: boolean; kind: 'movie' | 'show'; tmdb_id: number }
+/** `poster_path` dolu ise afiş `/v1/image/discover/{kind}/{tmdb_id}` ile gelir (önce bu sonuç listesi istenmiş olmalı). */
 export interface TitleResult {
+  followed: boolean;
   genres: string[];
   kind: 'movie' | 'show';
   overview: string;
@@ -261,4 +290,49 @@ export interface Wrapped {
   books: WrappedBooks | null;
   games: WrappedGames | null;
   usage: WrappedUsage | null;
+}
+
+// ---- Wrapped ek belgeleri (K19; ayrı uçlar, docs/WRAPPED.md) --------------------------------
+
+/** Ortak başlık: `partial`/`through` ana belgedeki gibi; kapalı bölüm `null`dır. */
+interface WrappedPartHead {
+  year: number;
+  period: StatsPeriod;
+  partial: boolean;
+  through: Timestamp | null;
+}
+/** Yılın 12 yerel ayı (`YYYY-MM`), her biri için ilk 5; verisiz ay boş listedir. */
+export interface WrappedMonthly extends WrappedPartHead {
+  music: { months: { month: string; top_artists: RankingRow[]; top_tracks: RankingRow[] }[] } | null;
+  watch: { months: { month: string; top_shows: RankingRow[]; top_movies: RankingRow[] }[] } | null;
+  /** Ay sınırını aşan süre için satırın `count` değeri 0 olabilir. */
+  games: { months: { month: string; top_games: RankingRow[] }[] } | null;
+  usage: { months: { month: string; top_apps: RankingRow[] }[] } | null;
+}
+export type DayPartName = 'night' | 'morning' | 'afternoon' | 'evening';
+export interface DayPartCounts { total: number; parts: { part: DayPartName; count: number }[] }
+export interface WrappedDayParts extends WrappedPartHead {
+  day_parts: { part: DayPartName; start_hour: number; end_hour: number }[];
+  music: DayPartCounts | null;
+  watch: DayPartCounts | null;
+  games: DayPartCounts | null;
+  usage: { total: number; parts: { part: DayPartName; seconds: number }[] } | null;
+}
+/** Bölüm başına en yoğun 5 yerel gün; `usage` günleri saniyedir. */
+export interface WrappedBusiestDays extends WrappedPartHead {
+  music: { days: { date: string; count: number }[] } | null;
+  watch: { days: { date: string; count: number }[] } | null;
+  games: { days: { date: string; count: number }[] } | null;
+  usage: { days: { date: string; seconds: number }[] } | null;
+}
+export interface WrappedGenreSection {
+  events: number;
+  events_with_genres: number;
+  top_genres: { name: string; count: number }[];
+}
+/** `available` false: kayıtlı olaylarda tür bilgisi yok (sağlayıcıdan sorgulanmaz, uydurulmaz). */
+export interface WrappedGenres extends WrappedPartHead {
+  available: boolean;
+  music: WrappedGenreSection | null;
+  watch: WrappedGenreSection | null;
 }

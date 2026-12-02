@@ -109,6 +109,8 @@ async fn replace_music_source_switches_sources_over_http() {
         runner_factory: Some(factory),
         media: None,
         setup: None,
+        setup_app: None,
+        desktop_host: None,
     };
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let server = tokio::spawn(kapi_server::run_server(options, listener, async {

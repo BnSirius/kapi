@@ -22,6 +22,7 @@ use crate::sync_push;
 use crate::sync_routes as sr;
 use crate::util::{ascii_int, latin1, parse_cookies, percent_decode, set_header, Query, Resp};
 use crate::webapp;
+use crate::wizard;
 use crate::wrapped_routes as wrapped;
 use axum::body::Body;
 use axum::http::{header, HeaderMap, Request};
@@ -44,18 +45,21 @@ const ANON_MIN_RATE: u64 = 16 * 1024;
 /// A request body is read before the handler authenticates it (push/pull receivers, logins,
 /// unlock): short, rate-checked read and a per-client cap on concurrent reads.
 fn body_before_auth(method: &str, path: &str) -> bool {
-    method == "POST"
-        && matches!(
-            path,
-            "/v1/sync/packets"
-                | "/v1/sync/control"
-                | "/v1/sync/keys"
-                | "/v1/unlock"
-                | "/v1/panel/login"
-                | "/v1/app/login"
-                | "/v1/app/local-login"
-                | "/v1/setup"
-        )
+    // 7.4a: the wizard routes authenticate with their setup session inside the handler
+    (matches!(method, "POST" | "PUT") && path.starts_with("/v1/setup/"))
+        || (method == "POST"
+            && matches!(
+                path,
+                "/v1/sync/packets"
+                    | "/v1/sync/control"
+                    | "/v1/sync/keys"
+                    | "/v1/unlock"
+                    | "/v1/panel/login"
+                    | "/v1/app/login"
+                    | "/v1/app/local-login"
+                    | "/v1/app/setup-login"
+                    | "/v1/setup"
+            ))
 }
 
 /// The connection must be dropped without a (further) response.
@@ -94,6 +98,7 @@ enum Route {
     PanelSession,
     AppServe,
     AppLogin,
+    SetupLogin,
     LocalLogin,
     LocalLoginRedeem,
     AppLogout,
@@ -129,6 +134,7 @@ enum Route {
     MediaMeta,
     MediaImage,
     ImageProxy,
+    DiscoverImage,
     Summary,
     SummaryJob,
     SummaryCancel,
@@ -137,10 +143,17 @@ enum Route {
     StatsSeries,
     StatsTop,
     Wrapped,
+    WrappedMonthlyTop,
+    WrappedDayParts,
+    WrappedBusiestDays,
+    WrappedGenres,
     DiscoverContinue,
     DiscoverCalendar,
     DiscoverRecommendations,
     DiscoverSimilar,
+    DiscoverFollows,
+    FollowPut,
+    FollowDelete,
     Productivity,
     Worklog,
     SyncStatus,
@@ -172,6 +185,20 @@ enum Route {
     AccountRecovery,
     SetupStatus,
     SetupCreate,
+    SetupResume,
+    SetupEnvironment,
+    SetupDeviceKey,
+    SetupWizardGet,
+    SetupWizardPut,
+    SetupFinish,
+    DeviceKeyGet,
+    DeviceKeyPost,
+    UpdateGet,
+    UpdatePut,
+    VdsGet,
+    VdsReadModeGet,
+    VdsReadModePut,
+    SyncRead,
     ScrobbleSubmit,
     ScrobbleValidate,
     ScrobbleListens,
@@ -211,6 +238,8 @@ const TABLE: &[(&str, &str, Route)] = &[
     // 7.0.4 web app (docs/UYGULAMA-SUNUMU.md): embedded files + view-bound session exchange
     ("GET", "/app/local-login", LocalLoginRedeem),
     ("POST", "/v1/app/local-login", LocalLogin),
+    // 7.4a: the desktop wizard's single-use setup code (only while `--setup-app` runs)
+    ("POST", "/v1/app/setup-login", SetupLogin),
     ("GET", "/app", AppServe),
     ("GET", "/app/", AppServe),
     ("GET", "/app/{*}", AppServe),
@@ -254,6 +283,8 @@ const TABLE: &[(&str, &str, Route)] = &[
     ("GET", "/v1/media/events/{}/image", MediaImage),
     // 7.0.3 image proxy (docs/GORSEL-PROXY.md): the client names an event, never a URL
     ("GET", "/v1/image/events/{}", ImageProxy),
+    // poster of a title that recommendations/similar showed this token (RAM memory; no URL, no file name)
+    ("GET", "/v1/image/discover/{}/{}", DiscoverImage),
     ("GET", "/v1/summary", Summary),
     ("GET", "/v1/summary/jobs/{}", SummaryJob),
     ("DELETE", "/v1/summary/jobs/{}", SummaryCancel),
@@ -264,6 +295,11 @@ const TABLE: &[(&str, &str, Route)] = &[
     ("GET", "/v1/stats/top", StatsTop),
     // 8.3 yearly highlights (docs/WRAPPED.md); polled like a stats job
     ("GET", "/v1/wrapped/{}", Wrapped),
+    // K19 separate extra documents of the same year (docs/WRAPPED.md)
+    ("GET", "/v1/wrapped/{}/monthly-top", WrappedMonthlyTop),
+    ("GET", "/v1/wrapped/{}/day-parts", WrappedDayParts),
+    ("GET", "/v1/wrapped/{}/busiest-days", WrappedBusiestDays),
+    ("GET", "/v1/wrapped/{}/genres", WrappedGenres),
     // 7.0.2 discovery (docs/KESIF-API.md); no public route
     ("GET", "/v1/discover/continue", DiscoverContinue),
     ("GET", "/v1/discover/calendar", DiscoverCalendar),
@@ -273,6 +309,10 @@ const TABLE: &[(&str, &str, Route)] = &[
         DiscoverRecommendations,
     ),
     ("GET", "/v1/discover/similar", DiscoverSimilar),
+    // 7.2 (K29) watch list: read scope to list, owner-view admin scope to change
+    ("GET", "/v1/discover/follows", DiscoverFollows),
+    ("PUT", "/v1/discover/follows/{}/{}", FollowPut),
+    ("DELETE", "/v1/discover/follows/{}/{}", FollowDelete),
     ("GET", "/v1/productivity", Productivity),
     ("GET", "/v1/productivity/worklog", Worklog),
     ("GET", "/v1/sync/status", SyncStatus),
@@ -304,12 +344,35 @@ const TABLE: &[(&str, &str, Route)] = &[
     ("GET", "/v1/sync/heads", SyncPull),
     ("GET", "/v1/sync/control/{}", SyncPull),
     ("GET", "/v1/sync/keys", SyncPull),
+    // K31 full copy: the VDS's own sealed packets (index of a cursor, one bundle by first_seq)
+    ("GET", "/v1/sync/bundles/index/{}", SyncPull),
+    ("GET", "/v1/sync/bundles/{}", SyncPull),
     ("POST", "/v1/sync/keys", SyncPushCapsule),
     ("POST", "/v1/account/password", AccountPassword),
     ("POST", "/v1/account/recovery-key", AccountRecovery),
     // 6.9 first-run setup: exists only while `kapi serve --setup` runs without a vault
     ("GET", "/v1/setup", SetupStatus),
     ("POST", "/v1/setup", SetupCreate),
+    // 7.4a desktop first-run wizard (`kapi serve --setup-app`): setup session, `404` otherwise
+    ("POST", "/v1/setup/resume", SetupResume),
+    ("GET", "/v1/setup/environment", SetupEnvironment),
+    ("POST", "/v1/setup/device-key", SetupDeviceKey),
+    ("GET", "/v1/setup/wizard", SetupWizardGet),
+    ("PUT", "/v1/setup/wizard", SetupWizardPut),
+    ("POST", "/v1/setup/finish", SetupFinish),
+    // 7.4d repair: enroll this device's key into the keyring while the vault is open
+    ("GET", "/v1/device/key", DeviceKeyGet),
+    ("POST", "/v1/device/key", DeviceKeyPost),
+    // 7.5a automatic update check (K28): cached status, on/off setting
+    ("GET", "/v1/update", UpdateGet),
+    ("PUT", "/v1/update", UpdatePut),
+    // 7.6: which VDS this computer is bound to (B mode), read-only
+    ("GET", "/v1/vds", VdsGet),
+    // K31: how a B computer reads (cache through the VDS, or a full copy), owner view
+    ("GET", "/v1/vds/read-mode", VdsReadModeGet),
+    ("PUT", "/v1/vds/read-mode", VdsReadModePut),
+    // K31 cache mode, VDS side: a paired device's signed read-through of an allowlisted GET
+    ("GET", "/v1/sync/read", SyncRead),
     // ListenBrainz-compatible scrobble intake (S.3); `scrobble.write` tokens only.
     (
         "POST",
@@ -359,10 +422,14 @@ fn openapi_path(pattern: &str) -> String {
                     Some("sources") => "name",
                     Some("tokens" | "views" | "jobs") => "id",
                     Some("events") => "event_id",
+                    Some("discover" | "follows") => "kind",
+                    Some("{kind}") => "tmdb_id",
                     Some("detail") => "section",
                     Some("wrapped") => "year",
                     Some("control") => "revision",
                     Some("user") => "user_name",
+                    Some("index") => "after",
+                    Some("bundles") => "first_seq",
                     _ => "param",
                 };
                 format!("{{{name}}}")
@@ -459,7 +526,7 @@ fn body_limit(method: &str, path: &str) -> Option<usize> {
     if path == "/v1/identity" && method == "POST" {
         limit = Some(256);
     }
-    if path == "/v1/settings" && method == "PUT" {
+    if (path == "/v1/settings" || path == "/v1/update") && method == "PUT" {
         limit = Some(256);
     }
     if path.starts_with("/v1/media/") && (method == "POST" || method == "PUT") {
@@ -469,8 +536,26 @@ fn body_limit(method: &str, path: &str) -> Option<usize> {
             256
         });
     }
-    if path == "/v1/app/local-login" && method == "POST" {
+    if (path == "/v1/app/local-login" || path == "/v1/app/setup-login") && method == "POST" {
         limit = Some(256);
+    }
+    // 7.4a: the wizard (password bodies 4096; the rest are tiny JSON objects)
+    if method == "POST" && (path == "/v1/setup/resume") {
+        limit = Some(wizard::BODY_LIMIT);
+    }
+    if method == "POST"
+        && (path == "/v1/setup/device-key"
+            || path == "/v1/setup/finish"
+            || path == "/v1/device/key")
+    {
+        limit = Some(256);
+    }
+    if method == "PUT" && path == "/v1/setup/wizard" {
+        limit = Some(1024);
+    }
+    // 7.2: follow a title (optional `{"title"}` body); the DELETE has no body
+    if method == "PUT" && path.starts_with("/v1/discover/follows/") {
+        limit = Some(1024);
     }
     if (path == "/v1/unlock" || path == "/v1/panel/login" || path == "/v1/app/login")
         && method == "POST"
@@ -512,6 +597,9 @@ fn body_limit(method: &str, path: &str) -> Option<usize> {
     }
     if path == "/v1/device" && method == "PUT" {
         limit = Some(1024);
+    }
+    if path == "/v1/vds/read-mode" && method == "PUT" {
+        limit = Some(256);
     }
     if path.starts_with("/v1/sources/") && method == "POST" {
         if path.ends_with("/release") {
@@ -672,10 +760,25 @@ impl App {
         // 6.9: outside setup mode the setup route does not exist, whatever the method, headers
         // or body; in setup mode only the panel files, `/health` and `/v1/setup` answer.
         let setup_mode = state.setup_active();
-        if path == "/v1/setup" && !setup_mode {
+        // 7.4a: the desktop wizard adds `/v1/setup/*` and `/v1/app/setup-login`; both exist
+        // only while it runs (before any authentication: a finished wizard answers 404).
+        let app_phase = state.app_setup_phase();
+        let wizard_route = path.starts_with("/v1/setup/") || path == "/v1/app/setup-login";
+        if (path == "/v1/setup" && !setup_mode && app_phase.is_none())
+            || (wizard_route && app_phase.is_none())
+        {
             return Ok(reject(404, &[]));
         }
         if setup_mode && !(panel || path == "/health" || path == "/v1/setup") {
+            return Ok(setup::required().into_response(false));
+        }
+        // Without an open vault (fresh or interrupted wizard) only the wizard's own surface
+        // answers; `/v1/app/local-login` and every data route say `503 SETUP_REQUIRED`.
+        if matches!(
+            app_phase,
+            Some(wizard::Phase::Fresh | wizard::Phase::Resume)
+        ) && !wizard_open(path)
+        {
             return Ok(setup::required().into_response(false));
         }
         let cookie_header = headers.get(header::COOKIE).map(|v| latin1(v.as_bytes()));
@@ -693,7 +796,7 @@ impl App {
             || path.starts_with("/v1/panel/")
             || path.starts_with("/v1/app/")
             || path == "/v1/unlock"
-            || path == "/v1/setup"
+            || path.starts_with("/v1/setup")
             || cookie_auth
             || public
         {
@@ -747,7 +850,8 @@ impl App {
             "/v1/app/logout",
             "/v1/app/session",
         ];
-        if !shell && !OPEN.contains(&path) && state.locked() {
+        let wizard_surface = app_phase.is_some() && (path == "/v1/setup" || wizard_route);
+        if !shell && !OPEN.contains(&path) && !wizard_surface && state.locked() {
             return Ok(reject(if public { 404 } else { 503 }, &[]));
         }
         let mut _media = None;
@@ -780,6 +884,7 @@ impl App {
                 peer: client.ip.clone(),
                 scheme: client.scheme,
                 params: Vec::new(),
+                owner_read: false,
             });
             match scrobble::preauth(state, &early).await {
                 Ok(slot) => _scrobble_slot = Some(slot),
@@ -798,6 +903,12 @@ impl App {
             }
             let empty_action = (path == "/v1/resume"
                 || path == "/v1/app/local-login"
+                || path == "/v1/app/setup-login"
+                || path == "/v1/setup/device-key"
+                || path == "/v1/setup/finish"
+                || path == "/v1/device/key"
+                // 7.2: following needs no body (the `{"title"}` is optional)
+                || (method == "PUT" && path.starts_with("/v1/discover/follows/"))
                 || connection_test(method, path))
                 && length.as_deref().unwrap_or("0").as_bytes() == b"0"
                 && !headers.contains_key(header::TRANSFER_ENCODING);
@@ -890,6 +1001,7 @@ impl App {
             peer: client.ip.clone(),
             scheme: client.scheme,
             params,
+            owner_read: false,
         });
         // A panic (or any unexpected failure) must never reach the client or the log.
         let task = {
@@ -912,6 +1024,22 @@ impl App {
             }
         })
     }
+}
+
+/// What answers while the wizard has no open vault: its own routes, the identity proof the shell
+/// checks, the session pages (`/app/*`, including the one-time code redemption) and `/health`.
+fn wizard_open(path: &str) -> bool {
+    matches!(
+        path,
+        "/health"
+            | "/v1/identity"
+            | "/v1/app/setup-login"
+            | "/v1/app/session"
+            | "/v1/app/logout"
+            | "/v1/setup"
+            | "/app"
+    ) || path.starts_with("/app/")
+        || path.starts_with("/v1/setup/")
 }
 
 fn public_enabled(db: &kapi_store::Database) -> bool {
@@ -954,8 +1082,102 @@ async fn media_slot(
     }
 }
 
+/// K31 cache mode: the routes a paired device may read through its VDS, and that this computer
+/// answers from the VDS in cache mode. Read-only `GET`s of the owner's data and nothing else:
+/// no write, admin, token, view, source, sync/control or live (`now`, `stream`) route, no media
+/// or image route (their ids are per device), no discovery that calls out (`recommendations`,
+/// `similar`).
+fn readable(route: Route) -> bool {
+    matches!(
+        route,
+        Timeline
+            | Usage
+            | StatsSummary
+            | StatsDetail
+            | StatsSeries
+            | StatsTop
+            | Wrapped
+            | WrappedMonthlyTop
+            | WrappedDayParts
+            | WrappedBusiestDays
+            | WrappedGenres
+            | DiscoverContinue
+            | DiscoverCalendar
+            | DiscoverFollows
+            | Productivity
+            | Worklog
+            | Summary
+            | SummaryJob
+    )
+}
+
+/// How long the VDS may take to run one read-through request.
+const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// `GET /v1/sync/read?p=<target>` (VDS side of K31 cache mode, see `vds_read`).
+async fn sync_read(state: S<'_>, ctx: Arc<Ctx>) -> R {
+    use crate::vds_read as vr;
+    let prepared = h2::blocking(state, &ctx, vr::authenticate).await?;
+    let (target, permit) = match prepared {
+        Ok(ok) => ok,
+        Err(reject) => return sync_push::refuse(&reject),
+    };
+    let denied = |code: &'static str, status: u16| {
+        sync_push::refuse(&kapi_sync_io::Reject::new(status, code))
+    };
+    let Some((path, query)) = vr::split_target(&target) else {
+        return denied("READ_TARGET", 400);
+    };
+    let (inner_route, params) = match route("GET", &path) {
+        Matched::Handler(route, params) if readable(route) => (route, params),
+        _ => return denied("READ_FORBIDDEN", 403),
+    };
+    let inner = Arc::new(Ctx {
+        method: "GET".to_owned(),
+        path,
+        query,
+        headers: HeaderMap::new(),
+        body: bytes::Bytes::new(),
+        peer: ctx.peer.clone(),
+        scheme: "https",
+        params,
+        owner_read: true,
+    });
+    let answered = tokio::time::timeout(
+        READ_TIMEOUT,
+        Box::pin(async {
+            let response = match dispatch(state, inner, inner_route).await {
+                Ok(response) => response,
+                Err(fail) => fail.into_response(false),
+            };
+            let status = response.status().as_u16();
+            let body =
+                http_body_util::Limited::new(response.into_body(), crate::vds_read::MAX_INNER)
+                    .collect()
+                    .await
+                    .map(|collected| collected.to_bytes());
+            (status, body)
+        }),
+    )
+    .await;
+    let Ok((status, body)) = answered else {
+        return denied("READ_TIMEOUT", 504);
+    };
+    let Ok(body) = body else {
+        return denied("READ_TOO_LARGE", 502);
+    };
+    permit.spend(body.len());
+    Ok(crate::util::raw_json(200, vr::envelope(status, &body)))
+}
+
 async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, route: Route) -> R {
     use h2::blocking;
+    // K31 cache mode: an owner's allowlisted read goes through the VDS (and its encrypted copy)
+    if ctx.method == "GET" && ctx.path.starts_with("/v1/") && readable(route) && !ctx.owner_read {
+        if let Some(answer) = crate::vds_read::through(state, &ctx).await {
+            return answer;
+        }
+    }
     match route {
         Health => blocking(state, &ctx, h::health).await,
         Identity => blocking(state, &ctx, h::identity).await,
@@ -982,6 +1204,7 @@ async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, route: Route) -> R {
         PanelSession => blocking(state, &ctx, h::panel_session).await,
         AppServe => blocking(state, &ctx, webapp::serve).await,
         AppLogin => blocking(state, &ctx, webapp::login).await,
+        SetupLogin => blocking(state, &ctx, webapp::setup_login).await,
         LocalLogin => blocking(state, &ctx, webapp::local_login).await,
         LocalLoginRedeem => blocking(state, &ctx, webapp::local_login_redeem).await,
         AppLogout => blocking(state, &ctx, webapp::logout).await,
@@ -1026,6 +1249,10 @@ async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, route: Route) -> R {
             let _slot = media_slot(state, &ctx).await?;
             images::image(state, ctx).await
         }
+        DiscoverImage => {
+            let _slot = media_slot(state, &ctx).await?;
+            images::discover_image(state, ctx).await
+        }
         Summary => h2::get_summary(state, ctx).await,
         SummaryJob => h2::get_job(state, ctx).await,
         SummaryCancel => h2::cancel_job(state, ctx).await,
@@ -1034,10 +1261,17 @@ async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, route: Route) -> R {
         StatsSeries => stats::series(state, ctx).await,
         StatsTop => stats::top(state, ctx).await,
         Wrapped => wrapped::wrapped(state, ctx).await,
+        WrappedMonthlyTop => wrapped::monthly_top(state, ctx).await,
+        WrappedDayParts => wrapped::day_parts(state, ctx).await,
+        WrappedBusiestDays => wrapped::busiest_days(state, ctx).await,
+        WrappedGenres => wrapped::genres(state, ctx).await,
         DiscoverContinue => discover::continue_watching(state, ctx).await,
         DiscoverCalendar => discover::calendar(state, ctx).await,
         DiscoverRecommendations => discover::recommendations(state, ctx).await,
         DiscoverSimilar => discover::similar(state, ctx).await,
+        DiscoverFollows => discover::list_follows(state, ctx).await,
+        FollowPut => blocking(state, &ctx, discover::put_follow).await,
+        FollowDelete => blocking(state, &ctx, discover::delete_follow).await,
         Productivity => blocking(state, &ctx, h::productivity).await,
         Worklog => blocking(state, &ctx, h::worklog).await,
         SyncStatus => blocking(state, &ctx, sr::status).await,
@@ -1067,8 +1301,24 @@ async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, route: Route) -> R {
         SyncPushCapsule => blocking(state, &ctx, sync_push::capsule).await,
         AccountPassword => blocking(state, &ctx, sr::change_password).await,
         AccountRecovery => blocking(state, &ctx, sr::rotate_recovery_key).await,
+        SetupStatus if state.app_setup_phase().is_some() => wizard::status(state, &ctx),
         SetupStatus => setup::status(state, &ctx),
+        SetupCreate if state.app_setup_phase().is_some() => wizard::create(state, ctx).await,
         SetupCreate => setup::create(state, ctx).await,
+        SetupResume => wizard::resume(state, ctx).await,
+        SetupEnvironment => blocking(state, &ctx, wizard::environment).await,
+        SetupDeviceKey => wizard::device_key(state, ctx).await,
+        SetupWizardGet => blocking(state, &ctx, wizard::wizard_get).await,
+        SetupWizardPut => blocking(state, &ctx, wizard::wizard_put).await,
+        SetupFinish => wizard::finish(state, ctx).await,
+        DeviceKeyGet => blocking(state, &ctx, wizard::device_key_status).await,
+        DeviceKeyPost => wizard::repair_device_key(state, ctx).await,
+        UpdateGet => blocking(state, &ctx, crate::update_routes::get).await,
+        UpdatePut => blocking(state, &ctx, crate::update_routes::put).await,
+        VdsGet => blocking(state, &ctx, sr::vds).await,
+        VdsReadModeGet => blocking(state, &ctx, sr::read_mode_get).await,
+        VdsReadModePut => blocking(state, &ctx, sr::read_mode_put).await,
+        SyncRead => sync_read(state, ctx).await,
         ScrobbleSubmit => scrobble::submit_listens(state, ctx).await,
         ScrobbleValidate => blocking(state, &ctx, scrobble::validate_token).await,
         ScrobbleListens => blocking(state, &ctx, scrobble::user_listens).await,
@@ -1099,8 +1349,26 @@ mod tests {
         // + GET /v1/wrapped/{year} (8.3) = 113
         // + GET/POST /v1/setup (6.9 first-run setup) = 115
         // + POST /v1/app/local-login and GET /app/local-login (7.3 passwordless local login) = 117
-        assert_eq!(TABLE.len(), 117, "route count");
+        // + GET /v1/image/discover/{kind}/{tmdb_id} (discovery posters) = 118
+        // + 6 wizard routes under /v1/setup/*, POST /v1/app/setup-login (7.4a) = 125
+        // + GET/POST /v1/device/key (7.4d repair) = 127
+        // + GET /v1/discover/follows, PUT/DELETE /v1/discover/follows/{kind}/{tmdb_id} (7.2) = 130
+        // + GET/PUT /v1/update (7.5a update check) = 132
+        // + GET /v1/wrapped/{year}/{monthly-top,day-parts,busiest-days,genres} (K19) = 136
+        // + GET /v1/vds (7.6 which VDS this computer is bound to) = 137
+        // + GET/PUT /v1/vds/read-mode and GET /v1/sync/read (K31 cache mode) = 140
+        // + GET /v1/sync/bundles/index/{after} and /v1/sync/bundles/{first_seq} (K31 full copy) = 142
+        assert_eq!(TABLE.len(), 142, "route count");
         assert!(matches!(route("GET", "/openapi.json"), Matched::None));
+        // bundle routes differ in segment count; neither is readable through the VDS (cache mode)
+        for path in ["/v1/sync/bundles/index/0", "/v1/sync/bundles/7"] {
+            assert!(
+                matches!(route("GET", path), Matched::Handler(SyncPull, _)),
+                "{path}"
+            );
+            assert!(matches!(route("POST", path), Matched::Method("GET")));
+        }
+        assert!(!readable(SyncPull));
         assert!(matches!(
             route("POST", "/public/now"),
             Matched::Method("GET")
@@ -1159,6 +1427,10 @@ mod tests {
             ("POST", "/v1/sources/lastfm/test", Some(2048)),
             ("PUT", "/v1/device", Some(1024)),
             ("PUT", "/v1/settings", Some(256)),
+            ("PUT", "/v1/discover/follows/show/1", Some(1024)),
+            ("DELETE", "/v1/discover/follows/show/1", None),
+            ("PUT", "/v1/update", Some(256)),
+            ("GET", "/v1/update", None),
             ("POST", "/v1/sources/lastfm/release", Some(1024)),
             ("POST", "/v1/sources/lastfm/claim", Some(2_000_000)),
             ("POST", "/v1/lock", None),
@@ -1172,6 +1444,13 @@ mod tests {
             ("POST", "/v1/account/password", Some(4096)),
             ("POST", "/v1/setup", Some(4096)),
             ("GET", "/v1/setup", None),
+            ("POST", "/v1/setup/resume", Some(4096)),
+            ("POST", "/v1/setup/device-key", Some(256)),
+            ("POST", "/v1/setup/finish", Some(256)),
+            ("PUT", "/v1/setup/wizard", Some(1024)),
+            ("GET", "/v1/setup/wizard", None),
+            ("POST", "/v1/app/setup-login", Some(256)),
+            ("POST", "/v1/device/key", Some(256)),
             (
                 "POST",
                 "/apis/listenbrainz/1/submit-listens",

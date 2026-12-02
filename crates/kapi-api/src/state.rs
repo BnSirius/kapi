@@ -157,6 +157,17 @@ pub struct Config {
     /// 6.9: first-run setup mode (`kapi serve --setup`, no key file yet). Taken into
     /// [`AppState::setup`] at construction; `None` (the default) means `/v1/setup` is `404`.
     pub setup: Option<crate::setup::SetupConfig>,
+    /// 7.4a: desktop first-run wizard (`kapi serve --setup-app`): kasasız ya da yarım kurulumlu
+    /// masaüstü çekirdeği. Taken into [`AppState::app_setup`] at construction. Exclusive with
+    /// [`Config::setup`] (the server role's coded setup); `None` means no wizard route exists.
+    pub setup_app: Option<crate::wizard::AppSetupConfig>,
+    /// 7.4a: what only the desktop machine knows (keyring, systemd, installed hints). `None`
+    /// (server role, most tests): the device-key routes answer `404`.
+    pub desktop_host: Option<Arc<dyn crate::wizard::DesktopHost>>,
+    /// 7.4a (S10): upper bound of one keyring enrollment call (20 s).
+    pub device_enroll_timeout: Duration,
+    /// 7.5a: the signed update check (`GET|PUT /v1/update`). `None` (most tests): `404`.
+    pub update: Option<Arc<dyn crate::update_routes::UpdateHost>>,
 }
 
 impl Config {
@@ -195,6 +206,10 @@ impl Config {
             export_burst: 5.0,
             export_rate: 5.0 / 60.0,
             setup: None,
+            setup_app: None,
+            desktop_host: None,
+            device_enroll_timeout: crate::wizard::ENROLL_TIMEOUT,
+            update: None,
         }
     }
 }
@@ -275,6 +290,11 @@ pub struct AppState {
     pub scrobble_limiter: UnlockLimiter,
     /// Per-token request budget of the discovery routes.
     pub discover_budget: crate::discover_routes::Budget,
+    /// Posters handed out by `recommendations` / `similar` (`/v1/image/discover/...`).
+    pub discover_posters: crate::discover_routes::Posters,
+    /// 7.6 (K31 cache mode): serialisation and back-off of the reads this computer sends to
+    /// its VDS.
+    pub vds_reads: crate::vds_read::Reader,
     pub identity: ServerIdentity,
     pub public_timeline: Arc<Admission>,
     /// `GET /public/usage`: its own small budget (an aggregate scan under the vault mutex).
@@ -298,6 +318,10 @@ pub struct AppState {
     pub startup_device_unlock_allowed: AtomicBool,
     /// 6.9: `Some` only while the first-run setup is pending; removed for good on success.
     pub setup: Mutex<Option<crate::setup::SetupGate>>,
+    /// 7.4a: `Some` while the desktop wizard is unfinished; removed for good by `finish`.
+    pub app_setup: Mutex<Option<crate::wizard::AppSetup>>,
+    /// 7.4a: notified once when `POST /v1/setup/finish` succeeded; the server then exits.
+    pub setup_done: tokio::sync::Notify,
     runner: Mutex<Option<Arc<dyn SourceHost>>>,
     last_status: Mutex<Option<Value>>,
     poll_task: Mutex<Option<JoinHandle<()>>>,
@@ -326,6 +350,11 @@ pub fn clock_seconds(clock: &Clock) -> f64 {
 impl AppState {
     pub fn new(vault: Arc<Vault>, mut cfg: Config) -> Arc<Self> {
         let setup = cfg.setup.take().map(crate::setup::SetupGate::new);
+        let app_setup = cfg
+            .setup_app
+            .take()
+            .filter(|_| setup.is_none())
+            .map(crate::wizard::AppSetup::new);
         let (scrobble_burst, scrobble_rate) = (cfg.scrobble_burst, cfg.scrobble_rate);
         let (export_burst, export_rate) = (cfg.export_burst, cfg.export_rate);
         Arc::new_cyclic(|me| {
@@ -351,6 +380,8 @@ impl AppState {
                 limiter: UnlockLimiter::with_global(crate::sessions::PANEL_GLOBAL_FAILURES),
                 scrobble_limiter: UnlockLimiter::default(),
                 discover_budget: Default::default(),
+                discover_posters: Default::default(),
+                vds_reads: Default::default(),
                 public_timeline: Admission::new(4.0, 1.0, 1),
                 public_usage: Admission::new(4.0, 1.0, 1),
                 media_jobs: Admission::new(4.0, 1.0, 1),
@@ -365,6 +396,8 @@ impl AppState {
                 streams: Mutex::new(HashMap::new()),
                 startup_device_unlock_allowed: AtomicBool::new(true),
                 setup: Mutex::new(setup),
+                app_setup: Mutex::new(app_setup),
+                setup_done: tokio::sync::Notify::new(),
                 runner: Mutex::new(None),
                 last_status: Mutex::new(None),
                 poll_task: Mutex::new(None),
@@ -399,6 +432,18 @@ impl AppState {
     /// 6.9: the first-run setup is pending (no vault yet).
     pub fn setup_active(&self) -> bool {
         lock(&self.setup).is_some()
+    }
+
+    /// 7.4a: where the desktop wizard stands (`None` once it is finished or never was).
+    pub fn app_setup_phase(&self) -> Option<crate::wizard::Phase> {
+        let keys = lock(&self.app_setup).as_ref()?.keys;
+        Some(if !keys {
+            crate::wizard::Phase::Fresh
+        } else if self.locked() {
+            crate::wizard::Phase::Resume
+        } else {
+            crate::wizard::Phase::Wizard
+        })
     }
 
     pub fn locked(&self) -> bool {
@@ -484,6 +529,27 @@ impl AppState {
         alternatives: &[&str],
     ) -> Result<TokenInfo, Fail> {
         let live = self.require_unlocked()?;
+        if ctx.owner_read {
+            // 7.6 (K31): the VDS's read-through route verified a paired device's signature;
+            // this inner `GET` is the owner view's `read` scope and nothing else.
+            let info = TokenInfo {
+                id: "vds-read".into(),
+                name: "VDS okuma".into(),
+                scopes: BTreeSet::from(["read".to_owned()]),
+                view: "owner".into(),
+                created_at: self.clock(),
+                last_used_at: None,
+                revoked_at: None,
+            };
+            return if std::iter::once(scope)
+                .chain(alternatives.iter().copied())
+                .any(|required| info.allows(required))
+            {
+                Ok(info)
+            } else {
+                Err(Fail::new(403))
+            };
+        }
         let authorization = ctx.header_all("authorization");
         let mut info: Option<TokenInfo> = None;
         if !authorization.is_empty() {

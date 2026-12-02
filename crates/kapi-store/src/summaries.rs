@@ -16,7 +16,11 @@
 use crate::device::validate_filter;
 use crate::ingest::{event_from_row, EVENT_COLUMNS};
 use crate::queries::ViewPolicy;
-use crate::stats::{Grain, Section, StatsQuery, WRAPPED_BOOKS, WRAPPED_LIMIT};
+use crate::stats::{
+    Grain, Section, StatsQuery, WrappedPart, WRAPPED_BOOKS, WRAPPED_DAYS, WRAPPED_GENRES,
+    WRAPPED_LIMIT,
+};
+use crate::track_length;
 use crate::views::View;
 use crate::{Conn, Database, Error, Result};
 use kapi_model::{
@@ -213,6 +217,110 @@ struct State {
     work_ms: i64,
     usage: [i64; 2],
     buckets: Vec<Bucket>,
+    /// K19 `monthly-top`: groups are kept per local month (see [`group_month`]).
+    monthly: bool,
+    /// K19 `day-parts` / `genres`: tallies the plain totals do not hold.
+    extras: Option<Box<Extras>>,
+}
+
+/// Parts of the local day: `[start_hour, end_hour)`, in clock order.
+pub(crate) const DAY_PARTS: [(&str, i64, i64); 4] = [
+    ("night", 0, 6),
+    ("morning", 6, 12),
+    ("afternoon", 12, 18),
+    ("evening", 18, 24),
+];
+
+fn part_of_day(hour: i64) -> usize {
+    (hour.clamp(0, 23) / 6) as usize
+}
+
+/// Most distinct genres kept per section before the job stops (422, never a partial answer).
+const GENRE_BUDGET: usize = 1_000;
+
+#[derive(Default)]
+struct GenreTally {
+    /// Counted events of the section / of those, the ones that carry a usable `meta.genres`.
+    events: i64,
+    with_genres: i64,
+    /// Normalized genre -> (display name, count).
+    rows: HashMap<String, (String, i64)>,
+}
+
+/// What the K19 `day-parts` and `genres` documents collect while the pages run.
+struct Extras {
+    part: WrappedPart,
+    zone: Zone,
+    /// Counts by part of the day for listen, watch and game sessions (start instant).
+    parts: [[i64; 4]; 3],
+    /// App seconds by part of the day (the local hour an hourly usage row starts in).
+    app_parts: [i64; 4],
+    /// Listen and watch genres.
+    genres: [GenreTally; 2],
+}
+
+impl Extras {
+    fn new(part: WrappedPart, zone: Zone) -> Self {
+        Self {
+            part,
+            zone,
+            parts: [[0; 4]; 3],
+            app_parts: [0; 4],
+            genres: Default::default(),
+        }
+    }
+
+    /// One counted event of type index `kind` (see [`type_index`]).
+    fn event(&mut self, kind: usize, event: &Event, at: Utc) -> Result<()> {
+        match self.part {
+            WrappedPart::DayParts => {
+                let slot = match kind {
+                    0 => 0,
+                    1 => 1,
+                    3 => 2,
+                    _ => return Ok(()),
+                };
+                self.parts[slot][part_of_day(self.zone.local(at).3)] += 1;
+            }
+            WrappedPart::Genres => {
+                let Some(tally) = self.genres.get_mut(kind) else {
+                    return Ok(());
+                };
+                tally.events += 1;
+                let mut seen: Vec<String> = Vec::new();
+                let listed = event
+                    .meta
+                    .get("genres")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str);
+                // the same bounds as the public projection: ten names of 300 characters
+                for name in listed.take(10) {
+                    let name = py_strip(name);
+                    let key = normalize(name);
+                    if name.is_empty() || name.chars().count() > 300 || seen.contains(&key) {
+                        continue;
+                    }
+                    seen.push(key.clone());
+                    let row = tally
+                        .rows
+                        .entry(key)
+                        .or_insert_with(|| (name.to_owned(), 0));
+                    if name < row.0.as_str() {
+                        name.clone_into(&mut row.0);
+                    }
+                    row.1 += 1;
+                }
+                if tally.rows.len() > GENRE_BUDGET {
+                    return Err(Error::QueryBudget);
+                }
+                tally.with_genres += i64::from(!seen.is_empty());
+            }
+            _ => {}
+        }
+        Ok(())
+    }
 }
 
 impl State {
@@ -243,6 +351,8 @@ impl State {
             work_ms: 0,
             usage: [0; 2],
             buckets,
+            monthly: false,
+            extras: None,
         }
     }
 
@@ -450,6 +560,8 @@ impl SqlGroups {
                  seconds = CASE WHEN seconds IS NULL AND excluded.seconds IS NULL THEN NULL \
                  ELSE COALESCE(seconds, 0) + COALESCE(excluded.seconds, 0) END, \
                  estimated = estimated + excluded.estimated, \
+                 item_id = CASE WHEN kind IN ('movies', 'shows') AND excluded.item_id < item_id \
+                 THEN excluded.item_id ELSE COALESCE(item_id, excluded.item_id) END, \
                  image_event = CASE WHEN excluded.image_event IS NOT NULL AND (image_event IS NULL \
                  OR (excluded.image_at, excluded.image_event) > (image_at, image_event)) \
                  THEN excluded.image_event ELSE image_event END, \
@@ -550,6 +662,7 @@ impl Groups {
                     row.seconds = Some(row.seconds.unwrap_or(0) + seconds);
                 }
                 row.estimated += estimated;
+                merge_item(kind, &mut row.id, id);
                 newer(&mut row.image, image);
             }
             Store::Sql(sql) => {
@@ -569,6 +682,7 @@ impl Groups {
                     row.seconds = Some(row.seconds.unwrap_or(0) + seconds);
                 }
                 row.estimated += estimated;
+                merge_item(kind, &mut row.id, id);
                 newer(&mut row.image, image);
             }
         }
@@ -625,7 +739,7 @@ impl Groups {
         }
     }
 
-    fn row_json(row: &GroupRow, seconds: Option<Value>) -> Value {
+    fn row_json(kind: usize, row: &GroupRow, seconds: Option<Value>) -> Value {
         let mut out = Map::new();
         out.insert("name".into(), json!(row.name));
         out.insert("count".into(), json!(row.count));
@@ -635,7 +749,14 @@ impl Groups {
         );
         out.insert("estimated_count".into(), json!(row.estimated));
         if let Some(id) = &row.id {
-            out.insert("id".into(), json!(id));
+            if has_tmdb(kind) {
+                // stats rows only: `/v1/summary` never passes an item id for these kinds
+                if let Ok(tmdb) = id.parse::<i64>() {
+                    out.insert("tmdb_id".into(), json!(tmdb));
+                }
+            } else {
+                out.insert("id".into(), json!(id));
+            }
         }
         if let Some((_, event)) = &row.image {
             out.insert("image_event".into(), json!(event));
@@ -645,12 +766,34 @@ impl Groups {
 
     /// The ranked lists of `kinds` (`limit` rows each). Work seconds are milliseconds in storage.
     fn rankings(&mut self, c: &Conn<'_>, limit: usize, kinds: &[usize]) -> Result<Value> {
+        self.rankings_in(c, limit, kinds, None)
+    }
+
+    /// [`Self::rankings`] over the groups of one local month (`YYYY-MM`, see [`group_month`]).
+    fn rankings_in(
+        &mut self,
+        c: &Conn<'_>,
+        limit: usize,
+        kinds: &[usize],
+        month: Option<&str>,
+    ) -> Result<Value> {
         let mut result = Map::new();
         match &mut self.0 {
             Store::Memory(memory) => {
                 for &kind in kinds {
                     let name = &ALL_RANKS[kind];
-                    let mut rows: Vec<&GroupRow> = memory.kinds[kind].rows.iter().collect();
+                    let slot = &memory.kinds[kind];
+                    let mut rows: Vec<&GroupRow> = match month {
+                        None => slot.rows.iter().collect(),
+                        Some(month) => {
+                            let lead = format!("{month}\u{1}");
+                            slot.index
+                                .iter()
+                                .filter(|(key, _)| key.starts_with(&lead))
+                                .map(|(_, &at)| &slot.rows[at])
+                                .collect()
+                        }
+                    };
                     rows.sort_by_cached_key(|row| {
                         let metric = if by_seconds(kind) {
                             row.seconds.unwrap_or(0)
@@ -670,7 +813,7 @@ impl Groups {
                         .map(|row| {
                             let seconds = (kind == TASKS || kind == PROJECTS)
                                 .then(|| json!(row.seconds.unwrap_or(0) as f64 / 1000.0));
-                            Self::row_json(row, seconds)
+                            Self::row_json(kind, row, seconds)
                         })
                         .collect();
                     result.insert((*name).to_owned(), Value::Array(list));
@@ -686,13 +829,24 @@ impl Groups {
                     } else {
                         "count"
                     };
+                    let mut values =
+                        vec![Sql::Text(sql.job.clone()), Sql::Text((*name).to_owned())];
+                    let range = match month {
+                        Some(month) => {
+                            values.push(Sql::Text(format!("{month}\u{1}")));
+                            values.push(Sql::Text(format!("{month}\u{2}")));
+                            "AND key >= ? AND key < ? "
+                        }
+                        None => "",
+                    };
+                    values.push(Sql::Integer(limit as i64));
                     let rows = c.all(
                         &format!(
                             "SELECT name, count, seconds, estimated, item_id, image_at, image_event FROM summary_groups \
-                             WHERE job_id = ? AND kind = ? \
+                             WHERE job_id = ? AND kind = ? {range}\
                              ORDER BY {metric} DESC, name_key, name, COALESCE(item_id, ''), key LIMIT ?"
                         ),
-                        params![sql.job, name, limit as i64],
+                        params_from_iter(values),
                         |r| {
                             Ok(GroupRow {
                                 name: r.get(0)?,
@@ -715,7 +869,7 @@ impl Groups {
                                 .flatten()
                                 .map(|ms| json!(ms as f64 / 1000.0));
                             // seconds None stays null for the rest.
-                            Self::row_json(row, seconds)
+                            Self::row_json(kind, row, seconds)
                         })
                         .collect();
                     result.insert((*name).to_owned(), Value::Array(list));
@@ -758,6 +912,8 @@ struct Name {
     kind: usize,
     text: Option<String>,
     identity: Option<(String, String)>,
+    /// `movies`/`shows` only: the title's TMDB id in [`tmdb_item`] form, when the event knows it.
+    item: Option<String>,
 }
 
 fn plain(kind: usize, text: Option<String>) -> Name {
@@ -765,6 +921,33 @@ fn plain(kind: usize, text: Option<String>) -> Name {
         kind,
         text,
         identity: None,
+        item: None,
+    }
+}
+
+/// A TMDB id as stored in `item_id` of a movie/show group: zero-padded so that the text order of
+/// SQL `MIN` equals the numeric order (the smallest id of a group wins, in memory and in SQL).
+fn tmdb_item(value: Option<&Value>) -> Option<String> {
+    let id = value?
+        .as_i64()
+        .filter(|n| (1..=2_147_483_647).contains(n))?;
+    Some(format!("{id:010}"))
+}
+
+/// Does this ranking kind keep a TMDB id (as `tmdb_id`) in the group's `item_id`?
+fn has_tmdb(kind: usize) -> bool {
+    matches!(kind, MOVIES | SHOWS)
+}
+
+/// Folds `new` into the stored item id of a group: movies/shows keep the smallest TMDB id seen
+/// (a title can have several ids only through bad data; the choice stays deterministic), the
+/// other kinds keep the first.
+fn merge_item(kind: usize, current: &mut Option<String>, new: Option<&str>) {
+    let Some(new) = new else { return };
+    match current {
+        None => *current = Some(new.to_owned()),
+        Some(old) if has_tmdb(kind) && new < old.as_str() => *current = Some(new.to_owned()),
+        Some(_) => {}
     }
 }
 
@@ -796,25 +979,39 @@ fn names(event: &Event) -> Vec<Name> {
                     kind: TRACKS,
                     text: Some(format!("{}{suffix}", event.title)),
                     identity: identity(&event.title),
+                    item: None,
                 },
                 plain(ARTISTS, artist_text.filter(|_| artist_is_text)),
                 Name {
                     kind: ALBUMS,
                     text: album_name,
                     identity: album.and_then(identity),
+                    item: None,
                 },
             ]
         }
         EventType::Watch => match meta.get("type").and_then(Value::as_str) {
-            Some("movie") => vec![plain(MOVIES, Some(event.title.clone()))],
+            Some("movie") => vec![Name {
+                item: tmdb_item(meta.get("tmdb_id")),
+                ..plain(MOVIES, Some(event.title.clone()))
+            }],
             Some(kind @ ("show" | "episode")) => {
-                let mut names = vec![plain(
-                    SHOWS,
-                    first_truthy_text(
-                        meta.get("show"),
-                        &[event.subtitle.as_deref(), Some(event.title.as_str())],
-                    ),
-                )];
+                // an episode names its show by `show_tmdb_id`; a show event carries it as `tmdb_id`
+                let show_id = if kind == "episode" {
+                    meta.get("show_tmdb_id")
+                } else {
+                    meta.get("tmdb_id")
+                };
+                let mut names = vec![Name {
+                    item: tmdb_item(show_id),
+                    ..plain(
+                        SHOWS,
+                        first_truthy_text(
+                            meta.get("show"),
+                            &[event.subtitle.as_deref(), Some(event.title.as_str())],
+                        ),
+                    )
+                }];
                 if kind == "episode" {
                     names.push(plain(EPISODES, episode_name(event)));
                 }
@@ -892,6 +1089,36 @@ fn group_name(
     groups.add(kind, key, name, count, seconds, estimated, id, image)
 }
 
+/// K19: the same group as [`group_name`], kept apart per local month `YYYY-MM`. The month leads
+/// the key (`\u{1}` never occurs in the JSON text of a key), so one month is one key range.
+#[allow(clippy::too_many_arguments)]
+fn group_month(
+    groups: &mut Groups,
+    month: &str,
+    kind: usize,
+    name: Option<&str>,
+    identity: Option<String>,
+    count: i64,
+    seconds: Option<i64>,
+    estimated: i64,
+    id: Option<&str>,
+    image: Option<(&str, &str)>,
+) -> Result<()> {
+    let Some((name, key)) = group_key(name, identity)? else {
+        return Ok(());
+    };
+    groups.add(
+        kind,
+        format!("{month}\u{1}{key}"),
+        name,
+        count,
+        seconds,
+        estimated,
+        id,
+        image,
+    )
+}
+
 fn pair_key(identity: &(String, String)) -> Result<String> {
     Ok(json_text(&json!([identity.0, identity.1]))?)
 }
@@ -922,20 +1149,43 @@ fn span_seconds(started: Utc, ended: Utc, lo: Utc, hi: Utc) -> i64 {
     last.div_euclid(1_000_000) - first.div_euclid(1_000_000)
 }
 
+/// K33: the cached track length of every listen in `batch` that carries no duration of its own
+/// (never a duration the source reported; a track without a known length is simply absent).
+fn length_estimates(c: &Conn<'_>, batch: &[(Event, String)]) -> Result<HashMap<String, i64>> {
+    let keys: Vec<String> = batch
+        .iter()
+        .filter(|(event, _)| event.duration_s.is_none())
+        .filter_map(|(event, _)| track_length::event_key(event))
+        .collect();
+    if keys.is_empty() {
+        return Ok(HashMap::new());
+    }
+    track_length::lengths(c, &keys)
+}
+
+/// `estimate`: the track length (seconds) of a listen without a reported duration. It is
+/// counted from the scrobbled start like a reported span and flagged `estimated`.
 fn add_event(
     state: &mut State,
     event: &Event,
     ended: Option<Utc>,
+    estimate: Option<i64>,
     at: Utc,
     groups: Option<(&mut Groups, &[bool; 14])>,
     images: bool,
 ) -> Result<()> {
     let (start, end) = (state.start, state.end);
     let counted = state.contains(at);
-    let estimated =
-        event.source == Source::Steam && event.meta.get("estimated") == Some(&Value::Bool(true));
+    let guessed = event.duration_s.is_none() && estimate.is_some();
+    let estimated = guessed
+        || (event.source == Source::Steam
+            && event.meta.get("estimated") == Some(&Value::Bool(true)));
+    let (reported, ended) = match estimate.filter(|_| guessed) {
+        Some(seconds) => (Some(seconds), event.started_at.checked_add_seconds(seconds)),
+        None => (event.duration_s, ended),
+    };
     let mut duration = None;
-    if let (Some(seconds), Some(finish)) = (event.duration_s, ended) {
+    if let (Some(seconds), Some(finish)) = (reported, ended) {
         if event.started_at < end && finish > start {
             duration = Some(span_seconds(event.started_at, finish, start, end));
         } else if counted && seconds == 0 {
@@ -952,6 +1202,11 @@ fn add_event(
     if let Some(seconds) = duration {
         total.duration = Some(total.duration.unwrap_or(0) + seconds);
         total.known += 1;
+    }
+    if counted {
+        if let Some(extras) = state.extras.as_mut() {
+            extras.event(kind, event, at)?;
+        }
     }
     if kind == 1 {
         let part = match event.meta.get("type").and_then(Value::as_str) {
@@ -979,6 +1234,8 @@ fn add_event(
         }
     }
     // only the buckets the event can touch (a year of days must not cost 365 steps per row)
+    let monthly = state.monthly;
+    let mut per_month: Vec<(String, i64)> = Vec::new();
     let from = at.min(event.started_at);
     let to = ended
         .unwrap_or(at)
@@ -999,6 +1256,29 @@ fn add_event(
                     continue;
                 };
                 bucket.seconds[kind] = Some(bucket.seconds[kind].unwrap_or(0) + seconds);
+                if let (true, Some(month)) = (monthly, bucket.date.get(..7)) {
+                    match per_month.iter_mut().find(|(m, _)| m == month) {
+                        Some((_, total)) => *total += seconds,
+                        None => per_month.push((month.to_owned(), seconds)),
+                    }
+                }
+            }
+        }
+    }
+    // K19 monthly: the local months this event counts in (`count`) or lends seconds to
+    let mut splits: Vec<(String, i64, Option<i64>)> = Vec::new();
+    if monthly {
+        let month_at = counted
+            .then(|| state.bucket_at(at))
+            .flatten()
+            .and_then(|b| b.date.get(..7).map(str::to_owned));
+        if let Some(month) = month_at {
+            splits.push((month, 1, None));
+        }
+        for (month, seconds) in per_month {
+            match splits.iter_mut().find(|(m, ..)| *m == month) {
+                Some(split) => split.2 = Some(seconds),
+                None => splits.push((month, 0, Some(seconds))),
             }
         }
     }
@@ -1012,6 +1292,25 @@ fn add_event(
                 continue;
             }
             let identity = name.identity.as_ref().map(pair_key).transpose()?;
+            // stats only (like `image_event`): `/v1/summary` rows never carry a TMDB id
+            let item = name.item.as_deref().filter(|_| images);
+            if monthly {
+                for (month, count, seconds) in &splits {
+                    group_month(
+                        groups,
+                        month,
+                        name.kind,
+                        name.text.as_deref(),
+                        identity.clone(),
+                        *count,
+                        *seconds,
+                        i64::from(*count > 0 && estimated),
+                        item,
+                        image.filter(|_| *count > 0),
+                    )?;
+                }
+                continue;
+            }
             group_name(
                 groups,
                 name.kind,
@@ -1020,7 +1319,7 @@ fn add_event(
                 i64::from(counted),
                 duration,
                 i64::from(counted && estimated),
-                None,
+                item,
                 image,
             )?;
         }
@@ -1185,12 +1484,19 @@ impl Steps {
         }
         let cur_span = (query.period.start, query.period.end);
         let prev_span = query.previous.as_ref().map(|p| (p.start, p.end));
+        let mut current = State::new(cur_span.0, cur_span.1, query.grain, &query.period.zone);
+        if let Section::WrappedPart(part, _) = section {
+            current.monthly = part == WrappedPart::Monthly;
+            if matches!(part, WrappedPart::DayParts | WrappedPart::Genres) {
+                current.extras = Some(Box::new(Extras::new(part, query.period.zone.clone())));
+            }
+        }
         Ok(Self {
             view: view.clone(),
             limit: query.limit as usize,
             device: query.device_id.clone(),
             types,
-            current: State::new(cur_span.0, cur_span.1, query.grain, &query.period.zone),
+            current,
             previous: prev_span.map(|(a, b)| State::new(a, b, query.grain, &query.period.zone)),
             lo: prev_span.map_or(cur_span.0, |p| p.0),
             hi: cur_span.1,
@@ -1201,7 +1507,7 @@ impl Steps {
             wanted,
             // a wrapped year shows app time only: a view without it never has its rows read
             read_usage: section.reads_usage()
-                && (!matches!(section, Section::Wrapped(_)) || view.usage_kinds.contains("app")),
+                && (!section.is_wrapped() || view.usage_kinds.contains("app")),
             read_work: section.reads_work() && view.event_types.contains("work"),
             per_type: section.event_types().is_some(),
             groups,
@@ -1248,6 +1554,7 @@ impl Steps {
                         .last()
                         .map(|(event, key)| (key.clone(), event.id.clone()));
                     let images = matches!(self.plan, Plan::Stats(_));
+                    let lengths = length_estimates(c, &batch)?;
                     for (event, _) in &batch {
                         if !policy.event_allowed(&self.view, event) {
                             continue;
@@ -1256,11 +1563,22 @@ impl Steps {
                             continue;
                         };
                         let ended = event.ended_at()?;
+                        let estimate = track_length::event_key(event)
+                            .filter(|_| event.duration_s.is_none())
+                            .and_then(|key| lengths.get(&key).copied());
                         let groups =
                             (!self.ranks.is_empty()).then_some((&mut self.groups, &self.wanted));
-                        add_event(&mut self.current, event, ended, at, groups, images)?;
+                        add_event(
+                            &mut self.current,
+                            event,
+                            ended,
+                            estimate,
+                            at,
+                            groups,
+                            images,
+                        )?;
                         if let Some(previous) = &mut self.previous {
-                            add_event(previous, event, ended, at, None, false)?;
+                            add_event(previous, event, ended, estimate, at, None, false)?;
                         }
                     }
                     self.stage = if full {
@@ -1347,26 +1665,51 @@ impl Steps {
                                 continue;
                             }
                             state.usage[slot] += seconds;
+                            let monthly = state.monthly;
+                            let mut month = None;
                             if let Some(bucket) = state.bucket_at(at) {
                                 if slot == 0 {
                                     bucket.app += seconds;
                                 } else {
                                     bucket.domain += seconds;
                                 }
+                                if monthly {
+                                    month = bucket.date.get(..7).map(str::to_owned);
+                                }
+                            }
+                            if let (0, Some(extras)) = (slot, state.extras.as_mut()) {
+                                if extras.part == WrappedPart::DayParts {
+                                    extras.app_parts[part_of_day(extras.zone.local(at).3)] +=
+                                        seconds;
+                                }
                             }
                             let ranking = if slot == 0 { APPS } else { DOMAINS };
                             if index == 0 && self.wanted[ranking] {
-                                group_name(
-                                    &mut self.groups,
-                                    ranking,
-                                    Some(name),
-                                    None,
-                                    1,
-                                    Some(*seconds),
-                                    0,
-                                    None,
-                                    None,
-                                )?;
+                                match &month {
+                                    Some(month) => group_month(
+                                        &mut self.groups,
+                                        month,
+                                        ranking,
+                                        Some(name),
+                                        None,
+                                        1,
+                                        Some(*seconds),
+                                        0,
+                                        None,
+                                        None,
+                                    )?,
+                                    None => group_name(
+                                        &mut self.groups,
+                                        ranking,
+                                        Some(name),
+                                        None,
+                                        1,
+                                        Some(*seconds),
+                                        0,
+                                        None,
+                                        None,
+                                    )?,
+                                }
                             }
                             // per-device app time (never summed with domains): rows of the
                             // `devices` ranking exist only when the view shows device names
@@ -1481,6 +1824,9 @@ impl Steps {
                     if let Some(through) = self.wrapped() {
                         return Ok(Step::Done(self.finish_wrapped(c, through)?));
                     }
+                    if let Some((part, through)) = self.wrapped_part() {
+                        return Ok(Step::Done(self.finish_wrapped_part(c, part, through)?));
+                    }
                     let rankings = self.groups.rankings(c, self.limit, &self.ranks)?;
                     return Ok(Step::Done(self.finish(rankings)));
                 }
@@ -1493,6 +1839,17 @@ impl Steps {
         match &self.plan {
             Plan::Stats(query) => match query.section {
                 Section::Wrapped(through) => Some(through),
+                _ => None,
+            },
+            Plan::Legacy { .. } => None,
+        }
+    }
+
+    /// `Some((part, through))` when this job is a K19 part of a wrapped year.
+    fn wrapped_part(&self) -> Option<(WrappedPart, Option<Utc>)> {
+        match &self.plan {
+            Plan::Stats(query) => match query.section {
+                Section::WrappedPart(part, through) => Some((part, through)),
                 _ => None,
             },
             Plan::Legacy { .. } => None,
@@ -1544,7 +1901,7 @@ impl Steps {
             Plan::Stats(query) => query,
         };
         let section = query.section;
-        if matches!(section, Section::Wrapped(_)) {
+        if section.is_wrapped() {
             return Value::Null;
         }
         let out = section.out_types();
@@ -1822,6 +2179,171 @@ impl Steps {
             "games": games,
             "usage": usage,
         }))
+    }
+
+    /// The K19 sub-documents of a wrapped year (`docs/WRAPPED.md`): the same header as the main
+    /// document; a section of an event type (or usage kind) the view does not allow is `null`.
+    fn finish_wrapped_part(
+        &mut self,
+        c: &Conn<'_>,
+        part: WrappedPart,
+        through: Option<Utc>,
+    ) -> Result<Value> {
+        let Plan::Stats(query) = &self.plan else {
+            return Err(Error::Invalid);
+        };
+        let period = stats_period(&query.period, query.grain);
+        let year = self.zone.local(self.cur_span.0).0;
+        let allowed = |kind: &str| self.types.iter().any(|t| t == kind);
+        let (listen, watch, game) = (allowed("listen"), allowed("watch"), allowed("game"));
+        let usage = self.view.usage_kinds.contains("app") && part != WrappedPart::Genres;
+        let mut doc = Map::new();
+        doc.insert("year".into(), json!(year));
+        doc.insert("period".into(), period);
+        doc.insert("partial".into(), json!(through.is_some()));
+        doc.insert("through".into(), json!(through.map(Utc::json)));
+        let section = |on: bool, value: Value| if on { value } else { Value::Null };
+        match part {
+            WrappedPart::Monthly => {
+                let ranks = self.ranks.clone();
+                let mut tops = Vec::with_capacity(12);
+                for month in 1..=12 {
+                    let key = format!("{year:04}-{month:02}");
+                    let rankings =
+                        self.groups
+                            .rankings_in(c, WRAPPED_LIMIT as usize, &ranks, Some(&key))?;
+                    tops.push((key, rankings));
+                }
+                let months = |lists: &[(&str, usize)]| {
+                    Value::Array(
+                        tops.iter()
+                            .map(|(month, rankings)| {
+                                let mut row = Map::new();
+                                row.insert("month".into(), json!(month));
+                                for (name, kind) in lists {
+                                    row.insert((*name).into(), json!(top_rows(rankings, *kind)));
+                                }
+                                Value::Object(row)
+                            })
+                            .collect(),
+                    )
+                };
+                let wrap = |value: Value| json!({"months": value});
+                doc.insert(
+                    "music".into(),
+                    section(
+                        listen,
+                        wrap(months(&[("top_artists", ARTISTS), ("top_tracks", TRACKS)])),
+                    ),
+                );
+                doc.insert(
+                    "watch".into(),
+                    section(
+                        watch,
+                        wrap(months(&[("top_shows", SHOWS), ("top_movies", MOVIES)])),
+                    ),
+                );
+                doc.insert(
+                    "games".into(),
+                    section(game, wrap(months(&[("top_games", GAMES)]))),
+                );
+                doc.insert(
+                    "usage".into(),
+                    section(usage, wrap(months(&[("top_apps", APPS)]))),
+                );
+            }
+            WrappedPart::DayParts => {
+                let extras = self.current.extras.as_ref().ok_or(Error::Invalid)?;
+                doc.insert(
+                    "day_parts".into(),
+                    json!(DAY_PARTS
+                        .iter()
+                        .map(|(part, from, to)| json!({
+                            "part": part, "start_hour": from, "end_hour": to,
+                        }))
+                        .collect::<Vec<_>>()),
+                );
+                let counts = |slot: usize| {
+                    let row = extras.parts[slot];
+                    json!({
+                        "total": row.iter().sum::<i64>(),
+                        "parts": DAY_PARTS
+                            .iter()
+                            .zip(row)
+                            .map(|((part, ..), count)| json!({"part": part, "count": count}))
+                            .collect::<Vec<_>>(),
+                    })
+                };
+                doc.insert("music".into(), section(listen, counts(0)));
+                doc.insert("watch".into(), section(watch, counts(1)));
+                doc.insert("games".into(), section(game, counts(2)));
+                let seconds = json!({
+                    "total": extras.app_parts.iter().sum::<i64>(),
+                    "parts": DAY_PARTS
+                        .iter()
+                        .zip(extras.app_parts)
+                        .map(|((part, ..), seconds)| json!({"part": part, "seconds": seconds}))
+                        .collect::<Vec<_>>(),
+                });
+                doc.insert("usage".into(), section(usage, seconds));
+            }
+            WrappedPart::Days => {
+                let buckets = &self.current.buckets;
+                let days = |metric: &dyn Fn(&Bucket) -> i64, key: &str| {
+                    let mut days: Vec<(&Bucket, i64)> = buckets
+                        .iter()
+                        .map(|b| (b, metric(b)))
+                        .filter(|(_, n)| *n > 0)
+                        .collect();
+                    // most active first; the earlier day on a tie (the buckets are in date order)
+                    days.sort_by_key(|(_, n)| Reverse(*n));
+                    days.truncate(WRAPPED_DAYS);
+                    json!({"days": days
+                        .iter()
+                        .map(|(b, n)| json!({"date": b.date, key: n}))
+                        .collect::<Vec<_>>()})
+                };
+                doc.insert(
+                    "music".into(),
+                    section(listen, days(&|b| b.counts[0], "count")),
+                );
+                doc.insert(
+                    "watch".into(),
+                    section(watch, days(&|b| b.counts[1], "count")),
+                );
+                doc.insert(
+                    "games".into(),
+                    section(game, days(&|b| b.counts[3], "count")),
+                );
+                doc.insert("usage".into(), section(usage, days(&|b| b.app, "seconds")));
+            }
+            WrappedPart::Genres => {
+                let extras = self.current.extras.as_ref().ok_or(Error::Invalid)?;
+                let tally = |slot: usize| {
+                    let tally = &extras.genres[slot];
+                    let mut rows: Vec<(&String, &(String, i64))> = tally.rows.iter().collect();
+                    rows.sort_by(|a, b| {
+                        Reverse(a.1 .1)
+                            .cmp(&Reverse(b.1 .1))
+                            .then_with(|| a.0.cmp(b.0))
+                    });
+                    json!({
+                        "events": tally.events,
+                        "events_with_genres": tally.with_genres,
+                        "top_genres": rows
+                            .iter()
+                            .take(WRAPPED_GENRES)
+                            .map(|(_, (name, count))| json!({"name": name, "count": count}))
+                            .collect::<Vec<_>>(),
+                    })
+                };
+                let available = extras.genres.iter().any(|t| t.with_genres > 0);
+                doc.insert("available".into(), json!(available));
+                doc.insert("music".into(), section(listen, tally(0)));
+                doc.insert("watch".into(), section(watch, tally(1)));
+            }
+        }
+        Ok(Value::Object(doc))
     }
 
     #[allow(clippy::type_complexity)]

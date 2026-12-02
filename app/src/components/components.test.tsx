@@ -31,6 +31,20 @@ describe('Poster', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getByText('S')).toBeTruthy();
   });
+  it('keşif kaynağı: /v1/image/discover/{kind}/{id}; eventId önceliklidir; yüklenemezse yedek', () => {
+    const { container, rerender } = render(<Poster title="Öneri" discover={{ kind: 'show', tmdbId: 9002 }} source="watch" />);
+    const img = container.querySelector('img')!;
+    expect(img.getAttribute('src')).toBe('/v1/image/discover/show/9002');
+    fireEvent.error(img);
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('Ö')).toBeTruthy();
+    rerender(<Poster title="Öneri" discover={{ kind: 'movie', tmdbId: 9001 }} source="watch" />);
+    expect(container.querySelector('img')!.getAttribute('src')).toBe('/v1/image/discover/movie/9001');
+    rerender(<Poster title="Öneri" eventId="s01" discover={{ kind: 'movie', tmdbId: 9001 }} source="watch" />);
+    expect(container.querySelector('img')!.getAttribute('src')).toBe('/v1/image/events/s01');
+    rerender(<Poster title="Öneri" discover={null} eventId={null} source="watch" />);
+    expect(container.querySelector('img')).toBeNull();
+  });
   it('olay kimliğini URL için kaçırır', () => {
     const { container } = render(<Poster title="x" eventId="a/b?c" />);
     expect(container.querySelector('img')!.getAttribute('src')).toBe('/v1/image/events/a%2Fb%3Fc');

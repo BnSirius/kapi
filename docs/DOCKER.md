@@ -37,7 +37,7 @@ internet ──80/443──> Caddy (otomatik HTTPS) ──iç ağ kapi-ic (inter
 - Caddy yavaş istemcilere karşı sınırlıdır: `read_header 10s`, `read_body 15s`, `idle 2m` ve
   `request_buffers 5MB` (gövde Caddy'de tamamlanmadan kapi'ye iletilmez; yarım gövde damlatan
   kimliksiz bağlantılar kapi'nin bağlantı yuvalarını tutamaz). `request_buffers` Caddy 2.9+ sözdizimidir;
-  `caddy:2-alpine` güncelse sorun olmaz, eski imajda `caddy validate` hata verir. Caddy'nin
+  `caddy:2.10.2-alpine` güncelse sorun olmaz, eski imajda `caddy validate` hata verir. Caddy'nin
   kendi ürettiği hata yanıtlarına (413, 502/504) `handle_errors` ile asgari güvenlik başlıkları
   eklenir; kapi'den gelen yanıtlara dokunulmaz.
 - Kaynak tavanları: kapi `pids_limit: 256`, `mem_limit: 1g`; Caddy `pids_limit: 128`,
@@ -273,10 +273,18 @@ docker compose start kapi
 - Sabit iç adres (`172.28.0.0/24`) başka bir Docker ağıyla çakışırsa `compose.yaml`'daki `subnet`,
   `ip_range`, Caddy `ipv4_address` ve `KAPI_TRUSTED_PROXIES` birlikte değiştirilir.
 - `docker compose logs` kapi'nin sabit metinli iletilerini içerir; erişim günlüğü yazılmaz.
-- **İmaj sabitleme.** `caddy:2-alpine` ve `debian:bookworm-slim` etiketleri hareketlidir. Etiketler
-  bilerek korundu (güvenlik yamaları gelsin); yeniden üretilebilirlik istiyorsan kurulumdan sonra
-  özetleri sabitle: `docker buildx imagetools inspect caddy:2-alpine` çıktısındaki `sha256:` özetini
-  `compose.yaml`'da `image: caddy:2-alpine@sha256:<özet>` olarak, Dockerfile'daki `FROM` satırlarına
+- **Günlükler ve okuma hedefi (güvenlik denetimi A7).** Okuma hedefi `GET /v1/sync/read?...` URL sorgusunda
+  gider; sorgu bir erişim günlüğüne düşerse hedef orada okunabilir. Bu yüzden `deploy/docker/Caddyfile` site bloğunda
+  `log { output discard }` vardır (Caddy'de erişim günlüğü zaten varsayılan kapalıdır; bu satır onu açıkça kilitler ve
+  `scripts/tests/test_docker_files.py` varlığını denetler). Dikkat edilecek iki şey: (1) Caddy'nin **hata** günlüğü
+  (`docker compose logs caddy`; ör. kapi'ye ulaşılamadığında) istek adresini sorgusuyla birlikte yazabilir; bu günlüğü
+  paylaşmadan önce `/v1/sync/read?` içeren satırları sil. (2) Önüne ayrı bir ters vekil ya da yük dengeleyici koyarsan onun
+  erişim günlüğünde sorguyu kapat ya da sorgusuz biçim kullan; bu depo onu yönetmez.
+- **İmaj sabitleme.** `caddy:2.10.2-alpine` ve `debian:bookworm-slim` etiketleri yeniden yayımlanabilir
+  (`caddy:2.10.2-alpine` sürüm etiketidir ama özet değildir; etiketin varlığı çevrimdışı doğrulanamadı, `docker compose pull` hata verirse güncel bir 2.x etiketi yaz;
+  `debian:bookworm-slim` kod adı etiketidir). Etiketler bilerek korundu (güvenlik yamaları gelsin); yeniden üretilebilirlik istiyorsan kurulumdan sonra
+  özetleri sabitle: `docker buildx imagetools inspect caddy:2.10.2-alpine` çıktısındaki `sha256:` özetini
+  `compose.yaml`'da `image: caddy:2.10.2-alpine@sha256:<özet>` olarak, Dockerfile'daki `FROM` satırlarına
   aynı biçimde yaz; güncellemeyi bilerek, özeti değiştirerek yap.
 
 ## Canlı doğrulama listesi (ilk kurulumda)

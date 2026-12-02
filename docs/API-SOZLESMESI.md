@@ -127,7 +127,7 @@ ucu açmadığı için kaldırıldı (G4, K17); gerçek bir veri yazma ucu gelin
 
 | Scope | Açtığı uçlar |
 |---|---|
-| `read` | `/v1/now`, `/v1/timeline`, `/v1/usage`, `/v1/status`, `/v1/stream`, `/v1/productivity*`, `/v1/summary*`, `/v1/panel/overview`, `/v1/media/events/*` (GET), `/v1/image/events/*` (GET), `/v1/discover/*` (GET) |
+| `read` | `/v1/now`, `/v1/timeline`, `/v1/usage`, `/v1/status`, `/v1/stream`, `/v1/productivity*`, `/v1/summary*`, `/v1/panel/overview`, `/v1/media/events/*` (GET), `/v1/image/events/*` (GET), `/v1/image/discover/*` (GET), `/v1/discover/*` (GET; takip listesi dahil) |
 | `control` | `/v1/lock`, `/v1/pause`, `/v1/resume`, `/v1/status` (yalnız bunlar; `read` değildir: `/v1/now` ve `/v1/stream` `403`) |
 | `admin` | yukarıdakilerin tümü + `/v1/sources*`, `/v1/tokens*`, `/v1/rules`, `/v1/views*`, `/v1/device`, `/v1/media` yönetimi |
 | `scrobble.write` | yalnız `/apis/listenbrainz/1/*` (§5.8). **`admin` bunu kapsamaz** (`TokenInfo::has_explicit`) ve bu scope başka hiçbir ucu açmaz. Yalnız tek başına verilebilir: başka bir kapsamla birlikte oluşturma isteği reddedilir |
@@ -191,7 +191,7 @@ Varsayılan: **CORS yok** (`OPTIONS` bugünkü gibi `405`; hiçbir yanıtta `Acc
    `/v1/panel/logout`, `/v1/panel/session` ve `/panel*` dışındaki **her** yol — bilinmeyen
    yollar ve `/openapi.json` dahil — `503` `{"detail":"kapi kilitli"}`; `/public/*` kilitliyken
    `404`.
-5. **Medya okuma kabulü** (yol `/media/events/` içeren GET ve `/v1/image/events/*` GET; aynı kova): süreç genelinde kova (patlama 32,
+5. **Medya okuma kabulü** (yol `/media/events/` içeren GET, `/v1/image/events/*` GET ve `/v1/image/discover/*` GET; aynı kova): süreç genelinde kova (patlama 32,
    saniyede 8) + en çok 4 eşzamanlı. Reddedilince `429` + `Retry-After: 1`; `public` yolunda
    görünüm kapalı/kilitliyse `404`. Kabul kimlik doğrulamadan **önce** yapılır.
 6. **Gövde sınırı** (aşağıdaki tablo). Sıra: `Content-Length` geçersiz/negatif → `400`; sınırı
@@ -209,7 +209,9 @@ Varsayılan: **CORS yok** (`OPTIONS` bugünkü gibi `405`; hiçbir yanıtta `Acc
 | Yol / yöntem | Sınır |
 |---|---|
 | `POST /v1/identity` | 256 |
-| `POST /v1/unlock`, `POST /v1/panel/login`, `POST /v1/setup` | 4 096 |
+| `POST /v1/unlock`, `POST /v1/panel/login`, `POST /v1/setup`, `POST /v1/setup/resume` | 4 096 |
+| `POST /v1/app/setup-login`, `POST /v1/setup/device-key`, `POST /v1/setup/finish`, `POST /v1/device/key`, `PUT /v1/update` | 256 |
+| `PUT /v1/setup/wizard` | 1 024 |
 | `PUT /v1/media/config` | 8 192 |
 | `POST /v1/media/tmdb/test`, `POST /v1/media/events/{id}/enrich` | 256 |
 | `POST /v1/pause`, `POST /v1/resume`, `PUT /v1/sources/{name}` | 16 384 |
@@ -229,7 +231,7 @@ Varsayılan: **CORS yok** (`OPTIONS` bugünkü gibi `405`; hiçbir yanıtta `Acc
 | Parola denemesi (`/v1/unlock`, `/v1/panel/login`; ortak sayaç) | istemci başına 5 başarısızlık / 15 dk (900 sn kayan pencere; IPv4 tam adres, IPv6 /64 öneki); panel sınırlayıcısında tüm istemciler toplam 200 (scrobble sınırlayıcısında 20) | `429` `çok fazla deneme`, `Retry-After: <sn>` (en az 1) |
 | `GET /public/timeline` | patlama 4, 1/sn, eşzamanlı 1 | `429`/`Retry-After: 1` |
 | `GET /public/usage` | patlama 4, 1/sn, eşzamanlı 1 (timeline'dan ayrı kova) | `429`/`Retry-After: 1` |
-| `GET …/media/events/*`, `GET /v1/image/events/*` | patlama 32, 8/sn, eşzamanlı 4 (ortak kova) | `429`/`Retry-After: 1` |
+| `GET …/media/events/*`, `GET /v1/image/events/*`, `GET /v1/image/discover/*` | patlama 32, 8/sn, eşzamanlı 4 (ortak kova) | `429`/`Retry-After: 1` |
 | Görsel proxy: dış sunucuya eşzamanlı çekim | 4 (süreç geneli; önbellek isabeti hakkı harcamaz) | `429`/`Retry-After: 1` |
 | SSE `/v1/stream` | kimlik (token id veya oturum) başına 4 eşzamanlı | `429` (`Retry-After` yok) |
 | `POST /v1/sources/{name}/test` | kaynak adı başına 3 sn (süreç geneli, kimliğe bağlı değil) | `429` `Retry-After: 3` |
@@ -322,13 +324,29 @@ ayrıntısı §5'te, gruplanmış ve test referanslıdır. OpenAPI'de **bulunmay
 | İ3\* | `GET /v1/stats/series` | B,C | read | token | — | 200 / 202 |
 | İ4\* | `GET /v1/stats/top` | B,C | read | token | — | 200 / 202 |
 | İ5\* | `GET /v1/wrapped/{year}` | B,C | read | token | — | 200 / 202 (bkz. WRAPPED.md) |
+| İ5b\* | `GET /v1/wrapped/{year}/monthly-top` | B,C | read | token | — | 200 / 202 (K19, bkz. WRAPPED.md) |
+| İ5c\* | `GET /v1/wrapped/{year}/day-parts` | B,C | read | token | — | 200 / 202 (K19, bkz. WRAPPED.md) |
+| İ5d\* | `GET /v1/wrapped/{year}/busiest-days` | B,C | read | token | — | 200 / 202 (K19, bkz. WRAPPED.md) |
+| İ5e\* | `GET /v1/wrapped/{year}/genres` | B,C | read | token | — | 200 / 202 (K19, bkz. WRAPPED.md) |
 | G1\* | `GET /v1/image/events/{event_id}` | B,C | read | token | — | 200 `image/jpeg\|png\|webp\|gif` |
+| G2\* | `GET /v1/image/discover/{kind}/{tmdb_id}` | B,C | read | token | — | 200 `image/jpeg\|png\|webp\|gif` |
 | K1\* | `GET /v1/discover/continue` | B,C | read | token | — | 200 |
 | K2\* | `GET /v1/discover/calendar` | B,C | read | token | — | 200 |
 | K3\* | `GET /v1/discover/recommendations` | B,C | read | token | — | 200 |
 | K4\* | `GET /v1/discover/similar` | B,C | read | token | — | 200 |
+| K5\* | `GET /v1/discover/follows` | B,C | read | token | — | 200 |
+| K6\* | `PUT /v1/discover/follows/{kind}/{tmdb_id}` | B,C; yerel `/app` oturumu | admin+owner görünümü | — | 1024 (gövde isteğe bağlı) | 200 |
+| K7\* | `DELETE /v1/discover/follows/{kind}/{tmdb_id}` | B,C; yerel `/app` oturumu | admin+owner görünümü | — | — | 200 |
 | Ku1\* | `GET /v1/setup` | A0 (Host denetimli) | — | — | — | 200 / 404 (yalnız kurulum kipinde var) |
-| Ku2\* | `POST /v1/setup` | A0 (Host denetimli) | — | — | 4096 | 200 / 404 (yalnız kurulum kipinde var) |
+| Ku2\* | `POST /v1/setup` | A0 (Host denetimli); masaüstü sihirbazında kurulum oturumu | — | — | 4096 | 200 / 404 (yalnız kurulum kipinde var) |
+| Ku3\* | `POST /v1/setup/resume` | kurulum oturumu | — | — | 4096 | 200 / 404 (yalnız masaüstü sihirbazı) |
+| Ku4\* | `GET /v1/setup/environment` | kurulum oturumu | — | — | — | 200 / 404 (yalnız masaüstü sihirbazı) |
+| Ku5\* | `POST /v1/setup/device-key` | kurulum oturumu | — | — | 256 | 200 / 404 (yalnız masaüstü sihirbazı) |
+| Ku6\* | `GET`, `PUT /v1/setup/wizard` | kurulum oturumu | — | — | 1024 | 200 / 404 (yalnız masaüstü sihirbazı) |
+| Ku7\* | `POST /v1/setup/finish` | kurulum oturumu | — | — | 256 | 200 / 404 (yalnız masaüstü sihirbazı) |
+| Ku8\* | `POST /v1/app/setup-login` | yerel denetim kimliği | — | — | 256 | 200 / 404 (yalnız masaüstü sihirbazı) |
+| Ku9\* | `GET`, `POST /v1/device/key` | B,C | admin | owner | 256 | 200 (7.4d onarım) |
+| Gu1\* | `GET`, `PUT /v1/update` | B,C | admin | owner | 256 (`PUT`) | 200 / 404 (güncelleme hizmeti yok) |
 
 OpenAPI'deki işlem sayısı **58** (`spec/openapi/openapi.json`, 45 farklı yol); tablo 1–58 bunlardır.
 Şema dışı kalan üç satır (59–61) toplam **4 kayıtlı rota** ekler: `/openapi.json` (`GET`
@@ -574,10 +592,10 @@ Doğrulama (hepsi `400`, aksi belirtilmedikçe; tek hata tüm isteği reddeder, 
 | `listened_at` | `single`/`import`'ta zorunlu tamsayı, 1 033 430 400 ≤ değer ≤ şimdi + 24 sa; `playing_now`'da **bulunmamalı** |
 | `track_metadata.artist_name`, `track_name` | zorunlu metin; kontrol karakterleri boşluğa çevrilir, kırpılır, boş olamaz, ≤ 500 karakter |
 | `release_name` | isteğe bağlı metin (≤ 500); `null` yok sayılır |
-| `additional_info` | isteğe bağlı nesne; **saklanmaz** (yalnız `duration_ms`/`duration` `playing_now` ömrü için okunur) |
+| `additional_info` | isteğe bağlı nesne; **saklanmaz**, yalnız `duration_ms`/`duration` okunur ve ListenBrainz biçiminde bu **parçanın uzunluğudur**, dinlenen süre değil (2 Aralık kullanıcı kararı): `playing_now` ömrü için kullanılır; `single`/`import`'ta dinleme **an olayı** kalır, uzunluk (1 sn–24 sa; aksi halde yok sayılır) yalnız `track_lengths` önbelleğine `source=client` ile yazılır ve özet/istatistikte **tahmini süre** (`estimated_count`) olur. Önbellekte bulunmuş bir uzunluk (MusicBrainz/Last.fm/önceki istemci) ezilmez, bulunamadı kaydı ezilir; yalnız gerçekten saklanan (duraklatma/kural/gelecek tarih nedeniyle atlanmayan) dinlemenin uzunluğu yazılır |
 | diğer üst düzey anahtar | reddedilir; dinleme düzeyindeki ek anahtarlar (`inserted_at`, `user_name` …) yok sayılır |
 
-Veri: `single`/`import` dinlemeleri mevcut müzik olay şekliyle yazılır (`type=listen`, `kind=instant`, `source=scrobble`,
+Veri: `single`/`import` dinlemeleri mevcut müzik olay şekliyle yazılır (`type=listen`, `kind=instant` (istemci `duration_ms`/`duration` gönderse bile; süre bilinen süre olmaz), `source=scrobble`,
 başlık=parça, `subtitle`=sanatçı, `meta{artist,album}`). Tekilleştirme anahtarı `sha256([listened_at, sanatçı, parça])`
 (albüm dahil değil): aynı dinleme tekrarında çift kayıt oluşmaz, ilk yazılan kalır. Duraklatma, "saklama" kuralları ve
 24 saatten ileri tarih diğer kaynaklarla aynı biçimde sessizce `skipped` olur (yanıt yine `ok`). `playing_now`
@@ -619,16 +637,30 @@ Başarıda `200`, `Content-Type` yalnız `image/jpeg|png|webp|gif`, `Cache-Contr
 Hatalar: `404` (referans yok, dış sunucuda yok, görsel kabul edilmedi), `429`+`Retry-After: 1` (kabul kovası ya da çekim kapısı dolu),
 `502` (dış sunucu hatası/zaman aşımı/boyut ya da yönlendirme ihlali). Ayrıntı: GORSEL-PROXY.md.
 
+`GET /v1/image/discover/{kind}/{tmdb_id}` (envanter satırı G2; OpenAPI `getDiscoverImage`, public karşılığı **yoktur**): `recommendations` /
+`similar` sonuçlarının afişi. İstemci dosya adı ya da URL vermez; sunucu o iki ucun aynı token'a, aynı görünümde gösterdiği
+`(kind, tmdb_id) -> poster_path` eşlemesini RAM'de (en çok 512 kayıt) tutar ve yalnız eşlemedeki başlığı `Tmdb` referansı olarak proxy'ye verir
+(açık TMDB vekili değildir). Eşlemede olmayan, görünümü değişen, geçersiz `kind`/`tmdb_id` aynı `404`; sorgu `400`. Kimlik, kova, başlıklar ve hatalar
+`/v1/image/events/{id}` ile aynıdır. Ayrıntı: KESIF-API.md "Afiş".
+
 ### 5.11 Keşif uçları (7.0.2; Rust'a özgü)
 
-`GET /v1/discover/{continue,calendar,recommendations,similar}` (envanter satırları K1–K4; OpenAPI'de yoktur, public
+`GET /v1/discover/{continue,calendar,recommendations,similar}` (envanter satırları K1–K4; OpenAPI `getDiscover*`, public
 karşılığı **yoktur**). `read` scope'u, token'ın görünümüne bağlı; yetki parametreden, parametre yapılandırma durumundan önce
 denetlenir (`401/403` → `400` → `409`). Her şey kullanıcının **görünür** Trakt izleme geçmişinden (son 365 gün) türetilir;
-görünümün gizlediği başlık tohum, takvim satırı, ad ya da TMDB sorusu olamaz. `tmdb_id` yalnız bu geçmişteki bir başlığı gösterebilir
+görünümün gizlediği başlık tohum, takvim satırı, ad ya da TMDB sorusu olamaz. `continue`/`calendar` `show` nesnesi `image_event` taşır
+(dizinin görünür en yeni izleme olayı ya da `null`; afiş `/v1/image/events/{id}` ile); `recommendations`/`similar` afişi `/v1/image/discover/{kind}/{tmdb_id}` ile alınır (§5.10). `tmdb_id` yalnız bu geçmişteki bir başlığı gösterebilir
 (aksi `404`): uçlar açık TMDB vekili değildir. `calendar`, `recommendations` ve `similar` TMDB ister: yapılandırılmamışsa (ayar kapalı,
 token yok ya da arka uç kurulu değil) `409` `{"detail":…,"code":"TMDB_NOT_CONFIGURED"}`; `continue` TMDB'siz de çalışır.
 TMDB anahtarı sunucuda kalır (yanıta, hataya, loga girmez). Dış istek bütçesi, RAM önbelleği ve hata kodları
 (`429 DISCOVER_BUDGET/DISCOVER_BUSY` + `Retry-After`, `502 DISCOVER_UPSTREAM`) için: KESIF-API.md.
+
+**Takip listesi (7.2, K29; envanter K5–K7).** `GET /v1/discover/follows` (`read`, görünüme bağlı, TMDB'siz de çalışır) ve
+`PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}` (`kind` `movie|show`; **`admin` scope'u + owner görünümü**, `PUT` gövdesi isteğe bağlı `{"title"}`;
+görünüme bağlı admin token'ı `404`, `read`/`control` `403`). Liste kasada şifreli tutulur, senkronlanmaz ve dışa aktarılmaz. Sahip görünümü
+tüm takipleri, başka görünüm yalnız kendi görünür izleme geçmişindeki başlıkları görür. `calendar` takip edilen dizileri (izleme geçmişi olmasa da),
+bırakılmamış geçmiş dizilerini ve takip edilen filmlerin çıkış tarihini (`kind: "movie"` satırı) verir; `continue`/`calendar`/`recommendations`/`similar`
+başlıkları `followed` taşır; afişi olay kimliği olmayan başlıklar `GET /v1/image/discover/{kind}/{tmdb_id}` ile alınır. Ayrıntı: KESIF-API.md.
 
 ### 5.12 `/app` sunumu ve oturumu (7.0.4; Rust'a özgü)
 
@@ -637,8 +669,8 @@ TMDB anahtarı sunucuda kalır (yanıta, hataya, loga girmez). Dış istek büt�
 owner panel oturumu (`kapi_session`) ya da görünüme bağlı `kapi_app` oturumu ister; oturumsuz sayfa `302 /app/giris`, oturumsuz dosya `401`.
 `POST /v1/app/login {"token"}` (≤ 4096 bayt, JSON): `read` yetkili token'ı bir kez oturuma çevirir (`204`, `kapi_app` HttpOnly +
 `kapi_app_csrf`, ikisi `SameSite=Strict`); geçersiz/yetkisiz token `401` (panelin giriş sınırlayıcısını paylaşır, `429`), yabancı `Origin`
-`403`, kilitliyken `503`. App oturumu yalnız `GET /v1/now`, `/v1/stats/*`, `/v1/wrapped/{year}`, `/v1/discover/*`, `/v1/image/events/{id}`, `/v1/summary`,
-`GET|DELETE /v1/summary/jobs/{id}` uçlarına erişir (diğerleri `403`), token iptali oturumu hemen kapatır. CSP, başlıklar, çerezler ve
+`403`, kilitliyken `503`. App oturumu yalnız `GET /v1/now`, `/v1/stats/*`, `/v1/wrapped/{year}` ve altındaki K19 uçları, `/v1/discover/*`, `/v1/image/events/{id}`, `/v1/image/discover/{kind}/{tmdb_id}`, `/v1/summary`,
+`GET|DELETE /v1/summary/jobs/{id}` uçlarına erişir (diğerleri `403`; takip listesi yazımı `PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}` yalnız §5.12a'daki yerel oturuma açıktır, görünüme bağlı oturuma `403`), token iptali oturumu hemen kapatır. CSP, başlıklar, çerezler ve
 derleme çıktısının yeri: UYGULAMA-SUNUMU.md. Hash'li liste: [app-assets.json](../spec/openapi/app-assets.json).
 
 ### 5.12a Parolasız yerel giriş (7.3; Rust'a özgü, masaüstü rolü)
@@ -661,7 +693,8 @@ listesinde hiç yoksa her `/app` ucu gibi `400`.
   `303 Location: /app/` + `kapi_app` (HttpOnly) ve `kapi_app_csrf` çerezleri (`SameSite=Strict`, `Path=/`; https'te `__Host-` + `Secure`), `Cache-Control: no-store`,
   `Referrer-Policy: no-referrer`. Geçersiz/kullanılmış/süresi dolmuş/eksik/bozuk kod hep aynı yanıtı verir: `303 Location: /app/giris`, çerezsiz (ayırt edilemez).
 * **Oturum.** `/app` oturumuyla aynı çerez adı, boşta/mutlak süre (1 sa / 12 sa) ve CSRF kuralı; görünüm `owner`. Yalnız `/app`'in okuduğu
-  uçlara erişir (§5.12 listesi). **Diğer her uç** (kaynaklar, token, görünümler, ayarlar, dışa aktarma, senkron, hesap/kurtarma anahtarı, kilit, `/v1/panel/*` …) tek merkezi kapıda
+  uçlara erişir (§5.12 listesi) ve **tek yazma işi** takip listesidir (7.2, K29): `PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}` CSRF'yle, parolasız;
+  merkezi kapı bu iki yola yalnız o yazım için `admin` yetkisi (owner görünümü) verir, başka hiçbir yola vermez. **Diğer her uç** (kaynaklar, token, görünümler, ayarlar, dışa aktarma, senkron, hesap/kurtarma anahtarı, kilit, `/v1/panel/*` …) tek merkezi kapıda
   (`webapp::principal`) `403 {"code": "PASSWORD_REQUIRED"}` döner; panel (`/panel`) bu oturumu hiç kabul etmez (kendi parola girişi). Kilitleme ve parola değişikliği oturumu bitirir.
 * `GET /v1/app/session` açık oturumda `read_only` ekler: `{"authenticated": true, "kind": "local", "locked": false, "read_only": true}`
   (`kind`: `owner` → `read_only: false`; `view` ve `local` → `true`). Oturumsuzken `read_only` yoktur.
@@ -684,6 +717,69 @@ her yöntemle ve her başlıkla `404 NOT_FOUND`. Ayrıntı, deneme sınırları 
   `403` yabancı `Origin`, `429` + `Retry-After` (5 yanlıştan sonra 5 sn, ikiye katlanır, en çok 300 sn; toplam 20 yanlışta kod geçersiz),
   `409 SETUP_FAILED` (kasa bu arada başka yoldan oluşmuş), `500 SETUP_FAILED` (adımlardan biri başarısız; dosyalar silinir, kod geçerli kalır).
   Başarıdan sonraki ikinci istek `404`.
+
+### 5.14 Masaüstü ilk açılış sihirbazı (7.4a; Rust'a özgü)
+
+Tasarım ve gerekçeler: docs/ILK-ACILIS.md (iç belge). Yalnız `kapi serve --setup-app` (masaüstü rolü, yalnız loopback, komut satırı bayrağı; ortam
+değişkeni/yapılandırma dosyası karşılığı yoktur) çalışırken vardır. `GET /v1/setup` dışındaki sihirbaz uçları ve `POST /v1/app/setup-login` sihirbaz yokken
+(normal çekirdekte ve `finish` sonrasında) her yöntemle, her başlıkla ve kimlikten **önce** `404 NOT_FOUND` verir. Kod yoktur.
+
+* **Aşamalar** (`GET /v1/setup` → `{"setup_required": true, "code_active": false, "mode": "app", "stage": "fresh"|"resume"|"wizard"}`, kimliksiz): `fresh` kasa yok;
+  `resume` yarım kurulumun kasası (anahtar dosyası + `kurulum-bitmedi` işareti) kilitli; `wizard` kasa açık. `fresh`/`resume`'de yalnız şunlar cevap verir:
+  `/health`, `/v1/identity`, `/app` ve `/app/*`, `/v1/app/session|logout|setup-login`, `/v1/setup` ve `/v1/setup/*`; başka her uç (`POST /v1/app/local-login` ve
+  `/panel` dahil) `503 SETUP_REQUIRED`. Kasa kilitlenirse `wizard` yeniden `resume` olur.
+* **Kurulum oturumu.** `POST /v1/app/setup-login` (`Authorization: Bearer kapi_local_…`, gövde yok ya da `{}`, ≤ 256 bayt; `/v1/app/local-login` ile aynı
+  eş/Host/jeton kovası kuralları) `200 {"code", "expires_in": 30}` verir: 43 karakter, tek kullanımlık, bellekte, `Cache-Control: no-store`. Pencere kodu
+  `GET /app/local-login?code=…&step=2` ile `kapi_app` (HttpOnly) + `kapi_app_csrf` çerezlerine çevirir ve `303 Location: /app/kurulum` alır (7.3 koduyla
+  karışmaz: yerel-giriş kodu kurulum oturumu, kurulum kodu salt okunur yerel oturum açmaz). Oturum 7.3'teki sürelerle bellekte tutulur; kasa kilitlenince, `finish`'te ve süreç çıkışında silinir.
+  `GET /v1/app/session` bu oturumda `{"authenticated": true, "kind": "setup", "locked": bool, "read_only": false}` döner.
+* **Her sihirbaz ucu** kurulum oturumu ister (çerez yoksa/bilinmiyorsa `401`); TCP eşi doğrudan loopback, `Host` yalnız `127.0.0.1`/`localhost`/`[::1]`
+  (`--allowed-host` sihirbazda yok sayılır; yabancı Host `400`, eş `403`), GET dışı yöntemlerde `X-Kapi-CSRF` = `kapi_app_csrf` çerezi ve `Origin` (varsa kendi adresi) aksi `403`.
+  Kurulum oturumu **yalnız** şu ek uçlara yetkilidir, kasa açıkken: `GET /v1/sources`, `GET|PUT /v1/sources/{name}`, `POST /v1/sources/{name}/test`,
+  `GET|POST /v1/sources/trakt/auth`, `GET|PUT /v1/media/config`, `POST /v1/media/tmdb/test`, `GET|PUT /v1/settings`, `GET|PUT /v1/device`, `GET|PUT /v1/update` (7.4c: güncelleme denetimi anahtarı, 7.5a), `POST /v1/account/recovery-key`.
+  Diğer her uç (token, dışa aktarma, senkron, parola değişikliği, kilit, `DELETE`'ler, okuma uçları …) `403 PASSWORD_REQUIRED`. Kaynak geçmişi seçimi (`backfill_on_first_enable`,
+  `backfill_days`) bu `PUT /v1/sources/{name}` ile gider; her kaynağın kuralları (müzikte `none|days|all|previous_source`, Trakt'ta `previous_source` yok, ActivityWatch'ta en çok 90 gün ve `all` yok) aynıdır.
+* `POST /v1/setup` `{password, device_name?, timezone?}` (`code` yok: `400 FIELD_UNKNOWN`) → `200 {"recovery_key"}` (yalnız bir kez; loglanmaz, saklanmaz). Kasa oluşur ve **açık kalır**
+  (aşama `wizard`); işaret dosyası yazılır. Kasa varken (`resume`/`wizard`) `404`. Hata: `400 ACCOUNT_PASSWORD_SHORT|TIMEZONE_INVALID|FIELD_INVALID`, `409 SETUP_FAILED` (kasa bu arada
+  başka yoldan oluştu; sihirbaz biter), `500 SETUP_FAILED` (her şey silinir, yeniden denenebilir).
+* `POST /v1/setup/resume {password}` (aşama `resume`) → `200 {"recovery_key": string|null}`: kasayı açar; kurtarma anahtarı hiç onaylanmadıysa **yenisi** döner (eskisi geçersiz), onaylandıysa `null`.
+  Yanlış parola `401` (oturum sürer, sayaç panel girişiyle ortak: istemci başına 5 başarısızlık sonrası `429` + `Retry-After`). Aşama değilse `409 SETUP_STAGE`.
+* `GET /v1/setup/environment` → `{"keyring": {"available"}, "systemd_user": {"available"}, "activitywatch": {"installed_hint"}, "superproductivity": {"installed_hint"}}` (yalnız sabit boole; her aşamada).
+* `POST /v1/setup/device-key` (gövde yok ya da `{}`; aşama `wizard`) → `200 {"enrolled": true}` (zaten kayıtlıysa da; yeniden denenebilir). `409 SETUP_KEYRING_UNAVAILABLE`
+  (anahtar zinciri yok/yazılamadı, kasa değişmez: kullanıcı parolayla devam edebilir), `504 SETUP_KEYRING_TIMEOUT` (20 sn), `409 SETUP_STAGE`.
+* `GET|PUT /v1/setup/wizard` (aşama `wizard`) `{"step", "recovery_ack", "skipped"}`: sabit sözlük (`welcome environment password recovery device_key sources checks finish`; `skipped` ⊂ `device_key sources checks`);
+  `recovery_ack` yalnız `true` yapılabilir. Kasa ayarı `setup.wizard`'de durur; `finish`'te silinir.
+* `POST /v1/setup/finish {ack_no_device_key?}` (aşama `wizard`) → `200 {"finished": true, "device_key": bool}`. Cihaz anahtarı kayıtlı değilse `ack_no_device_key: true` yoksa `409 SETUP_NEEDS_DEVICE_KEY_ACK`.
+  İşaret dosyasını siler, kurulum uçlarını kalıcı olarak kapatır, oturumları siler; süreç yanıttan kısa süre sonra temiz çıkar (`0`).
+* **Onarım (7.4d).** `GET /v1/device/key` → `{"enrolled", "keyring_available"}`; `POST /v1/device/key` (gövde yok ya da `{}`) → `200 {"enrolled": true}`: kasası olup cihaz anahtarı kayıtsız bir masaüstünde,
+  kasa parolayla açıkken (yönetim oturumu: `POST /v1/panel/login` çerezi ya da admin token, owner görünümü) cihaz anahtarını anahtar zincirine kaydeder. `409 DEVICE_KEYRING_UNAVAILABLE`, `504 DEVICE_KEYRING_TIMEOUT`;
+  parolasız yerel oturum (7.3) ve diğer görünümler `403`; masaüstü bağlayıcısı olmayan çekirdekte (sunucu rolü) iki uç da `404`.
+
+* **Güncelleme denetimi (7.5a, K28, docs/PAKETLEME.md).** `GET /v1/update` (admin + owner, ağa çıkmaz) →
+  `{"enabled", "current", "checked_at", "latest", "update_available", "security", "released", "notes_url", "package", "hint": {"command", "apply_supported"}, "error"}`.
+  `checked_at`, son denetimin unix saniyesidir (`null`: hiç denetlenmedi); `latest`/`released`/`notes_url` imzası doğrulanmış son bildirimden gelir;
+  `package` ∈ `aur|deb|rpm|appimage|tarball|docker|unknown` (paketin kurduğu `package-type` işaretinden); `hint.command` gösterilecek komuttur (paket yöneticisi asla çalıştırılmaz),
+  `error` ∈ `null|no_key|fetch|too_large|signature|manifest|expired|rollback`. `PUT /v1/update {"enabled": bool}` otomatik denetimi açar/kapatır (varsayılan açık) ve yeni durumu döner.
+  Ayar `settings` tablosunda değil, veri dizinindeki `update.json` dosyasındadır (kasa kilitliyken de okunur; gizli bilgi içermez). Çekirdekte hizmet yoksa iki uç da `404`.
+  Denetim GitHub'a IP adresi ve `kapi/<sürüm>` kullanıcı aracısını gönderir; kasa verisi gitmez.
+
+* **VDS'ye bağlanma (7.6, "bu bilgisayarı bağla"; docs/ILK-ACILIS.md §12).** Kurulum oturumuna ek olarak şu uçlar açıldı (kasa açıkken): `GET /v1/sync/status`,
+  `POST /v1/sync/join`, `POST /v1/sync/join-confirm`, `POST /v1/sync/join-finish`, `PUT /v1/sync/push-target`, `GET /v1/vds`. Sahip tarafı uçları (`enable`, `invite`, `request`, `approve`, `finalize`,
+  `revoke`, `leave`, `folder`, `DELETE push-target`) hâlâ `403 PASSWORD_REQUIRED`. `POST /v1/sync/join` gövdesinde `folder` artık isteğe bağlıdır (yok/`null`: klasör ayarlanmaz, yanıtta `folder: null`).
+  `GET /v1/vds` (normal çekirdekte de vardır; owner görünümü, `read` ya da yerel `control`, `app-session` okuma kümesi; ağa çıkmaz) →
+  `{"mode": "local"|"pairing"|"vds", "origin": string|null, "server_device_id", "server_status", "acked_through", "push_error": string|null, "joining": "requested"|"confirmed"|null, "read_mode": "cache"|"full", "reads_from_vds": bool}`.
+  `reads_from_vds` yalnız `mode: "vds"` ve `read_mode: "cache"` iken `true`.
+  `mode: "vds"` HTTPS hedefi ayarlıyken; `origin` hedefin `https://ana[:port]` kökü (yol, sorgu, kullanıcı bilgisi yok), hedef `https` değilse (CLI'nın geri döngü `http`'si) `null`.
+
+* **Tam kopya (K31 seçenek 2; docs/ILK-ACILIS.md §12.6).** VDS tarafı, cihaz imzalı (`heads` ile aynı kapı, token yok): `GET /v1/sync/bundles/index/{after}` → `{group_id, author, through, items[≤64]{first_seq, last_seq, bytes, hash}}`; `GET /v1/sync/bundles/{first_seq}` → ham paket (`application/vnd.kapi.sync-packet`, ≤4 MiB). Ek kodlar `BAD_CURSOR` (400), `BUNDLE_UNKNOWN` (404); sync alıcısı olmayan çekirdekte `404`. `GET /v1/vds` yanıtındaki `copy` alanı indirme durumunu verir.
+* **Okuma biçimi ve önbellek kipi (K31; docs/ILK-ACILIS.md §12.5).** `GET /v1/vds/read-mode` (owner görünümü; `read` ya da yerel `control`; `app-session` okuma kümesi) →
+  `{"read_mode": "cache"|"full"}` (kayıt yoksa `cache`). `PUT /v1/vds/read-mode {"read_mode": ...}` (owner + `admin`; kurulum oturumu yazabilir, parolasız yerel `/app` oturumu `403 PASSWORD_REQUIRED`;
+  gövde sınırı 256) yeni değeri döner; `full`'a geçmek tutulan önbellek yanıtlarını siler. Geçersiz değer `400 FIELD_INVALID`.
+  `read_mode=cache` iken B bilgisayar, sahip görünümündeki izin listesi `GET`'lerini (`timeline`, `usage`, `stats/*`, `wrapped/*`, `discover/{continue,calendar,follows}`, `productivity[/worklog]`, `summary`, `summary/jobs/{id}`)
+  VDS'ten alır. Yanıt başlıkları: `X-Kapi-Source: vds` (taze) ya da `X-Kapi-Source: cache` + `X-Kapi-Stale: <RFC 3339 UTC>` (VDS yanıt vermedi; kasadaki son kopya, işaret VDS'nin kopyayı verdiği andır);
+  kopya yoksa `503 VDS_UNAVAILABLE`. Yerel yanıtlarda bu başlıklar yoktur.
+  VDS tarafı: `GET /v1/sync/read?p=<hedef>` (yalnız sync alıcısı olan çekirdekte; cihaz imzalı `x-kapi-auth`, `kapi-read-v1` alanı, hedefe bağlı; çekme ile aynı bütçe kapısı, ayrı hız kovası) → her zaman `200`
+  `{"v":1,"status":<iç durum>,"body":<iç JSON>}`; izin listesi dışı `403 READ_FORBIDDEN`, bozuk hedef `400 READ_TARGET`, `502 READ_TOO_LARGE`, `504 READ_TIMEOUT`, imza/iptal/bilinmeyen `401 SYNC_AUTH`, hız `429 RATE_LIMITED`.
 
 ## 6. Hata kodu kataloğu
 
@@ -1143,6 +1239,9 @@ Türkçe); geçersiz komut hatası `Geçersiz komut`. Parola **yalnız** gizli i
 | `kapi token create --data-dir D --name N --scope S…` | `S` ∈ admin/read/control/scrobble.write (tekrarlanabilir; scrobble.write yalnız tek başına) | token'ı **bir kez** yazdırır (`owner` görünümü) |
 | `kapi token list --data-dir D` | | JSON (tek satır) liste (`HTTP /v1/tokens` ile aynı alanlar; zaman `str(datetime)` biçimi) |
 | `kapi token revoke NAME --data-dir D` | | ad veya id ile iptal |
+| `kapi update check [--data-dir D]` | `--data-dir` yalnız sonucun önbelleğe yazılacağı yeri seçer; kasa parolası istenmez | imzalı `latest.json`'u alır (ayar kapalıyken de), sürümü ve kuruluma göre komutu yazar; imza/ağ hatasında çıkış 2 |
+| `kapi update apply [--data-dir D]` | yalnız tar.gz kurulumu (`kapi.package-type` = `tarball`) | arşivi indirir, SHA-256'yı imzalı bildirimle doğrular, `kapi` (ve yanındaki `kapi-tray`) ikilisini atomik değiştirir; diğer kurulumlarda çıkış 2 |
+| `kapi` (argümansız) | | `<libexec>/kapi-app` varsa masaüstü uygulamasını başlatır; yoksa her zamanki kullanım hatası (çıkış 2) |
 | `kapi-tray [--host H] [--port P]` ve `kapi-tray autostart {enable\|disable\|status}` | | tray süreci / XDG autostart girdisi (`Etkin`/`Kapalı`) |
 
 Systemd birimi: `ExecStart="<kapi>" serve --data-dir "<D>" --port <P>
@@ -1270,11 +1369,11 @@ Sentetik gözlemler her bölümde sözü edilen durum/başlık sonuçlarının m
 
 **Genel kodlar (durum başına).** `400 BAD_REQUEST`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `405 METHOD_NOT_ALLOWED`, `409 CONFLICT`, `413 PAYLOAD_TOO_LARGE`, `422 VALIDATION` (sorgu bütçesi; Çerçevenin `HTTPValidationError` biçimi bu API'de hiç yoktu, tek ayrıntı alanı `detail`dir), `429 RATE_LIMITED`, `500 INTERNAL`, `502 UPSTREAM`, `503 LOCKED` (kasa kilitli), `504 UPSTREAM_TIMEOUT`. `415` üretilmez: yanlış içerik türü `400 BAD_CONTENT_TYPE`tir (girdi kodları: Rust dönemi ekleri, P.3). Kilitli olmayan ayrı bir `503` yoktur.
 
-**Özel kodlar.** Genel kodun yerine, aynı durumla: `SERVER_ROLE_LOCAL_SOURCE` (409), `SOURCE_SUSPENDED` (409, `detail` "Toplama duraklatıldı"), `TRAKT_*` (400; `detail` panelin okuduğu `trakt_*` nedeni olarak kalır), `TMDB_NOT_CONFIGURED`, `DISCOVER_BUSY/BUDGET/UPSTREAM`, `SYNC_*`, `PAIR_*`, `ACCOUNT_*`, `RECOVERY_WRONG`, `SETUP_*` (`SETUP_REQUIRED` 503, `SETUP_CODE_WRONG` / `SETUP_CODE_VOID` / `SETUP_INSECURE_TRANSPORT` 403, `SETUP_FAILED` 409/500; §5.13), ve senkron alıcısının kodları. Ayrıntı: `spec/openapi/error-codes.json`.
+**Özel kodlar.** Genel kodun yerine, aynı durumla: `SERVER_ROLE_LOCAL_SOURCE` (409), `SOURCE_SUSPENDED` (409, `detail` "Toplama duraklatıldı"), `TRAKT_*` (400; `detail` panelin okuduğu `trakt_*` nedeni olarak kalır), `TMDB_NOT_CONFIGURED`, `DISCOVER_BUSY/BUDGET/UPSTREAM`, `SYNC_*`, `PAIR_*`, `ACCOUNT_*`, `RECOVERY_WRONG`, `SETUP_*` (`SETUP_REQUIRED` 503, `SETUP_CODE_WRONG` / `SETUP_CODE_VOID` / `SETUP_INSECURE_TRANSPORT` 403, `SETUP_FAILED` 409/500; §5.13; masaüstü sihirbazı: `SETUP_STAGE`, `SETUP_NEEDS_DEVICE_KEY_ACK`, `SETUP_KEYRING_*`, `DEVICE_KEYRING_*`; §5.14), ve senkron alıcısının kodları. Ayrıntı: `spec/openapi/error-codes.json`.
 
 **ListenBrainz istisnası.** `/apis/listenbrainz/1/*` ListenBrainz istemci uyumluluğu için kendi biçimini korur: `{"code": <HTTP durumu (sayı)>, "error": <metin>}`; bu gövdelerde `detail` yoktur ve bu uçlar hata kodu kaydına dahil değildir.
 
-**V11 kuralı (anonim senkron).** İmza kanıtlanmadan önce reddedilen her senkron isteği (`POST /v1/sync/packets`, `POST /v1/sync/keys`, `GET /v1/sync/heads`, `/v1/sync/control/{n}`, `/v1/sync/keys`) tek yanıt verir: `401 {"detail": "yetkisiz erişim", "code": "SYNC_AUTH"}`. Eksik/bozuk `x-kapi-auth`, bayat zaman damgası, bilinmeyen veya iptal edilmiş cihaz, yanlış grup, sunucunun kendi kimliği ve yanlış imza birbirinden ayırt edilemez (bayt bayt aynı). Kimliği doğrulanmış isteklerde ayrıntılı kodlar (`SEQUENCE_GAP`, `NOT_AUTHORIZED`, `QUOTA`, ...) kalır. Gönderici (`kapi-sync-io`) yalnız durum sınıfına baktığı için davranış değişmez.
+**V11 kuralı (anonim senkron).** İmza kanıtlanmadan önce reddedilen her senkron isteği (`POST /v1/sync/packets`, `POST /v1/sync/keys`, `GET /v1/sync/heads`, `/v1/sync/control/{n}`, `/v1/sync/keys`, `/v1/sync/bundles/index/{after}`, `/v1/sync/bundles/{first_seq}`) tek yanıt verir: `401 {"detail": "yetkisiz erişim", "code": "SYNC_AUTH"}`. Eksik/bozuk `x-kapi-auth`, bayat zaman damgası, bilinmeyen veya iptal edilmiş cihaz, yanlış grup, sunucunun kendi kimliği ve yanlış imza birbirinden ayırt edilemez (bayt bayt aynı). Kimliği doğrulanmış isteklerde ayrıntılı kodlar (`SEQUENCE_GAP`, `NOT_AUTHORIZED`, `QUOTA`, ...) kalır. Gönderici (`kapi-sync-io`) yalnız durum sınıfına baktığı için davranış değişmez.
 
 ## Rust dönemi ekleri (P.1)
 
@@ -1381,3 +1480,7 @@ P.1 sırasında kodla belge arasında bulunan farklar. Burada yazılanlar **kodu
 17. **İlk kurulum (6.9).** `GET /v1/setup` ve `POST /v1/setup` (`SetupStatus`, `SetupBody`; yanıt `RecoveryKey`) yalnız `kapi serve --setup` kipinde
     vardır (kasa yok, sunucu rolü); kasa varken `404`. Kurulum kipinde başka her `/v1/*` ve `/public/*` `503 SETUP_REQUIRED` verir. Yeni
     kodlar: `SETUP_REQUIRED`, `SETUP_CODE_WRONG`, `SETUP_CODE_VOID`, `SETUP_INSECURE_TRANSPORT`, `SETUP_FAILED`. Bkz. §5.13.
+18. **Masaüstü ilk açılış sihirbazı (7.4a).** `kapi serve --setup-app` kipinde `POST /v1/app/setup-login`, `POST /v1/setup/resume`, `GET /v1/setup/environment`,
+    `POST /v1/setup/device-key`, `GET|PUT /v1/setup/wizard`, `POST /v1/setup/finish` vardır; `GET|POST /v1/setup` kodsuz, kurulum oturumlu ikinci biçim kazanır; onarım için
+    her çekirdekte `GET|POST /v1/device/key`. Yeni kodlar: `SETUP_STAGE`, `SETUP_NEEDS_DEVICE_KEY_ACK`, `SETUP_KEYRING_UNAVAILABLE`, `SETUP_KEYRING_TIMEOUT`,
+    `DEVICE_KEYRING_UNAVAILABLE`, `DEVICE_KEYRING_TIMEOUT`. Bkz. §5.14.

@@ -159,6 +159,7 @@ pub type Opener = Box<dyn FnMut(&str) + Send>;
 pub struct SniUi {
     handle: Handle<KapiTray>,
     opener: Opener,
+    vds_opener: Option<Opener>,
 }
 
 impl Ui for SniUi {
@@ -168,6 +169,16 @@ impl Ui for SniUi {
 
     fn open_url(&mut self, url: &str) {
         (self.opener)(url);
+    }
+
+    fn supports_vds(&self) -> bool {
+        self.vds_opener.is_some()
+    }
+
+    fn open_vds(&mut self, origin: &str) {
+        if let Some(open) = &mut self.vds_opener {
+            open(origin);
+        }
     }
 }
 
@@ -248,6 +259,7 @@ pub fn run(
             events,
             inbox,
             opener: Box::new(xdg_open),
+            vds_opener: None,
             started: Box::new(|| {}),
         },
     )
@@ -260,6 +272,9 @@ pub struct Wiring {
     pub events: Sender<Event>,
     pub inbox: Receiver<Event>,
     pub opener: Opener,
+    /// 7.6: shows the VDS panel window for a validated origin (`https://host[:port]`). `None`
+    /// (the old standalone tray): the "VDS paneli" entry is never shown.
+    pub vds_opener: Option<Opener>,
     pub started: Box<dyn FnOnce() + Send>,
 }
 
@@ -281,7 +296,11 @@ pub fn run_with(
         Some(path) => path.to_path_buf(),
         None => config_home().map_err(|_| FAILED)?,
     };
-    let service = Autostart::new(&config, Box::new(crate::autostart::run_systemctl));
+    let service = if config_home_override.is_some() {
+        Autostart::new(&config, Box::new(crate::autostart::run_systemctl))
+    } else {
+        Autostart::for_session(&config, Box::new(crate::autostart::run_systemctl))
+    };
     let startup = LoginStartup::new(service, data_dir, port, kapi_executable());
     let theme = install_icons(runtime_dir).map_err(|_| FAILED)?;
     let handle = KapiTray::new(wiring.events, &theme)
@@ -295,6 +314,7 @@ pub fn run_with(
         SniUi {
             handle: handle.clone(),
             opener: wiring.opener,
+            vds_opener: wiring.vds_opener,
         },
         parent_pid,
     );

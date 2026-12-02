@@ -395,6 +395,7 @@ impl DiscoveryBackend for DiscoveryAdapter {
                     id,
                 },
                 DiscoverCall::Show { id } => discover::Call::Show { id },
+                DiscoverCall::Movie { id } => discover::Call::Movie { id },
             };
             self.0.get(&token, call).await.map_err(|error| match error {
                 discover::DiscoverError::NotFound => DiscoverFail::NotFound,

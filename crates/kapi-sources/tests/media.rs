@@ -1868,3 +1868,217 @@ async fn a_cover_that_is_not_an_image_is_refused_and_a_big_declared_size_is_not_
         .unwrap();
     assert_eq!(got["cover_source"], "coverartarchive");
 }
+
+// ---- K33: track lengths ----------------------------------------------------------------------
+
+fn length_target(artist: &str, title: &str) -> Value {
+    json!({"provider": "musicbrainz", "kind": "track_length", "ids": [],
+           "artist": artist, "title": title, "album": ""})
+}
+fn length_key(artist: &str, title: &str) -> String {
+    kapi_store::track_length::key(artist, title)
+}
+fn recordings(items: Value) -> Reply {
+    json_reply(json!({"recordings": items}))
+}
+fn lastfm_track(duration: Value) -> Reply {
+    json_reply(json!({"track": {"name": "Parça", "duration": duration}}))
+}
+fn recording(title: &str, artist: &str, length: Value) -> Value {
+    json!({"id": UUID, "title": title, "length": length,
+           "artist-credit": [{"name": artist, "joinphrase": ""}]})
+}
+
+#[tokio::test]
+async fn musicbrainz_recording_length_is_stored_and_not_asked_again() {
+    let r = rig(false, true);
+    r.net.on(
+        "musicbrainz.org/ws/2/recording",
+        recordings(json!([
+            recording("Başka", "Sanatçı", json!(1000)),
+            recording("Parça", "Sanatçı", json!(215_400)),
+        ])),
+    );
+    let key = length_key("sanatçi", "parça");
+    let got = r
+        .service
+        .enrich(&r.s.db, &key, &length_target("sanatçi", "parça"))
+        .await
+        .unwrap();
+    assert_eq!(got["status"], "ready");
+    assert_eq!(got["length_s"], 215);
+    assert_eq!(got["length_source"], "musicbrainz");
+    assert_eq!(r.net.count(), 1, "one request, Last.fm not asked");
+    let entry = kapi_store::track_length::get(&r.s.db, &key)
+        .unwrap()
+        .unwrap();
+    assert_eq!((entry.length_s, entry.retry_at), (Some(215), 0.0));
+    // a found length is final: a year later there is still no request
+    *r.time.unix.lock().unwrap() += 365.0 * 86_400.0;
+    let again = r
+        .service
+        .enrich(&r.s.db, &key, &length_target("sanatçi", "parça"))
+        .await
+        .unwrap();
+    assert_eq!(again["length_s"], 215);
+    assert_eq!(r.net.count(), 1);
+}
+
+#[tokio::test]
+async fn lastfm_track_info_is_the_fallback_when_musicbrainz_has_no_length() {
+    let r = rig(false, true);
+    with_lastfm_key(&r);
+    r.net.on(
+        "musicbrainz.org/ws/2/recording",
+        recordings(json!([recording("Parça", "Sanatçı", Value::Null)])),
+    );
+    r.net.on(LASTFM, lastfm_track(json!("187000")));
+    let key = length_key("sanatçi", "parça");
+    let got = r
+        .service
+        .enrich(&r.s.db, &key, &length_target("sanatçi", "parça"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (got["status"].as_str(), got["length_s"].as_i64()),
+        (Some("ready"), Some(187))
+    );
+    assert_eq!(got["length_source"], "lastfm");
+    let asked = lastfm_requests(&r);
+    assert_eq!(asked.len(), 1);
+    let pairs: HashMap<_, _> = asked[0].query_pairs().into_owned().collect();
+    assert_eq!(pairs["method"], "track.getInfo");
+    assert_eq!(pairs["track"], "parça");
+    assert_eq!(pairs["artist"], "sanatçi");
+    // MusicBrainz and Last.fm share the one-request-per-second pace
+    assert!(
+        r.time
+            .slept
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|s| (*s - 1.0).abs() < 1e-6),
+        "the second request waited out the pace"
+    );
+}
+
+#[tokio::test]
+async fn no_length_is_never_invented_and_a_miss_is_retried_after_a_week() {
+    let r = rig(false, true);
+    // no Last.fm key: MusicBrainz without a length is the end
+    r.net.on(
+        "musicbrainz.org/ws/2/recording",
+        recordings(json!([recording("Parça", "Sanatçı", Value::Null)])),
+    );
+    let key = length_key("sanatçi", "parça");
+    let target = length_target("sanatçi", "parça");
+    let got = r.service.enrich(&r.s.db, &key, &target).await.unwrap();
+    assert_eq!(got["status"], "not_found");
+    assert!(got.get("length_s").is_none());
+    let entry = kapi_store::track_length::get(&r.s.db, &key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(entry.length_s, None);
+    assert_eq!(entry.retry_at, 1_700_000_000.0 + 7.0 * 86_400.0);
+    let known =
+        r.s.db
+            .read(|c| kapi_store::track_length::lengths(c, std::slice::from_ref(&key)))
+            .unwrap();
+    assert!(known.is_empty(), "a miss is not a length");
+    // inside the week: answered from the cache, no request
+    let calls = r.net.count();
+    r.service.enrich(&r.s.db, &key, &target).await.unwrap();
+    assert_eq!(r.net.count(), calls);
+    *r.time.unix.lock().unwrap() += 7.0 * 86_400.0 + 1.0;
+    r.service.enrich(&r.s.db, &key, &target).await.unwrap();
+    assert_eq!(r.net.count(), calls + 1, "asked again after the week");
+
+    // Last.fm "0" (unknown), a title mismatch and an absurd length all stay not found
+    let r = rig(false, true);
+    with_lastfm_key(&r);
+    r.net.on(
+        "musicbrainz.org/ws/2/recording",
+        recordings(json!([
+            recording("Başka", "Sanatçı", json!(200_000)),
+            recording("Parça", "Başkası", json!(200_000)),
+            recording("Parça", "Sanatçı", json!(90_000_000)),
+        ])),
+    );
+    r.net.on(LASTFM, lastfm_track(json!("0")));
+    let got = r.service.enrich(&r.s.db, &key, &target).await.unwrap();
+    assert_eq!(got["status"], "not_found");
+}
+
+#[tokio::test]
+async fn length_lookups_respect_rate_limits_and_back_off() {
+    // MusicBrainz 429: nothing stored as a length, the window stops the next lookup
+    let r = rig(false, true);
+    r.net.on(
+        "musicbrainz.org/ws/2/recording",
+        status_reply(429, vec![("retry-after", "120".to_owned())]),
+    );
+    let key = length_key("sanatçi", "parça");
+    let target = length_target("sanatçi", "parça");
+    let got = r.service.enrich(&r.s.db, &key, &target).await.unwrap();
+    assert_eq!(got["reason"], "rate_limited");
+    assert_eq!(got["retry_in"], 120);
+    let entry = kapi_store::track_length::get(&r.s.db, &key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(entry.length_s, None);
+    assert!(
+        entry.retry_at >= 1_700_000_000.0 + 120.0,
+        "held past the window"
+    );
+    let calls = r.net.count();
+    let other = length_target("sanatçi", "başka");
+    let again = r
+        .service
+        .enrich(&r.s.db, &length_key("sanatçi", "başka"), &other)
+        .await
+        .unwrap();
+    assert_eq!(again["reason"], "rate_limited");
+    assert_eq!(r.net.count(), calls, "window open: no request at all");
+
+    // Last.fm error 29 opens its own window; the miss is held, not stored as a length
+    let r = rig(false, true);
+    with_lastfm_key(&r);
+    r.net
+        .on("musicbrainz.org/ws/2/recording", recordings(json!([])));
+    r.net.on(
+        LASTFM,
+        json_reply(json!({"error": 29, "message": "Rate Limit Exceeded"})),
+    );
+    let got = r.service.enrich(&r.s.db, &key, &target).await.unwrap();
+    assert_eq!(got["reason"], "rate_limited");
+    assert_eq!(got["limited_status"], "lastfm_29");
+    let asked = lastfm_requests(&r).len();
+    let got = r
+        .service
+        .enrich(&r.s.db, &length_key("sanatçi", "başka"), &other)
+        .await
+        .unwrap();
+    assert_eq!(got["reason"], "rate_limited");
+    assert_eq!(
+        lastfm_requests(&r).len(),
+        asked,
+        "no Last.fm request inside its window"
+    );
+}
+
+#[tokio::test]
+async fn length_lookups_need_the_music_provider_and_a_name() {
+    let r = rig(false, false);
+    let got = r
+        .service
+        .enrich(&r.s.db, &length_key("a", "b"), &length_target("a", "b"))
+        .await;
+    assert!(matches!(got, Err(JobError::Other("disabled"))));
+    assert_eq!(r.net.count(), 0);
+    let r = rig(false, true);
+    let got = r
+        .service
+        .enrich(&r.s.db, "k", &length_target("", "b"))
+        .await;
+    assert!(matches!(got, Err(JobError::Other("unsupported_content"))));
+}

@@ -11,7 +11,8 @@ UMask=0077
 # Çalışma zamanı dizini: sunucu kimlik dosyası %t/kapi/server-<port>.key (0700, tray okur).
 RuntimeDirectory=kapi
 RuntimeDirectoryMode=0700
-RuntimeDirectoryPreserve=no
+# yes: birim durunca (ya da yeniden başlayınca) kabuğun tray-<port>.lock ve app-<port>.sock dosyaları da silinmesin.
+RuntimeDirectoryPreserve=yes
 # Sertleştirme: dosya sistemi salt okunur; yalnız kasa dizini yazılabilir.
 NoNewPrivileges=yes
 PrivateTmp=yes

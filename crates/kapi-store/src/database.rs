@@ -291,7 +291,28 @@ impl Database {
     ) -> Result<Self> {
         let db = Self::open_unmigrated(vault, path)?;
         db.migrate(new_device_id)?;
+        db.check_keyfile_generation()?;
         Ok(db)
+    }
+    /// Anti-rollback (K38): the database remembers the highest key-file generation it has seen.
+    /// A key file older than that was restored from an earlier copy (e.g. with an old password
+    /// slot): refuse, and lock the vault again. Otherwise raise the mark to the file in use.
+    fn check_keyfile_generation(&self) -> Result<()> {
+        let generation = self.vault.generation();
+        let stored = self
+            .setting(crate::vault::GENERATION_SETTING)?
+            .and_then(|text| text.parse::<u64>().ok())
+            .unwrap_or(0);
+        if generation < stored {
+            self.close();
+            self.vault.lock();
+            return Err(Error::KeyfileRollback);
+        }
+        self.execute(
+            crate::vault::RAISE_GENERATION_SQL,
+            [crate::vault::GENERATION_SETTING, &generation.to_string()],
+        )?;
+        Ok(())
     }
     /// Run all pending migrations (`Database.migrate`).
     pub fn migrate(&self, new_device_id: DeviceIdSource<'_>) -> Result<()> {

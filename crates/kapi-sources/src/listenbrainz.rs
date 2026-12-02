@@ -363,6 +363,7 @@ impl ListenBrainz {
                 artist,
                 album.as_deref(),
                 moment,
+                None,
             )?);
         }
         Ok(events)

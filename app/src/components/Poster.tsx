@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { eventImageUrl } from '../api/endpoints';
+import { discoverImageUrl, eventImageUrl } from '../api/endpoints';
 import type { SourceKey } from '../lib/sources';
 
 export type PosterRatio = '2:3' | '1:1' | '16:9';
@@ -7,6 +7,8 @@ export type PosterRatio = '2:3' | '1:1' | '16:9';
 export interface PosterProps {
   /** `/v1/image/events/{id}` için olay kimliği. Yoksa (ya da yüklenemezse) kaynak renginde yedek görünür. */
   eventId?: string | null;
+  /** `/v1/image/discover/{kind}/{tmdbId}`: öneri/benzer sonuçları için (eventId varsa o önceliklidir). */
+  discover?: { kind: 'movie' | 'show'; tmdbId: number } | null;
   /** Alt metin ve yedekteki baş harf için. */
   title: string;
   source?: SourceKey;
@@ -29,10 +31,12 @@ export function initialOf(title: string): string {
   return ch.toLocaleUpperCase('tr-TR');
 }
 
-export function Poster({ eventId, title, source, ratio = '2:3', hover = true, className }: PosterProps) {
+export function Poster({ eventId, discover, title, source, ratio = '2:3', hover = true, className }: PosterProps) {
   const [failedId, setFailedId] = useState<string | null>(null);
   const [loadedId, setLoadedId] = useState<string | null>(null);
-  const showImg = !!eventId && failedId !== eventId;
+  // Tek anahtar: hangi kaynaktan olursa olsun, kaynak değişince hata/yüklendi durumu sıfırlanmış sayılır.
+  const src = eventId ? eventImageUrl(eventId) : discover ? discoverImageUrl(discover.kind, discover.tmdbId) : null;
+  const showImg = src !== null && failedId !== src;
   const angle = 120 + (hashOf(title) % 120);
   return (
     <div
@@ -47,14 +51,14 @@ export function Poster({ eventId, title, source, ratio = '2:3', hover = true, cl
       {showImg && (
         <img
           className="k-poster__img"
-          data-loaded={loadedId === eventId}
-          src={eventImageUrl(eventId)}
+          data-loaded={loadedId === src}
+          src={src}
           alt={title}
           loading="lazy"
           decoding="async"
           draggable={false}
-          onLoad={() => setLoadedId(eventId)}
-          onError={() => setFailedId(eventId)}
+          onLoad={() => setLoadedId(src)}
+          onError={() => setFailedId(src)}
         />
       )}
     </div>

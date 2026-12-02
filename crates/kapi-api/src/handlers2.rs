@@ -700,6 +700,10 @@ impl Target {
     /// Never trust an event's arbitrary content key: derive it from the content.
     pub fn key(&self) -> String {
         use sha2::{Digest, Sha256};
+        if self.kind == "track_length" {
+            // K33: the track length cache is keyed by the normalized artist and title alone.
+            return kapi_store::track_length::key(&self.artist, &self.title);
+        }
         hex::encode(Sha256::digest(
             json_text(&self.to_value()).unwrap_or_default().as_bytes(),
         ))
@@ -782,6 +786,29 @@ pub fn target_for(event: &Event) -> Option<Target> {
         });
     }
     None
+}
+
+/// K33: the track length lookup of a listen whose source reported no duration (`None` for any
+/// other event: a reported duration is never estimated, and nothing is asked without a name).
+pub fn length_target_for(event: &Event) -> Option<Target> {
+    use kapi_model::{EventType, Source};
+    if !matches!(
+        event.source,
+        Source::Lastfm | Source::Listenbrainz | Source::Scrobble | Source::Maloja | Source::Koito
+    ) || event.event_type != EventType::Listen
+        || event.duration_s.is_some()
+    {
+        return None;
+    }
+    let (artist, title) = kapi_store::track_length::event_track(event)?;
+    Some(Target {
+        provider: "musicbrainz",
+        kind: "track_length".into(),
+        ids: Vec::new(),
+        artist,
+        title,
+        album: String::new(),
+    })
 }
 
 /// The reference truthiness of a JSON value.
@@ -1027,7 +1054,7 @@ fn contact_ok(agent: &str) -> bool {
 }
 
 /// Owner-view admin access (`config_action`): other views read `404`.
-fn media_owner(state: S<'_>, ctx: &Ctx) -> Result<Arc<Live>, Fail> {
+pub(crate) fn media_owner(state: S<'_>, ctx: &Ctx) -> Result<Arc<Live>, Fail> {
     let info = state.authorize(ctx, "admin", &[])?;
     let live = state.require_unlocked()?;
     if state.view_for(&live, &info)?.id != "owner" {
