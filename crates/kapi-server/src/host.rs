@@ -5,7 +5,7 @@ use kapi_api::wizard::{DesktopHost, HostFail, InstalledHints};
 use kapi_desktop::hints;
 use kapi_desktop::keyring::Shared;
 use kapi_desktop::DesktopError;
-use kapi_store::{Error as StoreError, Vault};
+use kapi_store::{Error as StoreError, KeyringBackend, Vault};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -64,6 +64,31 @@ impl DesktopHost for SystemHost {
             Err(StoreError::Backend) => Err(HostFail::Unavailable),
             Err(_) => Err(HostFail::Failed),
         }
+    }
+
+    fn panel_secret_get(
+        &self,
+        service: &str,
+        account: &str,
+    ) -> Result<Option<kapi_crypto::Secret<String>>, HostFail> {
+        let backend = (self.keyring)().map_err(|_| HostFail::Unavailable)?;
+        backend
+            .get_password(service, account)
+            .map_err(|_| HostFail::Unavailable)
+    }
+
+    fn panel_secret_set(&self, service: &str, account: &str, secret: &str) -> Result<(), HostFail> {
+        let backend = (self.keyring)().map_err(|_| HostFail::Unavailable)?;
+        backend
+            .set_password(service, account, secret)
+            .map_err(|_| HostFail::Unavailable)
+    }
+
+    fn panel_secret_delete(&self, service: &str, account: &str) -> Result<(), HostFail> {
+        let backend = (self.keyring)().map_err(|_| HostFail::Unavailable)?;
+        backend
+            .delete_password(service, account)
+            .map_err(|_| HostFail::Unavailable)
     }
 
     fn systemd_user_available(&self) -> bool {

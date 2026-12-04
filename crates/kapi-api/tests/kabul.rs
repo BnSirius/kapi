@@ -273,7 +273,7 @@ async fn panel_assets_are_byte_identical_to_the_recorded_hashes() {
     )
     .unwrap();
     let files = manifest["files"].as_array().unwrap();
-    assert_eq!(files.len(), 42);
+    assert_eq!(files.len(), 44);
     for entry in files {
         let url = entry["url"].as_str().unwrap();
         let reply = world.send("GET", url, &[], None).await;
@@ -468,6 +468,11 @@ impl SourceHost for FakeRunner {
             .push(format!("set {name} {settings}"));
         if settings.get("bad").is_some() {
             Err(SourceFail::Invalid)
+        } else if settings.get("no_username").is_some() {
+            Err(SourceFail::Field {
+                detail: "Last.fm kullanıcı adı gerekli",
+                reason: "lastfm_username_required",
+            })
         } else {
             Ok(())
         }
@@ -601,6 +606,26 @@ async fn source_endpoints_with_a_runner_never_return_secrets_and_map_failures() 
             .status,
         400
     );
+    let refused = world
+        .send(
+            "PUT",
+            "/v1/sources/lastfm",
+            &admin,
+            Some(json!({"enabled": true, "no_username": 1})),
+        )
+        .await;
+    assert_eq!(refused.status, 400);
+    let body: Value = serde_json::from_slice(&refused.body).unwrap();
+    assert_eq!(body["code"], "FIELD_INVALID");
+    assert_eq!(body["reason"], "lastfm_username_required");
+    assert_eq!(body["detail"], "Last.fm kullanıcı adı gerekli");
+    // A refusal without a known reason keeps the plain body (no `reason` field).
+    let plain = world
+        .send("PUT", "/v1/sources/lastfm", &admin, Some(json!({"bad": 1})))
+        .await;
+    let plain: Value = serde_json::from_slice(&plain.body).unwrap();
+    assert_eq!(plain["code"], "FIELD_INVALID");
+    assert!(plain.get("reason").is_none());
     assert_eq!(
         world
             .send("DELETE", "/v1/sources/lastfm/data", &admin, None)

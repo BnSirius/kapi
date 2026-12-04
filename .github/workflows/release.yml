@@ -274,3 +274,65 @@ jobs:
           # Etikette önsürüm eki varsa (v1.0.0-rc.1) release da önsürüm olarak işaretlenir.
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$TAG" --repo "$REPO" "${flags[@]}" dist/*
+
+  # K41: Docker imajı GHCR'ye (ghcr.io/<sahip>/kapi). Yalnız etiket push'unda; ek hesap/secret yok,
+  # yalnız yerleşik GITHUB_TOKEN. Üçüncü taraf action kullanılmaz: runner'daki docker/buildx CLI'ı
+  # çalışır (bu yüzden yeni bir action SHA'sı sabitlemek gerekmez). Önsürümde (sürümde `-`) yalnız
+  # sürüm etiketi itilir; `latest` yalnız kararlı sürümde.
+  docker:
+    name: docker (GHCR imajı)
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    permissions:
+      contents: read   # kaynağı çek
+      packages: write  # ghcr.io'ya it (GITHUB_TOKEN)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # etiketin main soyundan geldiğini denetlemek için
+
+      - name: Etiket main dalından mı
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "Etiketlenen commit main dalında değil; imaj yayımlanmaz." >&2
+            exit 1
+          fi
+
+      - name: İmajı derle ve GHCR'ye it (linux/amd64, provenance + SBOM)
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_DATE_EPOCH: '0'
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${OWNER,,}/kapi"
+          tags=(--tag "$image:$VERSION")
+          case "$VERSION" in
+            *-*) echo "Önsürüm ($VERSION): yalnız sürüm etiketi itilir." ;;
+            *) tags+=(--tag "$image:latest") ;;
+          esac
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
+          # Provenance/SBOM için varsayılan docker sürücüsü yetmez: docker-container sürücülü builder.
+          docker buildx create --name kapi-builder --driver docker-container --use
+          docker buildx build \
+            --file deploy/docker/Dockerfile \
+            --platform linux/amd64 \
+            --provenance=mode=max \
+            --sbom=true \
+            --label "org.opencontainers.image.source=$REPO_URL" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$COMMIT_SHA" \
+            --label "org.opencontainers.image.licenses=AGPL-3.0-or-later" \
+            --label "org.opencontainers.image.title=kapi" \
+            "${tags[@]}" \
+            --push \
+            .
+          docker logout ghcr.io

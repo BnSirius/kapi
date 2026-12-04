@@ -1,6 +1,7 @@
 // Kurulum sihirbazının hata metinleri. Sunucunun `detail` alanı gösterilmez (sabit metin de olsa sihirbaz kendi dilinde
 // anlatır); sır içerebilecek hiçbir şey ekrana taşınmaz.
 import { ApiError, isApiError } from '../../api/errors';
+import { codeText } from '../../api/errorText';
 import { L } from '../../lib/i18n';
 
 /** Kurulum oturumu yok/bitti (401) ya da kapı dışı uç (403 PASSWORD_REQUIRED): pencereyi yeniden açmak gerekir. */
@@ -45,6 +46,8 @@ export function describeSetupError(e: unknown, ctx: SetupErrorContext = {}): str
   if (c === 'ACCOUNT_PASSWORD_WRONG') return L('Parola yanlış.', 'Wrong password.');
   if (c === 'TIMEZONE_INVALID') return L('Bu saat dilimi tanınmadı (örnek: Europe/Istanbul).', 'This time zone is not recognized (example: Europe/Istanbul).');
   if (c === 'FIELD_INVALID') return L('Girdilerden biri kabul edilmedi; alanları kontrol et.', 'One of the entries was not accepted; check the fields.');
+  const byCode = c === 'LOCKED' || c === 'SETUP_REQUIRED' ? null : codeText(c);
+  if (byCode) return byCode;
   if (e.status === 401) {
     return ctx.action === 'resume' || ctx.action === 'panel-login'
       ? L('Parola yanlış.', 'Wrong password.')

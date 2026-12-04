@@ -194,6 +194,38 @@ describe('mock içerik tutarlılığı', () => {
   });
 });
 
+describe('güncelleme durumu (7.5c)', () => {
+  const body = async (mock: Mock, url: string, init?: { method?: string }, status = 200): Promise<Json> => {
+    const res = await mock.request(url, init);
+    expect(res.status, url).toBe(status);
+    return res.body;
+  };
+  it.each(['yok', 'var', 'guvenlik', 'hata', 'kapali'])('GET /v1/update şemaya uyar (%s)', async (mode) => {
+    const errors: string[] = [];
+    validate(responseSchema('/v1/update', 200), await body(create({ gecikme: '0', guncelleme: mode }), '/v1/update'), '$', errors);
+    expect(errors).toEqual([]);
+  });
+  it('POST /v1/update/check aynı gövdeyi döner; ikinci çağrı 429 + Retry-After; kapalıyken 409', async () => {
+    const mock = create({ gecikme: '0', guncelleme: 'var' });
+    const first = (await body(mock, '/v1/update/check', { method: 'POST' })) as Schema;
+    const errors: string[] = [];
+    validate(spec.paths['/v1/update/check'].post.responses['200'].content['application/json'].schema, first, '$', errors);
+    expect(errors).toEqual([]);
+    expect(first).toMatchObject({ update_available: true, latest: '0.2.0', security: false });
+    const limited = await mock.request('/v1/update/check', { method: 'POST' });
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers['Retry-After'])).toBeGreaterThan(0);
+    const off = await mock.request('/v1/update/check', { method: 'POST' });
+    expect(off.status).toBe(429);
+    const disabled = await create({ gecikme: '0', guncelleme: 'kapali' }).request('/v1/update/check', { method: 'POST' });
+    expect(disabled.status).toBe(409);
+    expect((disabled.body as Schema).code).toBe('UPDATE_DISABLED');
+  });
+  it('güvenlik sürümü security: true taşır', async () => {
+    expect(((await body(create({ gecikme: '0', guncelleme: 'guvenlik' }), '/v1/update')) as Schema).security).toBe(true);
+  });
+});
+
 describe('takip listesi (7.2)', () => {
   const write = async (mock: Mock, method: 'PUT' | 'DELETE', url: string, status = 200): Promise<Json> => {
     const res = await mock.request(url, { method });
@@ -462,7 +494,7 @@ describe('kurulum senaryosu', () => {
     await call(m, 'PUT', '/v1/sources/listenbrainz', { enabled: true, username: 'x', replace_music_source: true });
     expect(((await call(m, 'GET', '/v1/sources')) as Schema[]).filter((x) => x.enabled).map((x) => x.name)).toEqual(['listenbrainz']);
     // geçmiş kuralları
-    await call(m, 'PUT', '/v1/sources/activitywatch', { enabled: true, backfill_on_first_enable: 'all' }, 400);
+    await call(m, 'PUT', '/v1/sources/activitywatch', { enabled: true, backfill_on_first_enable: 'all' });
     await call(m, 'PUT', '/v1/sources/activitywatch', { enabled: true, backfill_on_first_enable: 'days', backfill_days: 91 }, 400);
     await call(m, 'PUT', '/v1/sources/trakt', { enabled: true, client_id: 'c', backfill_on_first_enable: 'previous_source' }, 400);
     await call(m, 'PUT', '/v1/sources/trakt', { enabled: true, client_id: 'c', backfill_on_first_enable: 'all' });
@@ -497,5 +529,48 @@ describe('kurulum senaryosu', () => {
     const m = k({ kasa: 'hata' });
     expect(((await call(m, 'POST', '/v1/setup', { password: 'yeterince-uzun-parola' }, 500)) as Schema).code).toBe('SETUP_FAILED');
     expect(((await call(m, 'GET', '/v1/setup')) as Schema).stage).toBe('fresh');
+  });
+});
+
+describe('VDS sayfası uçları (K34)', () => {
+  const schemaOk = (name: string, body: Json) => {
+    const errors: string[] = [];
+    validate(spec.components.schemas[name], body, '$', errors);
+    expect(errors, errors.join('\n')).toEqual([]);
+  };
+  const call = async (mock: Mock, method: string, url: string, body?: unknown) => mock.request(url, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+
+  it.each(['local', 'pairing', 'vds'])('GET /v1/vds şemaya uyar (%s)', async (vds) => {
+    await check(create({ vds, kopya: 'var' }), '/v1/vds');
+    await check(create({ vds, kopya: 'var' }), '/v1/vds/read-mode');
+  });
+
+  it('katılım akışı, adres, okuma biçimi ve kopya silme şemaya uyar; tekrar silme sıfır döner', async () => {
+    const mock = create();
+    const j = await call(mock, 'POST', '/v1/sync/join', { invite: 'x', fingerprint: 'abcd' });
+    expect(j.status).toBe(200);
+    schemaOk('SyncJoinStarted', j.body);
+    expect((await call(mock, 'POST', '/v1/sync/join-confirm', { offer: 'x' })).status).toBe(200);
+    schemaOk('SyncJoined', (await call(mock, 'POST', '/v1/sync/join-finish', { complete: 'x' })).body);
+    const t = await call(mock, 'PUT', '/v1/sync/push-target', { url: 'https://vds.example.test' });
+    schemaOk('SyncPushTarget', t.body);
+    expect(((await mock.request('/v1/vds')).body as Schema).mode).toBe('vds');
+    schemaOk('VdsReadMode', (await call(mock, 'PUT', '/v1/vds/read-mode', { read_mode: 'full' })).body);
+    expect((await call(mock, 'DELETE', '/v1/vds/copy')).status).toBe(409);
+    await call(mock, 'PUT', '/v1/vds/read-mode', { read_mode: 'cache' });
+    const kopya = create({ vds: 'vds', kopya: 'var' });
+    const d = await call(kopya, 'DELETE', '/v1/vds/copy');
+    schemaOk('VdsCopyRemoved', d.body);
+    expect(((await call(kopya, 'DELETE', '/v1/vds/copy')).body as Schema).events_removed).toBe(0);
+  });
+
+  it('parola gereken kipte yazmalar 403 PASSWORD_REQUIRED; panel girişinden sonra açılır', async () => {
+    const mock = create({ senaryo: 'yerel', vds: 'vds' });
+    const r = await call(mock, 'PUT', '/v1/vds/read-mode', { read_mode: 'full' });
+    expect(r.status).toBe(403);
+    expect((r.body as Schema).code).toBe('PASSWORD_REQUIRED');
+    expect((await call(mock, 'POST', '/v1/panel/login', { password: 'yanlis' })).status).toBe(401);
+    expect((await call(mock, 'POST', '/v1/panel/login', { password: 'dogru' })).status).toBe(204);
+    expect((await call(mock, 'PUT', '/v1/vds/read-mode', { read_mode: 'full' })).status).toBe(200);
   });
 });

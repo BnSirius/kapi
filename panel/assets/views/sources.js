@@ -8,8 +8,12 @@ import { malojaCard, koitoCard } from './selfhosted.js';
 import { steamCard } from './steam.js';
 import { hardcoverCard } from './hardcover.js';
 import { connectionTest } from './connection-test.js';
-import { sourceCardContext, historyField, HISTORY_RULES } from './source-card.js';
-import { el, text, heading, card, button, actions, check, field, errorBox, submit, confirmAction, sourceEntries, serverLockNote } from './ui.js';
+import { sourceCardContext, HISTORY_RULES } from './source-card.js';
+import { el, text, heading, card, button, actions, check, field, errorBox, submit, confirmAction, sourceEntries, serverLockNote, more } from './ui.js';
+import { reasonText, knownReason } from './reasons.js';
+
+// Kendi sunucunu gerektiren kaynakların kapalı kart satırında rozet.
+const own = description => el('span', {}, description, ' ', el('span', { class: 'badge' }, L('Kendi sunucun gerekir', 'Needs your own server')));
 
 export async function sourcesView(ctx) {
   const root = ctx;
@@ -33,7 +37,6 @@ export async function sourcesView(ctx) {
   const poll = el('input', { type: 'number', min: 2, max: 60, step: 1, required: true, value: settings.poll_seconds ?? 5, inputmode: 'numeric' });
   const listener = check('aw-hyprland', L('Hyprland dinleyicisini kullan', 'Use the Hyprland listener'), settings.hyprland_listener ?? true, L('Soket varsa pencere değişikliklerini daha hızlı algılar; yoksa yoklama sürer.', 'If the socket exists, window changes are detected faster; otherwise polling continues.'));
   delete settings.backfill_days_on_first_enable;
-  const backfill = historyField('aw-backfill', HISTORY_RULES.activitywatch, { settings });
   const browsers = el('textarea', { rows: 4, spellcheck: 'false' });
   browsers.value = Array.isArray(settings.browser_apps) ? settings.browser_apps.join('\n') : '';
   const error = errorBox();
@@ -41,14 +44,14 @@ export async function sourcesView(ctx) {
   const saved = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const save = el('button', { type: 'submit', class: 'primary' }, L('Ayarları kaydet', 'Save settings'));
   const test = connectionTest(ctx, 'activitywatch', () => base.value ? { base_url: base.value } : {}, result => {
-    if (!result.ok) return ({ aw_auth_required: L('ActivityWatch kimlik doğrulaması istiyor.', 'ActivityWatch requires authentication.'), aw_unreachable: L('ActivityWatch’a ulaşılamıyor.', 'Can’t reach ActivityWatch.'), aw_http_error: L('ActivityWatch isteği kabul etmedi.', 'ActivityWatch didn’t accept the request.'), aw_invalid_response: L('ActivityWatch yanıtı işlenemedi.', 'The ActivityWatch response couldn’t be processed.') })[result.reason] ?? L('Bağlantı kontrol edilemedi.', 'Couldn’t check the connection.');
+    if (!result.ok) return knownReason(result.reason) ?? L('Bağlantı kontrol edilemedi.', 'Couldn’t check the connection.');
     const mark = name => result.watchers?.[name] ? '✓' : '✗';
     return L(`ActivityWatch çalışıyor · pencere ${mark('window')} AFK ${mark('afk')} web ${mark('web')}`, `ActivityWatch is working · window ${mark('window')} AFK ${mark('afk')} web ${mark('web')}`);
   });
   const form = el('form', { class: 'settings-form', onSubmit: event => {
     event.preventDefault();
     submit(save, error, async () => {
-      const full = { ...settings, base_url: base.value, enabled: enabled.input.checked, poll_seconds: Number(poll.value), hyprland_listener: listener.input.checked, backfill_days: 0, ...backfill.body(), browser_apps: browsers.value.split(/[\n,]+/).map(value => value.trim()).filter(Boolean) };
+      const full = { ...settings, base_url: base.value, enabled: enabled.input.checked, poll_seconds: Number(poll.value), hyprland_listener: listener.input.checked, browser_apps: browsers.value.split(/[\n,]+/).map(value => value.trim()).filter(Boolean) };
       await ctx.api('/v1/sources/activitywatch', { method: 'PUT', body: full });
       // Read back one-time backfill consumption and any server normalization.
       const current = await ctx.api('/v1/sources/activitywatch');
@@ -58,12 +61,11 @@ export async function sourcesView(ctx) {
       base.value = settings.base_url;
       poll.value = settings.poll_seconds;
       listener.input.checked = Boolean(settings.hyprland_listener);
-      backfill.update({ settings });
       saved.textContent = L('Ayarlar kaydedildi.', 'Settings saved.');
       badge.textContent = stateLabel(current?.status?.state ?? current?.activitywatch?.status?.state);
       ctx.refreshOverview();
     });
-  } }, enabled.node, el('div', { class: 'split form-split' }, field('aw-poll', L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('2–60 saniye. Varsayılan: 5 saniye.', '2–60 seconds. Default: 5 seconds.')), backfill.node), listener.node, el('details', {}, el('summary', {}, L('Gelişmiş ayarlar', 'Advanced settings')), field('aw-browsers', L('Tarayıcı uygulama adları', 'Browser app names'), browsers, L('Her satıra bir uygulama adı yaz. Virgülle de ayırabilirsin.', 'Write one app name per line. You can also separate them with commas.')), field('aw-base', L('ActivityWatch adresi', 'ActivityWatch address'), base, L('Yalnız bu bilgisayardaki loopback adresleri kabul edilir.', 'Only loopback addresses on this computer are accepted.'))), error, actions(save, test.button), test.result, saved);
+  } }, enabled.node, more(L('Gelişmiş ayarlar', 'Advanced settings'), field('aw-poll', L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('2–60 saniye. Varsayılan: 5 saniye.', '2–60 seconds. Default: 5 seconds.')), listener.node, field('aw-browsers', L('Tarayıcı uygulama adları', 'Browser app names'), browsers, L('Her satıra bir uygulama adı yaz. Virgülle de ayırabilirsin.', 'Write one app name per line. You can also separate them with commas.')), field('aw-base', L('ActivityWatch adresi', 'ActivityWatch address'), base, L('Yalnız bu bilgisayardaki loopback adresleri kabul edilir.', 'Only loopback addresses on this computer are accepted.'))), error, actions(save, test.button), test.result, saved);
   const awCard = card('ActivityWatch', el('div', { class: 'section-meta' }, el('span', { class: 'eyebrow' }, L('Bilgisayar / Firefox', 'Computer / Firefox')), badge), el('p', {}, L('Uygulama adı + süre ve Firefox domaini + süre, saatlik toplamlar halinde saklanır. Pencere başlığı ve tam URL saklanmaz.', 'App name + time and Firefox domain + time are stored as hourly totals. Window titles and full URLs aren’t stored.')), el('p', { class: 'hint' }, L('Firefox süreleri yalnız sekme etkin, tarayıcı odakta ve AFK değilken sayılır. AW’nin kendi veritabanı başlık ve URL tutabilir; sorgulama sırasında bunlar kapi belleğinden geçici olarak geçer.', 'Firefox time only counts while the tab is active, the browser is focused and you aren’t AFK. AW’s own database may keep titles and URLs; during queries they pass through kapi’s memory temporarily.')), form);
   let closeDialog = () => {};
   const remove = button(L('kapi’deki ActivityWatch verisini sil', 'Delete ActivityWatch data in kapi'), () => {
@@ -74,18 +76,33 @@ export async function sourcesView(ctx) {
     } });
   }, 'danger-outline');
   const cards = [];
+  const need = (key, focus, message, reasons = []) => ({ key, focus, message, reasons });
+  const askUser = L('Önce kullanıcı adını gir ve “Ayarları kaydet”e bas.', 'First enter the username and press “Save settings”.');
+  const askKey = L('Önce API anahtarını gir ve “Ayarları kaydet”e bas.', 'First enter the API key and press “Save settings”.');
+  const askUrl = L('Önce sunucu adresini gir ve “Ayarları kaydet”e bas.', 'First enter the server address and press “Save settings”.');
+  const REQUIRED = {
+    lastfm: [need('username', 'lf-user', askUser, ['lastfm_username_required']), need('api_key_set', 'lf-key', askKey)],
+    listenbrainz: [need('username', 'lb-user', askUser, ['listenbrainz_username_required'])],
+    maloja: [need('base_url', 'ml-url', askUrl, ['selfhosted_url_required'])],
+    koito: [need('base_url', 'ko-url', askUrl, ['selfhosted_url_required'])],
+    steam: [need('api_key_set', 'steam-key', askKey), need('steamid64_set', 'steam-id', L('Önce SteamID64 değerini gir ve “Ayarları kaydet”e bas.', 'First enter the SteamID64 and press “Save settings”.'))],
+    hardcover: [need('token_set', 'hc-token', L('Önce Hardcover token’ını gir ve “Ayarları kaydet”e bas.', 'First enter the Hardcover token and press “Save settings”.'))],
+  };
+  const byName = {};
   const HISTORY = { lastfm: HISTORY_RULES.music, listenbrainz: HISTORY_RULES.music, maloja: HISTORY_RULES.music, koito: HISTORY_RULES.music, trakt: HISTORY_RULES.trakt };
   async function build(name, enabledId, title, description, factory) {
-    const shell = sourceCardContext(root, { name, history: HISTORY[name] });
+    const shell = sourceCardContext(root, { name, history: HISTORY[name], required: REQUIRED[name] });
     shells.push(shell);
     const view = await factory(shell.ctx);
-    cards.push(shell.wrap(view.node, { title, description, enabledId }));
+    const wrapped = shell.wrap(view.node, { title, description, enabledId });
+    byName[name] = wrapped;
+    cards.push(wrapped);
     return view;
   }
-  const lastfm = await build('lastfm', 'lf-enabled', 'Last.fm', L('Dinleme geçmişini ve o an çalan şarkıyı alır.', 'Fetches your listening history and the current track.'), lastfmCard);
+  const lastfm = await build('lastfm', 'lf-enabled', 'Last.fm', L('Dinleme geçmişini ve o an çalan şarkıyı alır. 1 Aralık 2026’dan beri Last.fm Pro üyeliği gerekir; ücretsiz seçenek: ListenBrainz.', 'Fetches your listening history and the current track. Since 1 December 2026 a Last.fm Pro subscription is required; the free option is ListenBrainz.'), lastfmCard);
   const listenbrainz = sources.some(item => item.name === 'listenbrainz') ? await build('listenbrainz', 'lb-enabled', 'ListenBrainz', L('Last.fm alternatifi; dinlemelerini ve anlık şarkıyı alır.', 'A Last.fm alternative; fetches your listens and the current track.'), listenbrainzCard) : null;
-  const maloja = sources.some(item => item.name === 'maloja') ? await build('maloja', 'ml-enabled', 'Maloja', L('Kendi Maloja sunucundaki dinleme geçmişini alır.', 'Fetches the listening history on your own Maloja server.'), malojaCard) : null;
-  const koito = sources.some(item => item.name === 'koito') ? await build('koito', 'ko-enabled', 'Koito', L('Kendi Koito sunucundaki dinleme geçmişini ve anlık şarkıyı alır.', 'Fetches the listening history and current track on your own Koito server.'), koitoCard) : null;
+  const maloja = sources.some(item => item.name === 'maloja') ? await build('maloja', 'ml-enabled', 'Maloja', own(L('Kendi Maloja sunucundaki dinleme geçmişini alır.', 'Fetches the listening history on your own Maloja server.')), malojaCard) : null;
+  const koito = sources.some(item => item.name === 'koito') ? await build('koito', 'ko-enabled', 'Koito', own(L('Kendi Koito sunucundaki dinleme geçmişini ve anlık şarkıyı alır.', 'Fetches the listening history and current track on your own Koito server.')), koitoCard) : null;
   const steam = sources.some(item => item.name === 'steam') ? await build('steam', 'steam-enabled', 'Steam', L('Oyunlarını, oynama sürelerini ve başarımlarını alır.', 'Fetches your games, play time and achievements.'), steamCard) : null;
   const hardcover = sources.some(item => item.name === 'hardcover') ? await build('hardcover', 'hc-enabled', 'Hardcover', L('Kitaplarını, okuma durumlarını ve bitirmelerini alır.', 'Fetches your books, reading statuses and finishes.'), hardcoverCard) : null;
   const trakt = sources.some(item => item.name === 'trakt') ? await build('trakt', 'trakt-enabled', 'Trakt', L('Dizi ve film izlemelerini, ilerlemeyi ve puanları alır.', 'Fetches your show and movie watches, progress and ratings.'), traktCard) : null;
@@ -99,10 +116,17 @@ export async function sourcesView(ctx) {
     lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); hardcover?.dispose(); superproductivity?.dispose();
     throw error;
   }
-  if (status.reason) awCard.append(el('p', { class: 'hint' }, text(status.reason)));
+  if (status.reason) awCard.append(el('p', { class: 'hint' }, reasonText(status.reason)));
   awCard.append(el('div', { class: 'danger-zone' }, el('h3', {}, L('Kayıtlı veriyi sil', 'Delete stored data')), el('p', {}, L('Bu işlem yalnız kapi’deki ActivityWatch verisini kaldırır; geri alınamaz.', 'This only removes the ActivityWatch data in kapi; it can’t be undone.')), remove));
-  const all = [aw.wrap(awCard, { title: 'ActivityWatch', description: L('Uygulama ve tarayıcı kullanım sürelerini alır.', 'Fetches app and browser usage time.'), enabledId: 'aw-enabled' }), ...cards, ...media.nodes];
-  const grid = el('div', { class: 'source-grid' }, ...all);
+  byName.activitywatch = aw.wrap(awCard, { title: 'ActivityWatch', description: L('Uygulama ve tarayıcı kullanım sürelerini alır.', 'Fetches app and browser usage time.'), enabledId: 'aw-enabled' });
+  // En yaygın kaynaklar önde; kendi sunucu isteyenler, kitap/iş kaynakları ve zenginleştirme "Daha fazla kaynak" altında.
+  const common = ['activitywatch', 'lastfm', 'listenbrainz', 'trakt', 'steam'].map(name => byName[name]).filter(Boolean);
+  const rest = ['maloja', 'koito', 'hardcover', 'superproductivity'].map(name => byName[name]).filter(Boolean).concat(media.nodes);
+  const all = [...common, ...rest];
+  const grid = el('div', { class: 'source-grid' }, ...common);
+  const restGrid = el('div', { class: 'source-grid' }, ...rest);
+  const restBox = more(L('Daha fazla kaynak', 'More sources'), restGrid);
+  restBox.open = rest.some(item => item.getAttribute?.('data-enabled') === 'true');
   let filter = 'all';
   const search = el('input', { type: 'search', class: 'source-search', placeholder: L('Kaynak ara…', 'Search sources…'), 'aria-label': L('Kaynak ara', 'Search sources'), autocomplete: 'off' });
   const empty = el('p', { class: 'empty', role: 'status', hidden: true }, L('Eşleşen kaynak yok.', 'No matching source.'));
@@ -119,11 +143,15 @@ export async function sourcesView(ctx) {
       if (match) visible++;
     }
     empty.hidden = visible > 0;
+    // Arama/filtre "Daha fazla kaynak" içinde eşleşme bulduysa kutuyu aç; hiç eşleşme yoksa gizle.
+    const restVisible = rest.filter(item => !item.hidden).length;
+    restBox.hidden = restVisible === 0 && Boolean(term || filter !== 'all');
+    if (restVisible > 0 && (term || filter !== 'all')) restBox.open = true;
     chips.forEach((chip, position) => chip.setAttribute('aria-pressed', String(['all', 'on', 'off'][position] === filter)));
   }
   search.addEventListener('input', apply);
   const toolbar = el('div', { class: 'source-toolbar' }, search, el('div', { class: 'segmented', role: 'group', 'aria-label': L('Durum filtresi', 'Status filter') }, ...chips));
-  node.append(...(sources.some(item => item.server_role_disabled === true) ? [serverLockNote()] : []), toolbar, grid, empty);
+  node.append(...(sources.some(item => item.server_role_disabled === true) ? [serverLockNote()] : []), toolbar, grid, restBox, empty);
   const originalDispose = () => { shells.forEach(shell => shell.dispose()); closeDialog(); lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); hardcover?.dispose(); superproductivity?.dispose(); media.dispose(); };
   grid.addEventListener('sourcestate', apply);
   apply();

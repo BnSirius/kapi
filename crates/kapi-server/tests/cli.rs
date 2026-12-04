@@ -589,3 +589,119 @@ async fn unlock_cli_uses_the_owner_socket_and_its_own_limiter() {
     server.await.unwrap().unwrap();
     assert!(!socket.exists(), "socket removed on shutdown");
 }
+
+/// K57: `kapi setup-code` reads the one-time code through the owner-only socket while setup is
+/// pending; the socket is 0600, vanishes when the vault is created, and nothing is on disk.
+#[tokio::test(flavor = "multi_thread")]
+async fn setup_code_cli_shows_the_pending_code_and_the_socket_goes_away() {
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("k");
+    std::fs::create_dir(&data).unwrap();
+    let data_arg = data.to_str().unwrap().to_owned();
+    // nothing pending: clear message, non-zero exit
+    let (code, out, err) = cli(&["setup-code", "--data-dir", &data_arg], &[]);
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.contains("Bekleyen bir ilk kurulum yok"), "{err}");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let printed = Arc::new(Mutex::new(String::new()));
+    let sink = Arc::clone(&printed);
+    let options = kapi_server::ServeOptions {
+        data_dir: data.clone(),
+        host: "127.0.0.1".into(),
+        port,
+        panel_dir: None,
+        role: kapi_server::Role::Server,
+        allowed_hosts: Vec::new(),
+        trusted_proxies: Vec::new(),
+        public_cors_origins: Vec::new(),
+        max_connections: None,
+        runner_factory: None,
+        media: None,
+        setup: Some(kapi_server::SetupOptions {
+            kdf: KdfParams {
+                opslimit: 1,
+                memlimit: 8192,
+            },
+            log: Arc::new(move |line| sink.lock().unwrap().push_str(line)),
+        }),
+        setup_app: None,
+        desktop_host: None,
+    };
+    let server = tokio::spawn(kapi_server::run_server(options, listener, async {
+        let _ = stopped.await;
+    }));
+    let socket = data.join("kapi-setup.sock");
+    for _ in 0..50 {
+        if socket.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    let (code, out, _) = cli(&["setup-code", "--data-dir", &data_arg], &[]);
+    assert_eq!(code, 0);
+    let shown = out.trim().to_owned();
+    assert_eq!(shown.len(), 39, "{shown}");
+    assert!(
+        printed.lock().unwrap().contains(&shown),
+        "same code as the log"
+    );
+    // the code is nowhere on disk
+    for entry in std::fs::read_dir(&data).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            assert!(!String::from_utf8_lossy(&std::fs::read(&path).unwrap()).contains(&shown));
+        }
+    }
+    // create the vault through the API: the socket disappears
+    let body = format!(r#"{{"code":"{shown}","password":"synthetic-password-1"}}"#);
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let request = format!(
+        "POST /v1/setup HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut text = String::new();
+    stream.read_to_string(&mut text).await.unwrap();
+    assert!(text.starts_with("HTTP/1.1 200"), "{text}");
+    for _ in 0..30 {
+        if !socket.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(!socket.exists(), "socket removed once the vault exists");
+    let (code, _, err) = cli(&["setup-code", "--data-dir", &data_arg], &[]);
+    assert_eq!(code, 2);
+    assert!(err.contains("Bekleyen bir ilk kurulum yok"), "{err}");
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
+
+#[test]
+fn an_old_format_keyfile_is_reported_instead_of_a_wrong_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path().join("kasa");
+    let d = d.to_str().unwrap();
+    assert_eq!(cli(&["init", "--data-dir", d], &[PASSWORD, PASSWORD]).0, 0);
+    let path = std::path::Path::new(d).join(kapi_store::KEYFILE_NAME);
+    let mut document: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    document["format_version"] = serde_json::json!(1);
+    std::fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+    let (code, _, err) = cli(&["token", "list", "--data-dir", d], &[PASSWORD]);
+    assert_eq!(
+        (code, err.as_str()),
+        (
+            2,
+            "Kasa eski bir kapi sürümüyle oluşturulmuş; bu sürüm açamıyor. Parolan doğru olabilir.\n"
+        )
+    );
+}

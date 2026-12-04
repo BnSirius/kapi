@@ -89,6 +89,28 @@ pub trait DesktopHost: Send + Sync {
     /// A `systemctl --user` manager can be reached (no unit is touched).
     fn systemd_user_available(&self) -> bool;
     fn installed_hints(&self) -> InstalledHints;
+    /// K36: the OS keyring item that holds this computer's VDS panel grant (`service` is the
+    /// vault's `kapi:<identity>`, `account` `vds-panel:<server_device_id>`). Blocking and
+    /// bounded; the item never falls back to a file. The defaults (a host without a keyring,
+    /// most tests) are "unavailable".
+    fn panel_secret_get(
+        &self,
+        _service: &str,
+        _account: &str,
+    ) -> Result<Option<kapi_crypto::Secret<String>>, HostFail> {
+        Err(HostFail::Unavailable)
+    }
+    fn panel_secret_set(
+        &self,
+        _service: &str,
+        _account: &str,
+        _secret: &str,
+    ) -> Result<(), HostFail> {
+        Err(HostFail::Unavailable)
+    }
+    fn panel_secret_delete(&self, _service: &str, _account: &str) -> Result<(), HostFail> {
+        Err(HostFail::Unavailable)
+    }
 }
 
 /// What the server hands the API to run the wizard (`Config::setup_app`).
@@ -266,13 +288,19 @@ pub async fn create(state: S<'_>, ctx: Arc<Ctx>) -> R {
 
 /// Verifies `password` against the key file with a separate, short-lived handle, so a typo
 /// never touches the running vault or ends the setup session.
-fn password_matches(data_dir: &std::path::Path, password: &str) -> bool {
+fn password_matches(data_dir: &std::path::Path, password: &str) -> Result<(), crate::OpenFail> {
+    use crate::OpenFail;
     let Ok(vault) = Vault::open(data_dir) else {
-        return false;
+        return Err(OpenFail::Storage);
     };
-    let good = vault.unlock(password).is_ok();
+    let result = match vault.unlock(password) {
+        Ok(()) => Ok(()),
+        Err(kapi_store::Error::Unlock) => Err(OpenFail::Password),
+        Err(kapi_store::Error::KeyfileFormat) => Err(OpenFail::KeyfileFormat),
+        Err(_) => Err(OpenFail::Storage),
+    };
     vault.lock();
-    good
+    result
 }
 
 fn wizard_value(live: &crate::state::Live) -> Result<Value, Fail> {
@@ -307,10 +335,17 @@ pub async fn resume(state: S<'_>, ctx: Arc<Ctx>) -> R {
     }
     let data_dir = state.cfg.data_dir.clone();
     let typed = password.clone();
-    let good = tokio::task::spawn_blocking(move || password_matches(&data_dir, &typed))
+    let checked = tokio::task::spawn_blocking(move || password_matches(&data_dir, &typed))
         .await
-        .unwrap_or(false);
-    if !good || state.unlock(&password).await.is_err() {
+        .unwrap_or(Err(crate::OpenFail::Storage));
+    let opened = match checked {
+        Ok(()) => state.unlock(&password).await,
+        Err(reason) => Err(reason),
+    };
+    if let Err(reason) = opened {
+        if let Some(fail) = reason.fail() {
+            return Err(fail);
+        }
         state
             .limiter
             .failed(&ctx.peer, clock_seconds(&state.cfg.clock));

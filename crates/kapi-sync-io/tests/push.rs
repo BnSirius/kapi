@@ -922,7 +922,7 @@ fn pull_answers_are_authenticated_fixed_errors_and_never_echo_the_request() {
     // Mailbox uploads of garbage, oversize or foreign capsules are refused.
     let upload = |bytes: &[u8]| receive_capsule(&server.db, &*wire.clock, &wire.gate, bytes);
     assert_eq!(upload(b"not a capsule").unwrap_err().status, 400);
-    assert_eq!(upload(&vec![b'{'; 5000]).unwrap_err().status, 413);
+    assert_eq!(upload(&vec![b'{'; 8193]).unwrap_err().status, 413);
     assert_eq!(upload(b"").unwrap_err().status, 413);
 }
 
@@ -1120,4 +1120,58 @@ fn k6b_a_member_in_push_mode_leaves_when_the_server_acknowledges_its_announcemen
     assert_eq!(member.count("sync_group"), 0);
     assert_eq!(member.count("sync_keys"), 0);
     assert_eq!(server.db.read(|c| leave::left_seq(c, B)).unwrap(), Some(1));
+}
+
+#[test]
+fn saturated_anonymous_table_does_not_starve_a_verified_device_address() {
+    let gate = PushGate::new(PushLimits {
+        anon_rate: 1.0,
+        anon_burst: 2.0,
+        global_in_flight: 1_000,
+        ..PushLimits::default()
+    });
+    // The device address proved a signature once.
+    gate.admit_anonymous("device-ip", 0).unwrap();
+    gate.note_verified("device-ip", 0);
+    // An attacker with far more addresses than the table holds churns it and drains it.
+    for i in 0..20_000 {
+        let _ = gate.admit_anonymous(&format!("atk-{i}"), 1_000 + i);
+    }
+    // Every new anonymous client still gets its own full bucket (no shared overflow).
+    assert!(gate.admit_anonymous("fresh", 30_000).is_ok());
+    assert!(gate.admit_anonymous("fresh", 30_000).is_ok());
+    assert_eq!(
+        gate.admit_anonymous("fresh", 30_000).unwrap_err().status,
+        429
+    );
+    // The verified address keeps its own bucket and is admitted.
+    assert!(gate.admit_anonymous("device-ip", 30_000).is_ok());
+}
+
+#[test]
+fn anonymous_table_evicts_least_recently_admitted_and_rejections_do_not_refresh() {
+    let gate = PushGate::new(PushLimits {
+        anon_rate: 0.0,
+        anon_burst: 1.0,
+        global_in_flight: 100_000,
+        ..PushLimits::default()
+    });
+    // "old" spends its only token at t=1 and is then hammered (rejected) at later times.
+    gate.admit_anonymous("old", 1).unwrap();
+    for t in 2..50 {
+        assert_eq!(gate.admit_anonymous("old", t).unwrap_err().status, 429);
+    }
+    // Fill the table to capacity (4096 entries incl. "old") with later-admitted clients.
+    for i in 0..4095 {
+        gate.admit_anonymous(&format!("c{i}"), 100 + i).unwrap();
+    }
+    // One more client evicts "old" (least recently admitted despite its recent rejections)...
+    gate.admit_anonymous("newcomer", 10_000).unwrap();
+    // ...so "old" starts over with a fresh bucket, while the others kept their spent ones.
+    assert!(gate.admit_anonymous("old", 10_001).is_ok());
+    assert_eq!(
+        gate.admit_anonymous("c1", 10_002).unwrap_err().status,
+        429,
+        "recent clients were not evicted"
+    );
 }

@@ -21,6 +21,8 @@
 use crate::ownership::{ownership_in, SOURCES};
 use crate::sync_outbox::{self as outbox, OutboxError};
 use crate::{device, Conn, Database, Error, Result, Vault};
+use kapi_crypto::pq::MlKemKeypair;
+use kapi_crypto::Secret;
 use kapi_crypto::{derive_subkey, kx_public_key, seal, signing_public_key, unseal, Key};
 use kapi_model::Utc;
 use kapi_sync::canonical::{cj, encode_b64url};
@@ -37,6 +39,10 @@ use std::collections::BTreeMap;
 const KEY_CONTEXT: &str = "kapi-syncsec-v1";
 const DEVICE_SIGN: &str = "device_sign_seed";
 const DEVICE_KX: &str = "device_kx_seed";
+/// ML-KEM-768 private key (2400 bytes) and its public key (1184 bytes, stored because a key
+/// restored from bytes cannot derive it), both sealed like the seeds (K48).
+const DEVICE_KX_PQ_DK: &str = "device_kx_pq_dk";
+const DEVICE_KX_PQ_PK: &str = "device_kx_pq_pk";
 const OWNER_ROOT: &str = "owner_root_seed";
 const GROUP_KEY_PREFIX: &str = "group_key:";
 
@@ -85,11 +91,40 @@ pub(crate) fn get_key(c: &Conn<'_>, name: &str) -> Result<Option<Key>> {
     .transpose()
 }
 
-/// This device's own sync keys: Ed25519 signing seed and the independent key-agreement
-/// seed (§2.1). Both are random and unrelated to each other.
+/// Variable-length sealed secret (same envelope and subkey as [`put_key`]).
+pub(crate) fn get_secret_blob(c: &Conn<'_>, name: &str) -> Result<Option<Secret<Vec<u8>>>> {
+    let row: Option<(Vec<u8>, Vec<u8>)> = c.one(
+        "SELECT nonce, ciphertext FROM sync_keys WHERE name = ?",
+        [name],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    row.map(|(nonce, ciphertext)| {
+        Ok(Secret::new(
+            c.open_scoped(KEY_CONTEXT, &nonce, &ciphertext, &key_aad(name))?
+                .to_vec(),
+        ))
+    })
+    .transpose()
+}
+fn get_pq_key(c: &Conn<'_>) -> Result<Option<MlKemKeypair>> {
+    match (
+        get_secret_blob(c, DEVICE_KX_PQ_DK)?,
+        get_secret_blob(c, DEVICE_KX_PQ_PK)?,
+    ) {
+        (Some(dk), Some(pk)) => Ok(Some(MlKemKeypair::restore(&dk, &pk)?)),
+        (None, None) => Ok(None),
+        _ => Err(Error::Invalid),
+    }
+}
+/// Message of the error a vault gets when its sync keys predate the hybrid capsule (K48).
+pub const PQ_KEY_MISSING: &str = "SYNC_PQ_KEY_MISSING";
+
+/// This device's own sync keys: Ed25519 signing seed, the independent key-agreement
+/// seed (§2.1) and the ML-KEM-768 key pair (K48). All are random and unrelated.
 pub struct DeviceKeys {
     pub sign_seed: Key,
     pub kx_seed: Key,
+    pub kx_pq: MlKemKeypair,
 }
 impl DeviceKeys {
     pub fn sign_pk(&self) -> [u8; 32] {
@@ -98,27 +133,54 @@ impl DeviceKeys {
     pub fn kx_pk(&self) -> [u8; 32] {
         kx_public_key(&self.kx_seed)
     }
+    pub fn kx_pq_pk(&self) -> [u8; kapi_crypto::pq::MLKEM_PK_LEN] {
+        *self.kx_pq.public_key()
+    }
 }
+/// The stored keys. A vault whose seeds exist but whose ML-KEM key does not (keys made by a
+/// build before the hybrid capsule) fails with [`PQ_KEY_MISSING`]; [`ensure_device_keys`]
+/// adds the missing key.
 pub fn device_keys(c: &Conn<'_>) -> Result<Option<DeviceKeys>> {
     match (get_key(c, DEVICE_SIGN)?, get_key(c, DEVICE_KX)?) {
-        (Some(sign_seed), Some(kx_seed)) => Ok(Some(DeviceKeys { sign_seed, kx_seed })),
+        (Some(sign_seed), Some(kx_seed)) => {
+            let kx_pq = get_pq_key(c)?.ok_or_else(|| Error::Value(PQ_KEY_MISSING.into()))?;
+            Ok(Some(DeviceKeys {
+                sign_seed,
+                kx_seed,
+                kx_pq,
+            }))
+        }
         (None, None) => Ok(None),
         _ => Err(Error::Invalid),
     }
+}
+fn put_pq_key(c: &Conn<'_>, pair: &MlKemKeypair, at: Utc) -> Result<()> {
+    put_key(c, DEVICE_KX_PQ_DK, pair.private_bytes(), at)?;
+    put_key(c, DEVICE_KX_PQ_PK, pair.public_key(), at)
 }
 /// Existing keys, or a fresh pair stored sealed. A copied vault must be given a new device
 /// id and new keys by its own flow; this never rotates an existing pair.
 pub fn ensure_device_keys(c: &Conn<'_>, at: Utc) -> Result<DeviceKeys> {
     require_transaction(c)?;
-    if let Some(keys) = device_keys(c)? {
-        return Ok(keys);
+    match device_keys(c) {
+        Ok(Some(keys)) => return Ok(keys),
+        Ok(None) => {}
+        Err(Error::Value(code)) if code == PQ_KEY_MISSING => {
+            // Seeds from before the hybrid capsule: keep them, add the ML-KEM pair.
+            let kx_pq = MlKemKeypair::generate()?;
+            put_pq_key(c, &kx_pq, at)?;
+            return device_keys(c)?.ok_or(Error::Invalid);
+        }
+        Err(other) => return Err(other),
     }
     let keys = DeviceKeys {
         sign_seed: Key::random()?,
         kx_seed: Key::random()?,
+        kx_pq: MlKemKeypair::generate()?,
     };
     put_key(c, DEVICE_SIGN, keys.sign_seed.bytes(), at)?;
     put_key(c, DEVICE_KX, keys.kx_seed.bytes(), at)?;
+    put_pq_key(c, &keys.kx_pq, at)?;
     Ok(keys)
 }
 
@@ -448,12 +510,13 @@ fn project(c: &Conn<'_>, state: &ControlState) -> Result<()> {
     c.execute("DELETE FROM sync_devices", [])?;
     for d in state.devices() {
         c.execute(
-            "INSERT INTO sync_devices (device_id, sign_pk, kx_pk, role, status, admitted_revision) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO sync_devices (device_id, sign_pk, kx_pk, kx_pq_pk, role, status, admitted_revision) \
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
             params![
                 d.device_id,
                 d.sign_pk.as_slice(),
                 d.kx_pk.as_slice(),
+                d.kx_pq_pk.as_slice(),
                 d.role.as_str(),
                 d.status.as_str(),
                 d.admitted_revision as i64
@@ -803,6 +866,7 @@ pub fn create_group_for_sources(
             device_id: device_id.clone(),
             sign_pk: keys.sign_pk(),
             kx_pk: keys.kx_pk(),
+            kx_pq_pk: keys.kx_pq_pk(),
             role: Role::Desktop,
         },
     }];

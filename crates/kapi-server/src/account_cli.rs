@@ -24,6 +24,7 @@ pub(crate) fn password(data_dir: &Path, env: &mut Env) -> Outcome {
         .change_password(&current, &new)
         .map_err(|error| match error {
             StoreError::Unlock => CliError::new("Parola yanlış."),
+            StoreError::KeyfileFormat => CliError::new("Kasa eski bir kapi sürümüyle oluşturulmuş; bu sürüm açamıyor. Parolan doğru olabilir."),
             _ => CliError::new(GENERIC),
         })?;
     let _ = writeln!(

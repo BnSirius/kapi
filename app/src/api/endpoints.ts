@@ -1,7 +1,7 @@
 import { getJson, writeJson, type Query } from './client';
 import type {
   AppSession, CalendarResponse, FollowList, FollowState, Wrapped, WrappedBusiestDays, WrappedDayParts, WrappedGenres, WrappedMonthly, ContinueResponse, DetailSection, NowState, RankingKind,
-  StatsDetail, StatsSeries, StatsSummary, StatsTop, SummaryResult, PeriodBucket, TitleList,
+  StatsDetail, StatsSeries, StatsSummary, StatsTop, SummaryResult, PeriodBucket, TitleList, UpdateStatus,
 } from './types';
 
 type Sig = { signal?: AbortSignal };
@@ -113,3 +113,12 @@ export const eventImageUrl = (eventId: string) => `/v1/image/events/${encodeURIC
  * (sunucu eşlemeyi kendi tutar; dosya adı ya da URL verilmez).
  */
 export const discoverImageUrl = (kind: 'movie' | 'show', tmdbId: number) => `/v1/image/discover/${kind}/${Math.trunc(tmdbId)}`;
+
+/** Önbellekteki sürüm denetimi durumu (ağa çıkmaz). Görünüme bağlı oturumda 403, güncelleme hizmeti olmayan çekirdekte 404 verir. */
+export const getUpdate = (o: Sig = {}) => getJson<UpdateStatus>('/v1/update', o);
+
+/**
+ * "Şimdi denetle": çekirdek imzalı denetimi hemen bir kez çalıştırır (en çok ~40 sn sürebilir). `429` sunucu genelinde dakikada
+ * bir (otomatik yeniden denenmez; kullanıcıya süre söylenir), `409 UPDATE_DISABLED` otomatik denetim kapalıyken.
+ */
+export const checkUpdate = (o: Sig = {}) => writeJson<UpdateStatus>('POST', '/v1/update/check', { signal: o.signal, noRetry429: true });

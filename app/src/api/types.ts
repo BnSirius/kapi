@@ -6,6 +6,8 @@ export type Timestamp = string;
 export interface ApiErrorBody {
   code: string;
   detail: string;
+  /** İsteğe bağlı kararlı neden (snake_case; örn. `lastfm_username_required`, FIELD_INVALID için). */
+  reason?: string;
 }
 
 export interface JobPending {
@@ -335,4 +337,20 @@ export interface WrappedGenres extends WrappedPartHead {
   available: boolean;
   music: WrappedGenreSection | null;
   watch: WrappedGenreSection | null;
+}
+
+/** `GET /v1/update` ve `POST /v1/update/check` (7.5): önbellekteki imzalı sürüm denetimi. `security`: yeni sürüm güvenlik düzeltmesi içeriyor. */
+export type UpdateErrorCode = 'no_key' | 'fetch' | 'too_large' | 'signature' | 'manifest' | 'expired' | 'rollback';
+export interface UpdateStatus {
+  checked_at: number | null;
+  current: string;
+  enabled: boolean;
+  error: UpdateErrorCode | null;
+  hint: { command: string | null; apply_supported: boolean };
+  latest: string | null;
+  notes_url: string | null;
+  package: 'aur' | 'deb' | 'rpm' | 'appimage' | 'tarball' | 'docker' | 'unknown';
+  released: string | null;
+  security: boolean;
+  update_available: boolean;
 }

@@ -1,3 +1,4 @@
+import { Rocket } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getSession } from '../../../api/endpoints';
 import { L } from '../../../lib/i18n';
@@ -9,7 +10,7 @@ import { Frame, Spinner } from '../ui';
  * pencereyi kendisi `/app/`'e götürür; kabuk yoksa (tarayıcı, harness) yeni çekirdek oturum bildirince biz gideriz,
  * o da olmazsa bir süre sonra elle geçiş bağlantısı çıkar.
  */
-export function Done({ goto = (url: string) => window.location.assign(url) }: { goto?: (url: string) => void }) {
+export function Done({ goto = (url: string) => window.location.assign(url), vds }: { goto?: (url: string) => void; vds?: boolean }) {
   const [manual, setManual] = useState(false);
   useEffect(() => {
     let live = true;
@@ -23,8 +24,10 @@ export function Done({ goto = (url: string) => window.location.assign(url) }: { 
     return () => { live = false; clearInterval(timer); };
   }, [goto]);
   return (
-    <Frame title={L('kapi başlatılıyor…', 'Starting kapi…')} lead={L('Kurulum bitti. Arka plan servisi başlatılıyor; uygulama birkaç saniye içinde açılır.', 'Setup is done. The background service is starting; the app opens in a few seconds.')}>
+    <Frame icon={<Rocket size={24} />} hue="games" title={L('kapi başlatılıyor…', 'Starting kapi…')} lead={L('Kurulum bitti. Arka plan servisi başlatılıyor; uygulama birkaç saniye içinde açılır.', 'Setup is done. The background service is starting; the app opens in a few seconds.')}>
       <Spinner label={L('Servis hazırlanıyor…', 'Preparing the service…')} />
+      {vds && <p className="k-setup-hint">{L('Bu bilgisayar VDS’ye bağlı. Okuma biçimini ya da bağlantıyı sonra uygulamadaki VDS sayfasından değiştirebilirsin.', 'This computer is connected to the VDS. You can change the read mode or the connection later on the VDS page in the app.')}</p>}
+      <p className="k-setup-hint">{L('Tepsideki kapi simgesinden her zaman açabilirsin.', 'You can always open kapi from its icon in the tray.')}</p>
       {manual && (
         <p className="k-setup-hint">
           {L('Pencere kendiliğinden açılmadı mı?', 'Did the window not open by itself?')}{' '}

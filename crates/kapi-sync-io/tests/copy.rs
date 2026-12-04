@@ -11,7 +11,7 @@ use kapi_sync_io::copy::{self, copy_round, CopyLimits, READ_MODE_KEY};
 use kapi_sync_io::worker::PushHandle;
 use kapi_sync_io::{
     serve_pull, sign_request, Clock, Halt, Importer, PushFail, PushGate, PushKind, PushLimits,
-    PushReply, PushTransport, StoredTrust, SyncWorker, SystemClock, Trust, WorkerConfig,
+    PushReply, PushTransport, Reject, StoredTrust, SyncWorker, SystemClock, Trust, WorkerConfig,
 };
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -457,6 +457,9 @@ fn damaged_oversized_or_lying_bundles_are_refused_whole() {
     assert_eq!(r.wire.bundle_gets(), gets + 1, "index only");
     // 4. a well-hashed packet that is garbage: the importer refuses it.
     r.wire.tamper(|path, mut reply| {
+        if !path.starts_with("/v1/sync/bundles/") {
+            return reply;
+        }
         let garbage = vec![7u8; 600];
         if path.contains("/index/") {
             let mut v: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
@@ -637,4 +640,539 @@ fn unauthenticated_bundle_requests_get_the_same_401() {
         let e = serve_pull(&r.vds.db, &SystemClock, &r.wire.gate, Some(&auth), path).unwrap_err();
         assert_eq!((e.status, e.code), (status, code), "{path}");
     }
+}
+
+// ---- K37: delete the downloaded copy -------------------------------------------------------
+
+#[test]
+fn deleting_the_copy_keeps_own_data_and_a_later_full_copy_downloads_from_zero() {
+    use kapi_store::vds_copy::{delete_copy, Refusal, Removed, COPY_STATUS_KEY};
+    assert_eq!(COPY_STATUS_KEY, copy::STATUS_KEY);
+    let r = rig();
+    // the computer's own listen, written before and after the copy
+    r.computer
+        .ingest()
+        .submit_events(&[r.computer.event(1)])
+        .unwrap();
+    assert_eq!(round(&r).error, None);
+    assert_eq!(r.computer.lastfm(), 4);
+    let (first_through, first_total) = (through(&r.computer), r.computer.count("events"));
+    assert!(first_through >= 1);
+    // refused while the mode is full: nothing is touched
+    assert_eq!(delete_copy(&r.computer.db).unwrap(), Err(Refusal::Active));
+    assert_eq!(r.computer.count("events"), first_total);
+    // cache: the VDS's events go, the importer is rewound, the own listen stays
+    r.computer.set_mode("cache");
+    let removed = delete_copy(&r.computer.db).unwrap().unwrap();
+    assert_eq!(
+        removed,
+        Removed {
+            events: 3,
+            usage_hours: 0,
+            snapshots: 0,
+            authors: 1
+        }
+    );
+    assert_eq!(r.computer.lastfm(), 1);
+    assert_eq!(
+        r.computer
+            .count("events WHERE device_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'"),
+        1
+    );
+    assert_eq!(through(&r.computer), 0);
+    assert_eq!(r.computer.count("sync_packet_ledger"), 0);
+    assert_eq!(r.computer.count("sync_operations"), 0);
+    // keys, trust and own control state are untouched
+    assert!(StoredTrust::load(&r.computer.db).unwrap().is_some());
+    let st = copy::status(&r.computer.db).unwrap();
+    assert_eq!((st.active, st.imported_total, st.through), (false, 0, 0));
+    assert_eq!(st.last_ok_at, None);
+    // nothing is requested in cache mode
+    let gets = r.wire.bundle_gets();
+    let mut w = computer_worker(&r.computer, &r.wire);
+    w.tick();
+    assert_eq!(r.wire.bundle_gets(), gets);
+    // full again: everything comes back from the first packet, once
+    r.computer.set_mode("full");
+    let again = round(&r);
+    assert_eq!(again.error, None, "{again:?}");
+    assert!(again.imported >= 1);
+    assert_eq!(r.computer.lastfm(), 4);
+    assert_eq!(through(&r.computer), first_through);
+    assert_eq!(r.computer.count("events"), first_total);
+    let idle = round(&r);
+    assert_eq!((idle.imported, idle.error), (0, None));
+    assert_eq!(r.computer.lastfm(), 4);
+    // and a second delete/refill cycle works the same
+    r.computer.set_mode("cache");
+    assert_eq!(delete_copy(&r.computer.db).unwrap().unwrap().events, 3);
+    assert_eq!(
+        delete_copy(&r.computer.db).unwrap().unwrap(),
+        Removed::default()
+    );
+}
+
+// ---- K37: the VDS relays member packets --------------------------------------------------
+
+const C: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+impl Node {
+    /// One ActivityWatch-style usage row (each index is its own hour, so its own record).
+    fn aw_usage(&self, index: u32) -> kapi_model::UsageHour {
+        kapi_model::UsageHour::from_value(&json!({
+            "hour": format!("2026-11-18T{:02}:00:00Z", index % 24), "kind": "app",
+            "name": format!("app-{index}"), "seconds": 60, "device_id": self.id}))
+        .unwrap()
+    }
+    fn aw_from(&self, author: &str) -> i64 {
+        self.count(&format!("usage_hours WHERE device_id = '{author}'"))
+    }
+}
+
+/// `member` ingests `n` ActivityWatch-style events (one packet each) and seals them.
+fn seal_aw(member: &Node, first: u32, n: u32) {
+    let mut w = serve_worker(member);
+    // Let the (empty) ActivityWatch baseline finish first, so each event is its own packet.
+    for _ in 0..3 {
+        assert_eq!(w.tick().error, None);
+    }
+    for i in first..first + n {
+        member.ingest().upsert_usage(&[member.aw_usage(i)]).unwrap();
+        assert_eq!(w.tick().error, None);
+    }
+}
+
+/// The member's sealed packets, in order.
+fn sealed(member: &Node) -> Vec<Vec<u8>> {
+    member
+        .db
+        .read(|c| {
+            c.all(
+                "SELECT packet FROM sync_packets WHERE author = ? ORDER BY first_seq",
+                [member.id],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+}
+
+/// Deliver packets to the VDS the way its HTTPS receiver does (relay on).
+fn deliver(vds: &Node, packets: &[Vec<u8>], relay: bool) -> Vec<Result<kapi_sync_io::Ack, Reject>> {
+    let importer = if relay {
+        Importer::new(Arc::new(SystemClock)).with_relay()
+    } else {
+        Importer::new(Arc::new(SystemClock))
+    };
+    let gate = PushGate::new(roomy());
+    packets
+        .iter()
+        .map(|bytes| kapi_sync_io::receive_packet(&vds.db, &importer, &SystemClock, &gate, bytes))
+        .collect()
+}
+
+struct Trio {
+    r: Rig,
+    member: Node,
+}
+/// The VDS `A` with its three lastfm listens, computer `B` in full mode, and member `C` paired
+/// to the VDS (B has not learned of C yet: its worker pulls the control chain first).
+fn trio() -> Trio {
+    let r = rig();
+    let member = Node::new(C);
+    pair(&r.vds, &member);
+    Trio { r, member }
+}
+fn tick(r: &Rig) -> kapi_sync_io::TickReport {
+    computer_worker(&r.computer, &r.wire).tick()
+}
+fn peer_applied(n: &Node, author: &str) -> i64 {
+    n.db.query_row(
+        "SELECT COALESCE(MAX(applied_seq), 0) FROM sync_peer_state WHERE author = ?",
+        [author],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+fn signed_get(
+    node: &Node,
+    vds: &Node,
+    path: &str,
+) -> Result<kapi_sync_io::PullBody, kapi_sync_io::Reject> {
+    let keys = node.db.read(control::device_keys).unwrap().unwrap();
+    let group = StoredTrust::load(&node.db).unwrap().unwrap().group_id();
+    let ts = Utc::now().micros() / 1_000_000;
+    let auth = sign_request(&keys.sign_seed, &group, node.id, path, ts).unwrap();
+    serve_pull(
+        &vds.db,
+        &SystemClock,
+        &PushGate::new(roomy()),
+        Some(&auth),
+        path,
+    )
+}
+
+#[test]
+fn a_full_copy_computer_receives_the_other_members_packets_through_the_vds() {
+    let t = trio();
+    let r = &t.r;
+    seal_aw(&t.member, 1, 2);
+    let packets = sealed(&t.member);
+    assert_eq!(packets.len(), 2);
+    for ack in deliver(&r.vds, &packets, true) {
+        ack.unwrap();
+    }
+    assert_eq!(r.vds.count("sync_relay"), 2);
+    // B has its own ActivityWatch data and pushed it too: it must not come back.
+    r.computer
+        .db
+        .transaction(sync_state::clear_push_target)
+        .unwrap();
+    seal_aw(&r.computer, 1, 2);
+    r.computer.set_target(A);
+    let own = sealed(&r.computer);
+    for ack in deliver(&r.vds, &own, true) {
+        ack.unwrap();
+    }
+    assert_eq!(
+        r.vds.count(&format!("sync_relay WHERE author = '{B}'")),
+        own.len() as i64
+    );
+    let own_events = r.computer.aw_from(B);
+
+    let report = tick(r);
+    assert_eq!(report.copy_error, None, "{report:?}");
+    assert_eq!(r.computer.lastfm(), 3, "the VDS's own packets still arrive");
+    assert_eq!(
+        r.computer.aw_from(C),
+        2,
+        "member C's data arrived via the VDS"
+    );
+    assert_eq!(peer_applied(&r.computer, C), 2);
+    assert_eq!(
+        peer_applied(&r.computer, B),
+        0,
+        "never its own packets back"
+    );
+    assert_eq!(r.computer.aw_from(B), own_events);
+    // Asking for its own packets is refused, even by hand.
+    let e = signed_get(
+        &r.computer,
+        &r.vds,
+        &format!("/v1/sync/bundles/from/{B}/index/0"),
+    )
+    .unwrap_err();
+    assert_eq!((e.status, e.code), (404, "BUNDLE_UNKNOWN"));
+    let e = signed_get(&r.computer, &r.vds, &format!("/v1/sync/bundles/from/{B}/1")).unwrap_err();
+    assert_eq!((e.status, e.code), (404, "BUNDLE_UNKNOWN"));
+
+    // Idempotent: nothing new means no packet fetch and no change.
+    let gets = r.wire.bundle_gets();
+    let again = tick(r);
+    assert_eq!(
+        (again.copy_imported, again.copy_error),
+        (0, None),
+        "{again:?}"
+    );
+    assert_eq!(
+        r.wire.bundle_gets(),
+        gets + 1,
+        "only the VDS author's index"
+    );
+    assert_eq!(r.computer.aw_from(C), 2);
+    // A new member packet is taken alone.
+    seal_aw(&t.member, 3, 1);
+    let fresh = sealed(&t.member);
+    deliver(&r.vds, &fresh[2..], true).pop().unwrap().unwrap();
+    let next = tick(r);
+    assert_eq!((next.copy_imported, next.copy_error), (1, None), "{next:?}");
+    assert_eq!(r.computer.aw_from(C), 3);
+}
+
+#[test]
+fn a_revoked_caller_or_author_gets_nothing_from_the_relay() {
+    let t = trio();
+    let r = &t.r;
+    seal_aw(&t.member, 1, 1);
+    deliver(&r.vds, &sealed(&t.member), true)[0]
+        .as_ref()
+        .unwrap();
+    // Let B learn about C first, then revoke C at the VDS: its packets are no longer served.
+    assert_eq!(tick(r).copy_error, None);
+    r.vds
+        .db
+        .transaction(|c| pairing::revoke_device(c, C, Utc::now()))
+        .unwrap();
+    let e = signed_get(
+        &r.computer,
+        &r.vds,
+        &format!("/v1/sync/bundles/from/{C}/index/0"),
+    )
+    .unwrap_err();
+    assert_eq!((e.status, e.code), (404, "BUNDLE_UNKNOWN"));
+    let e = signed_get(&r.computer, &r.vds, &format!("/v1/sync/bundles/from/{C}/1")).unwrap_err();
+    assert_eq!((e.status, e.code), (404, "BUNDLE_UNKNOWN"));
+    // A revoked caller is refused with the single anonymous answer, before any lookup.
+    r.vds
+        .db
+        .transaction(|c| pairing::revoke_device(c, B, Utc::now()))
+        .unwrap();
+    for path in [
+        format!("/v1/sync/bundles/from/{C}/index/0"),
+        format!("/v1/sync/bundles/from/{C}/1"),
+        "/v1/sync/bundles/index/0".to_owned(),
+    ] {
+        let e = signed_get(&r.computer, &r.vds, &path).unwrap_err();
+        assert_eq!((e.status, e.code), (401, "SYNC_AUTH"), "{path}");
+    }
+    // Malformed author or cursor: fixed 400 for an authenticated caller.
+    let e = signed_get(&t.member, &r.vds, "/v1/sync/bundles/from/NOT-AN-ID/index/0");
+    assert_eq!(
+        e.unwrap_err().status,
+        401,
+        "C is revoked too: nothing is looked at"
+    );
+}
+
+#[test]
+fn malformed_relay_paths_are_fixed_400s() {
+    let t = trio();
+    for path in [
+        "/v1/sync/bundles/from/UPPER-CASE/index/0".to_owned(),
+        format!("/v1/sync/bundles/from/{C}/index/x"),
+        format!("/v1/sync/bundles/from/{C}/0"),
+        format!("/v1/sync/bundles/from/{C}/index"),
+        format!("/v1/sync/bundles/from/{}/1", "a".repeat(37)),
+    ] {
+        let e = signed_get(&t.r.computer, &t.r.vds, &path).unwrap_err();
+        assert_eq!((e.status, e.code), (400, "BAD_CURSOR"), "{path}");
+    }
+    // An unknown author is indistinguishable from a revoked one.
+    let e = signed_get(
+        &t.r.computer,
+        &t.r.vds,
+        "/v1/sync/bundles/from/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee/index/0",
+    )
+    .unwrap_err();
+    assert_eq!((e.status, e.code), (404, "BUNDLE_UNKNOWN"));
+}
+
+#[test]
+fn a_damaged_member_packet_stops_only_that_author_and_the_rest_arrives_later() {
+    let t = trio();
+    let r = &t.r;
+    seal_aw(&t.member, 1, 3);
+    for ack in deliver(&r.vds, &sealed(&t.member), true) {
+        ack.unwrap();
+    }
+    // Every applied packet is relayed, whatever its size: no bound, no hole.
+    assert_eq!(
+        r.vds.count(&format!("sync_relay WHERE author = '{C}'")),
+        r.vds
+            .count(&format!("sync_packet_ledger WHERE author = '{C}'"))
+    );
+    // 1. Bytes changed in transit: C's lane stops, the VDS's own lane is unaffected.
+    r.wire.tamper(|path, mut reply| {
+        if path.contains("/from/") && !path.contains("/index/") {
+            let last = reply.body.len() - 1;
+            reply.body[last] ^= 1;
+        }
+        reply
+    });
+    let report = tick(r);
+    assert_eq!(report.copy_error, Some("COPY_BAD_BUNDLE"), "{report:?}");
+    assert_eq!(r.computer.lastfm(), 3);
+    assert_eq!(r.computer.aw_from(C), 0);
+    // 2. An index that skips ahead is a gap.
+    r.wire.tamper(|path, mut reply| {
+        if path.contains("/from/") && path.contains("/index/") {
+            let mut v: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+            if v["items"].as_array().is_some_and(|a| !a.is_empty()) {
+                v["items"][0]["first_seq"] = json!(9);
+                v["items"][0]["last_seq"] = json!(9);
+            }
+            reply.body = v.to_string().into_bytes();
+        }
+        reply
+    });
+    assert_eq!(tick(r).copy_error, Some("COPY_GAP"));
+    assert_eq!(r.computer.aw_from(C), 0);
+    // 3. Honest again: everything arrives.
+    r.wire.honest();
+    let report = tick(r);
+    assert_eq!(report.copy_error, None, "{report:?}");
+    assert_eq!(r.computer.aw_from(C), 3);
+}
+
+#[test]
+fn packets_applied_before_the_relay_existed_show_as_a_visible_gap() {
+    let t = trio();
+    let r = &t.r;
+    seal_aw(&t.member, 1, 3);
+    let packets = sealed(&t.member);
+    // Applied without the relay (as before K37): nothing is kept, and the VDS is ahead.
+    for ack in deliver(&r.vds, &packets, false) {
+        ack.unwrap();
+    }
+    assert_eq!(r.vds.count("sync_relay"), 0);
+    let report = tick(r);
+    assert_eq!(report.copy_error, Some("COPY_RELAY_GAP"), "{report:?}");
+    assert_eq!(r.computer.aw_from(C), 0);
+    // Later packets are relayed; a computer at zero then sees the missing start as a gap.
+    seal_aw(&t.member, 4, 1);
+    let fresh = sealed(&t.member);
+    deliver(&r.vds, &fresh[packets.len()..], true)
+        .pop()
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.vds.count(&format!("sync_relay WHERE author = '{C}'")), 1);
+    assert_eq!(tick(r).copy_error, Some("COPY_GAP"));
+    assert_eq!(r.computer.aw_from(C), 0);
+}
+
+#[test]
+fn a_relay_that_cannot_store_fails_the_apply_so_no_packet_is_applied_unrelayed() {
+    let t = trio();
+    seal_aw(&t.member, 1, 2);
+    let packets = sealed(&t.member);
+    // Simulate a storage failure of the relay table.
+    t.r.vds.db.execute("DROP TABLE sync_relay", []).unwrap();
+    let out = deliver(&t.r.vds, &packets, true);
+    let e = out[0].as_ref().unwrap_err();
+    assert_eq!((e.status, e.code), (503, "SYNC_STORE"));
+    assert_eq!(
+        peer_applied(&t.r.vds, C),
+        0,
+        "not applied, so not acknowledged"
+    );
+    assert_eq!(
+        t.r.vds
+            .count(&format!("sync_packet_ledger WHERE author = '{C}'")),
+        0
+    );
+}
+
+#[test]
+fn the_round_limits_are_shared_fairly_between_authors() {
+    let mut t = trio();
+    for i in 20..24 {
+        t.r.vds.ingest().submit_events(&[t.r.vds.event(i)]).unwrap();
+        assert_eq!(t.r.sealer.tick().error, None);
+    }
+    seal_aw(&t.member, 1, 3);
+    for ack in deliver(&t.r.vds, &sealed(&t.member), true) {
+        ack.unwrap();
+    }
+    // The control chain first (C is new to B), then one bounded copy round by hand.
+    let mut pull = computer_worker(&t.r.computer, &t.r.wire);
+    t.r.computer.set_mode("cache");
+    pull.tick();
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let importer = Importer::new(clock.clone());
+    let limits = CopyLimits {
+        max_packets: 2,
+        max_bytes: 16 << 20,
+    };
+    let one = copy_round(
+        &t.r.computer.db,
+        &clock,
+        &importer,
+        &*t.r.wire,
+        &t.r.computer.target(A),
+        limits,
+    )
+    .unwrap();
+    assert_eq!(
+        (one.imported, one.error, one.behind),
+        (2, None, true),
+        "{one:?}"
+    );
+    let ledger = |author: &str| {
+        t.r.computer
+            .count(&format!("sync_packet_ledger WHERE author = '{author}'"))
+    };
+    assert_eq!(ledger(A), 1, "one packet of the VDS author");
+    assert_eq!(ledger(C), 1, "one packet of the member");
+    // Rounds continue until everything is in; the byte limit is respected as well.
+    let tiny = CopyLimits {
+        max_packets: 8,
+        max_bytes: 1,
+    };
+    let stuck = copy_round(
+        &t.r.computer.db,
+        &clock,
+        &importer,
+        &*t.r.wire,
+        &t.r.computer.target(A),
+        tiny,
+    )
+    .unwrap();
+    assert_eq!((stuck.imported, stuck.behind), (0, true));
+    for _ in 0..8 {
+        let rep = copy_round(
+            &t.r.computer.db,
+            &clock,
+            &importer,
+            &*t.r.wire,
+            &t.r.computer.target(A),
+            limits,
+        )
+        .unwrap();
+        assert_eq!(rep.error, None, "{rep:?}");
+        if !rep.behind {
+            break;
+        }
+    }
+    assert_eq!(t.r.computer.lastfm(), 7);
+    assert_eq!(t.r.computer.aw_from(C), 3);
+}
+
+#[test]
+fn the_vds_byte_budget_also_covers_relayed_packets() {
+    let t = trio();
+    seal_aw(&t.member, 1, 2);
+    for ack in deliver(&t.r.vds, &sealed(&t.member), true) {
+        ack.unwrap();
+    }
+    let size = sealed(&t.member)[0].len() as u64;
+    // The control chain first (C is new to B), over the roomy wire.
+    t.r.computer.set_mode("cache");
+    computer_worker(&t.r.computer, &t.r.wire).tick();
+    // Then a wire whose per-device budget holds about one of C's packets per minute.
+    let tight = Arc::new(Loopback {
+        server: t.r.vds.db.clone(),
+        gate: PushGate::new(PushLimits {
+            device_bytes_per_min: size + size / 2,
+            ..roomy()
+        }),
+        clock: Arc::new(SystemClock),
+        log: Mutex::new(Vec::new()),
+        tamper: Mutex::new(None),
+    });
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let importer = Importer::new(clock.clone());
+    let report = copy_round(
+        &t.r.computer.db,
+        &clock,
+        &importer,
+        &*tight,
+        &t.r.computer.target(A),
+        CopyLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(report.error, Some("PUSH_429"), "{report:?}");
+    assert!(matches!(report.halt, Halt::Retry(_)), "{report:?}");
+    assert!(report.imported < 3 + 2, "{report:?}");
+    // Nothing is lost: the roomy wire completes it, packet by packet.
+    let done = copy_round(
+        &t.r.computer.db,
+        &clock,
+        &importer,
+        &*t.r.wire,
+        &t.r.computer.target(A),
+        CopyLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(done.error, None, "{done:?}");
+    assert_eq!(t.r.computer.lastfm(), 3);
+    assert_eq!(t.r.computer.aw_from(C), 2);
 }

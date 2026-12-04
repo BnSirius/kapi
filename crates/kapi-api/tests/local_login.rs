@@ -483,6 +483,8 @@ async fn management_endpoints_need_the_password() {
             Some(json!({"name": "x", "scopes": ["read"], "view": "owner"})),
         ),
         ("DELETE", "/v1/tokens/abc", None),
+        // K37: deleting the downloaded copy is destructive, so the passwordless session may not
+        ("DELETE", "/v1/vds/copy", None),
         ("GET", "/v1/sources", None),
         ("PUT", "/v1/sources/lastfm", Some(json!({}))),
         ("DELETE", "/v1/sources/lastfm/data", None),
@@ -688,4 +690,52 @@ async fn first_step_is_a_cookieless_refresh_page_and_keeps_the_code() {
         .send("GET", "/app/local-login?code=x", &[], None)
         .await;
     assert_eq!(junk.status, 303);
+}
+
+/// 7.5c: the local session reads the update status and presses "Şimdi denetle", nothing more.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_local_session_may_read_the_update_status_and_check_but_not_switch_it() {
+    use std::sync::Arc;
+    struct Host;
+    impl kapi_api::update_routes::UpdateHost for Host {
+        fn status(&self) -> Value {
+            json!({"enabled": true, "update_available": false})
+        }
+        fn set_enabled(&self, _: bool) -> Option<Value> {
+            panic!("the local session must not reach the switch")
+        }
+        fn check_now(&self) -> kapi_api::update_routes::CheckNow {
+            kapi_api::update_routes::CheckNow::Done(json!({"enabled": true, "checked": true}))
+        }
+    }
+    let world = World::with(Options {
+        configure: Some(Box::new(|config| {
+            config.update = Some(Arc::new(Host));
+        })),
+        ..Options::default()
+    });
+    unlocked(&world).await;
+    let cookie = local_session(&world).await;
+    let csrf = cookie.split("kapi_app_csrf=").nth(1).unwrap().to_owned();
+    let write = [("Cookie", cookie.as_str()), ("X-Kapi-CSRF", csrf.as_str())];
+    let read = [("Cookie", cookie.as_str())];
+    let got = world.send("GET", "/v1/update", &read, None).await;
+    assert_eq!(got.status, 200);
+    assert_eq!(got.json()["update_available"], false);
+    // CSRF applies to the POST
+    assert_eq!(
+        world
+            .send("POST", "/v1/update/check", &read, None)
+            .await
+            .status,
+        403
+    );
+    let checked = world.send("POST", "/v1/update/check", &write, None).await;
+    assert_eq!(checked.status, 200);
+    assert_eq!(checked.json()["checked"], true);
+    let switch = world
+        .send("PUT", "/v1/update", &write, Some(json!({"enabled": false})))
+        .await;
+    assert_eq!(switch.status, 403);
+    assert_eq!(switch.json()["code"], "PASSWORD_REQUIRED");
 }

@@ -11,6 +11,7 @@ pub mod adapters;
 mod config;
 mod export_cli;
 pub mod host;
+mod setup_code_cli;
 mod sync_cli;
 mod unlock_cli;
 pub mod update;
@@ -182,6 +183,7 @@ fn parse(args: &[String]) -> Result<Parsed, ()> {
         "password",
         "recovery-key",
         "unlock",
+        "setup-code",
         "export",
         "update",
     ]
@@ -607,6 +609,7 @@ fn dispatch(parsed: &Parsed, env: &mut Env, desktop: &Desktop, extras: &Extras) 
         "sync" => sync_cli::run(parsed, &data_dir, env),
         "password" => account_cli::password(&data_dir, env),
         "unlock" => unlock_cli::unlock(&data_dir, env),
+        "setup-code" => setup_code_cli::run(&data_dir, env),
         "export" => export_cli::run(parsed, &data_dir, env),
         "recovery-key" => account_cli::rotate_recovery_key(&data_dir, env),
         "device" => device(parsed, &data_dir, env, desktop),
@@ -674,6 +677,9 @@ fn open_with(data_dir: &Path, password: &str) -> Result<Opened, CliError> {
     })?;
     vault.unlock(password).map_err(|error| match error {
         kapi_store::Error::Unlock => CliError::new("Parola yanlış."),
+        kapi_store::Error::KeyfileFormat => CliError::new(
+            "Kasa eski bir kapi sürümüyle oluşturulmuş; bu sürüm açamıyor. Parolan doğru olabilir.",
+        ),
         _ => CliError::new(GENERIC),
     })?;
     let db = Database::open(Arc::clone(&vault), data_dir.join("kapi.db")).map_err(|_| {
@@ -1216,7 +1222,7 @@ pub async fn run_server_with(
     }
     // 7.5a: the signed update check (cached status for the API, a daily background check)
     let updater = Arc::new(update::Updater::system(Some(&options.data_dir)));
-    config.update = Some(Arc::new(update::ApiHost(Arc::clone(&updater))));
+    config.update = Some(Arc::new(update::ApiHost::new(Arc::clone(&updater))));
     config.identity_port = port;
     config.panel_dir = options.panel_dir;
     // The wizard answers to the loopback names only (DNS rebinding): no extra host name.
@@ -1265,6 +1271,8 @@ pub async fn run_server_with(
     app.state.startup(device_unlock.is_some()).await;
     // V3: owner-only unlock socket, independent of the network limiter (removed on shutdown)
     let unlock_socket = kapi_api::unlock_socket::UnlockSocket::start(Arc::clone(&app.state));
+    // K57: owner-only socket that shows the one-time setup code (only while setup is pending)
+    let setup_socket = kapi_api::setup_socket::SetupSocket::start(Arc::clone(&app.state));
     // 7.4a: `POST /v1/setup/finish` ends the process too (after its answer went out).
     let finished = Arc::clone(&app.state);
     let stop = async move {
@@ -1280,6 +1288,7 @@ pub async fn run_server_with(
     let result = serve(app.clone(), listener, stop).await;
     update_task.abort();
     drop(unlock_socket);
+    drop(setup_socket);
     app.state.shutdown().await;
     result
 }

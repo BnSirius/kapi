@@ -1,9 +1,10 @@
 # Docker kurulumu (adım 6.2)
 
 VDS'de kapi'yi Docker ile çalıştırmak için dosyalar `deploy/docker/` altındadır: `Dockerfile`,
-`compose.yaml`, `Caddyfile`, `env.ornek`. Rol ve güvenlik davranışı SUNUCU-ROLU.md
-belgesindedir; burada yalnız paketleme ve işletme vardır. İmaj her zaman **kaynaktan** derlenir;
-GitHub sürümlerindeki hazır Linux ikilisi (SURUM.md) bu imajın yerine geçmez, Docker'sız kurulum içindir.
+`compose.yaml`, `compose.build.yaml` (kaynaktan derleme geçersiz kılması), `Caddyfile`, `env.ornek`. Rol ve güvenlik davranışı SUNUCU-ROLU.md
+belgesindedir; burada yalnız paketleme ve işletme vardır. Varsayılan kurulum yolu, sürüm etiketinde GHCR'ye
+itilen **hazır imajı** çeker (VDS'e yalnız üç dosya konur, aşağıda "Kurulum"); kaynaktan derleme yedek yoldur
+(`compose.build.yaml`). GitHub sürümlerindeki hazır Linux ikilisi (SURUM.md) bu imajın yerine geçmez, Docker'sız kurulum içindir.
 
 > **Durum:** Dosyalar yazıldı, kaynak tarafı (yapılandırma, CIDR) izole ortamda test edildi.
 > Geliştirme ortamında imaj derlenmediği ve Docker çalıştırılmadığı için `docker build` ve
@@ -96,27 +97,80 @@ internet ──80/443──> Caddy (otomatik HTTPS) ──iç ağ kapi-ic (inter
 - Önemli: `KAPI_` önekli bilinmeyen bir ortam değişkeni de hata verir (yazım hatası sessizce
   yutulmasın diye).
 
+## Hazır imaj (GHCR)
+
+`v*` etiketi atıldığında `release.yml` imajı `deploy/docker/Dockerfile`'dan derleyip GitHub Container Registry'ye iter
+(yalnız yerleşik `GITHUB_TOKEN`; ek hesap ya da secret yok). İmaj kaynaktan derlenmiş, `linux/amd64`'tür. Ad
+`ghcr.io/<sahip>/kapi`'dir (sahip küçük harfle; bu depo için `ghcr.io/bnsirius/kapi`):
+
+```sh
+docker pull ghcr.io/bnsirius/kapi:<sürüm>    # örn. ghcr.io/bnsirius/kapi:0.9.0
+```
+
+* Etiketler: sürüm (`v1.2.3` için `1.2.3`) ve yalnız kararlı sürümde `latest`. Önsürümler (`v1.0.0-rc.1`) yalnız sürüm etiketini alır.
+* İmajda OCI etiketleri (kaynak, sürüm, commit, lisans `AGPL-3.0-or-later`) ile provenance ve SBOM sertifikası bulunur.
+* **İmaj ilk sürüm etiketinden (v0.9) önce yoktur**; o zamana kadar `docker compose up -d` imajı çekemez, "Kaynaktan derleme"yi kullan.
+* **Görünürlük (bakımcının tek seferlik adımı):** ilk yayın GHCR'de **özel (private)** bir paket oluşturur. Herkesin
+  `docker pull` yapabilmesi için GitHub'da paket ayarlarından (Packages > kapi > Package settings > Change visibility)
+  paketi bir kez **public** yap.
+* `compose.yaml` imajı `KAPI_IMAGE` ortam değişkeninden alır (varsayılan `ghcr.io/bnsirius/kapi:latest`). **Üretimde
+  sürüm etiketine, tercihen özete sabitle** (`.env`: `KAPI_IMAGE=ghcr.io/bnsirius/kapi:0.9.0` ya da `...:0.9.0@sha256:<özet>`);
+  `latest` her `pull`'da değişir. Özet: `docker buildx imagetools inspect ghcr.io/bnsirius/kapi:0.9.0`.
+* Hazır imaj akışı henüz canlı denenmedi.
+
 ## Kurulum
 
-Önkoşul: alan adının A/AAAA kaydı VDS'e işaret eder, 80 ve 443 dışarıdan açıktır. İmaj bağımlılıkları depo
-kökündeki `vendor/` dizininden alır; depoda yoksa `cargo vendor --locked vendor` ile üret (`.cargo/config.toml`'u
-geçici olarak kenara almak gerekir; komutlar kök README'dedir).
+Önkoşul: alan adının A/AAAA kaydı VDS'e işaret eder, 80 ve 443 dışarıdan açıktır, VDS'te Docker ve Compose v2 vardır.
+
+### 3 dosyayla kurulum (varsayılan)
+
+VDS'e depo klonlamak, `cargo vendor` çalıştırmak ya da derlemek gerekmez; yalnız `compose.yaml`, `Caddyfile` ve `.env`
+konur, imajı Docker GHCR'den çeker. `<SÜRÜM>` yerine yayımlanmış bir etiket yaz (örn. `v0.9.0`; `main` değil, etiket:
+indirdiğin dosyalar çekeceğin imajla aynı sürümden olsun). İmaj ilk sürüm etiketinden (v0.9) önce yoktur.
+
+```sh
+mkdir -p ~/kapi && cd ~/kapi
+curl -fsSLO https://raw.githubusercontent.com/BnSirius/kapi/<SÜRÜM>/deploy/docker/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/BnSirius/kapi/<SÜRÜM>/deploy/docker/Caddyfile
+curl -fsSL  https://raw.githubusercontent.com/BnSirius/kapi/<SÜRÜM>/deploy/docker/env.ornek -o .env
+# .env: KAPI_DOMAIN ve ACME_EMAIL'i doldur; KAPI_IMAGE'i sürüme sabitle (örn. ghcr.io/bnsirius/kapi:0.9.0)
+docker compose up -d
+docker compose ps          # kapi "healthy", caddy "running" olmalı
+docker compose exec kapi kapi setup-code --data-dir /data   # kurulum kodu; devamı "1. Kodu al" bölümünde
+```
+
+Kapsayıcı adı `kapi` değil `kapi-kapi-1`'dir (compose proje adı + servis); bu yüzden komutlar `docker compose exec kapi ...`
+biçimindedir ve `compose.yaml`'ın bulunduğu dizinden çalışır.
+
+### Kaynaktan derleme (yedek yol)
+
+İmaj henüz yayımlanmadıysa ya da yerel değişiklik denemek istersen imajı kaynaktan derle. Depoyu klonla; imaj
+bağımlılıkları depo kökündeki `vendor/` dizininden alır, depoda yoksa `cargo vendor --locked vendor` ile üret
+(`.cargo/config.toml`'u geçici olarak kenara almak gerekir; komutlar kök README'dedir).
 
 ```sh
 cd deploy/docker
 cp env.ornek .env          # KAPI_DOMAIN ve ACME_EMAIL'i doldur
-docker compose up -d --build
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
 docker compose ps          # kapi "healthy", caddy "running" olmalı
 ```
+
+`compose.build.yaml` yalnız `kapi` servisine `build:` ekler ve imajı `kapi:local` yapar (`KAPI_IMAGE` bu durumda yok
+sayılır). Sonraki komutlarda (`ps`, `logs`, `restart`) iki `-f` bayrağını yazmak gerekmez; `up`/`build` için gerekir
+(ya da `.env`'e `COMPOSE_FILE=compose.yaml:compose.build.yaml` yaz).
 
 ### 1. Kodu al ve kasayı panelde oluştur (bir kez)
 
 compose `KAPI_SETUP=1` ile gelir: veri dizininde kasa yoksa kapi **kurulum kipinde** başlar (kasa varsa bu ayar
-yok sayılır ve günlüğe not düşer). Tek kullanımlık kurulum kodu günlüğe **bir kez** yazılır:
+yok sayılır ve günlüğe not düşer). Tek kullanımlık kurulum kodunu şu komutla al (K57; kod bellekte durur, diske yazılmaz):
 
 ```sh
-docker compose logs kapi   # "kapi ilk kurulum modu …" satırının altındaki ABCD-EFGH-… kodu
+docker compose exec kapi kapi setup-code --data-dir /data
 ```
+
+Bekleyen kurulum yoksa komut açık bir mesajla sıfırdan farklı kodla çıkar; kod yanlış denemelerle tükendiyse bunu söyler
+(`docker compose restart kapi` yeni kod üretir). Alternatif: kod başlangıçta günlüğe de **bir kez** yazılır
+(`docker compose logs kapi`, "kapi ilk kurulum modu …" satırının altındaki ABCD-EFGH-… kodu).
 
 1. Tarayıcıda `https://KAPI_DOMAIN/panel` adresini aç; giriş yerine **ilk kurulum** ekranı gelir.
 2. Kodu, kasa parolanı (en az 12 karakter, iki kez), isteğe bağlı cihaz adını ve saat dilimini (tarayıcıdan önerilir) gir.
@@ -158,13 +212,13 @@ dolunca doğru parola da `429` alır). Bu tavan dağıtık bir saldırganla dold
 bırakmasın diye ağdan bağımsız bir kanal vardır:
 
 ```sh
-docker exec -it kapi kapi unlock --data-dir /data
+docker compose exec kapi kapi unlock --data-dir /data
 ```
 
 Komut parolayı gizli sorar (stdin terminal değilse tek satır okur) ve sunucunun veri dizinindeki
 yalnız-sahip Unix soketine (`/data/kapi-unlock.sock`, kip `0600`, süreçle aynı uid'den başkası
 kabul edilmez) iletir. Bu kanalın kendi yavaş sınırı vardır (2 sn'de 1 deneme) ve ağ sınırlayıcısını
-saymaz/etkilemez. Soket kapanışta silinir. `docker exec` kapi kapsayıcısıyla aynı kullanıcıyla
+saymaz/etkilemez. Soket kapanışta silinir. `docker compose exec` kapi kapsayıcısıyla aynı kullanıcıyla
 (`10001`) çalışır; `-u` ile başka kullanıcı verirsen soket reddeder.
 
 ### Yeniden başlatma, güncelleme ve kilit riski (K4)
@@ -174,7 +228,7 @@ saymaz/etkilemez. Soket kapanışta silinir. `docker exec` kapi kapsayıcısıyl
 
 - **Ne zaman kilitlenir.** `docker compose up -d` ile imaj yenilemek, `docker compose restart kapi`, kapsayıcının
   çökmesi (`restart: unless-stopped` onu geri getirir, ama **kilitli**), Docker'ın ya da VDS'nin yeniden başlaması
-  (kernel güncellemesi, sağlayıcı bakımı dahil). Her seferinde kasayı panelden (ya da `docker exec -it kapi kapi unlock
+  (kernel güncellemesi, sağlayıcı bakımı dahil). Her seferinde kasayı panelden (ya da `docker compose exec kapi kapi unlock
   --data-dir /data`) elle açman gerekir. `HEALTHCHECK`'in `healthy` göstermesi **açık** demek değildir: `/health`
   kilitliyken de `200` verir.
 - **Parola neden sunucuda saklanmaz.** Parola ve kurtarma anahtarı yapılandırmaya, ortama, diske ya da
@@ -212,23 +266,35 @@ yeniden başlatmadan sonra önce kilidi aç.
 
 ## Güncelleme
 
+Hazır imajla (varsayılan): önce yedek al (aşağıda; veri şeması yükselebilir, eski sürüme dönüş yedekle olur), sonra
+`.env`'deki `KAPI_IMAGE` etiketini yeni sürüme çevir (`latest` kullanıyorsan gerekmez) ve:
+
+```sh
+cd ~/kapi                                  # compose.yaml'ın dizini
+# gerekirse yeni sürümün compose.yaml/Caddyfile dosyalarını "3 dosyayla kurulum"daki gibi yeniden indir
+docker compose pull                        # yeni kapi imajını çeker
+docker compose up -d                       # değişen servisi yeniden oluşturur
+docker compose ps && docker compose logs --tail 50 kapi
+```
+
+Kaynaktan derlediysen (yedek yol):
+
 ```sh
 git pull                                   # yeni sürüm kaynağı (vendor/ güncel olmalı)
 cd deploy/docker
-# önce yedek al (aşağıda); veri şeması yükselebilir, eski sürüme dönüş yedekle olur
-docker compose build --pull                # taban imajları da yeniler
-docker compose up -d                       # değişen servisi yeniden oluşturur
+docker compose -f compose.yaml -f compose.build.yaml build --pull   # taban imajları da yeniler
+docker compose -f compose.yaml -f compose.build.yaml up -d
 docker compose ps && docker compose logs --tail 50 kapi
 ```
 
 **Kilit:** `up -d` kapi kapsayıcısını yeniden oluşturur, sunucu **kilitli** açılır ve kasayı elle açana kadar kaynaklar veri
 toplamaz, `/public/*` `404` verir (bkz. [Yeniden başlatma, güncelleme ve kilit riski](#yeniden-başlatma-güncelleme-ve-kilit-riski-k4)).
 Güncellemeyi bu yüzden başında olduğun bir zamana planla; açılış sonrası `curl -fsS https://KAPI_DOMAIN/v1/panel/session`
-`"locked":true` diyorsa panelden ya da `docker exec -it kapi kapi unlock --data-dir /data` ile kasayı aç.
+`"locked":true` diyorsa panelden ya da `docker compose exec kapi kapi unlock --data-dir /data` ile kasayı aç.
 
 Ardından panelden kasayı yeniden aç. Caddy'yi yeniden başlatmak sertifikayı etkilemez
-(`caddy-data` volume'unda durur). Eski imaja dönmek için önceki commit'e geç, aynı komutları
-çalıştır; şema yükselmişse yalnız yedekten geri yükleme çalışır.
+(`caddy-data` volume'unda durur). Eski imaja dönmek için `KAPI_IMAGE`'i önceki sürüm etiketine çevirip `docker compose up -d` çalıştır (kaynaktan
+derlemede önceki commit'e geç, aynı komutlar); şema yükselmişse yalnız yedekten geri yükleme çalışır.
 
 ## Yedek ve geri yükleme
 
@@ -289,7 +355,7 @@ docker compose start kapi
 
 ## Canlı doğrulama listesi (ilk kurulumda)
 
-1. `docker compose build` hatasız biter; `docker compose run --rm kapi --version` sürümü yazar.
+1. `docker compose pull` imajı çeker (kaynaktan derlemede `build` hatasız biter); `docker compose run --rm kapi --version` sürümü yazar.
 2. `docker compose ps` kapi için `healthy` gösterir; `docker compose port kapi 8765` boştur
    (yayımlanmıyor).
 3. `https://KAPI_DOMAIN/panel` geçerli sertifikayla açılır; ilk açılışta kurulum ekranı gelir (kod `docker compose logs kapi`'den), kurulumdan sonra parolayla kilit açılır. Kurulumdan sonra `curl -i https://KAPI_DOMAIN/v1/setup` `404` verir.
@@ -305,6 +371,6 @@ docker compose start kapi
    giden bağlantısı çalışır (`kapi-cikis` ağı).
 7. Yavaş-istemci: `curl -m 40 -X POST -H 'Content-Type: application/vnd.kapi.sync-packet' -H 'Content-Length: 100000' --data-binary @- https://KAPI_DOMAIN/v1/sync/packets` (stdin'e yazmadan bekle) en geç ~15 sn'de kesilir.
 8. Caddy'nin kendi 413'ü (6 MB gövde) `X-Content-Type-Options` ve `Strict-Transport-Security` taşır.
-9. `docker exec -it kapi kapi unlock --data-dir /data` kilitliyken parolayla kasayı açar.
+9. `docker compose exec kapi kapi unlock --data-dir /data` kilitliyken parolayla kasayı açar.
 10. Panelde giriş sınırlayıcısı gerçek istemci IP'siyle çalışır (başka ağdan 5 yanlış denemeden sonra
    `429`; kendi IP'n etkilenmez).

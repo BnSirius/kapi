@@ -55,6 +55,9 @@ fn body_before_auth(method: &str, path: &str) -> bool {
                     | "/v1/sync/keys"
                     | "/v1/unlock"
                     | "/v1/panel/login"
+                    | "/v1/panel/grants"
+                    | "/v1/panel/grant-login"
+                    | "/v1/panel/grant-release"
                     | "/v1/app/login"
                     | "/v1/app/local-login"
                     | "/v1/app/setup-login"
@@ -72,7 +75,7 @@ pub enum Abort {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Route {
+pub(crate) enum Route {
     Identity,
     Health,
     Unlock,
@@ -96,6 +99,16 @@ enum Route {
     PanelLogin,
     PanelLogout,
     PanelSession,
+    // K36 one-click panel login (VDS side), and its desktop-core counterpart
+    PanelGrantEnroll,
+    PanelGrantList,
+    PanelGrantRevoke,
+    PanelGrantLogin,
+    PanelGrantRelease,
+    PanelGrantRedeem,
+    VdsPanelGrantPost,
+    VdsPanelGrantDelete,
+    VdsPanelLogin,
     AppServe,
     AppLogin,
     SetupLogin,
@@ -195,9 +208,11 @@ enum Route {
     DeviceKeyPost,
     UpdateGet,
     UpdatePut,
+    UpdateCheck,
     VdsGet,
     VdsReadModeGet,
     VdsReadModePut,
+    VdsCopyDelete,
     SyncRead,
     ScrobbleSubmit,
     ScrobbleValidate,
@@ -208,7 +223,7 @@ enum Route {
 use Route::*;
 
 /// Registration order decides the `Allow` header of a 405 (first path match), (first path match wins).
-const TABLE: &[(&str, &str, Route)] = &[
+pub(crate) const TABLE: &[(&str, &str, Route)] = &[
     ("POST", "/v1/identity", Identity),
     ("GET", "/health", Health),
     ("POST", "/v1/unlock", Unlock),
@@ -235,6 +250,14 @@ const TABLE: &[(&str, &str, Route)] = &[
     ("POST", "/v1/panel/login", PanelLogin),
     ("POST", "/v1/panel/logout", PanelLogout),
     ("GET", "/v1/panel/session", PanelSession),
+    // K36: a paired device enrolls (device-signed + password) and later redeems a grant; the
+    // owner lists and revokes grants (password session only)
+    ("POST", "/v1/panel/grants", PanelGrantEnroll),
+    ("GET", "/v1/panel/grants", PanelGrantList),
+    ("DELETE", "/v1/panel/grants/{}", PanelGrantRevoke),
+    ("POST", "/v1/panel/grant-login", PanelGrantLogin),
+    ("POST", "/v1/panel/grant-release", PanelGrantRelease),
+    ("GET", "/panel/grant-login", PanelGrantRedeem),
     // 7.0.4 web app (docs/UYGULAMA-SUNUMU.md): embedded files + view-bound session exchange
     ("GET", "/app/local-login", LocalLoginRedeem),
     ("POST", "/v1/app/local-login", LocalLogin),
@@ -346,6 +369,8 @@ const TABLE: &[(&str, &str, Route)] = &[
     ("GET", "/v1/sync/keys", SyncPull),
     // K31 full copy: the VDS's own sealed packets (index of a cursor, one bundle by first_seq)
     ("GET", "/v1/sync/bundles/index/{}", SyncPull),
+    ("GET", "/v1/sync/bundles/from/{}/index/{}", SyncPull),
+    ("GET", "/v1/sync/bundles/from/{}/{}", SyncPull),
     ("GET", "/v1/sync/bundles/{}", SyncPull),
     ("POST", "/v1/sync/keys", SyncPushCapsule),
     ("POST", "/v1/account/password", AccountPassword),
@@ -366,11 +391,19 @@ const TABLE: &[(&str, &str, Route)] = &[
     // 7.5a automatic update check (K28): cached status, on/off setting
     ("GET", "/v1/update", UpdateGet),
     ("PUT", "/v1/update", UpdatePut),
+    // 7.5c "Şimdi denetle": one check now (the one route that waits on the network)
+    ("POST", "/v1/update/check", UpdateCheck),
     // 7.6: which VDS this computer is bound to (B mode), read-only
     ("GET", "/v1/vds", VdsGet),
     // K31: how a B computer reads (cache through the VDS, or a full copy), owner view
     ("GET", "/v1/vds/read-mode", VdsReadModeGet),
     ("PUT", "/v1/vds/read-mode", VdsReadModePut),
+    // K37: delete the full copy kept on this computer (owner + admin; read mode must be cache)
+    ("DELETE", "/v1/vds/copy", VdsCopyDelete),
+    // K36 (desktop core): enroll / use / forget this computer's one-click login to the VDS panel
+    ("POST", "/v1/vds/panel-grant", VdsPanelGrantPost),
+    ("DELETE", "/v1/vds/panel-grant", VdsPanelGrantDelete),
+    ("POST", "/v1/vds/panel-login", VdsPanelLogin),
     // K31 cache mode, VDS side: a paired device's signed read-through of an allowlisted GET
     ("GET", "/v1/sync/read", SyncRead),
     // ListenBrainz-compatible scrobble intake (S.3); `scrobble.write` tokens only.
@@ -420,7 +453,7 @@ fn openapi_path(pattern: &str) -> String {
             "{}" => {
                 let name = match out.last().map(String::as_str) {
                     Some("sources") => "name",
-                    Some("tokens" | "views" | "jobs") => "id",
+                    Some("tokens" | "views" | "jobs" | "grants") => "id",
                     Some("events") => "event_id",
                     Some("discover" | "follows") => "kind",
                     Some("{kind}") => "tmdb_id",
@@ -430,6 +463,8 @@ fn openapi_path(pattern: &str) -> String {
                     Some("user") => "user_name",
                     Some("index") => "after",
                     Some("bundles") => "first_seq",
+                    Some("from") => "author",
+                    Some("{author}") => "first_seq",
                     _ => "param",
                 };
                 format!("{{{name}}}")
@@ -441,7 +476,7 @@ fn openapi_path(pattern: &str) -> String {
     out.join("/")
 }
 
-enum Matched {
+pub(crate) enum Matched {
     Handler(Route, Vec<String>),
     Method(&'static str),
     None,
@@ -470,7 +505,7 @@ fn pattern_match(pattern: &str, path: &str) -> Option<Vec<String>> {
     Some(params)
 }
 
-fn route(method: &str, path: &str) -> Matched {
+pub(crate) fn route(method: &str, path: &str) -> Matched {
     let mut partial = None;
     for (verb, pattern, route) in TABLE {
         if let Some(params) = pattern_match(pattern, path) {
@@ -508,7 +543,8 @@ fn is_policy_mutation(method: &str, path: &str) -> bool {
                 "/v1/panel/login",
                 "/v1/panel/logout",
             ]
-            .contains(&path))
+            .contains(&path)
+            || path.starts_with("/v1/panel/grants/"))
 }
 
 /// `DELETE /v1/sources/{name}/data` (exactly one non-empty name segment).
@@ -537,6 +573,19 @@ fn body_limit(method: &str, path: &str) -> Option<usize> {
         });
     }
     if (path == "/v1/app/local-login" || path == "/v1/app/setup-login") && method == "POST" {
+        limit = Some(256);
+    }
+    // K36: the grant secret / the panel password travel in these small JSON bodies
+    if method == "POST" && path == "/v1/panel/grant-login" {
+        limit = Some(1024);
+    }
+    if method == "POST" && path == "/v1/panel/grant-release" {
+        limit = Some(256);
+    }
+    if method == "POST" && (path == "/v1/panel/grants" || path == "/v1/vds/panel-grant") {
+        limit = Some(4096);
+    }
+    if method == "POST" && path == "/v1/vds/panel-login" {
         limit = Some(256);
     }
     // 7.4a: the wizard (password bodies 4096; the rest are tiny JSON objects)
@@ -902,6 +951,7 @@ impl App {
                 }
             }
             let empty_action = (path == "/v1/resume"
+                || path == "/v1/vds/panel-login"
                 || path == "/v1/app/local-login"
                 || path == "/v1/app/setup-login"
                 || path == "/v1/setup/device-key"
@@ -1111,6 +1161,27 @@ fn readable(route: Route) -> bool {
     )
 }
 
+/// K36 deny-by-default for one-click sessions: a request that carries such a session cookie and
+/// no `Authorization` header may only call `Allow` routes (and the session-less ones).
+fn grant_gate(state: S<'_>, ctx: &Ctx, route: Route) -> Result<(), Fail> {
+    use crate::grant_scope::{class, Class};
+    if ctx.headers.contains_key(header::AUTHORIZATION) {
+        return Ok(());
+    }
+    let Some(cookie) = ctx.cookie(crate::sessions::session_cookie_name(ctx.scheme == "https"))
+    else {
+        return Ok(());
+    };
+    let grant_session = state
+        .sessions
+        .get(Some(&cookie), false)
+        .is_some_and(|session| session.grant.is_some());
+    if grant_session && !matches!(class(route), Some(Class::Allow | Class::NoSession)) {
+        return Err(Fail::coded(403, crate::codes::PASSWORD_REQUIRED));
+    }
+    Ok(())
+}
+
 /// How long the VDS may take to run one read-through request.
 const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -1172,6 +1243,9 @@ async fn sync_read(state: S<'_>, ctx: Arc<Ctx>) -> R {
 
 async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, route: Route) -> R {
     use h2::blocking;
+    // K36: a one-click session reaches only the allowlisted routes (decided here, before any
+    // handler reads its body, and again by `authorize`); login/logout/pages pass untouched
+    grant_gate(state, &ctx, route)?;
     // K31 cache mode: an owner's allowlisted read goes through the VDS (and its encrypted copy)
     if ctx.method == "GET" && ctx.path.starts_with("/v1/") && readable(route) && !ctx.owner_read {
         if let Some(answer) = crate::vds_read::through(state, &ctx).await {
@@ -1202,6 +1276,15 @@ async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, route: Route) -> R {
         PanelLogin => h2::panel_login(state, ctx).await,
         PanelLogout => blocking(state, &ctx, h::panel_logout).await,
         PanelSession => blocking(state, &ctx, h::panel_session).await,
+        PanelGrantEnroll => crate::panel_grant::enroll(state, ctx).await,
+        PanelGrantList => blocking(state, &ctx, crate::panel_grant::list).await,
+        PanelGrantRevoke => blocking(state, &ctx, crate::panel_grant::revoke).await,
+        PanelGrantLogin => crate::panel_grant::login(state, ctx).await,
+        PanelGrantRelease => crate::panel_grant::release(state, ctx).await,
+        PanelGrantRedeem => blocking(state, &ctx, crate::panel_grant::redeem).await,
+        VdsPanelGrantPost => crate::panel_grant::client_enroll(state, ctx).await,
+        VdsPanelGrantDelete => crate::panel_grant::client_forget(state, ctx).await,
+        VdsPanelLogin => crate::panel_grant::client_login(state, ctx).await,
         AppServe => blocking(state, &ctx, webapp::serve).await,
         AppLogin => blocking(state, &ctx, webapp::login).await,
         SetupLogin => blocking(state, &ctx, webapp::setup_login).await,
@@ -1315,9 +1398,11 @@ async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, route: Route) -> R {
         DeviceKeyPost => wizard::repair_device_key(state, ctx).await,
         UpdateGet => blocking(state, &ctx, crate::update_routes::get).await,
         UpdatePut => blocking(state, &ctx, crate::update_routes::put).await,
+        UpdateCheck => blocking(state, &ctx, crate::update_routes::check).await,
         VdsGet => blocking(state, &ctx, sr::vds).await,
         VdsReadModeGet => blocking(state, &ctx, sr::read_mode_get).await,
         VdsReadModePut => blocking(state, &ctx, sr::read_mode_put).await,
+        VdsCopyDelete => blocking(state, &ctx, sr::copy_delete).await,
         SyncRead => sync_read(state, ctx).await,
         ScrobbleSubmit => scrobble::submit_listens(state, ctx).await,
         ScrobbleValidate => blocking(state, &ctx, scrobble::validate_token).await,
@@ -1358,10 +1443,21 @@ mod tests {
         // + GET /v1/vds (7.6 which VDS this computer is bound to) = 137
         // + GET/PUT /v1/vds/read-mode and GET /v1/sync/read (K31 cache mode) = 140
         // + GET /v1/sync/bundles/index/{after} and /v1/sync/bundles/{first_seq} (K31 full copy) = 142
-        assert_eq!(TABLE.len(), 142, "route count");
+        // + DELETE /v1/vds/copy (K37 delete the downloaded copy) = 143
+        // + GET /v1/sync/bundles/from/{author}/index/{after} and /from/{author}/{first_seq} (K37 relay) = 145
+        // + POST/GET /v1/panel/grants, DELETE /v1/panel/grants/{id}, POST /v1/panel/grant-login,
+        //   POST /v1/panel/grant-release, GET /panel/grant-login (K36 VDS side) = 151
+        // + POST/DELETE /v1/vds/panel-grant, POST /v1/vds/panel-login (K36 desktop core) = 154
+        // + POST /v1/update/check (7.5c "Şimdi denetle") = 155
+        assert_eq!(TABLE.len(), 155, "route count");
         assert!(matches!(route("GET", "/openapi.json"), Matched::None));
         // bundle routes differ in segment count; neither is readable through the VDS (cache mode)
-        for path in ["/v1/sync/bundles/index/0", "/v1/sync/bundles/7"] {
+        for path in [
+            "/v1/sync/bundles/index/0",
+            "/v1/sync/bundles/7",
+            "/v1/sync/bundles/from/a-b/index/0",
+            "/v1/sync/bundles/from/a-b/7",
+        ] {
             assert!(
                 matches!(route("GET", path), Matched::Handler(SyncPull, _)),
                 "{path}"
@@ -1431,6 +1527,7 @@ mod tests {
             ("DELETE", "/v1/discover/follows/show/1", None),
             ("PUT", "/v1/update", Some(256)),
             ("GET", "/v1/update", None),
+            ("POST", "/v1/update/check", None),
             ("POST", "/v1/sources/lastfm/release", Some(1024)),
             ("POST", "/v1/sources/lastfm/claim", Some(2_000_000)),
             ("POST", "/v1/lock", None),

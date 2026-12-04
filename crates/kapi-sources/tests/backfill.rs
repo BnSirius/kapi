@@ -185,8 +185,8 @@ fn every_mode_is_validated() {
         json!({"backfill_on_first_enable": "days", "backfill_days": 3650})
     )
     .is_ok());
-    // ActivityWatch: local, hour-by-hour; only `none` and `days` 1-90
-    assert!(set("activitywatch", json!({"backfill_on_first_enable": "all"})).is_err());
+    // ActivityWatch: local, hour-by-hour; `none`, `all` (from the oldest bucket) and `days` 1-90
+    assert!(set("activitywatch", json!({"backfill_on_first_enable": "all"})).is_ok());
     assert!(set(
         "activitywatch",
         json!({"backfill_on_first_enable": "previous_source"})

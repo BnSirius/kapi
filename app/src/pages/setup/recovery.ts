@@ -13,3 +13,10 @@ export function confirmsKey(key: string, typed: string, count: number = CONFIRM_
   const t = normalizeKey(typed);
   return k.length >= count && t.length === count && k.endsWith(t);
 }
+
+/** İndirilen metin dosyasının adı. */
+export const RECOVERY_FILE_NAME = 'kapi-kurtarma-anahtari.txt';
+
+/** İndirilen dosyanın içeriği: kısa açıklama + anahtar. */
+export const recoveryFileText = (key: string): string =>
+  `kapi kurtarma anahtarı\n\nParolanı unutursan verine dönmenin tek yolu bu anahtardır. Güvenli bir yerde sakla; kimseyle paylaşma.\n\n${key}\n`;

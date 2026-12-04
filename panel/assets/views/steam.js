@@ -1,6 +1,7 @@
 import { L } from '../i18n.js';
 import { stateLabel } from '../format.js';
-import { el, card, button, actions, check, field, errorBox, submit, confirmAction } from './ui.js';
+import { el, card, button, actions, check, field, errorBox, submit, confirmAction, more, extLink } from './ui.js';
+import { fieldReasonText } from './reasons.js';
 
 const reasons = {
   steam_credentials_missing: L('Bağlantı için API anahtarı ve SteamID64 gir.', 'To connect, enter the API key and SteamID64.'),
@@ -25,7 +26,7 @@ const requestErrors = {
   429: L('Çok fazla deneme. Biraz bekleyip yeniden dene.', 'Too many attempts. Wait a moment and try again.'),
   503: L('kapi kilitli. Yeniden giriş yap.', 'kapi is locked. Sign in again.'),
 };
-const requestError = error => new Error(reasons[error.message] ?? requestErrors[error.status] ?? L('Steam işlemi tamamlanamadı. Bağlantını kontrol edip yeniden dene.', 'The Steam action couldn’t be completed. Check your connection and try again.'));
+const requestError = error => new Error(reasons[error.message] ?? (error.status === 400 ? fieldReasonText(error.reason) : null) ?? requestErrors[error.status] ?? L('Steam işlemi tamamlanamadı. Bağlantını kontrol edip yeniden dene.', 'The Steam action couldn’t be completed. Check your connection and try again.'));
 
 export async function steamCard(ctx) {
   let response;
@@ -37,7 +38,7 @@ export async function steamCard(ctx) {
   const settings = response.settings;
   const enabled = check('steam-enabled', L('Steam’den veri al', 'Collect data from Steam'), settings.enabled, L('Oyun kütüphanesi, tahminî oynama süresi, anlık oyun ve tarihli başarımları alır. Hesabına yazmaz.', 'Fetches your game library, estimated play time, current game and dated achievements. Never writes to your account.'));
   const key = el('input', { type: 'password', autocomplete: 'new-password', minlength: 32, maxlength: 32, pattern: '[A-Fa-f0-9]{32}' });
-  const steamid = el('input', { type: 'password', autocomplete: 'new-password', minlength: 17, maxlength: 17, pattern: '[0-9]{17}', inputmode: 'numeric' });
+  const steamid = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', minlength: 17, maxlength: 17, pattern: '[0-9]{17}', inputmode: 'numeric' });
   const poll = el('input', { type: 'number', min: 60, max: 3600, step: 1, required: true, value: settings.poll_seconds });
   const badge = el('span', { class: 'badge' });
   const reason = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
@@ -100,7 +101,11 @@ export async function steamCard(ctx) {
   } }, enabled.node,
   field('steam-key', L('API anahtarı', 'API key'), key, L('32 onaltılık karakter. Kayıtlı anahtar geri gösterilmez; değiştirmeyeceksen boş bırak.', '32 hexadecimal characters. The saved key isn’t shown again; leave it empty if you’re not changing it.')),
   field('steam-id', 'SteamID64', steamid, L('17 basamaklı hesap kimliği. Kayıtlı kimlik geri gösterilmez; değiştirmeyeceksen boş bırak.', '17-digit account ID. The saved ID isn’t shown again; leave it empty if you’re not changing it.')),
-  field('steam-poll', L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('60–3600 saniye. Varsayılan: 300 saniye.', '60–3600 seconds. Default: 300 seconds.')),
+  more(L('Nereden alırım?', 'Where do I get it?'),
+    el('p', {}, L('API anahtarı: Steam hesabınla giriş yapıp anahtar sayfasında istediğin bir alan adı yazarak anahtar oluştur; 32 karakterlik kodu buraya yapıştır.', 'API key: sign in to Steam, enter any domain name on the key page to create a key; paste the 32-character code here.')),
+    extLink('https://steamcommunity.com/dev/apikey', L('Steam API anahtarı sayfasını aç', 'Open the Steam API key page')),
+    el('p', {}, L('SteamID64: Steam profilinin adresi steamcommunity.com/profiles/ ile başlıyorsa sonundaki 17 haneli sayıdır. Profilin özel bir ad kullanıyorsa Steam’de Hesap ayrıntıları sayfasında “Steam Kimliği” olarak yazar. Profil ve oyun ayrıntıların herkese açık olmalı.', 'SteamID64: if your profile address starts with steamcommunity.com/profiles/, it is the 17-digit number at the end. If your profile uses a custom name, it is shown as “Steam ID” on the Account details page in Steam. Your profile and game details must be public.'))),
+  more(L('Gelişmiş', 'Advanced'), field('steam-poll', L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('60–3600 saniye. Varsayılan: 300 saniye.', '60–3600 seconds. Default: 300 seconds.'))),
   error, actions(save, test), testResult, saved);
   const remove = button(L('kapi’deki Steam verisini sil', 'Delete Steam data in kapi'), () => {
     if (disposed) return;

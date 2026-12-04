@@ -13,16 +13,23 @@ code { font-family: ui-monospace, monospace; }
 nav { margin-top: 1.5rem; display: flex; gap: .75rem; flex-wrap: wrap; }
 a { padding: .5rem 1rem; border: 1px solid currentColor; border-radius: .4rem; color: inherit; text-decoration: none; }
 a.primary { background: #2a6fdb; border-color: #2a6fdb; color: #fff; }
+details { margin-top: 1.25rem; }
+summary { cursor: pointer; font-weight: 600; }
+details p { font-size: .9rem; }
 </style>
 <main>
 <h1>kapi kasası kilitli</h1>
-<p>Kasa kilitli olduğu için salt okunur görünüm açılamadı.</p>
-<p>Kilidi yönetim panelinden aç, sonra yeniden dene.</p>
-<p>Daha önce oluşturduğun kasan otomatik açılmıyorsa (cihaz anahtarı kayıtlı değil): önce kilidi panelden aç, sonra
-"Cihaz anahtarını onar"a bas.</p>
+<p>Kasa kilitli olduğu için verilerin henüz gösterilemiyor. Kilidi parolanla yönetim panelinden açabilirsin.</p>
+<p>Önce “Yönetim panelini tarayıcıda aç”a bas ve parolanı gir, sonra buraya dönüp “Yeniden dene”ye bas.</p>
 <nav>
-<a class="primary" href="kapi-action:retry">Yeniden dene</a>
-<a href="kapi-action:panel">Yönetim panelini tarayıcıda aç</a>
+<a class="primary" href="kapi-action:panel">Yönetim panelini tarayıcıda aç</a>
+<a href="kapi-action:retry">Yeniden dene</a>
+</nav>
+<details>
+<summary>Kasa her açılışta kilitli mi başlıyor?</summary>
+<p>Bu, kasanın anahtarının bu bilgisayarda kayıtlı olmadığı anlamına gelir (cihaz anahtarı). Kilidi panelden açtıktan sonra “Cihaz anahtarını onar”a basarsan kapi bundan sonra kendiliğinden açılır.</p>
+<nav>
 <a href="kapi-action:repair">Cihaz anahtarını onar</a>
 </nav>
+</details>
 </main>

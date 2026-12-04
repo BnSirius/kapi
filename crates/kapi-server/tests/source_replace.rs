@@ -154,17 +154,42 @@ async fn replace_music_source_switches_sources_over_http() {
     .await;
     assert_eq!(unlock.0, 204);
 
+    // A refused write says why: stable `reason` plus the validator's own fixed Turkish text.
+    for (path, reason, detail) in [
+        (
+            "/v1/sources/listenbrainz",
+            "listenbrainz_username_required",
+            "ListenBrainz kullanıcı adı gerekli",
+        ),
+        (
+            "/v1/sources/lastfm",
+            "lastfm_username_required",
+            "Last.fm kullanıcı adı gerekli",
+        ),
+    ] {
+        let (status, body) = put(path, json!({"enabled": true})).await;
+        assert_eq!(status, 400, "{body}");
+        assert_eq!(
+            body,
+            json!({"detail": detail, "code": "FIELD_INVALID", "reason": reason})
+        );
+    }
+    // Anything the validators do not name stays the plain body without a reason.
+    let (status, body) = put("/v1/sources/lastfm", json!({"poll_seconds": "x"})).await;
+    assert_eq!(status, 400);
+    assert_eq!(
+        body,
+        json!({"detail": "geçersiz istek", "code": "FIELD_INVALID"})
+    );
+
     let lastfm = json!({"enabled": true, "username": "fixture-user", "api_key": KEY});
     let listenbrainz = json!({"enabled": true, "username": "fixture-user", "user_agent": AGENT});
     assert_eq!(put("/v1/sources/lastfm", lastfm).await.0, 200);
 
     // without the flag the second music source is still refused
-    assert_eq!(
-        put("/v1/sources/listenbrainz", listenbrainz.clone())
-            .await
-            .0,
-        400
-    );
+    let (status, refused) = put("/v1/sources/listenbrainz", listenbrainz.clone()).await;
+    assert_eq!(status, 400);
+    assert_eq!(refused["reason"], "another_music_source_enabled");
     // the flag is exactly `true`, for music sources only
     for bad in [json!(false), json!("true"), json!(1), json!(null)] {
         let mut body = listenbrainz.clone();

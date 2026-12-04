@@ -1,15 +1,15 @@
 import { L } from '../i18n.js';
 import { date, stateLabel } from '../format.js';
-import { el, card, button, actions, check, field, errorBox, confirmAction } from './ui.js';
-import { historyField, HISTORY_RULES } from './source-card.js';
+import { el, card, button, actions, check, field, errorBox, confirmAction, more } from './ui.js';
+import { fieldReasonText } from './reasons.js';
 
 const reasons = {
   __proto__: null,
   listenbrainz_user_not_found: L('ListenBrainz kullanıcısı bulunamadı.', 'ListenBrainz user not found.'),
   listenbrainz_username_required: L('ListenBrainz kullanıcı adını gir.', 'Enter your ListenBrainz username.'),
-  listenbrainz_settings_required: L('Kullanıcı adını ve iletişim bilgisi içeren User-Agent alanını doldur.', 'Fill in the username and a User-Agent with contact information.'),
-  listenbrainz_user_agent_required: L('Uygulama bakımcısı iletişim bilgisi içeren User-Agent gir.', 'Enter a User-Agent with the app maintainer’s contact information.'),
-  listenbrainz_invalid_user_agent: L('User-Agent biçimini kontrol et.', 'Check the User-Agent format.'),
+  listenbrainz_settings_required: L('ListenBrainz kullanıcı adını gir.', 'Enter your ListenBrainz username.'),
+  listenbrainz_user_agent_required: L('“Gelişmiş” bölümüne uygulama bakımcısının iletişim bilgisini içeren bir User-Agent gir.', 'Under “Advanced”, enter a User-Agent with the app maintainer’s contact information.'),
+  listenbrainz_invalid_user_agent: L('“Gelişmiş” bölümündeki User-Agent biçimini kontrol et ya da boş bırak.', 'Check the User-Agent format under “Advanced”, or leave it empty.'),
   listenbrainz_rate_limited: L('ListenBrainz istek sınırına ulaşıldı. Otomatik olarak beklenecek.', 'ListenBrainz rate limit reached. It will wait automatically.'),
   listenbrainz_unavailable: L('ListenBrainz’e şu anda ulaşılamıyor.', 'Can’t reach ListenBrainz right now.'),
   listenbrainz_http_error: L('ListenBrainz isteği tamamlayamadı.', 'ListenBrainz couldn’t complete the request.'),
@@ -20,7 +20,8 @@ const reasons = {
   listenbrainz_no_listens: L('Bağlantı çalışıyor; dinleme kaydı bulunamadı.', 'The connection works; no listens found.'),
   listenbrainz_no_history: L('Bağlantı çalışıyor; dinleme kaydı bulunamadı.', 'The connection works; no listens found.'),
 };
-const failureText = error => ({ 400: L('Ayarları kontrol et. Last.fm açıksa önce onu kapat.', 'Check the settings. If Last.fm is on, turn it off first.'), 401: L('Oturum sona erdi. Yeniden giriş yap.', 'Your session has ended. Sign in again.'), 403: L('İşlem doğrulanamadı. Sayfayı yenile.', 'The action couldn’t be verified. Refresh the page.'), 429: L('Çok fazla deneme. Biraz bekleyip yeniden dene.', 'Too many attempts. Wait a moment and try again.'), 503: L('kapi kilitli. Yeniden giriş yap.', 'kapi is locked. Sign in again.') })[error.status] ?? L('İşlem tamamlanamadı. Yeniden dene.', 'The action couldn’t be completed. Try again.');
+const DEFAULT_AGENT = 'kapi/<sürüm> (https://github.com/BnSirius/kapi)';
+const failureText = error => ({ 400: fieldReasonText(error.reason) ?? L('Ayarları kontrol et.', 'Check the settings.'), 401: L('Oturum sona erdi. Yeniden giriş yap.', 'Your session has ended. Sign in again.'), 403: L('İşlem doğrulanamadı. Sayfayı yenile.', 'The action couldn’t be verified. Refresh the page.'), 429: L('Çok fazla deneme. Biraz bekleyip yeniden dene.', 'Too many attempts. Wait a moment and try again.'), 503: L('kapi kilitli. Yeniden giriş yap.', 'kapi is locked. Sign in again.') })[error.status] ?? L('İşlem tamamlanamadı. Yeniden dene.', 'The action couldn’t be completed. Try again.');
 
 export async function listenbrainzCard(ctx) {
   const initial = await ctx.api('/v1/sources/listenbrainz');
@@ -29,9 +30,8 @@ export async function listenbrainzCard(ctx) {
   const alive = () => !disposed && !ctx.signal?.aborted;
   const enabled = check('lb-enabled', L('ListenBrainz’den veri al', 'Collect data from ListenBrainz'), initial.settings.enabled);
   const username = el('input', { type: 'text', maxlength: 64, required: true, autocomplete: 'off' });
-  const userAgent = el('input', { type: 'text', maxlength: 256, required: true, spellcheck: 'false' });
+  const userAgent = el('input', { type: 'text', maxlength: 256, spellcheck: 'false', placeholder: DEFAULT_AGENT });
   const poll = el('input', { type: 'number', min: 15, max: 300, step: 1, required: true });
-  const backfill = historyField('lb-backfill', HISTORY_RULES.music, { settings: initial.settings, handover: initial.status?.handover });
   const badge = el('span', { class: 'badge' });
   const status = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const result = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
@@ -42,7 +42,6 @@ export async function listenbrainzCard(ctx) {
     username.value = settings.username;
     userAgent.value = settings.user_agent;
     poll.value = settings.poll_seconds;
-    backfill.update({ settings, handover: current.status?.handover });
     badge.textContent = stateLabel(current.status.state);
     status.textContent = current.status.reason ? (reasons[current.status.reason] ?? L('Kaynak bağlantısı kontrol edilemedi.', 'Couldn’t check the source connection.')) : '';
   }
@@ -79,23 +78,22 @@ export async function listenbrainzCard(ctx) {
       if (alive()) { ctx.notify(L('kapi’deki ListenBrainz verisi silindi.', 'ListenBrainz data in kapi deleted.')); ctx.refreshOverview(); }
     }, true) });
   }, 'danger-outline');
-  controls.push(save, test, remove, enabled.input, username, userAgent, poll, backfill.select, backfill.days);
+  controls.push(save, test, remove, enabled.input, username, userAgent, poll);
   const form = el('form', { class: 'settings-form', onSubmit: event => {
     event.preventDefault();
     return run(async () => {
-      const current = await ctx.api('/v1/sources/listenbrainz', { method: 'PUT', body: { ...candidate(), enabled: enabled.input.checked, poll_seconds: Number(poll.value), ...backfill.body() } });
+      const current = await ctx.api('/v1/sources/listenbrainz', { method: 'PUT', body: { ...candidate(), enabled: enabled.input.checked, poll_seconds: Number(poll.value) } });
       if (!alive()) return;
       update(current); result.textContent = L('Ayarlar kaydedildi.', 'Settings saved.'); ctx.refreshOverview();
     });
   } }, enabled.node,
   field('lb-user', L('ListenBrainz kullanıcı adı', 'ListenBrainz username'), username, L('MusicBrainz / ListenBrainz kullanıcı adın. Dinleme okumak için API token gerekmez.', 'Your MusicBrainz / ListenBrainz username. No API token is needed to read listens.')),
-  field('lb-agent', L('Uygulama User-Agent', 'App User-Agent'), userAgent, L('Örnek biçim: kapi/0.0.1 (bakimci@alan.adi). Uygulama bakımcısının iletişim e-postasını veya HTTPS iletişim adresini kullan.', 'Example: kapi/0.0.1 (maintainer@example.org). Use the app maintainer’s contact email or an HTTPS contact address.')),
-  el('div', { class: 'split form-split' }, field('lb-poll', L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('15–300 saniye. Varsayılan: 30.', '15–300 seconds. Default: 30.')), backfill.node),
+  more(L('Gelişmiş', 'Advanced'), field('lb-poll', L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('15–300 saniye. Varsayılan: 30.', '15–300 seconds. Default: 30.')), field('lb-agent', L('Uygulama User-Agent (isteğe bağlı)', 'App User-Agent (optional)'), userAgent, L('Boş bırakırsan kapi kendi varsayılan iletişim bilgisini gönderir. Kendin yazmak istersen biçim: kapi/0.0.1 (bakimci@alan.adi) ya da HTTPS adresi.', 'Leave it empty and kapi sends its own default contact. To set your own, use: kapi/0.0.1 (maintainer@example.org) or an HTTPS address.'))),
   error, actions(save, test), result);
   function dispose() { disposed = true; closeDialog(); controls.forEach(item => { item.disabled = true; }); ctx.signal?.removeEventListener('abort', dispose); }
   ctx.signal?.addEventListener('abort', dispose, { once: true });
   if (!alive()) dispose();
   return { node: card('ListenBrainz', el('div', { class: 'section-meta' }, el('span', { class: 'eyebrow' }, L('Müzik', 'Music')), badge),
-    el('p', {}, L('Last.fm yerine kullanabilirsin. Açarken başka bir müzik kaynağı açıksa geçiş yapılır; aynı anda yalnız biri etkin olabilir. Eski dinlemeler korunur. Geçmiş aktarım aralıkları örtüşürse eski kaynakla aynı dinlemeler iki kez sayılabilir.', 'You can use it instead of Last.fm. If another music source is on when you turn it on, it switches over; only one can be active at a time. Old listens are kept. If history import ranges overlap, the same listens from the old source may be counted twice.')),
+    el('p', {}, L('Last.fm yerine kullanabilirsin (ücretsizdir). Açarken başka bir müzik kaynağı açıksa geçiş yapılır; aynı anda yalnız biri etkin olabilir. Eski dinlemeler korunur. Geçmiş aktarım aralıkları örtüşürse eski kaynakla aynı dinlemeler iki kez sayılabilir.', 'You can use it instead of Last.fm (it’s free). If another music source is on when you turn it on, it switches over; only one can be active at a time. Old listens are kept. If history import ranges overlap, the same listens from the old source may be counted twice.')),
     el('p', { class: 'hint' }, L('Dinlemeler ve anlık şarkı yalnız okunur. ListenBrainz’e scrobble veya değişiklik gönderilmez. Parçanın uzunluğu, dinlediğin süre olarak hesaplanmaz.', 'Listens and the current track are only read. Nothing is scrobbled or changed on ListenBrainz. A track’s length isn’t counted as listening time.')), status, form, actions(remove)), dispose };
 }

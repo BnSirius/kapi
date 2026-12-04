@@ -15,7 +15,10 @@ mod capsule;
 mod messages;
 
 pub use armor::{armor, unarmor, ArmorKind, MAX_ARMOR_CHARS};
-pub use capsule::{Capsule, CapsuleContent, CapsuleHeader, CapsulePurpose, CAPSULE_TTL_S};
+pub use capsule::{
+    Capsule, CapsuleContent, CapsuleHeader, CapsulePurpose, CAPSULE_TTL_S, CAPSULE_VERSION,
+    MAX_CAPSULE_BYTES,
+};
 pub use messages::{
     decode_code, encode_code, new_code, Channel, CompleteBody, ConfirmBody, Envelope, Invite,
     InviteFields, OfferBody, Phase, RequestBody, Side, INVITE_TTL_S, MAX_MESSAGE_BYTES,
@@ -42,6 +45,8 @@ pub enum PairError {
     Key,
     /// Size limit.
     Limit,
+    /// A peer speaks the pre-hybrid (v1) format: update the build.
+    Upgrade,
 }
 impl PairError {
     pub const fn code(&self) -> &'static str {
@@ -54,6 +59,7 @@ impl PairError {
             Self::Mismatch => "PAIR_MISMATCH",
             Self::Key => "PAIR_KEY",
             Self::Limit => "PAIR_LIMIT",
+            Self::Upgrade => "PAIR_UPGRADE_REQUIRED",
         }
     }
 }

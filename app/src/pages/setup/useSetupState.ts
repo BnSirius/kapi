@@ -3,15 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSession } from '../../api/endpoints';
 import { isAbort } from '../../api/errors';
-import { getSetupStatus, getWizard, putWizard, type SkippableStep, type WizardState, type WizardStepName } from '../../api/setup';
+import { getSetupStatus, getVds, getWizard, putWizard, type SetupEnvironment, type SkippableStep, type WizardState, type WizardStepName } from '../../api/setup';
 import { isSessionLost, isStageError, isWizardGone } from './errors';
 
 export type Screen =
   | 'loading' | 'failed' | 'gone' | 'nosession'
-  | 'welcome' | 'environment' | 'password' | 'resume' | 'renew' | 'recovery' | 'device_key' | 'sources' | 'finish' | 'done';
+  | 'welcome' | 'environment' | 'password' | 'resume' | 'renew' | 'recovery' | 'device_key' | 'vds' | 'sources' | 'finish' | 'done';
 
 /** Adım göstergesi: sabit sırayla gösterilen ana aşamalar. */
-export const TRACK = ['welcome', 'environment', 'password', 'recovery', 'device_key', 'sources', 'finish'] as const;
+export const TRACK = ['welcome', 'environment', 'password', 'recovery', 'device_key', 'vds', 'sources', 'finish'] as const;
 export type TrackStep = (typeof TRACK)[number];
 
 /** Ekran → gösterge adımı (devam ekranları kasa/kurtarma adımlarına denk gelir). */
@@ -42,10 +42,14 @@ export interface SetupState {
   renewed: boolean;
   deviceKey: 'enrolled' | 'skipped' | 'unknown';
   enabledSources: string[];
+  /** Karşılamada "VDS'ye bağla" seçildi (ya da yarıda açılırken bu bilgisayar zaten bir VDS'ye bağlı/bağlanıyor). Yalnız istemci durumu; sunucunun adım listesi değişmez. */
+  vds: boolean;
+  /** Ortam denetimi sonucu (Karşılama'dan sonra okunur; yarıda açılan sihirbazda `null`). */
+  env: SetupEnvironment | null;
   fatal: unknown;
 }
 
-const INITIAL: SetupState = { screen: 'loading', recoveryKey: null, renewed: false, deviceKey: 'unknown', enabledSources: [], fatal: null };
+const INITIAL: SetupState = { screen: 'loading', recoveryKey: null, renewed: false, deviceKey: 'unknown', enabledSources: [], vds: false, env: null, fatal: null };
 
 export function useSetupState() {
   const [state, setState] = useState<SetupState>(INITIAL);
@@ -66,7 +70,15 @@ export function useSetupState() {
         if (status.stage === 'resume') return patch({ screen: 'resume' });
         if (status.stage === 'wizard') {
           const w = await getWizard({ signal: ctl.signal });
-          return patch({ screen: screenForWizard(w), deviceKey: w.skipped.includes('device_key') ? 'skipped' : 'unknown' });
+          let screen = screenForWizard(w);
+          // VDS seçimi sunucuda adım olarak durmaz; katılım gerçekten başladıysa `GET /v1/vds` bunu söyler.
+          let vds = false;
+          if (screen === 'sources' || screen === 'finish') {
+            const st = await getVds({ signal: ctl.signal }).catch(() => null);
+            vds = !!st && st.mode !== 'local';
+            if (vds && st?.mode === 'pairing') screen = 'vds';
+          }
+          return patch({ screen, vds, deviceKey: w.skipped.includes('device_key') ? 'skipped' : 'unknown' });
         }
         patch({ screen: 'welcome' });
       } catch (e) {

@@ -848,3 +848,32 @@ async fn a_rate_limited_music_provider_stops_length_lookups_for_the_round() {
         "the breaker ends the round after one plan"
     );
 }
+
+/// K52: the genres of a provider answer land in the media cache under the event's own content
+/// key, which is where the Wrapped genres document reads them; budgets stay the cover job's.
+#[tokio::test(flavor = "multi_thread")]
+async fn genres_of_the_answers_are_cached_under_the_event_content_key() {
+    let (world, fake, admin) = world().await;
+    fake.answer.lock().unwrap().insert(
+        "tmdb".into(),
+        json!({"status": "ready", "provider": "tmdb", "genres": ["Action", "Sci-Fi"]}),
+    );
+    fake.answer.lock().unwrap().insert(
+        "musicbrainz".into(),
+        json!({"status": "ready", "provider": "musicbrainz", "genres": ["rock"]}),
+    );
+    let events = [movie("m1", 603, 2), listen("l1", "grup a", "albüm a", 1)];
+    submit(&world, &events);
+    put_config(&world, &admin, config_both()).await;
+    let report = media_auto::round(&world.app.state, &opts()).await;
+    assert_eq!(report.processed, 2);
+    let live = world.live();
+    for (event, expected) in [
+        (&events[0], json!(["Action", "Sci-Fi"])),
+        (&events[1], json!(["rock"])),
+    ] {
+        let key = kapi_api::handlers2::target_for(event).unwrap().key();
+        let entry = kapi_store::media::cached(&live.db, &key).unwrap().unwrap();
+        assert_eq!(entry.metadata["genres"], expected);
+    }
+}

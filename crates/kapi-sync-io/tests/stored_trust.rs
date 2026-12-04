@@ -137,7 +137,7 @@ fn pair() -> Pair {
             let anchor = TrustAnchor::new(&g.group_id, g.owner_pk).unwrap();
             control::pin_anchor(c, &anchor, at)?;
             let keys = control::ensure_device_keys(c, at)?;
-            Ok((keys.sign_pk(), keys.kx_pk()))
+            Ok((keys.sign_pk(), keys.kx_pk(), keys.kx_pq_pk()))
         })
         .unwrap();
     // A admits B (builder), stores the revision, B receives revisions 1 and 2.
@@ -147,6 +147,7 @@ fn pair() -> Pair {
             device_id: B.into(),
             sign_pk: b_keys.0,
             kx_pk: b_keys.1,
+            kx_pq_pk: b_keys.2,
             role: Role::Desktop,
         },
     };
@@ -403,6 +404,7 @@ fn a_recorded_fork_makes_every_lookup_unknown_and_nothing_applies() {
                     device_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc".into(),
                     sign_pk: [9; 32],
                     kx_pk: [10; 32],
+                    kx_pq_pk: [11; 1184],
                     role: Role::Desktop,
                 },
             }],

@@ -340,7 +340,7 @@ pub struct ReqwestTransport {
 }
 impl ReqwestTransport {
     pub fn new() -> Result<Self, TransportError> {
-        let client = reqwest::Client::builder()
+        let client = crate::tls::client_builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(IO_TIMEOUT)

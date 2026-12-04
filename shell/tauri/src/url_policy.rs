@@ -27,10 +27,18 @@ pub enum Action {
 pub const REPAIR_PATH: &str = "/app/kurulum/onarim";
 
 /// The only pages outside the core the shell opens, always in the system browser: the Trakt
-/// device-code confirmation pages the wizard links to. Exact origins (https, default port, no
-/// userinfo), exact path, no query or fragment. Everything else stays denied.
-const EXTERNAL_HOSTS: [&str; 2] = ["trakt.tv", "auth.trakt.tv"];
-const EXTERNAL_PATH: &str = "/activate";
+/// device-code confirmation pages the wizard links to, and the official pages where a user
+/// creates the key for a source ("Nereden alırım?" hints in the wizard). Exact (host, path)
+/// pairs: https, default port, no userinfo, no query or fragment. Everything else stays denied.
+const EXTERNAL_PAGES: [(&str, &str); 7] = [
+    ("trakt.tv", "/activate"),
+    ("auth.trakt.tv", "/activate"),
+    ("trakt.tv", "/oauth/applications/new"),
+    ("www.last.fm", "/api/account/create"),
+    ("steamcommunity.com", "/dev/apikey"),
+    ("hardcover.app", "/account/api"),
+    ("www.themoviedb.org", "/settings/api"),
+];
 
 pub fn external_allowed(url: &Url) -> bool {
     url.scheme() == "https"
@@ -39,10 +47,11 @@ pub fn external_allowed(url: &Url) -> bool {
         && url.port().is_none()
         && url.query().is_none()
         && url.fragment().is_none()
-        && url.path() == EXTERNAL_PATH
-        && url
-            .host_str()
-            .is_some_and(|host| EXTERNAL_HOSTS.contains(&host))
+        && url.host_str().is_some_and(|host| {
+            EXTERNAL_PAGES
+                .iter()
+                .any(|(h, path)| *h == host && *path == url.path())
+        })
 }
 
 /// `true` when `url` is a finished page of the core's app root (`/app/`), where a pending
@@ -243,6 +252,59 @@ mod tests {
                 assert!(!external_allowed(&url), "{bad}");
             }
         }
+    }
+
+    #[test]
+    fn the_source_key_pages_are_external_targets_but_only_exactly() {
+        for ok in [
+            "https://www.last.fm/api/account/create",
+            "https://steamcommunity.com/dev/apikey",
+            "https://hardcover.app/account/api",
+            "https://www.themoviedb.org/settings/api",
+            "https://trakt.tv/oauth/applications/new",
+            "https://STEAMCOMMUNITY.com/dev/apikey",
+        ] {
+            assert!(external_allowed(&u(ok)), "{ok}");
+        }
+        for bad in [
+            "http://www.last.fm/api/account/create",
+            "https://last.fm/api/account/create",
+            "https://www.last.fm/api/account/create/",
+            "https://www.last.fm/api/account",
+            "https://www.last.fm/api/account/create?x=1",
+            "https://www.last.fm.evil.example/api/account/create",
+            "https://evil.example/www.last.fm/api/account/create",
+            "https://steamcommunity.com/dev",
+            "https://steamcommunity.com/dev/apikey#a",
+            "https://steamcommunity.com:444/dev/apikey",
+            "https://store.steamcommunity.com/dev/apikey",
+            "https://steamcommunity.com.evil.example/dev/apikey",
+            "https://hardcover.app/account",
+            "https://api.hardcover.app/account/api",
+            "https://hardcover.app/account/api/x",
+            "https://themoviedb.org/settings/api",
+            "https://www.themoviedb.org/settings/api?x=1",
+            "https://www.themoviedb.org/settings",
+            "https://trakt.tv/oauth/applications",
+            "https://trakt.tv/oauth/applications/new/x",
+            "https://auth.trakt.tv/oauth/applications/new",
+            "https://user@trakt.tv/oauth/applications/new",
+            // The host of one page must not unlock the path of another.
+            "https://steamcommunity.com/activate",
+            "https://hardcover.app/dev/apikey",
+            "https://www.last.fm/dev/apikey",
+        ] {
+            assert!(!external_allowed(&u(bad)), "{bad}");
+        }
+        let core = u("http://127.0.0.1:8765");
+        assert_eq!(
+            decide(&core, &u("https://hardcover.app/account/api"), true),
+            Nav::OpenExternal
+        );
+        assert_eq!(
+            decide(&core, &u("https://hardcover.app/account/x"), false),
+            Nav::Deny
+        );
     }
 
     #[test]

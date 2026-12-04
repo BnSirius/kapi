@@ -120,7 +120,50 @@ impl From<kapi_store::Error> for RunnerError {
         }
     }
 }
+/// Settings refusals whose fixed text is safe to show: `(message, machine reason)`. The
+/// messages are literals of the validators and never contain input, so a refused write may
+/// answer with them; any other message is not exposed (it may carry diagnostics).
+const REFUSALS: &[(&str, &str)] = &[
+    (
+        "ListenBrainz kullanıcı adı gerekli",
+        "listenbrainz_username_required",
+    ),
+    (
+        "Geçersiz ListenBrainz kullanıcı adı",
+        "listenbrainz_username_invalid",
+    ),
+    ("Geçersiz User-Agent", "invalid_user_agent"),
+    ("Last.fm kullanıcı adı gerekli", "lastfm_username_required"),
+    ("Geçersiz Last.fm kullanıcı adı", "lastfm_username_invalid"),
+    ("Geçersiz Last.fm API anahtarı", "lastfm_api_key_invalid"),
+    ("Sunucu adresi gerekli", "selfhosted_url_required"),
+    ("Geçersiz sunucu adresi", "selfhosted_url_invalid"),
+    ("Geçersiz API anahtarı", "selfhosted_api_key_invalid"),
+    ("Geçersiz Steam API anahtarı", "steam_api_key_invalid"),
+    ("Geçersiz SteamID64", "steam_id_invalid"),
+    ("Geçersiz Hardcover token", "hardcover_token_invalid"),
+    ("Geçersiz yerel adres", "superproductivity_url_invalid"),
+    ("Geçersiz token", "superproductivity_token_invalid"),
+    ("Geçersiz saat dilimi", "superproductivity_timezone_invalid"),
+    ("Geçersiz Trakt uygulama bilgisi", "trakt_app_invalid"),
+    (
+        "Aynı anda yalnız bir müzik kaynağı etkin olabilir",
+        "another_music_source_enabled",
+    ),
+];
+
 impl RunnerError {
+    /// The fixed Turkish text and machine reason of a refused settings write, when it is one of
+    /// the known validator refusals (see `REFUSALS`).
+    pub fn refusal(&self) -> Option<(&'static str, &'static str)> {
+        let Self::Value(message) = self else {
+            return None;
+        };
+        REFUSALS
+            .iter()
+            .find(|(text, _)| text == message)
+            .map(|(text, reason)| (*text, *reason))
+    }
     pub fn value(message: &str) -> Self {
         Self::Value(message.to_owned())
     }
@@ -147,3 +190,57 @@ impl From<PollError> for RunnerError {
     }
 }
 pub type RunnerResult<T> = Result<T, RunnerError>;
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+    use crate::source::Source;
+    use serde_json::{json, Map, Value};
+
+    fn values(v: Value) -> Map<String, Value> {
+        v.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn reasons_are_snake_case_and_unique() {
+        for (message, reason) in REFUSALS {
+            assert!((1..=64).contains(&reason.len()), "{reason}");
+            assert!(
+                reason
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+                "{reason}"
+            );
+            assert_eq!(REFUSALS.iter().filter(|(m, _)| m == message).count(), 1);
+            assert_eq!(REFUSALS.iter().filter(|(_, r)| r == reason).count(), 1);
+        }
+    }
+
+    #[test]
+    fn missing_usernames_carry_a_reason_and_their_own_text() {
+        let lb = crate::listenbrainz::ListenBrainz::new()
+            .validate(values(json!({"enabled": true})))
+            .unwrap_err();
+        assert_eq!(
+            lb.refusal(),
+            Some((
+                "ListenBrainz kullanıcı adı gerekli",
+                "listenbrainz_username_required"
+            ))
+        );
+        let lastfm = crate::lastfm::LastFm::new()
+            .validate(values(json!({"enabled": true})))
+            .unwrap_err();
+        assert_eq!(
+            lastfm.refusal(),
+            Some(("Last.fm kullanıcı adı gerekli", "lastfm_username_required"))
+        );
+    }
+
+    #[test]
+    fn unknown_messages_and_other_variants_are_not_exposed() {
+        assert_eq!(RunnerError::value("Geçersiz kaynak ayarı").refusal(), None);
+        assert_eq!(RunnerError::value("db: secret detail").refusal(), None);
+        assert_eq!(RunnerError::Timeout.refusal(), None);
+    }
+}

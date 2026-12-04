@@ -1,3 +1,4 @@
+import { LockKeyholeOpen } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { isApiError } from '../../../api/errors';
 import { resumeVault, rotateRecoveryKey } from '../../../api/setup';
@@ -41,6 +42,7 @@ export function Resume({ mode, onDone, onError }: {
 
   return (
     <Frame
+      icon={<LockKeyholeOpen size={24} />}
       title={mode === 'resume' ? L('Kurulumu sürdür', 'Continue setup') : L('Kurtarma anahtarını yenile', 'Renew the recovery key')}
       lead={mode === 'resume'
         ? L('Kurulum yarıda kalmıştı. Kasayı açmak için parolanı yaz; kaldığın yerden devam edeceğiz.', 'Setup was interrupted. Enter your password to open the vault; we will continue where you left off.')

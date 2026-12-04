@@ -325,6 +325,18 @@ pub fn follow_write_allowed(method: &str, path: &str) -> bool {
     parts.len() == 2 && parts.iter().all(|part| !part.is_empty())
 }
 
+/// 7.5c: what the passwordless local session may do about updates: read the cached status and
+/// press "Şimdi denetle". Neither changes data (the check only triggers the outbound request the
+/// background task makes anyway), so neither asks for the password; a view-bound app session
+/// never gets them (`principal` applies this to `session.local` only), and the on/off switch
+/// (`PUT /v1/update`) stays password-only.
+pub fn update_allowed(method: &str, path: &str) -> bool {
+    matches!(
+        (method, path),
+        ("GET", "/v1/update") | ("POST", "/v1/update/check")
+    )
+}
+
 /// 7.4a: what a *setup session* may call besides the `/v1/setup*` wizard routes (which
 /// authenticate it themselves): the source binding, the TMDB key, the time zone and device
 /// name, the update-check switch, a fresh recovery key and (7.6) the joiner half of the sync pairing with the VDS
@@ -441,12 +453,14 @@ pub fn principal(state: &AppState, ctx: &Ctx, live: &Live) -> Result<Option<Toke
             revoked_at: None,
         }));
     }
-    if session.local && follow_write_allowed(&ctx.method, &ctx.path) {
+    if session.local
+        && (follow_write_allowed(&ctx.method, &ctx.path) || update_allowed(&ctx.method, &ctx.path))
+    {
         check_csrf(ctx, &session)?;
         return Ok(Some(TokenInfo {
             id: session.token_id,
             name: "app-local".into(),
-            // `admin` only for these two routes (the path gate above); the handler still
+            // `admin` only for these routes (the path gate above); the handler still
             // requires the owner view, which a local session always has.
             scopes: BTreeSet::from(["admin".to_owned()]),
             view,
@@ -954,6 +968,18 @@ mod tests {
             "DELETE",
             "/v1/discover/follows/movie/99"
         ));
+        // 7.5c: the local session may read the update status and press "Şimdi denetle", nothing else
+        assert!(update_allowed("GET", "/v1/update"));
+        assert!(update_allowed("POST", "/v1/update/check"));
+        for (method, path) in [
+            ("PUT", "/v1/update"),
+            ("POST", "/v1/update"),
+            ("GET", "/v1/update/check"),
+            ("POST", "/v1/update/check/"),
+            ("DELETE", "/v1/update"),
+        ] {
+            assert!(!update_allowed(method, path), "{method} {path}");
+        }
         for (method, path) in [
             ("GET", "/v1/discover/follows/show/1"),
             ("POST", "/v1/discover/follows/show/1"),
@@ -1002,6 +1028,8 @@ mod setup_vds_tests {
             ("PUT", "/v1/vds"),
             ("POST", "/v1/vds/read-mode"),
             ("DELETE", "/v1/vds/read-mode"),
+            // K37: destructive, needs the password (not the wizard, not the local session)
+            ("DELETE", "/v1/vds/copy"),
             ("GET", "/v1/vds/read-mode/x"),
         ] {
             assert!(!setup_allowed(method, path), "{method} {path}");
@@ -1010,5 +1038,6 @@ mod setup_vds_tests {
         assert!(!read_allowed("PUT", "/v1/vds"));
         assert!(read_allowed("GET", "/v1/vds/read-mode"));
         assert!(!read_allowed("PUT", "/v1/vds/read-mode"));
+        assert!(!read_allowed("DELETE", "/v1/vds/copy"));
     }
 }

@@ -50,13 +50,15 @@ afterEach(() => {
   setLang('tr');
 });
 
-/** Karşılama → ortam → parola → kurtarma ekranına. */
-async function toRecovery() {
+/** Karşılama → (ortam yalnız bir şey eksikse) → parola → kurtarma ekranına. */
+async function toRecovery(withEnv = false) {
   await heading('kapi’ye hoş geldin');
   click('Bu bilgisayara kur');
-  await heading('Bu bilgisayar hazır mı?');
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Devam' }) as HTMLButtonElement).disabled).toBe(false), T);
-  click('Devam');
+  if (withEnv) {
+    await heading('Bir şey eksik görünüyor');
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Devam' }) as HTMLButtonElement).disabled).toBe(false), T);
+    click('Devam');
+  }
   await heading('Kasanın parolasını belirle');
   type(/^Parola \(en az/, PASSWORD);
   type('Parola (tekrar)', PASSWORD);
@@ -103,23 +105,30 @@ describe('açılış ve yönlendirme', () => {
     mount();
     await heading('Welcome to kapi');
     const steps = screen.getByRole('list', { name: 'Setup steps' });
-    expect(within(steps).getAllByRole('listitem')).toHaveLength(7);
+    // Ortam adımı hazır bir bilgisayarda gösterilmez.
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(steps).queryByText('Environment')).toBeNull();
     expect(within(steps).getByText('Welcome').getAttribute('aria-current')).toBe('step');
-    expect(screen.getByText(/Connecting to a server \(VDS\) will come in a later version/)).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /This computer only/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Connect to a VDS/ })).toBeTruthy();
   });
 });
 
 describe('karşılama ve ortam', () => {
-  it('karşılama VDS seçeneği sunmaz; ortam anahtar zinciri yoksa açıklar ve engellemez', async () => {
+  it('karşılama iki seçenek sunar (varsayılan yalnız bu bilgisayar); ortam anahtar zinciri yoksa açıklar ve engellemez', async () => {
     mock({ anahtar: 'yok' });
     mount();
     await heading('kapi’ye hoş geldin');
-    expect(screen.queryByRole('button', { name: /VDS|sunucuya bağlan/i })).toBeNull();
+    expect((screen.getByRole('radio', { name: /Yalnız bu bilgisayar/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('radio', { name: /VDS’ye bağla/ })).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Kurulum adımları' })).queryByText('VDS')).toBeNull();
     click('Bu bilgisayara kur');
-    await heading('Bu bilgisayar hazır mı?');
-    await screen.findByText('Anahtar zinciri bulunamadı', undefined, T);
+    await heading('Bir şey eksik görünüyor');
+    await screen.findAllByText('Anahtar zinciri bulunamadı', undefined, T);
     expect(screen.getByText(/her açılışta parola ister/)).toBeTruthy();
     expect(screen.getByText('Arka plan servisi kurulabilir')).toBeTruthy();
+    expect(screen.getByDisplayValue('sudo apt install gnome-keyring libsecret-tools')).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Kurulum adımları' })).getByText('Ortam')).toBeTruthy();
     click('Geri');
     await heading('kapi’ye hoş geldin');
   });
@@ -131,9 +140,6 @@ describe('parola ekranı', () => {
     mount();
     await heading('kapi’ye hoş geldin');
     click('Bu bilgisayara kur');
-    await heading('Bu bilgisayar hazır mı?');
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Devam' }) as HTMLButtonElement).disabled).toBe(false), T);
-    click('Devam');
     await heading('Kasanın parolasını belirle');
     type(/^Parola \(en az/, 'kisa');
     type('Parola (tekrar)', 'kisa');
@@ -150,9 +156,6 @@ describe('parola ekranı', () => {
     mount();
     await heading('kapi’ye hoş geldin');
     click('Bu bilgisayara kur');
-    await heading('Bu bilgisayar hazır mı?');
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Devam' }) as HTMLButtonElement).disabled).toBe(false), T);
-    click('Devam');
     await heading('Kasanın parolasını belirle');
     type(/^Parola \(en az/, PASSWORD);
     type('Parola (tekrar)', PASSWORD);
@@ -166,9 +169,6 @@ describe('parola ekranı', () => {
     mount();
     await heading('kapi’ye hoş geldin');
     click('Bu bilgisayara kur');
-    await heading('Bu bilgisayar hazır mı?');
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Devam' }) as HTMLButtonElement).disabled).toBe(false), T);
-    click('Devam');
     await heading('Kasanın parolasını belirle');
     type(/^Parola \(en az/, PASSWORD);
     type('Parola (tekrar)', PASSWORD);
@@ -228,13 +228,13 @@ describe('cihaz anahtarı', () => {
   async function toDeviceKey(options: Record<string, string>) {
     mock(options);
     mount();
-    await toRecovery();
+    await toRecovery(options.anahtar === 'yok');
     await confirmKey();
     await heading('Kasa kendiliğinden açılsın mı?');
   }
   it('risk metni karar vermeden önce okunur; başarı kaynaklar adımına götürür', async () => {
     await toDeviceKey({});
-    expect(screen.getByText(/bu kullanıcı olarak çalışan her program/)).toBeTruthy();
+    expect(screen.getByText(/bu kullanıcıyla çalışan her program/)).toBeTruthy();
     click('Otomatik açılışı etkinleştir');
     await heading('Hangi kaynakları bağlayalım?');
     expect(called('POST', '/v1/setup/device-key')).toHaveLength(1);
@@ -242,7 +242,10 @@ describe('cihaz anahtarı', () => {
   });
   it('anahtar zinciri yok (409 SETUP_KEYRING_UNAVAILABLE): açık mesaj, "yeniden dene" ve "parolayla devam et"; bitirirken onay gider', async () => {
     await toDeviceKey({ anahtar: 'yok' });
-    click('Otomatik açılışı etkinleştir');
+    // Ortam denetimi zincir olmadığını biliyor: asıl düğme "Parolayla devam et", kurulum komutları görünür.
+    expect(screen.getByDisplayValue('sudo pacman -S gnome-keyring libsecret')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Otomatik açılışı etkinleştir' })).toBeNull();
+    click('Yine de dene');
     const alert = await screen.findByText(/Anahtar zinciri bulunamadı ya da yazılamadı/, undefined, T);
     expect(alert.textContent).toMatch(/kapi her açılışta parola ister/);
     expect(screen.getByRole('button', { name: 'Yeniden dene' })).toBeTruthy();
@@ -308,10 +311,12 @@ describe('kaynaklar', () => {
     fireEvent.click(card('activitywatch').getByRole('button', { name: 'Denetle' }));
     expect(await card('activitywatch').findByText(/pencere ve AFK izleyicileri var/, undefined, T)).toBeTruthy();
     expect(called('POST', '/v1/sources/activitywatch/test')[0]!.body).toBeUndefined();
-    fireEvent.click(card('activitywatch').getByLabelText('Son 30 gün'));
+    expect(card('activitywatch').queryByLabelText('Son 30 gün')).toBeNull();
+    expect(card('activitywatch').getByLabelText('Bundan sonrası')).toBeTruthy();
+    fireEvent.click(card('activitywatch').getByLabelText(/^Hepsi \(ActivityWatch/));
     fireEvent.click(card('activitywatch').getByRole('button', { name: 'Kaydet ve aç' }));
     await card('activitywatch').findByText('Kaydedildi ve açıldı.', undefined, T);
-    expect(called('PUT', '/v1/sources/activitywatch')[0]!.body).toEqual({ enabled: true, backfill_on_first_enable: 'days', backfill_days: 30 });
+    expect(called('PUT', '/v1/sources/activitywatch')[0]!.body).toEqual({ enabled: true, backfill_on_first_enable: 'all' });
     expect(card('activitywatch').getByText('Açık')).toBeTruthy();
   });
   it('Last.fm: boş/geçersiz alan kaydı engeller; test aday alanlarla gider; kayıt sır göndermez-sızdırmaz, alan temizlenir', async () => {
@@ -321,11 +326,11 @@ describe('kaynaklar', () => {
     expect(card('lastfm').getAllByText('Bu alan zorunlu.').length).toBe(2);
     expect(called('PUT', '/v1/sources/lastfm')).toHaveLength(0);
     fireEvent.change(card('lastfm').getByLabelText('Kullanıcı adı'), { target: { value: 'hatali' } });
-    fireEvent.change(card('lastfm').getByLabelText('API anahtarı'), { target: { value: 'kisa' } });
+    fireEvent.change(card('lastfm').getByLabelText('Erişim anahtarı (API key)'), { target: { value: 'kisa' } });
     fireEvent.click(card('lastfm').getByRole('button', { name: 'Kaydet ve aç' }));
     expect(card('lastfm').getByText('Biçim geçerli değil.')).toBeTruthy();
     const key = 'a'.repeat(32);
-    fireEvent.change(card('lastfm').getByLabelText('API anahtarı'), { target: { value: key } });
+    fireEvent.change(card('lastfm').getByLabelText('Erişim anahtarı (API key)'), { target: { value: key } });
     fireEvent.click(card('lastfm').getByRole('button', { name: 'Bağlantıyı dene' }));
     expect(await card('lastfm').findByText(/Kullanıcı bulunamadı/, undefined, T)).toBeTruthy();
     expect(called('POST', '/v1/sources/lastfm/test')[0]!.body).toEqual({ username: 'hatali', api_key: key });
@@ -335,19 +340,19 @@ describe('kaynaklar', () => {
     fireEvent.click(card('lastfm').getByRole('button', { name: 'Kaydet ve aç' }));
     await card('lastfm').findByText(/Kaydedildi ve açıldı/, undefined, T);
     expect(called('PUT', '/v1/sources/lastfm')[0]!.body).toEqual({ enabled: true, username: 'ornek', api_key: key, backfill_on_first_enable: 'days', backfill_days: 365 });
-    expect((card('lastfm').getByLabelText('API anahtarı') as HTMLInputElement).value).toBe('');
+    expect((card('lastfm').getByLabelText('Erişim anahtarı (API key)') as HTMLInputElement).value).toBe('');
     expect(document.body.textContent).not.toContain(key);
   });
   it('müzik tek seçim: ikinci müzik kartı açılınca ilki kapanır; kaydederken başka kaynak açıksa replace_music_source gider', async () => {
     await open();
     toggle('lastfm');
     fireEvent.change(card('lastfm').getByLabelText('Kullanıcı adı'), { target: { value: 'ornek' } });
-    fireEvent.change(card('lastfm').getByLabelText('API anahtarı'), { target: { value: 'b'.repeat(32) } });
+    fireEvent.change(card('lastfm').getByLabelText('Erişim anahtarı (API key)'), { target: { value: 'b'.repeat(32) } });
     fireEvent.click(card('lastfm').getByRole('button', { name: 'Kaydet ve aç' }));
     await card('lastfm').findByText(/Kaydedildi ve açıldı/, undefined, T);
     toggle('listenbrainz');
     fireEvent.change(card('listenbrainz').getByLabelText('Kullanıcı adı'), { target: { value: 'lb' } });
-    fireEvent.change(card('listenbrainz').getByLabelText('User-Agent'), { target: { value: 'kapi/1.0 (a@b.org)' } });
+    fireEvent.change(card('listenbrainz').getByLabelText('User-Agent (isteğe bağlı)'), { target: { value: 'kapi/1.0 (a@b.org)' } });
     fireEvent.click(card('listenbrainz').getByRole('button', { name: 'Kaydet ve aç' }));
     await card('listenbrainz').findByText(/Kaydedildi ve açıldı/, undefined, T);
     expect(called('PUT', '/v1/sources/listenbrainz')[0]!.body).toMatchObject({ enabled: true, replace_music_source: true });
@@ -395,7 +400,7 @@ describe('kaynaklar', () => {
     await open();
     toggle('tmdb');
     expect(card('tmdb').queryByRole('button', { name: 'Bağlantıyı dene' })).toBeNull(); // kayıttan önce deneme yok
-    fireEvent.change(card('tmdb').getByLabelText('TMDB API okuma belirteci'), { target: { value: 'tmdb-belirteci' } });
+    fireEvent.change(card('tmdb').getByLabelText('Erişim anahtarı (API okuma belirteci)'), { target: { value: 'tmdb-belirteci' } });
     fireEvent.click(card('tmdb').getByRole('button', { name: 'Kaydet ve aç' }));
     await card('tmdb').findByText(/Kaydedildi/, undefined, T);
     expect(called('GET', '/v1/media/config').length).toBeGreaterThanOrEqual(2);
@@ -406,7 +411,7 @@ describe('kaynaklar', () => {
   it('devam eden kurulumda sunucuda zaten açık kaynak "Açık" görünür; Devam bitir ekranına götürür', async () => {
     await open();
     toggle('hardcover');
-    fireEvent.change(card('hardcover').getByLabelText('API belirteci'), { target: { value: 'tk' } });
+    fireEvent.change(card('hardcover').getByLabelText('Erişim anahtarı (API belirteci)'), { target: { value: 'tk' } });
     fireEvent.click(card('hardcover').getByRole('button', { name: 'Kaydet ve aç' }));
     await card('hardcover').findByText(/Kaydedildi ve açıldı/, undefined, T);
     click('Devam');
@@ -418,7 +423,7 @@ describe('kaynaklar', () => {
   it('kaynak hatası: oturum kaybı üst ekrana gider, 400 alanlar mesajı, sır sızmaz', async () => {
     await open();
     toggle('steam');
-    fireEvent.change(card('steam').getByLabelText('Steam Web API anahtarı'), { target: { value: 'c'.repeat(32) } });
+    fireEvent.change(card('steam').getByLabelText('Erişim anahtarı (Steam Web API)'), { target: { value: 'c'.repeat(32) } });
     fireEvent.change(card('steam').getByLabelText('SteamID64'), { target: { value: '12345678901234567' } });
     // sunucu 400 verirse
     const inner = globalThis.fetch;
@@ -437,6 +442,164 @@ describe('kaynaklar', () => {
     });
     fireEvent.click(card('steam').getByRole('button', { name: 'Kaydet ve aç' }));
     await heading('Kurulum oturumu yok');
+  });
+});
+
+describe('kaynaklar: hata metinleri ve yardım', () => {
+  const open = async () => {
+    mock({ asama: 'wizard', adim: 'sources' });
+    mount();
+    await heading('Hangi kaynakları bağlayalım?');
+    await screen.findByTestId('src-lastfm', undefined, T);
+  };
+  const card = (key: string) => within(screen.getByTestId(`src-${key}`));
+  const toggle = (key: string) => fireEvent.click(card(key).getByRole('switch'));
+  /** Verilen yola gelen PUT'a verilen yanıtı döndürür. */
+  const stubPut = (path: string, status: number, body: unknown) => {
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === path && init?.method === 'PUT') return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+      return inner(input, init);
+    });
+  };
+
+  it('yaygın kaynaklar önce, diğerleri "Daha fazla kaynak" altında; Maloja/Koito sunucu ister; Last.fm Pro notu', async () => {
+    await open();
+    const common = within(screen.getByTestId('sources-common'));
+    expect(common.getAllByTestId(/^src-/).map((e) => e.getAttribute('data-testid'))).toEqual(['src-activitywatch', 'src-lastfm', 'src-listenbrainz', 'src-trakt', 'src-steam']);
+    const more = screen.getByText('Daha fazla kaynak').closest('details')!;
+    expect(more.open).toBe(false);
+    for (const k of ['maloja', 'koito', 'hardcover', 'tmdb', 'superproductivity']) expect(more.querySelector(`[data-testid="src-${k}"]`)).toBeTruthy();
+    expect(card('maloja').getByText('Kendi sunucun gerekir', { selector: '.k-setup-badge' })).toBeTruthy();
+    expect(card('koito').getByText('Kendi sunucun gerekir', { selector: '.k-setup-badge' })).toBeTruthy();
+    expect(card('lastfm').getByText(/Aralık 2026’dan beri Pro üyelik ister/)).toBeTruthy();
+  });
+  it('"Nereden alırım?": resmî sayfa bağlantısı ve adımlar; Trakt yönlendirme değeri kopyalanabilir', async () => {
+    await open();
+    const urls: Record<string, string> = {
+      lastfm: 'https://www.last.fm/api/account/create', steam: 'https://steamcommunity.com/dev/apikey', hardcover: 'https://hardcover.app/account/api',
+      tmdb: 'https://www.themoviedb.org/settings/api', trakt: 'https://trakt.tv/oauth/applications/new',
+    };
+    for (const [k, url] of Object.entries(urls)) {
+      toggle(k);
+      expect(card(k).getByText('Nereden alırım?')).toBeTruthy();
+      const a = card(k).getAllByRole('link').find((l) => l.getAttribute('href') === url)!;
+      expect(a.getAttribute('target')).toBe('_blank');
+      expect(a.getAttribute('rel')).toMatch(/noopener/);
+    }
+    expect((card('trakt').getByLabelText('Redirect URI') as HTMLInputElement).value).toBe('urn:ietf:wg:oauth:2.0:oob');
+  });
+  it('ListenBrainz User-Agent alanı "Gelişmiş" altındadır', async () => {
+    await open();
+    toggle('listenbrainz');
+    const adv = card('listenbrainz').getByText('Gelişmiş (isteğe bağlı)').closest('details')!;
+    expect(adv.open).toBe(false);
+    expect(adv.querySelector('input')).toBeTruthy();
+    expect(card('listenbrainz').getByLabelText('Kullanıcı adı').closest('details')).toBeNull();
+  });
+  it('FIELD_INVALID: bilinen reason kendi metniyle, bilinmeyen reason sunucunun kısa detail metniyle; Trakt kodları nedenine eşlenir', async () => {
+    await open();
+    toggle('listenbrainz');
+    fireEvent.change(card('listenbrainz').getByLabelText('Kullanıcı adı'), { target: { value: 'lb' } });
+    stubPut('/v1/sources/listenbrainz', 400, { code: 'FIELD_INVALID', detail: 'x', reason: 'listenbrainz_username_required' });
+    fireEvent.click(card('listenbrainz').getByRole('button', { name: 'Kaydet ve aç' }));
+    expect(await card('listenbrainz').findByText('ListenBrainz kullanıcı adını yaz.', undefined, T)).toBeTruthy();
+    stubPut('/v1/sources/listenbrainz', 400, { code: 'FIELD_INVALID', detail: 'Bu kullanıcı adı geçerli bir ListenBrainz adı değil.', reason: 'baska' });
+    fireEvent.click(card('listenbrainz').getByRole('button', { name: 'Kaydet ve aç' }));
+    expect(await card('listenbrainz').findByText('Bu kullanıcı adı geçerli bir ListenBrainz adı değil.', undefined, T)).toBeTruthy();
+
+    toggle('trakt');
+    fireEvent.change(card('trakt').getByLabelText('Client ID'), { target: { value: 'x' } });
+    stubPut('/v1/sources/trakt', 400, { code: 'TRAKT_INVALID_CLIENT', detail: 'trakt_invalid_client' });
+    fireEvent.click(card('trakt').getByRole('button', { name: 'Kaydet ve bağlan' }));
+    expect(await card('trakt').findByText('Anahtar ya da belirteç kabul edilmedi.', undefined, T)).toBeTruthy();
+    stubPut('/v1/sources/trakt', 400, { code: 'TRAKT_UNAVAILABLE', detail: 'trakt_unavailable' });
+    fireEvent.click(card('trakt').getByRole('button', { name: 'Kaydet ve bağlan' }));
+    expect(await card('trakt').findByText('Servise ulaşılamıyor ya da isteği kabul etmedi.', undefined, T)).toBeTruthy();
+    stubPut('/v1/sources/trakt', 400, { code: 'TRAKT_RATE_LIMITED', detail: 'trakt_rate_limited' });
+    fireEvent.click(card('trakt').getByRole('button', { name: 'Kaydet ve bağlan' }));
+    expect(await card('trakt').findByText(/istek sınırına ulaşıldı/, undefined, T)).toBeTruthy();
+  });
+  it('Trakt: kayıt başarılı ama cihaz kodu alınamazsa kart "Açık" demez, hesabın bağlanmadığını söyler', async () => {
+    await open();
+    toggle('trakt');
+    fireEvent.change(card('trakt').getByLabelText('Client ID'), { target: { value: 'istemci' } });
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === '/v1/sources/trakt/auth' && String(init?.method).toUpperCase() === 'POST') return Promise.resolve(new Response(JSON.stringify({ code: 'TRAKT_UNAVAILABLE', detail: 'trakt_unavailable' }), { status: 400, headers: { 'content-type': 'application/json' } }));
+      return inner(input, init);
+    });
+    fireEvent.click(card('trakt').getByRole('button', { name: 'Kaydet ve bağlan' }));
+    expect(await card('trakt').findByText(/Client ID kaydedildi ama Trakt hesabın bağlanamadı/, undefined, T)).toBeTruthy();
+    expect(card('trakt').getByText('Hesap bağlanmadı')).toBeTruthy();
+    expect(card('trakt').queryByText('Açık')).toBeNull();
+  });
+  it('geçmiş seçimi "Eski kayıtlar da gelsin mi?" başlığı taşır', async () => {
+    await open();
+    toggle('lastfm');
+    expect(card('lastfm').getByText('Eski kayıtlar da gelsin mi?')).toBeTruthy();
+  });
+});
+
+describe('parola ve kurtarma: yeni davranışlar', () => {
+  it('parola göster/gizle, canlı karakter sayacı; cihaz adı ve saat dilimi "Gelişmiş" altında', async () => {
+    mock();
+    mount();
+    await heading('kapi’ye hoş geldin');
+    click('Bu bilgisayara kur');
+    await heading('Kasanın parolasını belirle');
+    expect(screen.getByTestId('pw-count').textContent).toBe('0 / 12 karakter');
+    type(/^Parola \(en az/, 'kisa-parola');
+    expect(screen.getByTestId('pw-count').textContent).toBe('11 / 12 karakter');
+    type(/^Parola \(en az/, PASSWORD);
+    expect(screen.getByTestId('pw-count').textContent).toMatch(/✓/);
+    expect((screen.getByLabelText(/^Parola \(en az/) as HTMLInputElement).type).toBe('password');
+    click('Parolayı göster');
+    expect((screen.getByLabelText(/^Parola \(en az/) as HTMLInputElement).type).toBe('text');
+    expect((screen.getByLabelText('Parola (tekrar)') as HTMLInputElement).type).toBe('text');
+    click('Parolayı gizle');
+    expect((screen.getByLabelText(/^Parola \(en az/) as HTMLInputElement).type).toBe('password');
+    expect(screen.getByLabelText('Bu cihazın adı').closest('details')!.open).toBe(false);
+    expect(screen.getByLabelText('Saat dilimi').closest('details')).toBe(screen.getByLabelText('Bu cihazın adı').closest('details'));
+  });
+  it('kurtarma anahtarı: metin dosyası olarak kaydet ve yazdır', async () => {
+    mock();
+    mount();
+    await toRecovery();
+    const blobs: Blob[] = [];
+    const create = vi.fn((b: Blob) => { blobs.push(b); return 'blob:http://localhost/x'; });
+    Object.defineProperty(URL, 'createObjectURL', { value: create, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+    const clicked: string[] = [];
+    const orig = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) { clicked.push(this.download); };
+    try {
+      click('Metin dosyası olarak kaydet');
+    } finally {
+      HTMLAnchorElement.prototype.click = orig;
+    }
+    expect(clicked).toEqual(['kapi-kurtarma-anahtari.txt']);
+    expect(await blobs[0]!.text()).toContain(KEY);
+    expect(screen.getByText(/indirilenler klasörüne kaydedildi/)).toBeTruthy();
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    click('Yazdır');
+    expect(print).toHaveBeenCalled();
+    expect(document.querySelector('.k-setup-print pre')!.textContent).toBe(KEY);
+    // mevcut onay akışı değişmedi
+    await confirmKey();
+    await heading('Kasa kendiliğinden açılsın mı?');
+  });
+  it('cihaz anahtarı: kısa açık/kapalı cümlesi ve "Daha fazla bilgi"', async () => {
+    mock();
+    mount();
+    await toRecovery();
+    await confirmKey();
+    await heading('Kasa kendiliğinden açılsın mı?');
+    expect(screen.getByText(/Açıksa: kapi bilgisayar açılınca kendisi açılır\. Kapalıysa: her açılışta parolanı yazarsın\./)).toBeTruthy();
+    expect(screen.getByText('Daha fazla bilgi').closest('details')!.open).toBe(false);
   });
 });
 
@@ -529,6 +692,7 @@ describe('bitiş', () => {
     expect(screen.getByText(/günde bir kez GitHub’dan sorar/)).toBeTruthy();
     expect(screen.getByText(/IP adresini ve kapi’nin sürümünü/)).toBeTruthy();
     expect(screen.getByText(/Ayarlar’dan kapatabilirsin/)).toBeTruthy();
+    expect(screen.getByText('Ayrıntı')).toBeTruthy();
   });
   it('bittikten sonra bekleme ekranı yeni çekirdeği yoklar ve uygulamaya geçer; geçmezse elle bağlantı çıkar', async () => {
     setupTiming.readyPollMs = 20;
@@ -549,7 +713,7 @@ describe('bitiş', () => {
 });
 
 describe('tam akış (mutlu yol)', () => {
-  it('karşılama → ortam → kasa → kurtarma → otomatik açılış → kaynaklar → bitir', async () => {
+  it('karşılama → kasa → kurtarma → otomatik açılış → kaynaklar → bitir', async () => {
     mock();
     mount();
     await toRecovery();
@@ -570,5 +734,117 @@ describe('tam akış (mutlu yol)', () => {
     expect(called('POST', '/v1/setup')[0]!.body).toMatchObject({ password: PASSWORD, device_name: 'Masaüstü' });
     expect(called('PUT', '/v1/setup/wizard').pop()!.body).toEqual({ step: 'finish', skipped: ['sources'] });
     expect(called('POST', '/v1/setup/finish')[0]!.body).toEqual({});
+  });
+});
+
+describe('VDS seçimi (K34)', () => {
+  /** Karşılamada "VDS'ye bağla" → kasa → kurtarma → cihaz anahtarı → "VDS'ye bağlan" adımı. */
+  async function toVds() {
+    mock();
+    mount();
+    await heading('kapi’ye hoş geldin');
+    fireEvent.click(screen.getByRole('radio', { name: /VDS’ye bağla/ }));
+    click('VDS’ye bağlanarak kur');
+    await heading('Kasanın parolasını belirle');
+    type(/^Parola \(en az/, PASSWORD);
+    type('Parola (tekrar)', PASSWORD);
+    click('Kasayı oluştur');
+    await heading('Kurtarma anahtarın');
+    await confirmKey();
+    await heading('Kasa kendiliğinden açılsın mı?');
+    click('Otomatik açılışı etkinleştir');
+    await heading('VDS’ye bağlan');
+  }
+
+  it('mutlu yol: katılım → okuma biçimi (parolasız) → yalnız yerel kaynaklar → bitir', async () => {
+    await toVds();
+    expect(within(screen.getByRole('list', { name: 'Kurulum adımları' })).getByText('VDS').getAttribute('aria-current')).toBe('step');
+    type('Davet', 'DAVET-123');
+    type('VDS’in parmak izi', 'ab12 cd34');
+    click('İsteği oluştur');
+    await screen.findByLabelText('İstek metni', undefined, T);
+    type('VDS’ten gelen teklif', 'TEKLIF');
+    click('Onay metnini üret');
+    await screen.findByLabelText('Onay metni', undefined, T);
+    type('VDS’ten gelen tamamlama', 'TAMAM');
+    click('Katılımı tamamla');
+    await screen.findByLabelText('VDS adresi', undefined, T);
+    type('VDS adresi', 'https://vds.example.test');
+    fireEvent.click(within(screen.getByLabelText('VDS adresi').closest('form')!).getByRole('button', { name: 'Bağlan' }));
+    await screen.findByText('Bağlandın', undefined, T);
+    expect(screen.getByText(/ActivityWatch izni/)).toBeTruthy();
+    expect((await screen.findByRole('radio', { name: /Önbellek/ }, T) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: /Tam kopya/ }));
+    click('Vazgeç');
+    expect(called('PUT', '/v1/vds/read-mode')).toHaveLength(0);
+    click('Devam');
+    await heading('Hangi kaynakları bağlayalım?');
+    expect(within(await screen.findByTestId('sources-common', undefined, T)).getAllByTestId(/^src-/).map((e) => e.dataset.testid)).toEqual(['src-activitywatch', 'src-superproductivity']);
+    expect(screen.queryByTestId('src-lastfm')).toBeNull();
+    expect(screen.getByText(/VDS panelinde açarsın/)).toBeTruthy();
+    expect(screen.getByText(/ActivityWatch izni/)).toBeTruthy();
+    await clickReady(/Atla, sonra/);
+    await heading('Her şey hazır');
+    expect(screen.getByText('VDS’ye bağlandı')).toBeTruthy();
+    expect(screen.getByText('Hesap kaynaklarını VDS panelinde açarsın.')).toBeTruthy();
+    click('Kurulumu bitir');
+    await heading('kapi başlatılıyor…');
+    expect(screen.getByText(/VDS sayfasından değiştirebilirsin/)).toBeTruthy();
+    const seq = calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.url}`);
+    expect(seq).toContain('POST /v1/sync/join');
+    expect(seq).toContain('PUT /v1/sync/push-target');
+  });
+
+  it('okuma biçimi tam kopya seçilip onaylanırsa kurulum oturumuyla yazılır', async () => {
+    await toVds();
+    // katılımı adres adımına kadar hızla getir
+    type('Davet', 'D'); type('VDS’in parmak izi', 'ab');
+    click('İsteği oluştur');
+    await screen.findByLabelText('İstek metni', undefined, T);
+    type('VDS’ten gelen teklif', 'T'); click('Onay metnini üret');
+    await screen.findByLabelText('Onay metni', undefined, T);
+    type('VDS’ten gelen tamamlama', 'C'); click('Katılımı tamamla');
+    await screen.findByLabelText('VDS adresi', undefined, T);
+    type('VDS adresi', 'https://vds.example.test');
+    fireEvent.click(within(screen.getByLabelText('VDS adresi').closest('form')!).getByRole('button', { name: 'Bağlan' }));
+    fireEvent.click(await screen.findByRole('radio', { name: /Tam kopya/ }, T));
+    click('Tam kopyaya geç');
+    await waitFor(() => expect(called('PUT', '/v1/vds/read-mode')[0]?.body).toEqual({ read_mode: 'full' }), T);
+  });
+
+  it('"Şimdilik atla": yerel olarak sürer, tam kaynak listesi gelir, VDS izi kalmaz', async () => {
+    await toVds();
+    click('Şimdilik atla, yalnız bu bilgisayar');
+    await heading('Hangi kaynakları bağlayalım?');
+    await screen.findByTestId('src-lastfm', undefined, T);
+    expect(within(screen.getByRole('list', { name: 'Kurulum adımları' })).queryByText('VDS')).toBeNull();
+    await clickReady(/Atla, sonra/);
+    await heading('Her şey hazır');
+    expect(screen.queryByText('VDS’ye bağlandı')).toBeNull();
+    expect(called('POST', '/v1/sync/join')).toHaveLength(0);
+  });
+
+  it('yerel seçimde VDS adımı hiç çıkmaz', async () => {
+    mock();
+    mount();
+    await toRecovery();
+    await confirmKey();
+    await heading('Kasa kendiliğinden açılsın mı?');
+    click('Otomatik açılışı etkinleştir');
+    await heading('Hangi kaynakları bağlayalım?');
+    await screen.findByTestId('src-lastfm', undefined, T);
+  });
+
+  it('yarıda açılış: VDS\'ye bağlı bilgisayarda kaynaklar yalnız yerel; yarım katılım VDS adımına döner', async () => {
+    mock({ asama: 'wizard', adim: 'sources', vds: 'vds' });
+    mount();
+    await heading('Hangi kaynakları bağlayalım?');
+    await screen.findByTestId('src-activitywatch', undefined, T);
+    expect(screen.queryByTestId('src-lastfm')).toBeNull();
+    cleanup();
+    mock({ asama: 'wizard', adim: 'sources', vds: 'pairing' });
+    mount();
+    await heading('VDS’ye bağlan');
+    await screen.findByLabelText('VDS’ten gelen teklif', undefined, T);
   });
 });

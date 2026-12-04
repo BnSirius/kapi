@@ -21,6 +21,7 @@ const PAGES: Record<string, React.ComponentType> = {
   '/kitaplar': lazy(() => import('./pages/BooksPage').then((m) => ({ default: m.BooksPage }))),
   '/kullanim': lazy(() => import('./pages/UsagePage').then((m) => ({ default: m.UsagePage }))),
   '/calisma': lazy(() => import('./pages/WorkPage').then((m) => ({ default: m.WorkPage }))),
+  '/vds': lazy(() => import('./pages/vds/VdsPage').then((m) => ({ default: m.VdsPage }))),
 };
 
 /** Wrapped sunumu (8.3/7.2): kabuğun dışında tam ekran; kendi parçası ve stili tembel yüklenir. */

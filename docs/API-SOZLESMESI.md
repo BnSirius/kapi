@@ -347,6 +347,7 @@ ayrıntısı §5'te, gruplanmış ve test referanslıdır. OpenAPI'de **bulunmay
 | Ku8\* | `POST /v1/app/setup-login` | yerel denetim kimliği | — | — | 256 | 200 / 404 (yalnız masaüstü sihirbazı) |
 | Ku9\* | `GET`, `POST /v1/device/key` | B,C | admin | owner | 256 | 200 (7.4d onarım) |
 | Gu1\* | `GET`, `PUT /v1/update` | B,C | admin | owner | 256 (`PUT`) | 200 / 404 (güncelleme hizmeti yok) |
+| Gu2\* | `POST /v1/update/check` | B,C | admin | owner | — | 200 / 404 / 409 `UPDATE_DISABLED` / 429 + `Retry-After` |
 
 OpenAPI'deki işlem sayısı **58** (`spec/openapi/openapi.json`, 45 farklı yol); tablo 1–58 bunlardır.
 Şema dışı kalan üç satır (59–61) toplam **4 kayıtlı rota** ekler: `/openapi.json` (`GET`
@@ -374,7 +375,11 @@ yok/güvensiz; detay metni `kapi kilitli` — yanıltıcı, G6). Kilit gerekmez.
 
 **`POST /v1/unlock`** — `{"password": str}` (başka alan `400`). `204`; kilit zaten açıksa da parola
 doğrulanır (V11): doğru parola `204`, yanlış `401`. Yanlış parola `401` `kilit açılamadı` (başarısızlık IP sayacına yazılır).
-Sayaç doluysa `429` + `Retry-After`. Başarıyla açılınca runner başlar, `startup_device_unlock_allowed`
+Sayaç doluysa `429` + `Retry-After`. Parola dışı açılış hataları sayaca yazılmaz: `409`
+`{"detail":"Kasa eski bir kapi sürümüyle oluşturulmuş; bu sürüm açamıyor. Parolan doğru olabilir.","code":"VAULT_KEYFILE_OLD"}`
+(anahtar dosyası eski biçimde; dosya parola işinden önce okunduğu için parola kestirimi sağlamaz) ve `503`
+`{"detail":"Kasa açılamadı (parola sorunu değil). Kayıtlara bak.","code":"VAULT_OPEN_FAILED"}`. Aynı iki yanıt
+`POST /v1/panel/login` ve `POST /v1/setup/resume` için de geçerlidir. Başarıyla açılınca runner başlar, `startup_device_unlock_allowed`
 kapanır. Panel ile aynı kilit/yaşam döngüsü mutex'i kullanılır (seri).
 
 **`POST /v1/lock`** — gövde yok sayılır. `204`; tüm panel oturumları silinir, SSE akışları
@@ -533,7 +538,7 @@ taşınır; URL'ye, loga ve hata metnine girmez. Her yanıt genel `Cache-Control
 
 | Uç | Gövde (sınır) | Yanıt |
 |---|---|---|
-| `GET /v1/sync/status` | | `enabled`; açıksa `worker_on, folder, fingerprint, device_id, owner, control_revision, key_epoch, devices[{device_id,name,role,status,is_self,fingerprint,left}], leave, leave_options, leave_requests, queue{head,sealed_through,published_through,records,bytes,privacy_blocked}, worker{scan_at,applied_total,error}, waits, halted, fork_revision, baseline, backfill, activitywatch_missing`; her durumda `pairing` (owner açık davet) ve `join` (bekleyen katılım) `{state,attempts}`\|null. `join` durumu `requested` iken ve davet süresi dolmamışsa `join` nesnesi ayrıca `request` (armorlu istek metni), `owner_fingerprint`, `sign_fingerprint`, `kx_fingerprint` alanlarını da içerir; bunlar sır değildir (yanıt owner-only ve `no-store`), böylece panel sayfa değişse de istek metnini yeniden gösterebilir. Anahtar yok. |
+| `GET /v1/sync/status` | | `enabled`; açıksa `worker_on, folder, fingerprint, device_id, owner, control_revision, key_epoch, devices[{device_id,name,role,status,is_self,fingerprint,left}], leave, leave_options, leave_requests, queue{head,sealed_through,published_through,records,bytes,privacy_blocked}, worker{scan_at,applied_total,error}, waits, halted, fork_revision, baseline, backfill, activitywatch_missing`; yalnız sunucu rolünde (VDS) ayrıca `relay{packets,bytes,disk_free_bytes,disk_total_bytes,near_full}` (K47: sakladığı üye paketleri ve veri dizininin diski; `near_full`: boş alan 2 GiB ya da %10'un altında; hiçbir veri silinmez; diğer rollerde alan yok); her durumda `pairing` (owner açık davet) ve `join` (bekleyen katılım) `{state,attempts}`\|null. `join` durumu `requested` iken ve davet süresi dolmamışsa `join` nesnesi ayrıca `request` (armorlu istek metni), `owner_fingerprint`, `sign_fingerprint`, `kx_fingerprint` alanlarını da içerir; bunlar sır değildir (yanıt owner-only ve `no-store`), böylece panel sayfa değişse de istek metnini yeniden gösterebilir. Anahtar yok. |
 | `POST /v1/sync/enable` | `folder`, `recovery_key` (8 KiB) | Grup yoksa genesis (kurtarma anahtarı kanıtlanır; yanlışsa `RECOVERY_WRONG` + unlock limiter, 6.'da `429`); grup varsa yalnız klasörü ayarlayıp çalıştırıcıyı açar (anahtar gerekmez). Durum döner. |
 | `POST /v1/sync/resume`, `/disable` | `{}` (256) | Çalıştırıcıyı sürdür/durdur; durum döner. |
 | `PUT /v1/sync/folder` | `folder` (8 KiB) | Klasörü değiştirir (mutlak yol, sunucu makinesinde, `0700` oluşturulur). |
@@ -738,7 +743,7 @@ değişkeni/yapılandırma dosyası karşılığı yoktur) çalışırken vardı
   Kurulum oturumu **yalnız** şu ek uçlara yetkilidir, kasa açıkken: `GET /v1/sources`, `GET|PUT /v1/sources/{name}`, `POST /v1/sources/{name}/test`,
   `GET|POST /v1/sources/trakt/auth`, `GET|PUT /v1/media/config`, `POST /v1/media/tmdb/test`, `GET|PUT /v1/settings`, `GET|PUT /v1/device`, `GET|PUT /v1/update` (7.4c: güncelleme denetimi anahtarı, 7.5a), `POST /v1/account/recovery-key`.
   Diğer her uç (token, dışa aktarma, senkron, parola değişikliği, kilit, `DELETE`'ler, okuma uçları …) `403 PASSWORD_REQUIRED`. Kaynak geçmişi seçimi (`backfill_on_first_enable`,
-  `backfill_days`) bu `PUT /v1/sources/{name}` ile gider; her kaynağın kuralları (müzikte `none|days|all|previous_source`, Trakt'ta `previous_source` yok, ActivityWatch'ta en çok 90 gün ve `all` yok) aynıdır.
+  `backfill_days`) bu `PUT /v1/sources/{name}` ile gider; her kaynağın kuralları (müzikte `none|days|all|previous_source`, Trakt'ta `previous_source` yok, ActivityWatch'ta `none|days|all`, `days` en çok 90 gün; `all` en eski kova `created` değerinden, yoksa 365 günden başlar) aynıdır.
 * `POST /v1/setup` `{password, device_name?, timezone?}` (`code` yok: `400 FIELD_UNKNOWN`) → `200 {"recovery_key"}` (yalnız bir kez; loglanmaz, saklanmaz). Kasa oluşur ve **açık kalır**
   (aşama `wizard`); işaret dosyası yazılır. Kasa varken (`resume`/`wizard`) `404`. Hata: `400 ACCOUNT_PASSWORD_SHORT|TIMEZONE_INVALID|FIELD_INVALID`, `409 SETUP_FAILED` (kasa bu arada
   başka yoldan oluştu; sihirbaz biter), `500 SETUP_FAILED` (her şey silinir, yeniden denenebilir).
@@ -762,16 +767,20 @@ değişkeni/yapılandırma dosyası karşılığı yoktur) çalışırken vardı
   `error` ∈ `null|no_key|fetch|too_large|signature|manifest|expired|rollback`. `PUT /v1/update {"enabled": bool}` otomatik denetimi açar/kapatır (varsayılan açık) ve yeni durumu döner.
   Ayar `settings` tablosunda değil, veri dizinindeki `update.json` dosyasındadır (kasa kilitliyken de okunur; gizli bilgi içermez). Çekirdekte hizmet yoksa iki uç da `404`.
   Denetim GitHub'a IP adresi ve `kapi/<sürüm>` kullanıcı aracısını gönderir; kasa verisi gitmez.
+  **`POST /v1/update/check` (7.5c, "Şimdi denetle", gövde yok):** denetimi bir kez hemen çalıştırır (periyodik denetimle aynı imza doğrulaması ve saklanan sonuç) ve `GET` ile aynı gövdeyi döner;
+  denetim başarısızsa da `200`, sonuç `error` alanında (yer tutucu imza anahtarında `no_key`, istek yapılmaz). Otomatik denetim kapalıysa `409 UPDATE_DISABLED`; sunucu genelinde dakikada en fazla bir elle denetim
+  (`429` + `Retry-After` kalan saniye; istek yapılmamış olur). İstek ~40 sn'ye kadar sürebilir, bu sırada diğer uçlar bloke olmaz. Yetki `GET` ile aynıdır: `admin` + owner, tepsinin yerel `control` kimliği
+  ve parolasız yerel uygulama oturumu (CSRF'li; bu oturum `GET /v1/update` ve bu uç dışında yönetim ucu çağıramaz, `PUT /v1/update` parola ister). Kilitliyken `503`.
 
 * **VDS'ye bağlanma (7.6, "bu bilgisayarı bağla"; docs/ILK-ACILIS.md §12).** Kurulum oturumuna ek olarak şu uçlar açıldı (kasa açıkken): `GET /v1/sync/status`,
   `POST /v1/sync/join`, `POST /v1/sync/join-confirm`, `POST /v1/sync/join-finish`, `PUT /v1/sync/push-target`, `GET /v1/vds`. Sahip tarafı uçları (`enable`, `invite`, `request`, `approve`, `finalize`,
   `revoke`, `leave`, `folder`, `DELETE push-target`) hâlâ `403 PASSWORD_REQUIRED`. `POST /v1/sync/join` gövdesinde `folder` artık isteğe bağlıdır (yok/`null`: klasör ayarlanmaz, yanıtta `folder: null`).
   `GET /v1/vds` (normal çekirdekte de vardır; owner görünümü, `read` ya da yerel `control`, `app-session` okuma kümesi; ağa çıkmaz) →
-  `{"mode": "local"|"pairing"|"vds", "origin": string|null, "server_device_id", "server_status", "acked_through", "push_error": string|null, "joining": "requested"|"confirmed"|null, "read_mode": "cache"|"full", "reads_from_vds": bool}`.
+  `{"mode": "local"|"pairing"|"vds", "origin": string|null, "server_device_id", "server_status", "acked_through", "push_error": string|null, "joining": "requested"|"confirmed"|null, "read_mode": "cache"|"full", "reads_from_vds": bool, "panel_grant": bool}` (`panel_grant`: §5.15).
   `reads_from_vds` yalnız `mode: "vds"` ve `read_mode: "cache"` iken `true`.
   `mode: "vds"` HTTPS hedefi ayarlıyken; `origin` hedefin `https://ana[:port]` kökü (yol, sorgu, kullanıcı bilgisi yok), hedef `https` değilse (CLI'nın geri döngü `http`'si) `null`.
 
-* **Tam kopya (K31 seçenek 2; docs/ILK-ACILIS.md §12.6).** VDS tarafı, cihaz imzalı (`heads` ile aynı kapı, token yok): `GET /v1/sync/bundles/index/{after}` → `{group_id, author, through, items[≤64]{first_seq, last_seq, bytes, hash}}`; `GET /v1/sync/bundles/{first_seq}` → ham paket (`application/vnd.kapi.sync-packet`, ≤4 MiB). Ek kodlar `BAD_CURSOR` (400), `BUNDLE_UNKNOWN` (404); sync alıcısı olmayan çekirdekte `404`. `GET /v1/vds` yanıtındaki `copy` alanı indirme durumunu verir.
+* **Tam kopya (K31 seçenek 2; docs/ILK-ACILIS.md §12.6).** VDS tarafı, cihaz imzalı (`heads` ile aynı kapı, token yok): `GET /v1/sync/bundles/index/{after}` → `{group_id, author, through, items[≤64]{first_seq, last_seq, bytes, hash}}`; `GET /v1/sync/bundles/{first_seq}` → ham paket (`application/vnd.kapi.sync-packet`, ≤4 MiB). Ek kodlar `BAD_CURSOR` (400), `BUNDLE_UNKNOWN` (404); sync alıcısı olmayan çekirdekte `404`. **K37 aktarma:** `GET /v1/sync/bundles/from/{author}/index/{after}` (aynı biçim, `author` o üyedir) ve `GET /v1/sync/bundles/from/{author}/{first_seq}`: VDS'nin başka bir üyeden aldığı ve uyguladığı paketler (ham bayt, yazarın imzası); aynı kapı, bütçe ve tek `401 SYNC_AUTH`; çağıranın kendi paketi, bilinmeyen ya da iptal edilmiş yazar `404 BUNDLE_UNKNOWN`, bozuk `author`/imleç `400 BAD_CURSOR`. Aktarma boyut sınırsızdır (2 Aralık kullanıcı kararı); depolama hatasında paket uygulanmaz (`503 SYNC_STORE`). İstemci tarafı yeni kod: `COPY_RELAY_GAP` (K37 öncesi uygulanmış paketler aktarmada yok; `GET /v1/vds` `copy.error`). `GET /v1/vds` yanıtındaki `copy` alanı indirme durumunu verir.
 * **Okuma biçimi ve önbellek kipi (K31; docs/ILK-ACILIS.md §12.5).** `GET /v1/vds/read-mode` (owner görünümü; `read` ya da yerel `control`; `app-session` okuma kümesi) →
   `{"read_mode": "cache"|"full"}` (kayıt yoksa `cache`). `PUT /v1/vds/read-mode {"read_mode": ...}` (owner + `admin`; kurulum oturumu yazabilir, parolasız yerel `/app` oturumu `403 PASSWORD_REQUIRED`;
   gövde sınırı 256) yeni değeri döner; `full`'a geçmek tutulan önbellek yanıtlarını siler. Geçersiz değer `400 FIELD_INVALID`.
@@ -780,6 +789,49 @@ değişkeni/yapılandırma dosyası karşılığı yoktur) çalışırken vardı
   kopya yoksa `503 VDS_UNAVAILABLE`. Yerel yanıtlarda bu başlıklar yoktur.
   VDS tarafı: `GET /v1/sync/read?p=<hedef>` (yalnız sync alıcısı olan çekirdekte; cihaz imzalı `x-kapi-auth`, `kapi-read-v1` alanı, hedefe bağlı; çekme ile aynı bütçe kapısı, ayrı hız kovası) → her zaman `200`
   `{"v":1,"status":<iç durum>,"body":<iç JSON>}`; izin listesi dışı `403 READ_FORBIDDEN`, bozuk hedef `400 READ_TARGET`, `502 READ_TOO_LARGE`, `504 READ_TIMEOUT`, imza/iptal/bilinmeyen `401 SYNC_AUTH`, hız `429 RATE_LIMITED`.
+
+* **Tam kopyayı sil (K37; docs/ILK-ACILIS.md §12.6 "Kopyayı sil").** `DELETE /v1/vds/copy` (gövde yok; owner + `admin`; parolasız yerel `/app` oturumu ve kurulum oturumu `403 PASSWORD_REQUIRED`; panel oturumunda CSRF) bu bilgisayara tam kopya yoluyla indirilmiş, başka yazarlardan gelen veriyi tek işlemde siler ve importer konumlarını sıfırlar (sonra `full` baştan indirir). Bu cihazın kendi verisi, çıkış kuyruğu, anahtarlar ve ayarlar kalır. `200` →
+  `{"events_removed": n, "usage_removed": n, "snapshots_removed": n, "authors_reset": n}` (tekrar çağrı hepsi `0`). `409 COPY_ACTIVE`: `read_mode` `full` (önce `PUT /v1/vds/read-mode` ile `cache`); `409 COPY_FOLDER`: senkron klasörü ayarlı; `409 COPY_SERVER`: VDS'nin kendisi. `GET /v1/vds` `copy.through` ve `imported_total` silmeden sonra `0`.
+
+### 5.15 Tek tık VDS paneli girişi (K36; Rust'a özgü)
+
+Masaüstü uygulaması, eşleştirilmiş VDS'nin yönetim paneline parola yazmadan girer (karar: KARARLAR.md K36, 3 Aralık 2026;
+akış ve tehdit modeli: `MASAUSTU-UYGULAMA.md` "VDS paneli penceresi", `ILK-ACILIS.md` §12.3, `SIFRELEME.md` "Tek tık panel girişi").
+İki taraf vardır: VDS (itme alıcısı olan çekirdek; alıcı yoksa bu uçlar `404`) ve masaüstü çekirdeği.
+
+**VDS tarafı** (şema: `spec/openapi/kapi.json`; hata kodları: `spec/openapi/error-codes.json`):
+
+* `POST /v1/panel/grants {"password"}` (≤ 4096 bayt): **cihaz imzalı** (`X-Kapi-Auth: <cihaz>.<ts>.<imza>`, alan `kapi-panel-grant-v1`,
+  imzalanan `{group_id, device_id, method:"POST", path, ts, body_sha256}`; gövdeye ve yola bağlı, 60 sn; çekme/okuma imzaları burada, bu imza orada geçmez)
+  ve yönetim parolası (panel girişiyle aynı sayaç: yanlış `401`, çok deneme `429`). Cihaz bilinen, etkin, sunucu olmayan üye olmalı; imza öncesi her ret `401 SYNC_AUTH`.
+  `200 {"id", "device_id", "secret"}` + `Cache-Control: no-store`. `secret` (43 karakter base64url) **yalnız burada döner**; VDS onun alan ayrımlı SHA-256 özetini tutar.
+  Cihaz başına tek giriş: yenisi eskisini siler.
+* `POST /v1/panel/grant-login {"secret"}` (≤ 1024 bayt; aynı imza): geçerli ve 90 gün boşta kalmamış girişi **yeniler** ve `200 {"code","expires_in":30}` döner
+  (tek kullanımlık, 30 sn, en çok 8 açık kod; bellekte, özet). Geçersiz/iptal/süresi dolmuş sır: `401 PANEL_GRANT_INVALID` (ayırt edilemez; ayrı hata sayacı, 5 deneme/15 dk, sonra `429`).
+* `GET /panel/grant-login?code=…`: iki adım (yerel girişteki gibi; §5.12a). Adım 1 çerezsiz `no-store` ara sayfa; `&step=2` kodu harcar ve **tek tık oturumu** açar:
+  `303 Location: /panel/` + panel çerezleri (`kapi_session` HttpOnly + `kapi_csrf`, https'te `__Host-`). Kötü/kullanılmış/süresi dolmuş kod aynı `303 /panel/`, çerezsiz.
+* `GET /v1/panel/grants` → `[{"id","device_id","device_name","created_at","last_used_at","expires_at"}]` (sır/özet yok; `expires_at` = `last_used_at` + 90 gün);
+  `DELETE /v1/panel/grants/{id}` → `204` (o girişten açılmış oturumlar da biter; bilinmeyen `404`). **Yalnız parola oturumu**: token, tek tık oturumu ve parolasız oturum `403 PASSWORD_REQUIRED`.
+* `POST /v1/panel/grant-release {}` (≤ 256 bayt; aynı imza): cihaz **kendi** girişini bırakır (`204`, yinelenebilir).
+* `GET /v1/panel/session` tek tık oturumunda `{"authenticated": true, "locked": false, "grant": true}` döner; parola oturumunda `grant` alanı yoktur (referans biçim değişmez).
+
+**Tek tık oturumu: izin listesi (önce reddet).** Oturum, çerezdeki işaretle tanınır ve yalnız `grant_scope.rs`'deki açık listeyi çağırabilir; **listede olmayan her uç, her yöntem, her yeni uç**
+`403 {"code": "PASSWORD_REQUIRED"}` döner (merkezi kapı `app::dispatch` + `AppState::authorize`; her yol için karar kayıtlı olmalıdır, birim testi eksik kararda kırılır).
+İzinli: tüm okumalar (durum, kaynaklar, token listesi, kurallar, görünümler, ayarlar, medya yapılandırması, özetler, istatistik, keşif, senkron durumu, canlı akış);
+kaynak yazma/deneme/Trakt bağlama ve kesme, duraklat/devam, token **silme**, kural ekleme/silme, görünümler (oluştur/güncelle/sil/kural), cihaz adı, saat dilimi, medya yapılandırması/TMDB, güncelleme anahtarı, takip listesi, özet işi iptali.
+**Parola ister:** parola ve kurtarma anahtarı (`/v1/account/*`), tüm cihaz/senkron yönetimi (`enable`, `resume`, `disable`, `folder`, `invite`, `request`, `approve`, `reject`, `finalize`, `join*`, `revoke`, `leave`, `leave-approve`, `push-target`, `capsule*`, `grant-activitywatch`),
+cihaz anahtarı, **token oluşturma** (yetki yükseltirdi), veri silme (`DELETE /v1/sources/{ad}/data`, `release`, `claim`, `handoff`), tam dışa aktarma, kilitleme, `/v1/vds/*` yönetimi (`read-mode` yazma, `copy`), tek tık girişlerinin yönetimi. Aynı tarayıcıda parolayla giriş (`POST /v1/panel/login`) oturumu normal oturuma yükseltir.
+Oturum, girişi (ya da cihaz iptal/ayrılma ile cihazın üyeliği) bittiği anda biter: her istekte giriş varlığı denetlenir; üyelik taraması ≤ 15 sn'de bir çalışır. Süre: 90 gün **kullanılmadan**; her başarılı `grant-login` yeniler.
+Oturumun kendi ömrü panel oturumuyla aynıdır (1 sa boşta / 12 sa mutlak).
+
+**Masaüstü çekirdeği** (VDS'in kendisinde ve masaüstü ana bilgisayarı — anahtar zinciri kabuğu — olmayan çekirdekte `404`; yerel `control` kimlik bilgisi ya da owner admin oturumu — parolasız yerel `/app` oturumu ve kurulum oturumu `403 PASSWORD_REQUIRED`):
+
+* `POST /v1/vds/panel-grant {"password"}` (≤ 4096 bayt) → `200 {"enrolled": true}`. Sır işletim sistemi anahtar zincirine (Secret Service; servis `kapi:<kimlik>`, hesap `vds-panel:<sunucu cihaz kimliği>`) yazılır;
+  anahtar zinciri yoksa `409 PANEL_GRANT_KEYRING_UNAVAILABLE` (VDS'ye hiç sorulmaz, dosyaya düşülmez). Yanlış parola `401`; hız `429`; bağlı VDS yok `409 PANEL_GRANT_NO_VDS`; eski VDS `409 PANEL_GRANT_UNSUPPORTED`; ulaşılamadı `503 VDS_UNAVAILABLE`.
+* `POST /v1/vds/panel-login` (gövde yok/`{}`) → `200 {"url": "https://<origin>/panel/grant-login?code=…"}` (`no-store`; origin `GET /v1/vds` ile aynı kaynaktan). Kayıt yok `409 NO_PANEL_GRANT`; VDS girişi reddetti `409 PANEL_GRANT_INVALID` (anahtar zinciri öğesi silinir);
+  anahtar zinciri yok `409 PANEL_GRANT_KEYRING_UNAVAILABLE`; ulaşılamadı ya da imza reddi (saat farkı, iptal edilmiş cihaz) `503 VDS_UNAVAILABLE` (öğe korunur). Tepsi `200` dışındaki her cevapta düz `/panel/` açar.
+* `DELETE /v1/vds/panel-grant` → `204`: anahtar zinciri öğesi ve işaret silinir, VDS'e en iyi çabayla `grant-release` gider.
+* `GET /v1/vds` yanıtına `"panel_grant": bool` eklenir (kasadaki işaret; anahtar zincirine sorulmaz, sır yok).
 
 ## 6. Hata kodu kataloğu
 
@@ -941,7 +993,7 @@ yalnız dış dosya yükler). Medya görüntüsü ayrıca kendi CSP'sini taşır
 * **Oturum ömrü** (bellek içi; yeniden başlatma/kilit hepsini siler): boşta **3600 sn**, mutlak
   **43 200 sn**; her kimlikli istek boşta sayacını yeniler (`/v1/panel/session` dahil; `logout` yenilemez).
   Süre dolunca oturumun SSE akışları kapanır.
-* **Oturum bilgisi** `GET /v1/panel/session` (Host denetimli, kilitliyken de): `{"authenticated":bool,"locked":bool}`.
+* **Oturum bilgisi** `GET /v1/panel/session` (Host denetimli, kilitliyken de): `{"authenticated":bool,"locked":bool}` (+ tek tık oturumunda `"grant": true`, bkz. §5.15).
 * **Çıkış** `POST /v1/panel/logout`: her durumda `204` + iki çerez silinir (`Max-Age=0`, aynı öznitelikler).
   Canlı çerez oturumu varsa CSRF zorunlu (`403`); `Authorization` varsa (ve kilitli değilse) admin
   yetkisi aranır; kilitliyken/oturumsuz her zaman `204`. Çıkış oturumun SSE akışlarını kapatır.
@@ -963,7 +1015,7 @@ same-origin`, `cache: no-store`, `redirect: error`, GET dışında `X-Kapi-CSRF`
 | Giriş (`login.js`) | `POST /v1/panel/login` |
 | Çıkış | `POST /v1/panel/logout` |
 | Genel (`general.js`) | `GET/PUT /v1/device`, `POST /v1/lock` |
-| Kaynaklar (`sources.js`, `source-card.js`, `ownership.js`, `connection-test.js`) | `GET /v1/sources`, `GET/PUT /v1/sources/{ad}`, `DELETE /v1/sources/{ad}/data`, `POST /v1/sources/{ad}/test`, `POST /v1/sources/{ad}/release`, `POST /v1/sources/{ad}/claim` (ad ∈ activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, hardcover, superproductivity) |
+| Kaynaklar (`sources.js`, `source-card.js`, `ownership.js`, `connection-test.js`, `reasons.js`) | `GET /v1/sources`, `GET/PUT /v1/sources/{ad}`, `DELETE /v1/sources/{ad}/data`, `POST /v1/sources/{ad}/test`, `POST /v1/sources/{ad}/release`, `POST /v1/sources/{ad}/claim` (ad ∈ activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, hardcover, superproductivity) |
 | Trakt (`trakt.js`) | `GET/POST/DELETE /v1/sources/trakt/auth` (2 sn aralıkla durum yoklaması) |
 | Medya (`media.js`) | `GET/PUT /v1/media/config`, `POST /v1/media/tmdb/test`, `DELETE /v1/media/tmdb/token`, `GET /v1/timeline?limit=10&type=watch\|listen`, `GET /v1/media/events/{id}`, `GET /v1/media/events/{id}/image`, `POST /v1/media/events/{id}/enrich` |
 | Gizlilik (`privacy.js`) | `GET/POST/DELETE /v1/rules`, `POST /v1/pause`, `POST /v1/resume` |
@@ -1086,7 +1138,16 @@ SUPER-PRODUCTIVITY.md.
 * **`PUT /v1/sources/{ad}`** gövde: ayar nesnesi (kısmi; mevcut değerlerin üzerine yazılır). Yaşam döngüsü
   mutex'i altında ayarlar yazılır → `runner.reload(ad)` → durum yayımlanır → yeni `GET` yanıtı. Hatalar:
   `400` (model doğrulaması dahil doğrulama hatası, sahiplik çatışması, "aynı anda yalnız bir müzik
-  kaynağı etkin olabilir" ve aşağıdaki geçmiş çekme/`replace_music_source` hataları), `404`. Sırlar yazma-yalnızdır (`api_key`, `token`, `client_id`, `client_secret`,
+  kaynağı etkin olabilir" ve aşağıdaki geçmiş çekme/`replace_music_source` hataları), `404`.
+  Reddin nedeni biliniyorsa `400` gövdesi `{"detail": <o nedene özgü sabit Türkçe metin>, "code": "FIELD_INVALID", "reason": "<snake_case>"}` olur
+  (`reason` ⊂ `^[a-z0-9_]{1,64}$`; `detail` kullanıcı girdisi içermez, panel `reason` ile kendi metnini seçer):
+  `listenbrainz_username_required`, `listenbrainz_username_invalid`, `invalid_user_agent`, `lastfm_username_required`,
+  `lastfm_username_invalid`, `lastfm_api_key_invalid`, `selfhosted_url_required`, `selfhosted_url_invalid`,
+  `selfhosted_api_key_invalid` (maloja/koito), `steam_api_key_invalid`, `steam_id_invalid`, `hardcover_token_invalid`,
+  `superproductivity_url_invalid`, `superproductivity_token_invalid`, `superproductivity_timezone_invalid`,
+  `trakt_app_invalid`, `another_music_source_enabled`. Bunların dışındaki reddedilmelerde (bilinmeyen alan, tür/aralık hatası,
+  başka cihazda toplanan kaynak vb.) `reason` yoktur ve gövde eskisi gibi `{"detail": "geçersiz istek", "code": "FIELD_INVALID"}`'dir.
+  Anahtar/token'ın **eksik** olması bir ret değildir (kaynak açılır, durumunda `*_key_missing`/`*_auth_required` nedeni görünür). Sırlar yazma-yalnızdır (`api_key`, `token`, `client_id`, `client_secret`,
   `steamid64`; ayar sonrası yanıtta yalnız `*_set`).
 * **Atomik müzik kaynağı geçişi (`replace_music_source`).** Müzik kaynaklarının `PUT` gövdesinde isteğe
   bağlı `"replace_music_source": true`. Bu bir **istek bayrağıdır**, ayar değildir: ayarlara
@@ -1101,7 +1162,7 @@ SUPER-PRODUCTIVITY.md.
   `trakt` ve `activitywatch` iki alan taşır; eski `backfill_days_on_first_enable` kaldırıldı:
   * `backfill_on_first_enable`: `"none"` (varsayılan) \| `"days"` \| `"all"` \| `"previous_source"`.
     `all` lastfm/listenbrainz/maloja/koito/trakt'ta, `previous_source` yalnız dört müzik kaynağında
-    (diğerlerinde ve geçersiz değerde `400`). activitywatch yalnız `none` \| `days`.
+    (diğerlerinde ve geçersiz değerde `400`). activitywatch `none` \| `days` \| `all` (`all`: en eski kova `created` saatinden, yoksa 365 gün; `previous_source` `400`).
   * `backfill_days`: yalnız kip `days` iken anlamlı, `1–36500` (activitywatch `1–90`); `days` iken
     eksik/`0`/aralık dışı `400`. Başka kipte gönderilirse hata değil `0`'a sıfırlanır.
   * Tek kullanımlıktır: kaynak ilk kez etkinleştirilirken (ya da kimlik değişince / etkinken yeniden
@@ -1118,9 +1179,9 @@ SUPER-PRODUCTIVITY.md.
 
 | Kaynak | Alanlar (varsayılan; sınır) | `test` adayı (`test_fields`) |
 |---|---|---|
-| activitywatch | `enabled`(false), `base_url`(`http://127.0.0.1:5600`), `hostname`(null), `poll_seconds`(5; 2–60), `hyprland_listener`(true), `browser_apps`([]), `backfill_on_first_enable`(`none`; `none\|days`), `backfill_days`(0; 1–90 `days` iken) | `base_url` |
+| activitywatch | `enabled`(false), `base_url`(`http://127.0.0.1:5600`), `hostname`(null), `poll_seconds`(5; 2–60), `hyprland_listener`(true), `browser_apps`([]), `backfill_on_first_enable`(`none`; `none\|days\|all`), `backfill_days`(0; 1–90 `days` iken) | `base_url` |
 | lastfm | `enabled`, `username`(""; ≤15), `api_key`(yazma-yalnız), `poll_seconds`(30; 15–300), `backfill_on_first_enable`(`none`; `none\|days\|all\|previous_source`), `backfill_days`(0; 1–36500 `days` iken) | `username`, `api_key` |
-| listenbrainz | `enabled`, `username`(≤64), `user_agent`(≤256), `poll_seconds`(30; 15–300), `backfill_on_first_enable`, `backfill_days` (lastfm ile aynı) | `username`, `user_agent` |
+| listenbrainz | `enabled`, `username`(≤64; açarken zorunlu), `user_agent`(""; ≤256; isteğe bağlı, boşsa varsayılan `kapi/<sürüm> (https://github.com/BnSirius/kapi)` gider), `poll_seconds`(30; 15–300), `backfill_on_first_enable`, `backfill_days` (lastfm ile aynı) | `username`, `user_agent` |
 | maloja | `enabled`, `base_url`(""; ≤256, §12.1), `api_key`(yazma-yalnız, isteğe bağlı; ≤512; `""` siler), `poll_seconds`(30; 15–300), `backfill_on_first_enable`, `backfill_days` (lastfm ile aynı) | `base_url`, `api_key` |
 | koito | `enabled`, `base_url`, `api_key`, `poll_seconds`, `backfill_on_first_enable`, `backfill_days` (maloja ile aynı) | `base_url`, `api_key` |
 | trakt | `enabled`, `poll_seconds`(60; 30–600), `backfill_on_first_enable`(`none`; `none\|days\|all`), `backfill_days`(0; 1–36500 `days` iken); `client_id`, `client_secret` yazma-yalnız (≤512) | `client_id`, `client_secret` |
@@ -1365,15 +1426,15 @@ Sentetik gözlemler her bölümde sözü edilen durum/başlık sonuçlarının m
 
 ## Hata kodları (P.2)
 
-**Biçim.** `/apis/listenbrainz/*` dışındaki her hata gövdesi `{"detail": <insan okunur metin>, "code": <KARARLI_BUYUK_HARF_KOD>}` biçimindedir; başka alan yoktur (senkron alıcısında SEQUENCE_GAP/WAIT_CONTROL için `expected_seq` / `expected_revision` eklenir). `detail` metinleri P.2 öncesiyle aynıdır (panel `detail` okumaya devam eder); `code` makine tarafı içindir ve durumdan bağımsız olarak sürümler arası sabittir. Tüm kodlar `crates/kapi-api/src/codes.rs`'te tanımlıdır; kod → durum/anlam/uç tablosu `spec/openapi/error-codes.json` (anahtarlar sıralı, `tests/errors.rs` ile eşitliği denetlenir).
+**Biçim.** `/apis/listenbrainz/*` dışındaki her hata gövdesi `{"detail": <insan okunur metin>, "code": <KARARLI_BUYUK_HARF_KOD>}` biçimindedir; başka alan yoktur (tek istisna: `PUT /v1/sources/{name}` `400 FIELD_INVALID` bilinen nedeni `reason` olarak ekler; senkron alıcısında SEQUENCE_GAP/WAIT_CONTROL için `expected_seq` / `expected_revision` eklenir). `detail` metinleri P.2 öncesiyle aynıdır (panel `detail` okumaya devam eder); `code` makine tarafı içindir ve durumdan bağımsız olarak sürümler arası sabittir. Tüm kodlar `crates/kapi-api/src/codes.rs`'te tanımlıdır; kod → durum/anlam/uç tablosu `spec/openapi/error-codes.json` (anahtarlar sıralı, `tests/errors.rs` ile eşitliği denetlenir).
 
 **Genel kodlar (durum başına).** `400 BAD_REQUEST`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `405 METHOD_NOT_ALLOWED`, `409 CONFLICT`, `413 PAYLOAD_TOO_LARGE`, `422 VALIDATION` (sorgu bütçesi; Çerçevenin `HTTPValidationError` biçimi bu API'de hiç yoktu, tek ayrıntı alanı `detail`dir), `429 RATE_LIMITED`, `500 INTERNAL`, `502 UPSTREAM`, `503 LOCKED` (kasa kilitli), `504 UPSTREAM_TIMEOUT`. `415` üretilmez: yanlış içerik türü `400 BAD_CONTENT_TYPE`tir (girdi kodları: Rust dönemi ekleri, P.3). Kilitli olmayan ayrı bir `503` yoktur.
 
-**Özel kodlar.** Genel kodun yerine, aynı durumla: `SERVER_ROLE_LOCAL_SOURCE` (409), `SOURCE_SUSPENDED` (409, `detail` "Toplama duraklatıldı"), `TRAKT_*` (400; `detail` panelin okuduğu `trakt_*` nedeni olarak kalır), `TMDB_NOT_CONFIGURED`, `DISCOVER_BUSY/BUDGET/UPSTREAM`, `SYNC_*`, `PAIR_*`, `ACCOUNT_*`, `RECOVERY_WRONG`, `SETUP_*` (`SETUP_REQUIRED` 503, `SETUP_CODE_WRONG` / `SETUP_CODE_VOID` / `SETUP_INSECURE_TRANSPORT` 403, `SETUP_FAILED` 409/500; §5.13; masaüstü sihirbazı: `SETUP_STAGE`, `SETUP_NEEDS_DEVICE_KEY_ACK`, `SETUP_KEYRING_*`, `DEVICE_KEYRING_*`; §5.14), ve senkron alıcısının kodları. Ayrıntı: `spec/openapi/error-codes.json`.
+**Özel kodlar.** Genel kodun yerine, aynı durumla: `SERVER_ROLE_LOCAL_SOURCE` (409), `SOURCE_SUSPENDED` (409, `detail` "Toplama duraklatıldı"), `TRAKT_*` (400; `detail` panelin okuduğu `trakt_*` nedeni olarak kalır), `TMDB_NOT_CONFIGURED`, `DISCOVER_BUSY/BUDGET/UPSTREAM`, `SYNC_*`, `PAIR_*`, `ACCOUNT_*`, `RECOVERY_WRONG`, `SETUP_*` (`SETUP_REQUIRED` 503, `SETUP_CODE_WRONG` / `SETUP_CODE_VOID` / `SETUP_INSECURE_TRANSPORT` 403, `SETUP_FAILED` 409/500; §5.13; `VAULT_KEYFILE_OLD` 409 ve `VAULT_OPEN_FAILED` 503: `/v1/unlock`, `/v1/panel/login`, `/v1/setup/resume`'da parola dışı açılış hatası, giriş sayacına yazılmaz; masaüstü sihirbazı: `SETUP_STAGE`, `SETUP_NEEDS_DEVICE_KEY_ACK`, `SETUP_KEYRING_*`, `DEVICE_KEYRING_*`; §5.14), ve senkron alıcısının kodları. Ayrıntı: `spec/openapi/error-codes.json`.
 
 **ListenBrainz istisnası.** `/apis/listenbrainz/1/*` ListenBrainz istemci uyumluluğu için kendi biçimini korur: `{"code": <HTTP durumu (sayı)>, "error": <metin>}`; bu gövdelerde `detail` yoktur ve bu uçlar hata kodu kaydına dahil değildir.
 
-**V11 kuralı (anonim senkron).** İmza kanıtlanmadan önce reddedilen her senkron isteği (`POST /v1/sync/packets`, `POST /v1/sync/keys`, `GET /v1/sync/heads`, `/v1/sync/control/{n}`, `/v1/sync/keys`, `/v1/sync/bundles/index/{after}`, `/v1/sync/bundles/{first_seq}`) tek yanıt verir: `401 {"detail": "yetkisiz erişim", "code": "SYNC_AUTH"}`. Eksik/bozuk `x-kapi-auth`, bayat zaman damgası, bilinmeyen veya iptal edilmiş cihaz, yanlış grup, sunucunun kendi kimliği ve yanlış imza birbirinden ayırt edilemez (bayt bayt aynı). Kimliği doğrulanmış isteklerde ayrıntılı kodlar (`SEQUENCE_GAP`, `NOT_AUTHORIZED`, `QUOTA`, ...) kalır. Gönderici (`kapi-sync-io`) yalnız durum sınıfına baktığı için davranış değişmez.
+**V11 kuralı (anonim senkron).** İmza kanıtlanmadan önce reddedilen her senkron isteği (`POST /v1/sync/packets`, `POST /v1/sync/keys`, `GET /v1/sync/heads`, `/v1/sync/control/{n}`, `/v1/sync/keys`, `/v1/sync/bundles/index/{after}`, `/v1/sync/bundles/{first_seq}`, `/v1/sync/bundles/from/{author}/index/{after}`, `/v1/sync/bundles/from/{author}/{first_seq}`) tek yanıt verir: `401 {"detail": "yetkisiz erişim", "code": "SYNC_AUTH"}`. Eksik/bozuk `x-kapi-auth`, bayat zaman damgası, bilinmeyen veya iptal edilmiş cihaz, yanlış grup, sunucunun kendi kimliği ve yanlış imza birbirinden ayırt edilemez (bayt bayt aynı). Kimliği doğrulanmış isteklerde ayrıntılı kodlar (`SEQUENCE_GAP`, `NOT_AUTHORIZED`, `QUOTA`, ...) kalır. Gönderici (`kapi-sync-io`) yalnız durum sınıfına baktığı için davranış değişmez.
 
 ## Rust dönemi ekleri (P.1)
 

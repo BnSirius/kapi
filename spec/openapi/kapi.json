@@ -474,10 +474,11 @@
           },
           "backfill_on_first_enable": {
             "default": "none",
-            "description": "Tek kullanımlık geçmiş çekme isteği; ilk etkinleştirmede (ya da kimlik değişince / etkinken yeniden istenince) uygulanıp `none`a döner. `days`: son N gün (ActivityWatch'ta `all` yok).",
+            "description": "Tek kullanımlık geçmiş çekme isteği; ilk etkinleştirmede (ya da kimlik değişince / etkinken yeniden istenince) uygulanıp `none`a döner. `days`: son N gün; `all`: en eski ActivityWatch kovasının `created` saatinden (yoksa son 365 gün; `previous_source` yok).",
             "enum": [
               "none",
-              "days"
+              "days",
+              "all"
             ],
             "type": "string"
           },
@@ -839,12 +840,16 @@
       },
       "Error": {
         "additionalProperties": false,
-        "description": "Ortak hata gövdesi (P.2). `detail` sabit Türkçe metindir; `code` her hatada bulunan kararlı makine kodudur (katalog: spec/openapi/error-codes.json).",
+        "description": "Ortak hata gövdesi (P.2). `detail` sabit Türkçe metindir; `code` her hatada bulunan kararlı makine kodudur (katalog: spec/openapi/error-codes.json). `reason` yalnız `PUT /v1/sources/{name}` `400 FIELD_INVALID` yanıtında, ayarın neden reddedildiği biliniyorsa bulunur (kararlı snake_case kod; bu durumda `detail` de o nedenin sabit Türkçe metnidir, kullanıcı girdisi içermez).",
         "properties": {
           "code": {
             "type": "string"
           },
           "detail": {
+            "type": "string"
+          },
+          "reason": {
+            "pattern": "^[a-z0-9_]{1,64}$",
             "type": "string"
           }
         },
@@ -2164,10 +2169,93 @@
         ],
         "type": "object"
       },
+      "PanelGrantEnrollBody": {
+        "additionalProperties": false,
+        "description": "K36: VDS yönetim parolası (panel girişiyle aynı sayaç).",
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "PanelGrantEnrolled": {
+        "additionalProperties": false,
+        "description": "K36: yeni tek tık girişi. `secret` (43 karakter base64url) YALNIZ burada döner; VDS yalnız özetini tutar.",
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "id",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "PanelGrantInfo": {
+        "additionalProperties": false,
+        "description": "K36: bir cihazın tek tık girişi (sır ve özeti yok). `expires_at` = `last_used_at` + 90 gün; her başarılı kullanım yeniler.",
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "device_id",
+          "device_name",
+          "expires_at",
+          "id",
+          "last_used_at"
+        ],
+        "type": "object"
+      },
+      "PanelGrantLoginBody": {
+        "additionalProperties": false,
+        "properties": {
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret"
+        ],
+        "type": "object"
+      },
       "PanelSession": {
         "additionalProperties": false,
         "properties": {
           "authenticated": {
+            "type": "boolean"
+          },
+          "grant": {
+            "description": "K36: yalnız tek tık oturumunda bulunur ve `true`'dur (parola isteyen işlemler `403 PASSWORD_REQUIRED`); parola oturumunda alan yoktur.",
             "type": "boolean"
           },
           "locked": {
@@ -4211,7 +4299,7 @@
       },
       "SyncBundleIndex": {
         "additionalProperties": false,
-        "description": "K31: VDS'in (çağıranın değil, yanıtlayanın) yazdığı mühürlü paketlerin dizini. `through`: yazarın en büyük `last_seq`'i (paket yoksa 0).",
+        "description": "K31: VDS'in (çağıranın değil, yanıtlayanın) yazdığı mühürlü paketlerin dizini; K37: `from/{author}` biçiminde VDS'in aktardığı bir üyenin paketleri (`author` o üyedir). `through`: yazarın bu dizindeki en büyük `last_seq`'i (paket yoksa 0).",
         "properties": {
           "author": {
             "type": "string"
@@ -5207,6 +5295,41 @@
         ],
         "type": "object"
       },
+      "SyncRelay": {
+        "additionalProperties": false,
+        "description": "K47: VDS'nin (sunucu rolü) sakladığı diğer cihaz paketleri (`sync_relay`) ve veri dizininin bulunduğu diskin durumu. `packets` satır sayısı, `bytes` paket baytları toplamı. `disk_free_bytes|disk_total_bytes`: kasanın dosya sistemindeki kullanılabilir/toplam bayt (okunamazsa `null`). `near_full`: boş alan 2 GiB'ın ya da diskin %10'unun altındaysa `true`. Hiçbir veri silinmez; yalnız gösterge.",
+        "properties": {
+          "bytes": {
+            "type": "integer"
+          },
+          "disk_free_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "disk_total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "near_full": {
+            "type": "boolean"
+          },
+          "packets": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bytes",
+          "disk_free_bytes",
+          "disk_total_bytes",
+          "near_full",
+          "packets"
+        ],
+        "type": "object"
+      },
       "SyncRequestBody": {
         "additionalProperties": false,
         "properties": {
@@ -5488,6 +5611,9 @@
               "sealed_through"
             ],
             "type": "object"
+          },
+          "relay": {
+            "$ref": "#/components/schemas/SyncRelay"
           },
           "waits": {
             "additionalProperties": {
@@ -6194,9 +6320,34 @@
         ],
         "type": "object"
       },
+      "VdsCopyRemoved": {
+        "additionalProperties": false,
+        "description": "K37: indirilen kopyadan silinenlerin sayıları (içeriksiz). `authors_reset`: içe aktarma konumu (importer durumu) sıfırlanan yazar sayısı; tekrar çağrı hepsi `0` döner.",
+        "properties": {
+          "authors_reset": {
+            "type": "integer"
+          },
+          "events_removed": {
+            "type": "integer"
+          },
+          "snapshots_removed": {
+            "type": "integer"
+          },
+          "usage_removed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "authors_reset",
+          "events_removed",
+          "snapshots_removed",
+          "usage_removed"
+        ],
+        "type": "object"
+      },
       "VdsCopyStatus": {
         "additionalProperties": false,
-        "description": "K31 tam kopya durumu (içeriksiz; ağa çıkmaz). `active`: `read_mode=full` ve bir HTTPS hedefi var, yani çalışan işçi VDS'in mühürlü paketlerini indiriyor. `last_attempt_at|last_ok_at`: son deneme/son başarılı tur (unix saniye) ya da `null`. `error`: son turun sabit kodu (`COPY_SERVER_UNKNOWN|COPY_AUTH|COPY_BAD_REPLY|COPY_GAP|COPY_BAD_BUNDLE|COPY_REJECTED|COPY_STORE`) ya da `null`. `imported_total`: bugüne kadar içe alınan paket sayısı. `through`: VDS yazarının bu kasadaki konumu (uygulanan son sıra). `cache`e dönmek indirilmiş veriyi silmez.",
+        "description": "K31 tam kopya durumu (içeriksiz; ağa çıkmaz). `active`: `read_mode=full` ve bir HTTPS hedefi var, yani çalışan işçi VDS'in mühürlü paketlerini indiriyor. `last_attempt_at|last_ok_at`: son deneme/son başarılı tur (unix saniye) ya da `null`. `error`: son turun sabit kodu (`COPY_SERVER_UNKNOWN|COPY_AUTH|COPY_BAD_REPLY|COPY_GAP|COPY_BAD_BUNDLE|COPY_REJECTED|COPY_STORE`) ya da `null`. `imported_total`: bugüne kadar içe alınan paket sayısı. `through`: VDS yazarının bu kasadaki konumu (uygulanan son sıra). `cache`e dönmek indirilmiş veriyi silmez; `DELETE /v1/vds/copy` siler ve konumu sıfırlar (`through` 0).",
         "properties": {
           "active": {
             "type": "boolean"
@@ -6236,6 +6387,31 @@
         ],
         "type": "object"
       },
+      "VdsPanelGrantEnrolled": {
+        "additionalProperties": false,
+        "properties": {
+          "enrolled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enrolled"
+        ],
+        "type": "object"
+      },
+      "VdsPanelLoginUrl": {
+        "additionalProperties": false,
+        "description": "K36: pencerenin açacağı tek kullanımlık adres `https://<origin>/panel/grant-login?code=…` (kod 30 sn geçerli; günlüğe girmez).",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "VdsReadMode": {
         "additionalProperties": false,
         "description": "K31: B bilgisayarın okuma biçimi. `cache` (varsayılan): uygulama VDS'ye sorar, son sonucu kasada şifreli tutar, çevrimdışıyken eskimiş diye işaretleyerek gösterir. `full`: tüm veri bu bilgisayara iner ve yerelden okunur; `cache`'ten çıkınca tutulan yanıtlar silinir. Cihaz başına bir kasa ayarıdır (`vds.read_mode`); senkronize edilmez, dışa aktarılmaz.",
@@ -6272,7 +6448,7 @@
       },
       "VdsStatus": {
         "additionalProperties": false,
-        "description": "7.6: bu bilgisayarın bağlı olduğu VDS (içeriksiz; ağa çıkmaz). `mode`: `vds` HTTPS hedefi ayarlıysa (B), `pairing` hedefsiz açık bir katılım varken, aksi `local` (C ya da VDS'nin kendisi). `origin`: hedefin `https://ana[:port]` kökü (yol yok); hedef `https` değilse `null`; kabuk VDS penceresini yalnız bu değere kilitler. `server_device_id|server_status|acked_through`: `GET /v1/sync/status` `push` nesnesiyle aynı; `push_error` son itme hatasının sabit kodu (`PUSH_*`). `joining`: `requested|confirmed|null`. `read_mode` (K31): kayıtlı okuma seçimi `cache|full`, yoksa `cache`. `reads_from_vds`: yalnız `mode=vds` ve `read_mode=cache` iken `true` (uygulamanın okumaları VDS üzerinden gider, bkz. `GET /v1/sync/read`); `full` iken uygulama bu bilgisayara indirilen yerel kopyayı okur, o zaman `false`. `copy` (K31 tam kopya): her zaman bir nesne (bkz. `VdsCopyStatus`); `cache` kipinde ya da hedefsiz `active=false`.",
+        "description": "7.6: bu bilgisayarın bağlı olduğu VDS (içeriksiz; ağa çıkmaz). `mode`: `vds` HTTPS hedefi ayarlıysa (B), `pairing` hedefsiz açık bir katılım varken, aksi `local` (C ya da VDS'nin kendisi). `origin`: hedefin `https://ana[:port]` kökü (yol yok); hedef `https` değilse `null`; kabuk VDS penceresini yalnız bu değere kilitler. `server_device_id|server_status|acked_through`: `GET /v1/sync/status` `push` nesnesiyle aynı; `push_error` son itme hatasının sabit kodu (`PUSH_*`). `joining`: `requested|confirmed|null`. `read_mode` (K31): kayıtlı okuma seçimi `cache|full`, yoksa `cache`. `reads_from_vds`: yalnız `mode=vds` ve `read_mode=cache` iken `true` (uygulamanın okumaları VDS üzerinden gider, bkz. `GET /v1/sync/read`); `full` iken uygulama bu bilgisayara indirilen yerel kopyayı okur, o zaman `false`. `copy` (K31 tam kopya): her zaman bir nesne (bkz. `VdsCopyStatus`); `cache` kipinde ya da hedefsiz `active=false`. `panel_grant` (K36): bu bilgisayarın bu VDS için anahtar zincirinde tek tık panel girişi tuttuğu (kasadaki işaret; sır yok, anahtar zincirine sorulmaz).",
         "properties": {
           "acked_through": {
             "type": [
@@ -6302,6 +6478,9 @@
               "string",
               "null"
             ]
+          },
+          "panel_grant": {
+            "type": "boolean"
           },
           "push_error": {
             "type": [
@@ -6338,6 +6517,7 @@
           "joining",
           "mode",
           "origin",
+          "panel_grant",
           "push_error",
           "read_mode",
           "reads_from_vds",
@@ -7221,8 +7401,17 @@
       },
       "WrappedGenreSection": {
         "additionalProperties": false,
-        "description": "`events`: yılda sayılan olay; `events_with_genres`: bunlardan `meta.genres` listesi taşıyanlar. Tür sağlayıcıdan sorgulanmaz, uydurulmaz.",
+        "description": "`events`: yılda sayılan olay; `events_with_genres`: bunlardan türü bilinenler (olayın `meta.genres` listesi ya da arka plan medya işinin önbelleğe aldığı TMDB / MusicBrainz türleri). `coverage`: `events_with_genres / events` (0..1, üç ondalık; olay yoksa `null`). `available`: bölüm yeterince bilinen türe sahip (en az 5 olay ve en az %10 kapsam); değilse `top_genres` boştur. `share`: türün `events_with_genres` içindeki payı. Tür bu uçta sağlayıcıdan sorgulanmaz, uydurulmaz.",
         "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "coverage": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "events": {
             "type": "integer"
           },
@@ -7238,11 +7427,15 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "share": {
+                  "type": "number"
                 }
               },
               "required": [
                 "count",
-                "name"
+                "name",
+                "share"
               ],
               "type": "object"
             },
@@ -7251,6 +7444,8 @@
           }
         },
         "required": [
+          "available",
+          "coverage",
           "events",
           "events_with_genres",
           "top_genres"
@@ -7259,7 +7454,7 @@
       },
       "WrappedGenres": {
         "additionalProperties": false,
-        "description": "`GET /v1/wrapped/{year}/genres` (K19): kayıtlı olayların `meta.genres` listelerinden tür sayıları. Hiçbir kaynak şu an bu alanı yazmadığı için genellikle `available: false` ve boş listeler döner. `partial` yalnız içinde bulunulan yıl için true'dur, `through` verinin geldiği an (tam dakika, UTC). Görünümün kapattığı tür/bölüm `null`dır.",
+        "description": "`GET /v1/wrapped/{year}/genres` (K19): kayıtlı olayların türleri: olayın `meta.genres` listesi, yoksa arka plan medya işinin kasadaki medya önbelleğine yazdığı TMDB (film/dizi) ve MusicBrainz (albüm) türleri. Hiçbiri yoksa `available: false`. Üst düzey `available`: en az bir bölüm yeterli. `partial` yalnız içinde bulunulan yıl için true'dur, `through` verinin geldiği an (tam dakika, UTC). Görünümün kapattığı tür/bölüm `null`dır.",
         "properties": {
           "available": {
             "type": "boolean"
@@ -8354,6 +8549,76 @@
         },
         "x-kapi-host-checked": true,
         "x-kapi-path-greedy": true
+      }
+    },
+    "/panel/grant-login": {
+      "get": {
+        "operationId": "panelGrantRedeem",
+        "parameters": [
+          {
+            "description": "Tek kullanımlık giriş kodu (`POST /v1/panel/grant-login`).",
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`2`: kodu tüket ve oturum aç; yoksa ara sayfa.",
+            "in": "query",
+            "name": "step",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Adım 1: çerezsiz ara sayfa; `/panel/grant-login?code=…&step=2`'ye yönlendirir (çapraz site başlatılan gezintide `SameSite=Strict` çerezler atılabildiği için). `Cache-Control: no-store`."
+          },
+          "303": {
+            "description": "`Location: /panel/` (geçerli kodda tek tık oturum çerezleriyle). Geçersiz/kullanılmış/süresi dolmuş/bozuk kod aynı yönlendirme, çerezsiz. `Cache-Control: no-store`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          }
+        },
+        "security": [],
+        "summary": "K36 (VDS): giriş kodunu tek tık panel oturumuna çevir.",
+        "x-kapi-auth": {
+          "note": "İki adım (yerel girişteki gibi). Oturum parola oturumundan farklı: yalnız izin listesindeki uçlar çalışır, diğerleri `403 PASSWORD_REQUIRED`. Alıcı olmayan çekirdekte 404.",
+          "principals": [
+            "none"
+          ]
+        },
+        "x-kapi-host-checked": true
       }
     },
     "/public/media/events/{event_id}": {
@@ -10813,6 +11078,265 @@
         }
       }
     },
+    "/v1/panel/grant-login": {
+      "post": {
+        "operationId": "panelGrantLogin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelGrantLoginBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalLoginCode"
+                }
+              }
+            },
+            "description": "`code`: 43 karakter base64url, 30 sn, tek kullanımlık (en çok 8 açık). Giriş bu çağrıyla 90 günlük süresini yeniler. `Cache-Control: no-store`."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "deviceSignature": []
+          }
+        ],
+        "summary": "K36 (VDS): imzalı cihaz + giriş sırrıyla tek kullanımlık panel giriş kodu al.",
+        "x-kapi-auth": {
+          "note": "İmza `POST /v1/panel/grants` ile aynı alan ve biçim. Sır geçersiz/iptal/90 gün boşta: `401 PANEL_GRANT_INVALID` (ayırt edilemez; ayrı hata sayacı, 429).",
+          "principals": [
+            "device-signature"
+          ]
+        },
+        "x-kapi-body-limit": 1024
+      }
+    },
+    "/v1/panel/grant-release": {
+      "post": {
+        "operationId": "panelGrantRelease",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "204": {
+            "description": "Cihazın kendi girişi (varsa) silindi; ondan açılmış oturumlar biter. Tekrarı da 204."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "deviceSignature": []
+          }
+        ],
+        "summary": "K36 (VDS): cihaz kendi tek tık girişini bırakır.",
+        "x-kapi-auth": {
+          "note": "İmza `POST /v1/panel/grants` ile aynı alan ve biçim. Yalnız imzalayan cihazın kendi girişi.",
+          "principals": [
+            "device-signature"
+          ]
+        },
+        "x-kapi-body-limit": 256
+      }
+    },
+    "/v1/panel/grants": {
+      "get": {
+        "operationId": "listPanelGrants",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PanelGrantInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "K36 (VDS): tek tık girişleri (cihaz, oluşturma, son kullanım, bitiş).",
+        "x-kapi-auth": {
+          "note": "YALNIZ parola oturumu (panel çerezi): token, tek tık oturumu ve parolasız oturum `403 PASSWORD_REQUIRED`. 90 gün kullanılmamış ve artık etkin üye olmayan cihazların girişleri listelemeden önce silinir.",
+          "principals": [
+            "owner-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        }
+      },
+      "post": {
+        "operationId": "enrollPanelGrant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelGrantEnrollBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanelGrantEnrolled"
+                }
+              }
+            },
+            "description": "Tek tık girişi oluşturuldu (önceki varsa yerini alır). `Cache-Control: no-store`."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "deviceSignature": []
+          }
+        ],
+        "summary": "K36 (VDS): eşlenmiş bilgisayar tek tık panel girişi kaydeder; sır yalnız bu yanıtta döner.",
+        "x-kapi-auth": {
+          "note": "`X-Kapi-Auth: <device_id>.<ts>.<imza>`; imza `kapi-panel-grant-v1` alanında `{group_id, device_id, method:POST, path, ts, body_sha256}` üzerindedir (gövdeye bağlı, 60 sn; çekme/okuma imzaları buraya oynatılamaz). Cihaz bilinen, etkin, sunucu olmayan üye olmalı; imza öncesi her ret aynı `401 SYNC_AUTH`. Yönetim parolası gövdede, panel girişiyle ortak sayaçla denenir (yanlış 401, çok deneme 429). Alıcı kapalıysa 404.",
+          "principals": [
+            "device-signature"
+          ]
+        },
+        "x-kapi-body-limit": 4096
+      }
+    },
+    "/v1/panel/grants/{id}": {
+      "delete": {
+        "operationId": "revokePanelGrant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "İptal edildi; o girişten açılmış panel oturumları da biter."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "K36 (VDS): bir tek tık girişini iptal et (yalnız parola oturumu).",
+        "x-kapi-auth": {
+          "note": "YALNIZ parola oturumu; CSRF'li.",
+          "principals": [
+            "owner-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        }
+      }
+    },
     "/v1/panel/login": {
       "post": {
         "operationId": "panelLogin",
@@ -10847,11 +11371,17 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
           "413": {
             "$ref": "#/components/responses/Error413"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         },
         "security": [],
@@ -10862,7 +11392,8 @@
             "none"
           ]
         },
-        "x-kapi-body-limit": 4096
+        "x-kapi-body-limit": 4096,
+        "x-kapi-notes": "409 VAULT_KEYFILE_OLD kasa eski bir kapi sürümüyle oluşturulmuş (anahtar dosyası `format_version` farklı; parola doğru olabilir); 503 VAULT_OPEN_FAILED kasa parola dışı bir nedenle açılamadı. İkisi de giriş sayacına yazılmaz; gövde `{\"detail\": ..., \"code\": ...}` (sabit metin)."
       }
     },
     "/v1/panel/logout": {
@@ -11876,6 +12407,9 @@
           },
           "429": {
             "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         },
         "security": [
@@ -11892,7 +12426,7 @@
         },
         "x-kapi-body-limit": 4096,
         "x-kapi-host-checked": true,
-        "x-kapi-notes": "401 yanlış parola (oturum sürer; giriş sınırlayıcısı: istemci başına 5 başarısızlık sonrası 429 + Retry-After); 409 SETUP_STAGE kasa kilitli değil ya da henüz yok.",
+        "x-kapi-notes": "401 yanlış parola (oturum sürer; giriş sınırlayıcısı: istemci başına 5 başarısızlık sonrası 429 + Retry-After); 409 SETUP_STAGE kasa kilitli değil ya da henüz yok; 409 VAULT_KEYFILE_OLD kasa eski bir kapi sürümüyle oluşturulmuş; 503 VAULT_OPEN_FAILED kasa parola dışı bir nedenle açılamadı (ikisi de sayaca yazılmaz).",
         "x-kapi-setup-only": true
       }
     },
@@ -12263,7 +12797,7 @@
         }
       },
       "put": {
-        "description": "409: sunucu rolünde yerel toplayıcı (`SERVER_ROLE_LOCAL_SOURCE`). Müzik kaynaklarında gövdedeki `replace_music_source: true` istek bayrağı (ayar değil) etkin başka müzik kaynağını aynı işlemde kapatır; bayraksız ikinci müzik kaynağını açmak `400`.",
+        "description": "409: sunucu rolünde yerel toplayıcı (`SERVER_ROLE_LOCAL_SOURCE`). Müzik kaynaklarında gövdedeki `replace_music_source: true` istek bayrağı (ayar değil) etkin başka müzik kaynağını aynı işlemde kapatır; bayraksız ikinci müzik kaynağını açmak `400`. `400 FIELD_INVALID` gövdesi ayarın reddedilme nedenini biliyorsa `reason` (kararlı snake_case) ve o nedene özgü sabit Türkçe `detail` taşır: `listenbrainz_username_required|listenbrainz_username_invalid|invalid_user_agent|lastfm_username_required|lastfm_username_invalid|lastfm_api_key_invalid|selfhosted_url_required|selfhosted_url_invalid|selfhosted_api_key_invalid|steam_api_key_invalid|steam_id_invalid|hardcover_token_invalid|superproductivity_url_invalid|superproductivity_token_invalid|superproductivity_timezone_invalid|trakt_app_invalid|another_music_source_enabled`; başka reddedilmelerde `reason` yoktur ve `detail` genel metindir.",
         "operationId": "putSource",
         "parameters": [
           {
@@ -13772,6 +14306,161 @@
         "x-kapi-body-limit": 1024
       }
     },
+    "/v1/sync/bundles/from/{author}/index/{after}": {
+      "get": {
+        "operationId": "getSyncRelayIndex",
+        "parameters": [
+          {
+            "description": "Yazar cihaz kimliği (küçük harf onaltılı ve tire, en çok 36); bozuksa `400 BAD_CURSOR`.",
+            "in": "path",
+            "name": "author",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Bu sıradan sonra biten paketler; sayı değilse `400 BAD_CURSOR`.",
+            "in": "path",
+            "name": "after",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncBundleIndex"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/SyncReject400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SyncReject401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SyncReject403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SyncReject404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SyncReject409"
+          },
+          "413": {
+            "$ref": "#/components/responses/SyncReject413"
+          },
+          "426": {
+            "$ref": "#/components/responses/SyncReject426"
+          },
+          "429": {
+            "$ref": "#/components/responses/SyncReject429"
+          },
+          "503": {
+            "$ref": "#/components/responses/SyncReject503"
+          }
+        },
+        "security": [
+          {
+            "deviceSignature": []
+          }
+        ],
+        "summary": "K37 aktarma: VDS'in başka bir üyeden aldığı ve uyguladığı paketlerin dizini (`last_seq > after`, en çok 64 kayıt, ilk sıraya göre). Çağıranın kendi paketi, bilinmeyen ya da iptal edilmiş yazar `404 BUNDLE_UNKNOWN`.",
+        "x-kapi-auth": {
+          "note": "`X-Kapi-Auth: <device_id>.<ts>.<b64url imza>`; alıcı kapalıysa 404 (`Error`).",
+          "principals": [
+            "device-signature"
+          ]
+        }
+      }
+    },
+    "/v1/sync/bundles/from/{author}/{first_seq}": {
+      "get": {
+        "operationId": "getSyncRelayBundle",
+        "parameters": [
+          {
+            "description": "Yazar cihaz kimliği.",
+            "in": "path",
+            "name": "author",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Paketin ilk sırası; yoksa `404 BUNDLE_UNKNOWN`, sayı değilse `400 BAD_CURSOR`.",
+            "in": "path",
+            "name": "first_seq",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.kapi.sync-packet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Paket baytları (kapi-sync paketi; içe alıcı doğrular)."
+          },
+          "400": {
+            "$ref": "#/components/responses/SyncReject400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SyncReject401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SyncReject403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SyncReject404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SyncReject409"
+          },
+          "413": {
+            "$ref": "#/components/responses/SyncReject413"
+          },
+          "426": {
+            "$ref": "#/components/responses/SyncReject426"
+          },
+          "429": {
+            "$ref": "#/components/responses/SyncReject429"
+          },
+          "503": {
+            "$ref": "#/components/responses/SyncReject503"
+          }
+        },
+        "security": [
+          {
+            "deviceSignature": []
+          }
+        ],
+        "summary": "K37 aktarma: VDS'in başka bir üyeden aldığı tek mühürlü paket (ham bayt, en çok 4 MiB; yazarın kendi imzası, VDS yeniden mühürlemez).",
+        "x-kapi-auth": {
+          "note": "`X-Kapi-Auth: <device_id>.<ts>.<b64url imza>`; alıcı kapalıysa 404 (`Error`).",
+          "principals": [
+            "device-signature"
+          ]
+        }
+      }
+    },
     "/v1/sync/bundles/index/{after}": {
       "get": {
         "operationId": "getSyncBundleIndex",
@@ -14956,7 +15645,7 @@
             "none"
           ]
         },
-        "x-kapi-body-limit": 4096
+        "x-kapi-body-limit": 8192
       }
     },
     "/v1/sync/leave": {
@@ -15929,11 +16618,17 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
           "413": {
             "$ref": "#/components/responses/Error413"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         },
         "security": [],
@@ -15944,7 +16639,8 @@
             "none"
           ]
         },
-        "x-kapi-body-limit": 4096
+        "x-kapi-body-limit": 4096,
+        "x-kapi-notes": "409 VAULT_KEYFILE_OLD kasa eski bir kapi sürümüyle oluşturulmuş (anahtar dosyası `format_version` farklı; parola doğru olabilir); 503 VAULT_OPEN_FAILED kasa parola dışı bir nedenle açılamadı. İkisi de giriş sayacına yazılmaz; gövde `{\"detail\": ..., \"code\": ...}` (sabit metin)."
       }
     },
     "/v1/update": {
@@ -15985,15 +16681,19 @@
           },
           {
             "ownerSession": []
+          },
+          {
+            "appSession": []
           }
         ],
         "summary": "Güncelleme denetiminin durumu (7.5a, K28; önbellekten, ağa çıkmaz).",
         "x-kapi-auth": {
-          "note": "Token'ın görünümü `owner` olmalı. Tepsinin yerel `control` yetkisi yalnız okuyabilir.",
+          "note": "Token'ın görünümü `owner` olmalı. Tepsinin yerel `control` yetkisi ve parolasız yerel uygulama oturumu (7.5c) yalnız okuyabilir.",
           "principals": [
             "bearer",
             "local-control",
-            "owner-session"
+            "owner-session",
+            "app-session"
           ],
           "scope": "admin|control",
           "view": "owner"
@@ -16064,6 +16764,70 @@
         },
         "x-kapi-body-limit": 256,
         "x-kapi-notes": "Denetim GitHub'a IP adresi ve `kapi/<sürüm>` kullanıcı aracısını gönderir; kasa verisi gitmez (docs/PAKETLEME.md)."
+      }
+    },
+    "/v1/update/check": {
+      "post": {
+        "operationId": "checkUpdate",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatus"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin|control"
+            ]
+          },
+          {
+            "localControl": []
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "\"Şimdi denetle\" (7.5c): imzalı güncelleme denetimini hemen bir kez çalıştırır; `GET /v1/update` ile aynı gövdeyi döner.",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı. Tepsinin yerel `control` yetkisi ve parolasız yerel uygulama oturumu (CSRF'li) da çağırabilir: veri değiştirmez, yalnız arka plan denetiminin yaptığı dış isteği tetikler.",
+          "principals": [
+            "bearer",
+            "local-control",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "admin|control",
+          "view": "owner"
+        },
+        "x-kapi-notes": "Gövde yok. 200: denetim çalıştı; başarısızsa (ağ, imza, yer tutucu anahtar `no_key` ...) durum `error` kodunu taşır. 409 UPDATE_DISABLED: otomatik denetim kapalı. 429 + Retry-After: sunucu genelinde dakikada en fazla bir elle denetim. 404: bu çekirdekte güncelleme hizmeti yok. İstek en çok ~40 sn sürebilir; GitHub'a IP adresi ve `kapi/<sürüm>` kullanıcı aracısı gider (docs/PAKETLEME.md)."
       }
     },
     "/v1/usage": {
@@ -16264,6 +17028,258 @@
           "scope": "read|control",
           "view": "owner"
         }
+      }
+    },
+    "/v1/vds/copy": {
+      "delete": {
+        "operationId": "deleteVdsCopy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VdsCopyRemoved"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Bu bilgisayardaki tam kopyayı sil (K37): başka yazarlardan içe alınan veri silinir, içe aktarma konumları sıfırlanır; sayıları döner.",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı. Parolasız yerel `/app` oturumu ve kurulum oturumu ÇAĞIRAMAZ (`403 PASSWORD_REQUIRED`; veri silme). Yalnız `read_mode=cache` iken (`409 COPY_ACTIVE`) senkron klasörü yokken (`409 COPY_FOLDER`) ve VDS'in kendisinde değil (`409 COPY_SERVER`).",
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        }
+      }
+    },
+    "/v1/vds/panel-grant": {
+      "delete": {
+        "operationId": "deleteVdsPanelGrant",
+        "responses": {
+          "204": {
+            "description": "Anahtar zinciri öğesi ve işaret silindi; VDS'e en iyi çabayla `grant-release` gönderildi."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "localControl": []
+          },
+          {
+            "bearerToken": [
+              "control"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "K36 (masaüstü çekirdeği): bu bilgisayardaki tek tık girişini unut.",
+        "x-kapi-auth": {
+          "note": "Yerel `control` kimlik bilgisi (tepsi/kabuk) ya da owner admin oturumu; parolasız yerel `/app` oturumu ve kurulum oturumu ÇAĞIRAMAZ (`403 PASSWORD_REQUIRED`). VDS'in kendisinde ve masaüstü ana bilgisayarı (anahtar zinciri kabuğu) olmayan çekirdekte 404.",
+          "principals": [
+            "local-control",
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "control",
+          "view": "owner"
+        }
+      },
+      "post": {
+        "operationId": "postVdsPanelGrant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelGrantEnrollBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VdsPanelGrantEnrolled"
+                }
+              }
+            },
+            "description": "Sır işletim sistemi anahtar zincirine yazıldı (`kapi:<kimlik>` / `vds-panel:<sunucu cihaz kimliği>`); dosyaya hiç yazılmaz."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "localControl": []
+          },
+          {
+            "bearerToken": [
+              "control"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "K36 (masaüstü çekirdeği): VDS'e tek tık girişi kaydet ve sırrı anahtar zincirine koy.",
+        "x-kapi-auth": {
+          "note": "Yerel `control` kimlik bilgisi (tepsi/kabuk) ya da owner admin oturumu; parolasız yerel `/app` oturumu ve kurulum oturumu ÇAĞIRAMAZ (`403 PASSWORD_REQUIRED`). VDS'in kendisinde ve masaüstü ana bilgisayarı (anahtar zinciri kabuğu) olmayan çekirdekte 404.",
+          "principals": [
+            "local-control",
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "control",
+          "view": "owner"
+        },
+        "x-kapi-body-limit": 4096,
+        "x-kapi-notes": "409 PANEL_GRANT_KEYRING_UNAVAILABLE (anahtar zinciri yok; VDS'ye hiç sorulmaz), PANEL_GRANT_NO_VDS, PANEL_GRANT_UNSUPPORTED; 401 yanlış parola; 503 VDS_UNAVAILABLE."
+      }
+    },
+    "/v1/vds/panel-login": {
+      "post": {
+        "operationId": "postVdsPanelLogin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VdsPanelLoginUrl"
+                }
+              }
+            },
+            "description": "Pencerenin açacağı adres. `Cache-Control: no-store`."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "localControl": []
+          },
+          {
+            "bearerToken": [
+              "control"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "K36 (masaüstü çekirdeği): anahtar zincirindeki sırla VDS'ten giriş kodu al, tek tık adresini döndür.",
+        "x-kapi-auth": {
+          "note": "Yerel `control` kimlik bilgisi (tepsi/kabuk) ya da owner admin oturumu; parolasız yerel `/app` oturumu ve kurulum oturumu ÇAĞIRAMAZ (`403 PASSWORD_REQUIRED`). VDS'in kendisinde ve masaüstü ana bilgisayarı (anahtar zinciri kabuğu) olmayan çekirdekte 404.",
+          "principals": [
+            "local-control",
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "control",
+          "view": "owner"
+        },
+        "x-kapi-body-limit": 256,
+        "x-kapi-notes": "Tepsi 200 dışındaki her cevapta düz `/panel/` adresini açar. 409 NO_PANEL_GRANT (kayıt yok), 409 PANEL_GRANT_INVALID (VDS reddetti: anahtar zinciri öğesi silinir), 409 PANEL_GRANT_KEYRING_UNAVAILABLE, 503 VDS_UNAVAILABLE (ulaşılamadı ya da imza reddi; öğe korunur)."
       }
     },
     "/v1/vds/read-mode": {

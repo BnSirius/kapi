@@ -9,9 +9,9 @@ import { L } from '../../../lib/i18n';
 import { SOURCES } from '../../../lib/sources';
 import { describeSetupError, isSessionLost } from '../errors';
 import { fieldErrors, saveBody, testBody, type SourceDef, type Values } from '../sourceCatalog';
-import { reasonText, testText } from '../sourceText';
+import { fieldInvalidText, reasonText, testText } from '../sourceText';
 import { setupTiming } from '../timing';
-import { Field, Notice, Spinner } from '../ui';
+import { CopyLine, Field, More, Notice, Spinner } from '../ui';
 
 /** Trakt'ın cihaz akışı yalnız bu iki adresi kullanır (docs/TRAKT.md); başkası bağlantı olarak gösterilmez. */
 const TRAKT_URLS = ['https://auth.trakt.tv/activate', 'https://trakt.tv/activate'];
@@ -43,6 +43,9 @@ export function SourceCard({ def, open, onOpenChange, enabled, onEnabled, otherM
   const [touched, setTouched] = useState(false);
   const [device, setDevice] = useState<TraktDeviceCode | null>(null);
   const [auth, setAuth] = useState<'pending' | 'connected' | 'expired' | null>(null);
+  /** Trakt: ayarlar kaydedildi ama cihaz kodu alınamadı; kart "Açık" demek yerine hesabın bağlanmadığını söyler. */
+  const [linkFailed, setLinkFailed] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
@@ -71,15 +74,24 @@ export function SourceCard({ def, open, onOpenChange, enabled, onEnabled, otherM
     return () => { clearInterval(timer); ctl.abort(); };
   }, [device, auth, onError]);
 
-  function fail(e: unknown, action: 'source' = 'source') {
-    if (isSessionLost(e)) { onError(e); return; }
-    if (isApiError(e) && e.status === 404) {
-      setMsg({ tone: 'error', text: L('Bu kaynak bu kurulumda kullanılamıyor.', 'This source is not available in this setup.') });
-    } else if (isApiError(e) && e.status === 400) {
-      setMsg({ tone: 'error', text: L('Alanlardan biri kabul edilmedi; değerleri kontrol et.', 'One of the fields was not accepted; check the values.') });
-    } else {
-      setMsg({ tone: 'error', text: describeSetupError(e, { action }) });
+  /** Hatayı kullanıcı metnine çevirir; oturum kaybı gibi kartın anlatamayacağı hata için `null` (üst bileşene gider). */
+  function messageFor(e: unknown): string | null {
+    if (isSessionLost(e)) { onError(e); return null; }
+    if (isApiError(e) && e.status === 404) return L('Bu kaynak bu kurulumda kullanılamıyor.', 'This source is not available in this setup.');
+    if (isApiError(e) && e.status === 400) {
+      // Trakt kodları (TRAKT_INVALID_CLIENT, TRAKT_UNAVAILABLE, TRAKT_RATE_LIMITED …) kaynak nedeni metinlerine eşlenir.
+      if (e.code.startsWith('TRAKT_')) return reasonText(e.code.toLowerCase());
+      if (e.code === 'FIELD_INVALID') {
+        return fieldInvalidText(e) ?? L('Alanlardan biri kabul edilmedi; değerleri kontrol et.', 'One of the fields was not accepted; check the values.');
+      }
+      return L('Alanlardan biri kabul edilmedi; değerleri kontrol et.', 'One of the fields was not accepted; check the values.');
     }
+    return describeSetupError(e, { action: 'source' });
+  }
+
+  function fail(e: unknown) {
+    const text = messageFor(e);
+    if (text) setMsg({ tone: 'error', text });
   }
 
   async function runTest() {
@@ -120,8 +132,20 @@ export function SourceCard({ def, open, onOpenChange, enabled, onEnabled, otherM
       await putSource(def.key, saveBody(def, values, history, def.music === true && otherMusicEnabled));
       onEnabled(true);
       clearSecrets();
+      setLinkFailed(false);
       if (def.device) {
-        const code = await startTraktAuth();
+        let code: TraktDeviceCode;
+        try {
+          code = await startTraktAuth();
+        } catch (e) {
+          // Ayarlar yazıldı ama onay kodu alınamadı: "Açık" diye göstermeyiz, hesabın bağlı olmadığını söyleriz.
+          const text = messageFor(e);
+          if (text && alive.current) {
+            setLinkFailed(true);
+            setMsg({ tone: 'warn', text: L(`Client ID kaydedildi ama Trakt hesabın bağlanamadı: ${text} “Kaydet ve bağlan”a yeniden basarak dene.`, `The Client ID was saved but your Trakt account could not be connected: ${text} Press “Save and connect” to try again.`) });
+          }
+          return;
+        }
         if (!alive.current) return;
         setDevice(code);
         setAuth('pending');
@@ -147,6 +171,7 @@ export function SourceCard({ def, open, onOpenChange, enabled, onEnabled, otherM
         await putSource(def.key, { enabled: false });
       }
       onEnabled(false);
+      setLinkFailed(false);
       setDevice(null);
       setAuth(null);
       onOpenChange(false);
@@ -163,6 +188,20 @@ export function SourceCard({ def, open, onOpenChange, enabled, onEnabled, otherM
     else onOpenChange(false);
   }
 
+  const renderField = (f: SourceDef['fields'][number]) => {
+    const id = `${uid}-${f.name}`;
+    const invalid = touched && blocking.includes(f.name);
+    return (
+      <Field key={f.name} id={id} label={f.label} hint={f.hint} error={invalid && ((values[f.name] ?? '').trim() === '' ? L('Bu alan zorunlu.', 'This field is required.') : L('Biçim geçerli değil.', 'The format is not valid.'))}>
+        <input
+          id={id} className="k-setup-input" type={f.kind === 'secret' ? 'password' : f.kind === 'url' ? 'url' : 'text'}
+          autoComplete={f.kind === 'secret' ? 'new-password' : 'off'} spellCheck={false} maxLength={f.maxLength} placeholder={enabled && f.kind === 'secret' ? L('kayıtlı', 'saved') : f.placeholder}
+          value={values[f.name] ?? ''} onChange={(e) => set(f.name, e.target.value)} disabled={busy !== null} aria-invalid={invalid || undefined}
+        />
+      </Field>
+    );
+  };
+
   const showBody = open || enabled;
   const hasTest = def.kind === 'tmdb' ? enabled : true;
   const Icon = meta.icon;
@@ -174,7 +213,10 @@ export function SourceCard({ def, open, onOpenChange, enabled, onEnabled, otherM
           <p className="k-setup-src__name">
             <Icon size={16} aria-hidden="true" />
             {def.title}
-            {enabled && <span className="k-setup-badge" data-tone="ok">{L('Açık', 'On')}</span>}
+            {enabled && (def.device && linkFailed
+              ? <span className="k-setup-badge" data-tone="warn">{L('Hesap bağlanmadı', 'Account not connected')}</span>
+              : <span className="k-setup-badge" data-tone="ok">{L('Açık', 'On')}</span>)}
+            {def.needsServer && <span className="k-setup-badge" data-tone="warn">{L('Kendi sunucun gerekir', 'Needs your own server')}</span>}
             {def.check && installedHint !== null && (
               <span className="k-setup-badge" data-tone={installedHint ? 'ok' : 'warn'}>{installedHint ? L('kurulu görünüyor', 'seems installed') : L('kurulu görünmüyor', 'does not seem installed')}</span>
             )}
@@ -199,22 +241,22 @@ export function SourceCard({ def, open, onOpenChange, enabled, onEnabled, otherM
                 : L('Super Productivity kurulu görünmüyor. Olmadan da devam edebilirsin; Çalışma bölümü boş kalır.', 'Super Productivity does not seem to be installed. You can continue without it; the Work section stays empty.')}
             </Notice>
           )}
-          {def.fields.map((f) => {
-            const id = `${uid}-${f.name}`;
-            const invalid = touched && blocking.includes(f.name);
-            return (
-              <Field key={f.name} id={id} label={f.label} hint={f.hint} error={invalid && ((values[f.name] ?? '').trim() === '' ? L('Bu alan zorunlu.', 'This field is required.') : L('Biçim geçerli değil.', 'The format is not valid.'))}>
-                <input
-                  id={id} className="k-setup-input" type={f.kind === 'secret' ? 'password' : f.kind === 'url' ? 'url' : 'text'}
-                  autoComplete={f.kind === 'secret' ? 'new-password' : 'off'} spellCheck={false} maxLength={f.maxLength} placeholder={enabled && f.kind === 'secret' ? L('kayıtlı', 'saved') : f.placeholder}
-                  value={values[f.name] ?? ''} onChange={(e) => set(f.name, e.target.value)} disabled={busy !== null} aria-invalid={invalid || undefined}
-                />
-              </Field>
-            );
-          })}
+          {def.help && (
+            <More summary={L('Nereden alırım?', 'Where do I get it?')}>
+              <ol className="k-setup-steplist">{def.help.steps.map((t) => <li key={t}>{t}</li>)}</ol>
+              {def.help.copy && <CopyLine text={def.help.copy.value} label={def.help.copy.label} />}
+              <a className="k-btn" href={def.help.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} aria-hidden="true" />{def.help.linkLabel}</a>
+            </More>
+          )}
+          {def.fields.filter((f) => !f.advanced).map(renderField)}
+          {def.fields.some((f) => f.advanced) && (
+            <More summary={L('Gelişmiş (isteğe bağlı)', 'Advanced (optional)')} open={advancedOpen || bad.some((n) => def.fields.find((f) => f.name === n)?.advanced)} onToggle={setAdvancedOpen}>
+              {def.fields.filter((f) => f.advanced).map(renderField)}
+            </More>
+          )}
           {def.history && !enabled && (
             <fieldset className="k-setup-radios">
-              <legend>{L('Geçmiş', 'History')}</legend>
+              <legend>{L('Eski kayıtlar da gelsin mi?', 'Bring in older records too?')}</legend>
               {def.history.map((h) => (
                 <label key={h.id} className="k-setup-radio">
                   <input type="radio" name={`${uid}-hist`} checked={histId === h.id} onChange={() => setHistId(h.id)} disabled={busy !== null} />

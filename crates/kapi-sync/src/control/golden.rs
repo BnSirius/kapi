@@ -46,6 +46,9 @@ fn sign_pk(n: u64) -> [u8; 32] {
 fn kx_pk(n: u64) -> [u8; 32] {
     [0xC0 + n as u8; 32]
 }
+fn kx_pq_pk(n: u64) -> [u8; 1184] {
+    [0x60 + n as u8; 1184]
+}
 fn anchor() -> TrustAnchor {
     TrustAnchor::new(GROUP, kapi_crypto::signing_public_key(&owner_seed())).unwrap()
 }
@@ -57,6 +60,7 @@ fn admit(id: u64, d: u64, role: Role) -> Change {
             device_id: dev(d),
             sign_pk: sign_pk(d),
             kx_pk: kx_pk(d),
+            kx_pq_pk: kx_pq_pk(d),
             role,
         },
     }
@@ -387,7 +391,7 @@ fn build_is_order_independent_and_deterministic() {
 fn signing_bytes_have_the_domain_prefix() {
     let doc = chain()[0].document.clone();
     let bytes = doc.signing_bytes().unwrap();
-    assert!(bytes.starts_with(b"kapi-control-v1\0{"));
+    assert!(bytes.starts_with(b"kapi-control-v2\0{"));
     let mut v: Value = doc.to_value();
     v.as_object_mut().unwrap().remove("signature");
     assert_eq!(&bytes[16..], cj(&v).unwrap());
@@ -460,18 +464,21 @@ fn tamper_matrix() {
     let swapped = text.replacen("\"role\":\"desktop\"", "\"role\":\"server\"", 1);
     assert_eq!(code(g.accept(swapped.as_bytes())), "CONTROL_BAD_SIGNATURE");
     // Non-canonical but equivalent encodings.
-    let spaced = text.replacen("\"v\":1}", "\"v\": 1}", 1);
+    let spaced = text.replacen("\"v\":2}", "\"v\": 2}", 1);
     assert_eq!(code(g.accept(spaced.as_bytes())), "HEADER_NOT_CANONICAL");
     assert_eq!(
         code(g.accept(&[good, b"\n"].concat())),
         "HEADER_NOT_CANONICAL"
     );
     // Unknown version / top-level field / duplicate key / truncation / BOM / oversize.
-    let v2 = text.replacen("\"v\":1}", "\"v\":2}", 1);
-    assert_eq!(code(g.accept(v2.as_bytes())), "UPGRADE_REQUIRED");
+    // `v:1` is the pre-hybrid document (no `kx_pq_pk`): refused, never read.
+    for old in ["1", "3"] {
+        let other = text.replacen("\"v\":2}", &format!("\"v\":{old}}}"), 1);
+        assert_eq!(code(g.accept(other.as_bytes())), "UPGRADE_REQUIRED");
+    }
     let extra = text.replacen("{\"changes\"", "{\"zz\":1,\"changes\"", 1);
     assert_eq!(code(g.accept(extra.as_bytes())), "UPGRADE_REQUIRED");
-    let dup = text.replacen("{\"changes\"", "{\"v\":1,\"changes\"", 1);
+    let dup = text.replacen("{\"changes\"", "{\"v\":2,\"changes\"", 1);
     assert_eq!(
         code(g.accept(dup.as_bytes())),
         Error::Json(JsonError::DuplicateKey).code()
@@ -514,6 +521,7 @@ fn limits() {
         device_id: dev(17),
         sign_pk: sign_pk(17),
         kx_pk: kx_pk(17),
+        kx_pq_pk: kx_pq_pk(17),
         role: Role::Desktop,
         status: Status::Active,
         admitted_revision: 1,
@@ -552,6 +560,15 @@ fn device_transitions() {
             .find(|x| x.device_id == dev(A))
             .unwrap()
             .kx_pk = kx_pk(9)),
+        "CONTROL_KEY_CHANGE"
+    );
+    assert_eq!(
+        forge(&s, vec![], |d| d
+            .devices
+            .iter_mut()
+            .find(|x| x.device_id == dev(A))
+            .unwrap()
+            .kx_pq_pk = kx_pq_pk(9)),
         "CONTROL_KEY_CHANGE"
     );
     assert_eq!(
@@ -602,6 +619,7 @@ fn device_transitions() {
                 device_id: dev(9),
                 sign_pk: sign_pk(9),
                 kx_pk: kx_pk(9),
+                kx_pq_pk: kx_pq_pk(9),
                 role: Role::Desktop,
                 status: Status::Active,
                 admitted_revision: 5,
@@ -617,6 +635,7 @@ fn device_transitions() {
                 device_id: dev(9),
                 sign_pk: sign_pk(9),
                 kx_pk: kx_pk(9),
+                kx_pq_pk: kx_pq_pk(9),
                 role: Role::Desktop,
                 status: Status::Active,
                 admitted_revision: 5,
@@ -975,6 +994,7 @@ fn s10_admit_of_a_weak_signing_key_is_rejected() {
             device_id: dev(9),
             sign_pk: weak,
             kx_pk: kx_pk(9),
+            kx_pq_pk: kx_pq_pk(9),
             role: Role::Desktop,
         },
     };
@@ -1066,4 +1086,30 @@ fn k14_unknown_change_types_still_wait_for_an_upgrade() {
         ControlDoc::from_value(&value).unwrap_err().code(),
         "UPGRADE_REQUIRED"
     );
+}
+
+#[test]
+fn k48_pq_key_is_required_and_unique() {
+    // A device entry (or admit change) without `kx_pq_pk` is a schema error, never a v1 read.
+    let text = String::from_utf8(FIXTURES[0].to_vec()).unwrap();
+    let key = encode_b64url(&kx_pq_pk(A));
+    assert!(text.contains(&format!("\"kx_pq_pk\":\"{key}\"")));
+    let missing = text.replace(&format!("\"kx_pq_pk\":\"{key}\","), "");
+    assert_ne!(missing, text);
+    assert_eq!(
+        code(ControlState::new(anchor()).accept(missing.as_bytes())),
+        "SCHEMA"
+    );
+    // A wrong-length key is a schema error too.
+    let short = text.replace(&key, &key[..key.len() - 4]);
+    assert_eq!(
+        code(ControlState::new(anchor()).accept(short.as_bytes())),
+        "SCHEMA"
+    );
+    // Another device may not reuse an ML-KEM key.
+    let mut dup = admit(901, 9, Role::Desktop);
+    if let ChangeBody::Admit { kx_pq_pk: pk, .. } = &mut dup.body {
+        *pk = kx_pq_pk(A);
+    }
+    assert_eq!(build(&state_at(1), vec![dup]), "CONTROL_DUPLICATE_KEY");
 }

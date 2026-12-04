@@ -53,6 +53,9 @@ describe('hata metinleri', () => {
     expect(describeSetupError(err(404, 'NOT_FOUND'))).toMatch(/bitmiş/);
     expect(describeSetupError(err(401, 'UNAUTHORIZED'), { action: 'resume' })).toBe('Parola yanlış.');
     expect(describeSetupError(err(401, 'UNAUTHORIZED'))).toMatch(/oturumu sona erdi/);
+    expect(describeSetupError(err(409, 'VAULT_KEYFILE_OLD'), { action: 'resume' })).toMatch(/eski bir kapi sürümüyle.*Parolan doğru olabilir\./);
+    expect(describeSetupError(err(503, 'VAULT_OPEN_FAILED'), { action: 'resume' })).toBe('Kasa açılamadı; sorun parolada değil. Sunucu kayıtlarına bak.');
+    expect(describeSetupError(err(503, 'VAULT_OPEN_FAILED'), { action: 'panel-login' })).toMatch(/parolada değil/);
     expect(describeSetupError(err(403, 'PASSWORD_REQUIRED'))).toMatch(/oturumu geçerli değil/);
     expect(describeSetupError(new Error('x'))).toMatch(/Beklenmeyen/);
     for (const e of [err(409, 'SETUP_KEYRING_UNAVAILABLE'), err(500, 'X'), err(401, '')]) expect(describeSetupError(e)).not.toMatch(/GIZLI/);
@@ -100,6 +103,8 @@ describe('kaynak kataloğu', () => {
     expect(fieldErrors(by('lastfm'), { username: 'ornek', api_key: 'xyz' })).toEqual(['api_key']);
     expect(fieldErrors(by('lastfm'), { username: 'ornek', api_key: 'a'.repeat(32) })).toEqual([]);
     expect(fieldErrors(by('maloja'), { base_url: 'maloja.local' })).toEqual(['base_url']);
+    expect(fieldErrors(by('listenbrainz'), { username: 'lb' })).toEqual([]);
+    expect(fieldErrors(by('listenbrainz'), {})).toEqual(['username']);
     expect(fieldErrors(by('maloja'), { base_url: 'http://maloja.local:42010' })).toEqual([]);
     expect(fieldErrors(by('steam'), { api_key: 'a'.repeat(32), steamid64: '123' })).toEqual(['steamid64']);
     expect(fieldErrors(by('activitywatch'), {})).toEqual([]);
@@ -112,8 +117,8 @@ describe('kaynak kataloğu', () => {
     const st = by('steam');
     expect(saveBody(st, { api_key: 'k' }, undefined, true)).toEqual({ enabled: true, api_key: 'k' }); // geçmişi/müzik bayrağı yok
     const aw = by('activitywatch');
-    expect(aw.history!.map((h) => h.mode)).toEqual(['none', 'days']);
-    expect(aw.history![1]!.days).toBe(30);
+    expect(aw.history!.map((h) => h.mode)).toEqual(['none', 'all']);
+    expect(aw.history!.map((h) => h.label)).toEqual(['Bundan sonrası', 'Hepsi (ActivityWatch’ta ne kadar geçmiş varsa)']);
   });
   it('test gövdesi yalnız dolu aday alanlar; boşsa undefined', () => {
     expect(testBody(by('lastfm'), { username: 'a', api_key: ' ' })).toEqual({ username: 'a' });

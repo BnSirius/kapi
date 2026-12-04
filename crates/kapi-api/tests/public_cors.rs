@@ -628,3 +628,32 @@ async fn public_usage_has_its_own_budget_like_the_timeline() {
         404
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn public_hourly_usage_is_capped_to_31_days_while_the_owner_keeps_366() {
+    let world = World::new();
+    world.unlock().await;
+    world.seed();
+    let admin = open_public(&world, &["app"]).await;
+    let owner = [("Authorization", admin.as_str())];
+    let day = |s: &str| format!("2026-01-01T00:00:00Z&end={s}");
+    let long = format!(
+        "/public/usage?group=hour&start={}",
+        day("2026-03-01T00:00:00Z")
+    );
+    let ok = format!(
+        "/public/usage?group=hour&start={}",
+        day("2026-01-31T00:00:00Z")
+    );
+    let total = format!(
+        "/public/usage?group=total&start={}",
+        day("2026-12-01T00:00:00Z")
+    );
+    assert_eq!(world.send("GET", &long, &[], None).await.status, 400);
+    assert_eq!(world.send("GET", &ok, &[], None).await.status, 200);
+    // totals keep the general 366 day range
+    assert_eq!(world.send("GET", &total, &[], None).await.status, 200);
+    // the owner route is unchanged
+    let v1 = long.replace("/public/", "/v1/");
+    assert_eq!(world.send("GET", &v1, &owner, None).await.status, 200);
+}

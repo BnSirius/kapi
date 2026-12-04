@@ -619,6 +619,89 @@ fn device_rename_is_sourceless() {
 }
 
 #[test]
+fn follow_changes_queue_one_sourceless_record_each_and_nothing_when_sync_is_off() {
+    use kapi_store::follows::{self, Change, Kind};
+    const T1: &str = "2026-11-28T10:00:00.000000Z";
+    const T2: &str = "2026-11-28T11:00:00.000000Z";
+    let env = env();
+    // sync off: the list changes, nothing is queued
+    env.db()
+        .transaction(|c| follows::put(c, Kind::Show, 7, Some("Dizi"), T1))
+        .unwrap();
+    assert_eq!(env.count("sync_outbox"), 0);
+    assert!(!env.db().read(follows::has_pending).unwrap());
+    env.enable();
+    let run = |f: &dyn Fn(&kapi_store::Conn<'_>) -> kapi_store::Result<Change>| {
+        env.db().transaction(|c| f(c)).unwrap()
+    };
+    assert_eq!(
+        run(&|c| follows::put(c, Kind::Show, 8, Some("  Sekiz  "), T1)),
+        Change::Done
+    );
+    // idempotent repeat: no second record
+    assert_eq!(
+        run(&|c| follows::put(c, Kind::Show, 8, None, T2)),
+        Change::Unchanged
+    );
+    assert_eq!(
+        run(&|c| follows::put(c, Kind::Movie, 9, None, T1)),
+        Change::Done
+    );
+    assert_eq!(
+        run(&|c| follows::delete(c, Kind::Movie, 9, T2)),
+        Change::Done
+    );
+    assert_eq!(
+        run(&|c| follows::delete(c, Kind::Show, 8, T2)),
+        Change::Done
+    );
+    // a no-op drop (nothing to remove) queues nothing
+    assert_eq!(
+        run(&|c| follows::delete(c, Kind::Movie, 77, T2)),
+        Change::Unchanged
+    );
+    let records = env.records();
+    let bodies: Vec<_> = records
+        .iter()
+        .map(|(r, class)| {
+            assert_eq!(
+                (r.body.type_name(), class.as_str()),
+                ("follow.set", "normal")
+            );
+            assert!(r.source.is_none());
+            let Body::FollowSet(b) = &r.body else {
+                panic!()
+            };
+            (b.kind.clone(), b.tmdb_id, b.state.clone(), b.title.clone())
+        })
+        .collect();
+    assert_eq!(
+        bodies,
+        [
+            ("show".into(), 8, "follow".into(), Some("Sekiz".into())),
+            ("movie".into(), 9, "follow".into(), None),
+            ("movie".into(), 9, "removed".into(), None),
+            ("show".into(), 8, "mute".into(), Some("Sekiz".into())),
+        ]
+    );
+    assert!(env.db().read(follows::has_pending).unwrap());
+    // an imported change is applied without queueing anything
+    let before = env.count("sync_outbox");
+    env.db()
+        .transaction_as(Origin::Remote, |c| {
+            let set = kapi_sync::model::FollowSet::from_value(&json!({
+                "kind": "movie", "tmdb_id": 42, "state": "follow", "title": "Gelen",
+                "added_at": "2026-11-29T10:00:00.000000Z", "changed_at": "2026-11-29T10:00:00.000000Z"}))
+            .unwrap();
+            follows::apply_remote(c, &set, PEER)
+        })
+        .unwrap();
+    assert_eq!(env.count("sync_outbox"), before);
+    let list = env.db().read(follows::load).unwrap();
+    assert_eq!(list.get(Kind::Movie, 42).unwrap().by, PEER);
+}
+
+#[test]
 fn release_queues_chunks_then_handoff_and_closes_the_source_for_this_device() {
     let env = env();
     env.enable();

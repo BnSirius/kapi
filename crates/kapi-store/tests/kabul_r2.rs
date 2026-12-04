@@ -1499,3 +1499,44 @@ fn locked_vault_stops_every_store_operation() {
         Err(Error::Locked)
     ));
 }
+
+#[test]
+fn bounded_usage_stops_on_the_row_cap_and_on_the_step_budget() {
+    let f = fixture();
+    f.store
+        .db
+        .transaction(|c| {
+            for i in 0..3000 {
+                c.execute(
+                    "INSERT INTO usage_hours (hour, kind, name_key, device_id, name, seconds, updated_at) \
+                     VALUES ('2026-11-15T12:00:00Z', 'app', ?, 'd', ?, 60, 'x')",
+                    rusqlite::params![format!("k{i:05}"), format!("App {i}")],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let range = queries::UsageRange {
+        start: Utc::parse("2026-11-15T00:00:00Z").unwrap(),
+        end: Utc::parse("2026-11-16T00:00:00Z").unwrap(),
+        kind: None,
+        device_id: None,
+        view: None,
+    };
+    let at = |steps, max_rows| queries::UsageBound { steps, max_rows };
+    // Within both bounds: the whole answer.
+    let all =
+        queries::usage_bounded(&f.store.db, &range, None, Some(at(50_000_000, 3000))).unwrap();
+    assert_eq!(all.len(), 3000);
+    // One row over the cap: an error, never a partial list.
+    let capped = queries::usage_bounded(&f.store.db, &range, None, Some(at(50_000_000, 2999)));
+    assert!(matches!(capped, Err(Error::QueryBudget)));
+    // A tiny VM step budget runs out on the scan/sort.
+    let starved = queries::usage_bounded(&f.store.db, &range, None, Some(at(1000, 10_000)));
+    assert!(matches!(starved, Err(Error::QueryBudget)));
+    // No bound: unchanged owner behaviour.
+    assert_eq!(
+        queries::usage(&f.store.db, &range, None).unwrap().len(),
+        3000
+    );
+}

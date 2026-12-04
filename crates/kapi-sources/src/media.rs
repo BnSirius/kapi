@@ -210,7 +210,7 @@ fn path_allowed(host: &str, path: &str) -> bool {
             .is_some_and(|(stem, ext)| alnum(stem) && matches!(ext, "jpg" | "png")),
         ("ws.audioscrobbler.com", ["2.0", ""]) => true,
         ("musicbrainz.org", ["ws", "2", "recording" | "release"]) => true,
-        ("musicbrainz.org", ["ws", "2", "release", id]) => is_uuid(id),
+        ("musicbrainz.org", ["ws", "2", "release" | "artist", id]) => is_uuid(id),
         ("coverartarchive.org", ["release", id, "front"]) => is_uuid(id),
         ("archive.org", ["download", dir, file]) => mbid_dir(dir) && cover_file(file).is_some(),
         ("s3.us.archive.org", [dir, file]) => mbid_dir(dir) && cover_file(file).is_some(),
@@ -395,7 +395,7 @@ impl reqwest::dns::Resolve for GlobalOnly {
 pub struct PinnedTransport(crate::ReqwestTransport);
 impl PinnedTransport {
     pub fn shared() -> Result<Arc<dyn Transport>, crate::http::TransportError> {
-        let client = reqwest::Client::builder()
+        let client = crate::tls::client_builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(IO_TIMEOUT)
@@ -1333,6 +1333,12 @@ async fn music_brainz(net: &mut Network<'_>, target: &Target) -> Res<Outcome> {
     result["status"] = json!("ready");
     result["release_mbid"] = json!(ident);
     result["genres"] = Value::Array(genres(&detail)?);
+    if result["genres"].as_array().is_some_and(Vec::is_empty) {
+        // K52: a release without genres falls back to its (single) artist's genres.
+        if let Some(found) = artist_genres(net, &detail).await? {
+            result["genres"] = Value::Array(found);
+        }
+    }
     let cover = format!("https://coverartarchive.org/release/{ident}/front");
     let Some((raw, mime)) = net.image(&cover, Some(&ident)).await? else {
         return Ok((result, None));
@@ -1344,6 +1350,51 @@ async fn music_brainz(net: &mut Network<'_>, target: &Target) -> Res<Outcome> {
     }
     result["cover_source"] = json!("coverartarchive");
     Ok((result, None))
+}
+
+/// Most artists whose genres the service remembers (a bounded in-memory map; cleared when full).
+const ARTIST_GENRE_CAP: usize = 512;
+
+/// K52: the genres of the release's artist, asked once per artist (the answer, an empty one
+/// included, is remembered). Only a release credited to exactly one artist with a valid MBID
+/// is followed; a failed or limited request is not remembered.
+async fn artist_genres(
+    net: &mut Network<'_>,
+    release: &Map<String, Value>,
+) -> Res<Option<Vec<Value>>> {
+    let credits = match release.get("artist-credit") {
+        Some(Value::Array(credits)) if credits.len() == 1 => credits,
+        _ => return Ok(None),
+    };
+    let Some(ident) = credits[0]
+        .get("artist")
+        .and_then(|a| a.get("id"))
+        .and_then(canonical_uuid)
+    else {
+        return Ok(None);
+    };
+    if let Some(known) = lock(&net.service.artist_genres).get(&ident) {
+        return Ok(Some(known.clone()));
+    }
+    let Some(detail) = net
+        .json(
+            &format!("https://musicbrainz.org/ws/2/artist/{ident}"),
+            &[("fmt", "json"), ("inc", "genres")],
+        )
+        .await?
+    else {
+        return Ok(None);
+    };
+    if detail.get("id").and_then(Value::as_str) != Some(ident.as_str()) {
+        return fail("invalid_response");
+    }
+    let found = genres(&detail)?;
+    let mut cache = lock(&net.service.artist_genres);
+    if cache.len() >= ARTIST_GENRE_CAP {
+        cache.clear();
+    }
+    cache.insert(ident, found.clone());
+    Ok(Some(found))
 }
 
 /// Declared type and leading bytes must agree (same rules as the image proxy's sniffing).
@@ -1371,6 +1422,8 @@ pub struct MediaService {
     sanitizer: Arc<dyn ImageSanitizer>,
     clocks: Clocks,
     pace: Mutex<Pace>,
+    /// K52: artist MBID -> genres already asked of MusicBrainz (bounded, in memory only).
+    artist_genres: Mutex<std::collections::HashMap<String, Vec<Value>>>,
     /// Where the one-line rate-limit notice goes (stderr by default; a seam for tests).
     log: Arc<dyn Fn(&str) + Send + Sync>,
 }
@@ -1419,6 +1472,7 @@ impl MediaService {
             sanitizer,
             clocks,
             pace: Mutex::new(Pace::default()),
+            artist_genres: Mutex::default(),
             log: Arc::new(|line| eprintln!("{line}")),
         }
     }

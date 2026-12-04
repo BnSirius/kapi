@@ -48,6 +48,10 @@ fn dump_all(db: &Database) -> Value {
             .filter(|e| e[1] != "events_source_type_time")
             // migrations 20/21's track length cache has no reference twin (purely additive)
             .filter(|e| e[1] != "track_lengths" && e[2] != "track_lengths")
+            // migration 23's one-click panel grants (K36) have no reference twin (purely additive)
+            .filter(|e| e[1] != "panel_grants" && e[2] != "panel_grants")
+            // migration 25's media-genre revision triggers (K52) have no reference twin
+            .filter(|e| !e[1].as_str().unwrap().starts_with("summary_media_genres_"))
             .map(|mut e| {
                 // migration 18 appends two columns to the transient `summary_groups` (no reference twin)
                 if e[0] == "table" && e[1] == "summary_groups" {
@@ -279,7 +283,7 @@ fn migrations_are_verbatim_reference() {
         .map(|group| group.to_vec())
         .collect();
     assert_eq!(reference["migrations"], json!(rust));
-    assert_eq!(MIGRATIONS.len(), 21);
+    assert_eq!(MIGRATIONS.len(), 25);
 }
 
 #[test]
@@ -287,7 +291,7 @@ fn fresh_databases_have_identical_schema_and_seed_rows() {
     let root = tempfile::tempdir().unwrap();
     let (vault, db) = create_new(&root.path().join("rust"));
     let ours = dump_all(&db);
-    assert_eq!(db.schema_version().unwrap(), Some(21));
+    assert_eq!(db.schema_version().unwrap(), Some(25));
     vault.lock();
     let theirs = expected("fresh");
     assert_eq!(
@@ -307,7 +311,7 @@ fn reference_v10_database_migrates_to_the_same_v11_in_rust() {
     assert_eq!(theirs["version"], 11);
 
     let (vault, db) = open_existing(&source);
-    assert_eq!(db.schema_version().unwrap(), Some(21));
+    assert_eq!(db.schema_version().unwrap(), Some(25));
     let ours = dump_all(&db);
     vault.lock();
     assert_eq!(
@@ -331,7 +335,7 @@ fn rust_migration_is_idempotent_and_refuses_unknown_versions() {
     let before = dump_all(&db);
     db.migrate(&|| Ok("other".into())).unwrap();
     assert_eq!(normalized(before), normalized(dump_all(&db)));
-    db.execute("UPDATE schema_version SET version = 22", [])
+    db.execute("UPDATE schema_version SET version = 26", [])
         .unwrap();
     let error = db.migrate(&|| Ok("x".into())).unwrap_err();
     assert_eq!(error.to_string(), "Desteklenmeyen şema sürümü");
@@ -417,4 +421,40 @@ fn day_bounds_match_reference_across_dst_gaps_and_folds() {
             "{zone} {day} {hour}"
         );
     }
+}
+
+/// K52 (migration 25): only a media cache write that touches a genre list moves the summary
+/// revision, so the media job's other writes do not flush the cached statistics.
+#[test]
+fn only_genre_writes_to_the_media_cache_move_the_summary_revision() {
+    let root = tempfile::tempdir().unwrap();
+    let (vault, db) = create_new(&root.path().join("data"));
+    let revision = || -> i64 {
+        db.read(|c| c.one("SELECT revision FROM summary_revision", [], |r| r.get(0)))
+            .unwrap()
+            .unwrap()
+    };
+    let put = |key: &str, metadata: Value| {
+        kapi_store::media::put(&db, key, &metadata, None, 0.0).unwrap();
+    };
+    let start = revision();
+    put("a", json!({"status": "ready", "genres": []}));
+    put("b", json!({"status": "not_found"}));
+    assert_eq!(revision(), start);
+    put("c", json!({"status": "ready", "genres": ["Drama"]}));
+    assert_eq!(revision(), start + 1);
+    put(
+        "c",
+        json!({"status": "ready", "genres": ["Drama"], "poster_path": "/p.jpg"}),
+    );
+    assert_eq!(revision(), start + 1);
+    put(
+        "c",
+        json!({"status": "ready", "genres": ["Drama", "Komedi"]}),
+    );
+    assert_eq!(revision(), start + 2);
+    db.execute("DELETE FROM media_cache WHERE content_id = 'c'", [])
+        .unwrap();
+    assert_eq!(revision(), start + 3);
+    vault.lock();
 }

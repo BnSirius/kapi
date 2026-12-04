@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroize;
 
 pub const UNAVAILABLE: DesktopError = DesktopError(
-    "Secret Service anahtar zinciri kullanılamıyor. gnome-keyring veya KWallet Secret Service desteğini ve masaüstü oturumunu kontrol et.",
+    "Secret Service anahtar zinciri kullanılamıyor. Kurulu ve açık bir anahtar zinciri (örneğin gnome-keyring ya da KWallet) ve masaüstü oturumu gerekir.",
 );
 const APPLICATION: &str = "python-keyring";
 

@@ -51,7 +51,7 @@ pub fn packet(state: S, ctx: &Ctx) -> R {
     let _guard = state.mutex.lock();
     let live = state.require_unlocked()?;
     let clock = Arc::new(Clock(state.cfg.clock.clone()));
-    let importer = Importer::new(clock.clone());
+    let importer = Importer::new(clock.clone()).with_relay();
     match kapi_sync_io::receive_packet_from(
         &live.db,
         &importer,
@@ -75,7 +75,7 @@ pub fn control(state: S, ctx: &Ctx) -> R {
     let _guard = state.mutex.lock();
     let live = state.require_unlocked()?;
     let clock: Arc<dyn kapi_sync_io::Clock> = Arc::new(Clock(state.cfg.clock.clone()));
-    let importer = Importer::new(Arc::clone(&clock));
+    let importer = Importer::new(Arc::clone(&clock)).with_relay();
     match kapi_sync_io::receive_control_from(
         &live.db,
         &importer,

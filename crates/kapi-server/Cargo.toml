@@ -24,7 +24,7 @@ kapi-store = { path = "../kapi-store" }
 kapi-sync-io = { path = "../kapi-sync-io" }
 hex.workspace = true
 libc.workspace = true
-reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-webpki-roots-no-provider"] }
 serde_json.workspace = true
 sha2.workspace = true
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util"] }

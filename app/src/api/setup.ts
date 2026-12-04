@@ -116,6 +116,8 @@ export interface VdsStatus {
   reads_from_vds: boolean;
   /** K31 tam kopya durumu; her zaman var (`cache` kipinde ya da hedefsiz `active=false`). */
   copy: VdsCopyStatus;
+  /** K36: bu bilgisayar bu VDS için anahtar zincirinde tek tık panel girişi tutuyor mu (eski çekirdekte yok). */
+  panel_grant?: boolean;
 }
 export interface VdsCopyStatus {
   active: boolean;
@@ -150,3 +152,10 @@ export const finishVdsJoin = (complete: string, s: Sig = {}) =>
 /** Katılımdan sonra: `https://` adresi (yol/kullanıcı bilgisi/sorgu yok). */
 export const setVdsTarget = (url: string, server_device_id?: string, s: Sig = {}) =>
   writeJson<PushTarget>('PUT', '/v1/sync/push-target', { ...o(s), body: server_device_id ? { url, server_device_id } : { url } });
+/** `DELETE /v1/vds/copy` (K37): silinenlerin sayıları. */
+export interface VdsCopyRemoved { events_removed: number; usage_removed: number; snapshots_removed: number; authors_reset: number }
+/**
+ * Bu bilgisayara indirilmiş VDS kopyasını siler. Yalnız `read_mode=cache` iken; yönetim yetkisi ister (parolasız yerel oturum
+ * `PASSWORD_REQUIRED`). `409 COPY_ACTIVE|COPY_FOLDER|COPY_SERVER`.
+ */
+export const deleteVdsCopy = (s: Sig = {}) => writeJson<VdsCopyRemoved>('DELETE', '/v1/vds/copy', o(s));

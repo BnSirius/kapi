@@ -388,6 +388,84 @@ async fn writes_and_other_routes_are_never_read_through() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_local_follow_shows_at_once_in_cache_mode_and_the_vds_answers_again_once_it_is_acked() {
+    let rig = rig().await;
+    let ids = |reply: &common::Reply| -> Vec<i64> {
+        reply.json()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["tmdb_id"].as_i64().unwrap())
+            .collect()
+    };
+    // the VDS's list (no follows) is read through and kept
+    let fresh = rig.get(&rig.read, "/v1/discover/follows").await;
+    assert_eq!(fresh.status, 200);
+    assert_eq!(fresh.header("x-kapi-source").as_deref(), Some("vds"));
+    assert!(ids(&fresh).is_empty());
+    assert_eq!(rig.kept(), 1);
+    // the owner follows on this computer: the write is local, the kept answer is dropped and
+    // one `follow.set` record waits for the push
+    let put = rig
+        .b
+        .send(
+            "PUT",
+            "/v1/discover/follows/show/777",
+            &[("Authorization", &rig.admin)],
+            None,
+        )
+        .await;
+    assert_eq!(put.status, 200);
+    assert_eq!(rig.kept(), 0);
+    let queued = |rig: &Rig| -> i64 {
+        rig.b
+            .live()
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM sync_outbox WHERE type = 'follow.set'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(queued(&rig), 1);
+    // until the VDS has it, the list read is answered locally (and shows it), even offline;
+    // the VDS is not asked
+    let reads = rig.reads();
+    let local = rig.get(&rig.read, "/v1/discover/follows").await;
+    assert_eq!(local.status, 200);
+    assert_eq!(local.header("x-kapi-source"), None);
+    assert_eq!(ids(&local), [777]);
+    rig.offline(true);
+    assert_eq!(
+        ids(&rig.get(&rig.read, "/v1/discover/follows").await),
+        [777]
+    );
+    rig.offline(false);
+    rig.b.app.state.vds_reads.reset();
+    assert_eq!(rig.reads(), reads);
+    // the calendar is not served locally (no TMDB or history here): it comes from the VDS
+    let calendar = rig.get(&rig.read, "/v1/discover/calendar").await;
+    assert_eq!(calendar.header("x-kapi-source").as_deref(), Some("vds"));
+    // other reads still go through the VDS
+    assert_eq!(
+        rig.get(&rig.read, TIMELINE)
+            .await
+            .header("x-kapi-source")
+            .as_deref(),
+        Some("vds")
+    );
+    // acknowledged (the outbox row is released): the VDS answers again
+    rig.b
+        .live()
+        .db
+        .transaction(|c| c.execute("DELETE FROM sync_outbox WHERE type = 'follow.set'", []))
+        .unwrap();
+    let back = rig.get(&rig.read, "/v1/discover/follows").await;
+    assert_eq!(back.header("x-kapi-source").as_deref(), Some("vds"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn read_mode_is_an_owner_setting_that_switches_the_path() {
     let rig = rig().await;
     // default: cache, even though nothing was ever stored
@@ -875,4 +953,126 @@ async fn reads_have_their_own_rate_limit_and_an_overloaded_vds_means_the_copy() 
     assert_eq!(limited.status, 429);
     assert_eq!(limited.json()["code"], "RATE_LIMITED");
     assert!(limited.header("retry-after").is_some());
+}
+
+// ---- K37: delete the downloaded copy -------------------------------------------------------
+
+/// What the importer leaves from the VDS author in B's vault (hand-written rows; the real
+/// download round trip is `kapi-sync-io/tests/copy.rs`): a foreign event, the author's
+/// position and a ledger row, next to one event of this computer.
+fn seed_copy(rig: &Rig) {
+    let db = &rig.b.live().db;
+    for (id, device) in [("foreign-1", DEVICE), ("own-1", B_ID)] {
+        db.execute(
+            "INSERT INTO events (id, kind, type, source, device_id, dedup_key, content_key, \
+             title, started_at, duration_s, ended_at, meta_json, created_at, updated_at) \
+             VALUES (?1, 'span', 'listen', 'lastfm', ?2, ?1, ?1, 'Parça', \
+             '2026-11-18T09:00:00Z', 30, '2026-11-18T09:00:30Z', '{}', \
+             '2026-11-18T09:00:00Z', '2026-11-18T09:00:00Z')",
+            [id, device],
+        )
+        .unwrap();
+    }
+    let hash = "0000000000000000000000000000000000000000000000000000000000000001";
+    db.execute(
+        "INSERT INTO sync_peer_state (author, applied_seq, last_packet_hash, updated_at) \
+         VALUES (?1, 3, ?2, '2026-11-18T09:00:00Z')",
+        [DEVICE, hash],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO sync_packet_ledger (author, first_seq, last_seq, hash, result, applied_at) \
+         VALUES (?1, 1, 3, ?2, 'applied', '2026-11-18T09:00:00Z')",
+        [DEVICE, hash],
+    )
+    .unwrap();
+}
+
+fn events_of(rig: &Rig) -> i64 {
+    rig.b
+        .live()
+        .db
+        .query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_the_copy_is_an_admin_write_that_needs_cache_mode() {
+    let rig = rig().await;
+    seed_copy(&rig);
+    let call = |token: Option<String>| {
+        let b = &rig.b;
+        async move {
+            let auth = token.map(|t| [("Authorization", t)]);
+            match &auth {
+                Some([(name, value)]) => {
+                    b.send("DELETE", "/v1/vds/copy", &[(name, value)], None)
+                        .await
+                }
+                None => b.send("DELETE", "/v1/vds/copy", &[], None).await,
+            }
+        }
+    };
+    // no credential, a reader and the private view's token cannot
+    assert_eq!(call(None).await.status, 401);
+    assert_eq!(call(Some(rig.read.clone())).await.status, 403);
+    assert_eq!(call(Some(rig.private.clone())).await.status, 403);
+    assert_eq!(events_of(&rig), 2, "refusals touch nothing");
+    // while the copy is on, the worker would refill it: refused with a fixed code
+    let put = rig
+        .b
+        .send(
+            "PUT",
+            "/v1/vds/read-mode",
+            &[("Authorization", &rig.admin)],
+            Some(json!({"read_mode": "full"})),
+        )
+        .await;
+    assert_eq!(put.status, 200);
+    let refused = call(Some(rig.admin.clone())).await;
+    assert_eq!(
+        (refused.status, refused.json()["code"].as_str()),
+        (409, Some("COPY_ACTIVE"))
+    );
+    assert_eq!(events_of(&rig), 2);
+    let vds = rig.get(&rig.read, "/v1/vds").await.json();
+    assert_eq!(vds["copy"]["through"], 3);
+    // cache: the foreign event goes, the own one stays, the position is rewound
+    rig.b
+        .send(
+            "PUT",
+            "/v1/vds/read-mode",
+            &[("Authorization", &rig.admin)],
+            Some(json!({"read_mode": "cache"})),
+        )
+        .await;
+    let done = call(Some(rig.admin.clone())).await;
+    assert_eq!(done.status, 200, "{:?}", done.json());
+    assert_eq!(
+        done.json(),
+        json!({"events_removed": 1, "usage_removed": 0, "snapshots_removed": 0, "authors_reset": 1})
+    );
+    assert_eq!(events_of(&rig), 1);
+    let vds = rig.get(&rig.read, "/v1/vds").await.json();
+    assert_eq!(vds["copy"]["through"], 0);
+    assert_eq!(vds["copy"]["imported_total"], 0);
+    // repeating is harmless
+    let again = call(Some(rig.admin.clone())).await;
+    assert_eq!(again.status, 200);
+    assert_eq!(again.json()["events_removed"], 0);
+    // the VDS itself never deletes what the group sent it
+    let server_admin = rig.server.tokens().admin;
+    let on_server = rig
+        .server
+        .send(
+            "DELETE",
+            "/v1/vds/copy",
+            &[("Authorization", &server_admin)],
+            None,
+        )
+        .await;
+    assert_eq!(
+        (on_server.status, on_server.json()["code"].as_str()),
+        (409, Some("COPY_SERVER"))
+    );
 }

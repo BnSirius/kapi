@@ -13,13 +13,19 @@ code { font-family: ui-monospace, monospace; }
 nav { margin-top: 1.5rem; display: flex; gap: .75rem; flex-wrap: wrap; }
 a { padding: .5rem 1rem; border: 1px solid currentColor; border-radius: .4rem; color: inherit; text-decoration: none; }
 a.primary { background: #2a6fdb; border-color: #2a6fdb; color: #fff; }
+details { margin-top: 1.25rem; }
+summary { cursor: pointer; font-weight: 600; }
+details p { font-size: .9rem; }
 </style>
 <main>
 <h1>Kurulum başlatılamadı</h1>
-<p>İlk açılış sihirbazı başlatılamadı. Bu genelde iki nedenden olur: ayarlanan port başka bir program tarafından
-kullanılıyordur ya da veri dizini bu kurulum için uygun değildir (örneğin içinde kasa anahtarı olmayan bir veritabanı vardır).</p>
-<p>Hiçbir veri okunmadı ve hiçbir şey kaydedilmedi. Nedeni giderip yeniden dene.</p>
+<p>İlk açılış sihirbazı açılamadı. En olası neden, kapi’nin kullandığı portun başka bir program tarafından tutulması.</p>
+<p>O programı kapatıp “Yeniden dene”ye bas. Hiçbir veri okunmadı ve hiçbir şey kaydedilmedi.</p>
 <nav>
 <a class="primary" href="kapi-action:retry">Yeniden dene</a>
 </nav>
+<details>
+<summary>Gelişmiş</summary>
+<p>Başka bir olası neden, veri dizininin bu kurulum için uygun olmamasıdır (örneğin içinde kasa anahtarı olmayan bir veritabanı bulunması). Dizin kendi başına silinmemeli; ne olduğundan emin değilsen dokunma.</p>
+</details>
 </main>

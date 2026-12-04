@@ -104,18 +104,32 @@ struct DeviceState {
     window_start: i64,
     window_bytes: u64,
 }
-/// Most distinct client addresses tracked; further ones share one overflow bucket.
+/// Most distinct anonymous client addresses tracked; when full the least recently
+/// *admitted* one is evicted (a new client always gets its own bucket).
 const MAX_CLIENTS: usize = 4096;
-const OVERFLOW_CLIENT: &str = "*";
+/// Most client addresses remembered as "carried a verified device signature". They live in a
+/// separate table that anonymous traffic can never evict.
+const MAX_TRUSTED: usize = 256;
+/// A trusted address that has not verified a signature for this long is forgotten.
+const TRUSTED_TTL_US: i64 = 24 * 3600 * 1_000_000;
 
 #[derive(Default)]
 struct ClientBucket {
     tokens: f64,
     refilled_at: i64,
+    /// Last time a request of this client was admitted (rejections do not refresh it).
+    last_admitted: i64,
+}
+#[derive(Default)]
+struct TrustedClient {
+    bucket: ClientBucket,
+    /// Last time a request from this address passed signature verification.
+    verified_at: i64,
 }
 #[derive(Default)]
 struct GateState {
     clients: HashMap<String, ClientBucket>,
+    trusted: HashMap<String, TrustedClient>,
     in_flight: u32,
     window_start: i64,
     window_bytes: u64,
@@ -209,39 +223,92 @@ impl PushGate {
         if state.in_flight >= self.limits.global_in_flight {
             return Err(self.busy());
         }
-        let key = if state.clients.contains_key(client) || state.clients.len() < MAX_CLIENTS {
-            client
+        let burst = self.limits.anon_burst;
+        let rate = self.limits.anon_rate;
+        let state = &mut *state;
+        let trusted = state
+            .trusted
+            .get(client)
+            .is_some_and(|t| now_us - t.verified_at < TRUSTED_TTL_US && now_us >= t.verified_at);
+        let bucket = if trusted {
+            // Reserved path: an address that proved a device signature before has its own
+            // bucket, independent of the anonymous table (and of its churn).
+            &mut state.trusted.get_mut(client).expect("checked above").bucket
         } else {
+            if !state.clients.contains_key(client) && state.clients.len() >= MAX_CLIENTS {
+                // True LRU: drop the least recently admitted client.
+                if let Some(oldest) = state
+                    .clients
+                    .iter()
+                    .min_by_key(|(_, b)| b.last_admitted)
+                    .map(|(k, _)| k.clone())
+                {
+                    state.clients.remove(&oldest);
+                }
+            }
             state
                 .clients
-                .retain(|_, b| now_us - b.refilled_at < WINDOW_US && now_us >= b.refilled_at);
-            if state.clients.len() < MAX_CLIENTS {
-                client
-            } else {
-                OVERFLOW_CLIENT
-            }
+                .entry(client.to_owned())
+                .or_insert_with(|| ClientBucket {
+                    tokens: burst,
+                    refilled_at: now_us,
+                    last_admitted: now_us,
+                })
         };
-        let burst = self.limits.anon_burst;
-        let bucket = state
-            .clients
-            .entry(key.to_owned())
-            .or_insert_with(|| ClientBucket {
-                tokens: burst,
-                refilled_at: now_us,
-            });
         if now_us >= bucket.refilled_at {
-            let gained = (now_us - bucket.refilled_at) as f64 / 1e6 * self.limits.anon_rate;
+            let gained = (now_us - bucket.refilled_at) as f64 / 1e6 * rate;
             bucket.tokens = (bucket.tokens + gained).min(burst);
-            bucket.refilled_at = now_us;
-        } else {
-            bucket.refilled_at = now_us;
         }
+        bucket.refilled_at = now_us;
         if bucket.tokens < 1.0 {
             return Err(self.busy());
         }
         bucket.tokens -= 1.0;
+        bucket.last_admitted = now_us;
         state.in_flight += 1;
         Ok(GlobalPermit(Arc::clone(&self.state)))
+    }
+
+    /// Call **only after a device signature verified**: remembers the client address in the
+    /// reserved table so that later requests from it no longer depend on the anonymous
+    /// table. An unauthenticated request can never get an address in here, so spoofing a
+    /// device id cannot move or drain anybody's bucket.
+    pub fn note_verified(&self, client: &str, now_us: i64) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        if !state.trusted.contains_key(client) {
+            if state.trusted.len() >= MAX_TRUSTED {
+                state
+                    .trusted
+                    .retain(|_, t| now_us - t.verified_at < TRUSTED_TTL_US);
+            }
+            if state.trusted.len() >= MAX_TRUSTED {
+                // Evict the least recently verified one.
+                if let Some(oldest) = state
+                    .trusted
+                    .iter()
+                    .min_by_key(|(_, t)| t.verified_at)
+                    .map(|(k, _)| k.clone())
+                {
+                    state.trusted.remove(&oldest);
+                }
+            }
+            let moved = state.clients.remove(client);
+            state.trusted.insert(
+                client.to_owned(),
+                TrustedClient {
+                    bucket: moved.unwrap_or(ClientBucket {
+                        tokens: self.limits.anon_burst,
+                        refilled_at: now_us,
+                        last_admitted: now_us,
+                    }),
+                    verified_at: now_us,
+                },
+            );
+        } else if let Some(t) = state.trusted.get_mut(client) {
+            t.verified_at = now_us;
+        }
     }
 
     fn roll_window(state: &mut GateState, now_us: i64) {
@@ -586,6 +653,7 @@ pub fn receive_packet_from(
     frame.verify(&device.sign_pk).map_err(|_| Reject::auth())?;
     // Authenticated from here on: only now is the server-wide byte budget spent.
     gate.charge_global(now, bytes.len())?;
+    gate.note_verified(client, now);
     let _device = gate.admit_device(&header.device_id, now, bytes.len())?;
 
     let outcome = importer
@@ -786,6 +854,24 @@ pub trait PushTransport: Send + Sync {
         _base_url: &str,
         _path: &str,
         _auth: &str,
+        _max_bytes: usize,
+    ) -> std::result::Result<PushReply, PushFail> {
+        Ok(PushReply {
+            status: 404,
+            body: Vec::new(),
+            retry_after: None,
+        })
+    }
+    /// K36: a device-signed JSON `POST` to a fixed `/v1/panel/...` path (one-click VDS panel
+    /// login). `auth` is the `x-kapi-auth` value (`pull::sign_panel_request`), the answer at
+    /// most `max_bytes`. Same hardening as [`Self::post`]. The default (a transport without
+    /// this support) answers `404`.
+    fn post_signed(
+        &self,
+        _base_url: &str,
+        _path: &str,
+        _auth: &str,
+        _body: &[u8],
         _max_bytes: usize,
     ) -> std::result::Result<PushReply, PushFail> {
         Ok(PushReply {

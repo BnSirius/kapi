@@ -551,7 +551,7 @@ impl Fetcher for HttpsFetcher {
                 .build()
                 .map_err(|_| FetchError::Network)?;
             runtime.block_on(async move {
-                let client = reqwest::Client::builder()
+                let client = kapi_sources::tls::client_builder()
                     .https_only(https_only)
                     .redirect(reqwest::redirect::Policy::limited(5))
                     .connect_timeout(Duration::from_secs(10))
@@ -784,7 +784,7 @@ impl Updater {
         self.save(&state)
     }
 
-    fn placeholder(&self) -> bool {
+    pub fn placeholder(&self) -> bool {
         self.key == [0u8; 32]
     }
 
@@ -1173,17 +1173,63 @@ pub fn unix_now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+/// Minimum gap between two manual checks ("Şimdi denetle"), server-wide.
+pub const MANUAL_CHECK_GAP_SECONDS: i64 = 60;
+
 /// The API's view ([`kapi_api::update_routes::UpdateHost`]).
-pub struct ApiHost(pub Arc<Updater>);
+pub struct ApiHost {
+    updater: Arc<Updater>,
+    /// Unix time of the last manual check that ran (server-wide rate limit).
+    last_manual: Mutex<Option<i64>>,
+}
+
+impl ApiHost {
+    pub fn new(updater: Arc<Updater>) -> Self {
+        Self {
+            updater,
+            last_manual: Mutex::new(None),
+        }
+    }
+
+    /// One manual check at `now` (unix seconds): the same [`Updater::check`] the background task
+    /// uses (fetch, signature, expiry, anti-rollback, stored result). Refused while the setting
+    /// is off, and at most one per [`MANUAL_CHECK_GAP_SECONDS`]. A build with the placeholder key
+    /// makes no request and does not use up the budget; its status carries `error: "no_key"`.
+    pub fn check_now_at(&self, now: i64) -> kapi_api::update_routes::CheckNow {
+        use kapi_api::update_routes::CheckNow;
+        if !self.updater.enabled() {
+            return CheckNow::Disabled;
+        }
+        if !self.updater.placeholder() {
+            let mut last = self.last_manual.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(at) = *last {
+                let wait = at + MANUAL_CHECK_GAP_SECONDS - now;
+                if (1..=MANUAL_CHECK_GAP_SECONDS).contains(&wait) {
+                    return CheckNow::TooSoon {
+                        retry_after_s: wait as u64,
+                    };
+                }
+            }
+            *last = Some(now);
+        }
+        // the outcome (incl. a failure code) is stored in the status the answer carries
+        let _ = self.updater.check(now);
+        CheckNow::Done(self.updater.status_json())
+    }
+}
 
 impl kapi_api::update_routes::UpdateHost for ApiHost {
     fn status(&self) -> Value {
-        self.0.status_json()
+        self.updater.status_json()
     }
 
     fn set_enabled(&self, enabled: bool) -> Option<Value> {
-        self.0.set_enabled(enabled).ok()?;
-        Some(self.0.status_json())
+        self.updater.set_enabled(enabled).ok()?;
+        Some(self.updater.status_json())
+    }
+
+    fn check_now(&self) -> kapi_api::update_routes::CheckNow {
+        self.check_now_at(unix_now())
     }
 }
 

@@ -1,6 +1,7 @@
 import { L } from '../i18n.js';
 import { el, heading, card, button, actions, field, check, errorBox, confirmAction } from './ui.js';
 import { run, explain } from './sync-text.js';
+import { grantsCard } from './panel-grants.js';
 
 const MIN_PASSWORD = 12;
 const fail = (code, message) => Object.assign(new Error(message), { code });
@@ -84,13 +85,16 @@ export async function accountView(ctx) {
   });
   const rotateForm = el('div', {}, field('rotate-password-field', L('Parola', 'Password'), rotatePassword, L('Anahtarı yenilemek için parolanı yeniden doğrulaman gerekir.', 'To renew the key you need to confirm your password again.')), actions(rotate), rotateError);
 
+  // K36: the computers that may open this (VDS) panel with one click; no card elsewhere
+  const grants = await grantsCard(ctx);
   const node = el('div', { class: 'page' },
     heading(L('Hesap', 'Account'), L('Kasa parolanı değiştir ve kurtarma anahtarını yenile.', 'Change your vault password and renew the recovery key.'), '09'),
     secretBox,
     card(L('Parolayı değiştir', 'Change password'), el('p', {}, L('Parola kasanın anahtarını açar. Yanlış denemeler giriş denemeleri gibi sınırlanır.', 'The password unlocks the vault key. Wrong attempts are rate-limited like sign-in attempts.')), passwordForm),
     card(L('Kurtarma anahtarını yenile', 'Renew the recovery key'), el('p', {}, L('Kurtarma anahtarını kaybettiysen veya paylaştıysan yenile. Eski anahtar çalışmaz hale gelir; yenisi yalnız bir kez gösterilir.', 'Renew it if you lost or shared the recovery key. The old key stops working; the new one is shown only once.')), rotateForm),
-    card(L('Bu cihaza özel ayarlar', 'Settings for this device'), el('p', {}, L('Cihaz anahtarı (`kapi device …`) ve otomatik başlatma (`kapi autostart …`) bu bilgisayarın yerel ayarlarıdır; panelden değil, komut satırından veya tepsi menüsünden yönetilir.', 'The device key (`kapi device …`) and autostart (`kapi autostart …`) are local settings of this computer; they’re managed from the command line or the tray menu, not from the panel.'))));
+    card(L('Bu cihaza özel ayarlar', 'Settings for this device'), el('p', {}, L('Cihaz anahtarı (`kapi device …`) ve otomatik başlatma (`kapi autostart …`) bu bilgisayarın yerel ayarlarıdır; panelden değil, komut satırından veya tepsi menüsünden yönetilir.', 'The device key (`kapi device …`) and autostart (`kapi autostart …`) are local settings of this computer; they’re managed from the command line or the tray menu, not from the panel.'))),
+    grants?.node);
   const wipeAll = () => { wipePasswords(); rotatePassword.value = ''; wipeKey(); };
   window.addEventListener?.('pagehide', wipeAll);
-  return { node, dispose() { disposed = true; wipeAll(); closeDialog(); window.removeEventListener?.('pagehide', wipeAll); } };
+  return { node, dispose() { disposed = true; wipeAll(); closeDialog(); grants?.dispose(); window.removeEventListener?.('pagehide', wipeAll); } };
 }

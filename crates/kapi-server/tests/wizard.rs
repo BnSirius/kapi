@@ -437,10 +437,11 @@ async fn first_open_creates_the_vault_enrolls_the_device_binds_sources_and_ends_
         400
     );
     assert_eq!(
+        // 4 Dec 2026: ActivityWatch accepts "all" (start = earliest bucket `created`).
         aw(json!({"enabled": false, "backfill_on_first_enable": "all"}))
             .await
             .status,
-        400
+        200
     );
     let trakt = page(
         port,

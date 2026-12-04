@@ -391,20 +391,55 @@ pub fn usage(
     range: &UsageRange<'_>,
     policy: Option<&dyn ViewPolicy>,
 ) -> Result<Vec<(Utc, String, String, i64)>> {
+    usage_bounded(db, range, policy, None)
+}
+
+/// Read bound of an anonymous usage query: cumulative SQLite VM steps and the most result rows.
+#[derive(Debug, Clone, Copy)]
+pub struct UsageBound {
+    pub steps: i64,
+    pub max_rows: usize,
+}
+
+/// Public `/public/usage` bound: same VM step budget as the public timeline and at most
+/// 10 000 hourly rows. Going over either is [`Error::QueryBudget`] (never a partial answer).
+pub const PUBLIC_USAGE_BOUND: UsageBound = UsageBound {
+    steps: TIMELINE_SQL_STEPS,
+    max_rows: 10_000,
+};
+
+/// [`usage`] under an optional read bound (`None`: unbounded, the owner's behaviour).
+pub fn usage_bounded(
+    db: &Database,
+    range: &UsageRange<'_>,
+    policy: Option<&dyn ViewPolicy>,
+    bound: Option<UsageBound>,
+) -> Result<Vec<(Utc, String, String, i64)>> {
     let (clause, parameters) = usage_clause(range)?;
     if shows_no_usage(range.view) {
         return Ok(Vec::new());
     }
-    let rows: Vec<(String, String, String, i64)> = db.read(|c| {
+    let limit_clause = bound.map_or(String::new(), |b| format!(" LIMIT {}", b.max_rows + 1));
+    let fetch = |c: &Conn<'_>| {
         c.all(
             &format!(
                 "SELECT hour, kind, MIN(name), SUM(seconds) FROM usage_hours \
                  WHERE hour >= ? AND hour < ?{clause} GROUP BY hour, kind, name_key \
-                 ORDER BY hour, kind, name_key"
+                 ORDER BY hour, kind, name_key{limit_clause}"
             ),
             rusqlite::params_from_iter(&parameters),
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
+    };
+    let rows: Vec<(String, String, String, i64)> = db.read(|c| match bound {
+        Some(b) => {
+            let rows = c.read_budget(b.steps, || fetch(c))?;
+            if rows.len() > b.max_rows {
+                return Err(Error::QueryBudget);
+            }
+            Ok(rows)
+        }
+        None => fetch(c),
     })?;
     let mut result = Vec::with_capacity(rows.len());
     for (hour, kind, name, seconds) in rows {
@@ -449,7 +484,7 @@ pub fn usage_totals(
     if shows_no_usage(range.view) {
         return Ok(Vec::new());
     }
-    let rows: Vec<(String, String, i64)> = db.read(|c| {
+    let fetch = |c: &Conn<'_>| {
         c.all(
             &format!(
                 "SELECT kind, MIN(name), SUM(seconds) FROM usage_hours \
@@ -459,6 +494,15 @@ pub fn usage_totals(
             rusqlite::params_from_iter(&parameters),
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
+    };
+    // The anonymous view reads under the same VM step budget as the public timeline.
+    let public = range.view.is_some_and(|v| v.id == "public");
+    let rows: Vec<(String, String, i64)> = db.read(|c| {
+        if public {
+            c.read_budget(TIMELINE_SQL_STEPS, || fetch(c))
+        } else {
+            fetch(c)
+        }
     })?;
     let mut result = Vec::new();
     for (kind, name, seconds) in rows {

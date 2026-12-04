@@ -18,7 +18,7 @@ pub const DAYS_KEY: &str = "backfill_days";
 pub const FIELDS: [&str; 2] = [MODE_KEY, DAYS_KEY];
 /// Upper bound of `backfill_days` (100 years) for sources that can serve any depth.
 pub const MAX_DAYS: i64 = 36_500;
-/// ActivityWatch only: local, hour-by-hour rollup (24 hours per poll).
+/// ActivityWatch `days` limit: local, hour-by-hour rollup (24 hours per poll).
 pub const LOCAL_MAX_DAYS: i64 = 90;
 
 /// What a source accepts.
@@ -41,9 +41,9 @@ impl Rules {
         previous_source: false,
         max_days: MAX_DAYS,
     };
-    /// ActivityWatch.
+    /// ActivityWatch: `all` starts at the oldest bucket `created` (365-day fallback).
     pub const LOCAL: Self = Self {
-        all: false,
+        all: true,
         previous_source: false,
         max_days: LOCAL_MAX_DAYS,
     };

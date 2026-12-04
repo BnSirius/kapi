@@ -69,6 +69,10 @@ pub struct Session {
     pub csrf_hash: String,
     pub created: Utc,
     pub touched: Utc,
+    /// K36: `Some(grant id)` for a one-click session minted from a device's panel grant. Such a
+    /// session reaches only the routes of `grant_scope` (everything else is
+    /// `403 PASSWORD_REQUIRED`); a password login is `None`.
+    pub grant: Option<String>,
 }
 
 impl Session {
@@ -126,6 +130,25 @@ impl PanelSessions {
         entries.contains_key(identity)
     }
     pub fn create(&self) -> Option<(String, String)> {
+        self.create_with(None)
+    }
+    /// K36: a session minted from the panel grant `grant_id` (one-click login).
+    pub fn create_grant(&self, grant_id: &str) -> Option<(String, String)> {
+        self.create_with(Some(grant_id.to_owned()))
+    }
+    /// K36: ends every session that came from this grant (the grant was revoked).
+    pub fn remove_grant(&self, grant_id: &str) {
+        let mut entries = lock(&self.entries);
+        let keys: Vec<String> = entries
+            .iter()
+            .filter(|(_, s)| s.grant.as_deref() == Some(grant_id))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in keys {
+            self.remove_key(&mut entries, &key);
+        }
+    }
+    fn create_with(&self, grant: Option<String>) -> Option<(String, String)> {
         let current = (self.clock)();
         let mut entries = lock(&self.entries);
         self.prune(&mut entries, current);
@@ -138,6 +161,7 @@ impl PanelSessions {
                 csrf_hash: sha256_hex(&csrf),
                 created: current,
                 touched: current,
+                grant,
             },
         );
         Some((identifier, csrf))

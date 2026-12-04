@@ -148,6 +148,39 @@ impl fmt::Display for VdsOrigin {
     }
 }
 
+/// Path of the one-click login page of the VDS panel (K36).
+pub const GRANT_LOGIN_PATH: &str = "/panel/grant-login";
+
+/// K36: the URL the core returned for a one-click login, accepted only when it is exactly
+/// `<origin>/panel/grant-login?code=<code>` of the paired origin (`origin`), with a plain
+/// base64url code and nothing else (no userinfo, fragment, extra parameter or other path).
+/// Anything else is `None` and the tray opens the plain panel instead. Pure; the code is never
+/// echoed in a message.
+pub fn grant_login_url(origin: &VdsOrigin, url: &str) -> Option<String> {
+    if !clean(url) {
+        return None;
+    }
+    let code = url
+        .strip_prefix(&origin.as_origin())?
+        .strip_prefix(GRANT_LOGIN_PATH)?
+        .strip_prefix("?code=")?;
+    let plain = (16..=256).contains(&code.len())
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    plain.then(|| url.to_owned())
+}
+
+/// The origin a window target belongs to: the text is either a plain origin (the panel opens) or
+/// a one-click login URL ([`grant_login_url`] shape). `None` for anything else.
+pub fn target_origin(text: &str) -> Option<VdsOrigin> {
+    if let Ok(origin) = VdsOrigin::from_origin(text) {
+        return Some(origin);
+    }
+    let origin = VdsOrigin::from_url(text).ok()?;
+    grant_login_url(&origin, text).map(|_| origin)
+}
+
 /// Window title of the local panel/app window.
 pub const LOCAL_TITLE: &str = "kapi — Yerel panel";
 
@@ -178,6 +211,38 @@ mod tests {
 
     fn ok(text: &str) -> VdsOrigin {
         VdsOrigin::from_origin(text).unwrap_or_else(|e| panic!("{text}: {e}"))
+    }
+
+    #[test]
+    fn only_the_exact_one_click_url_of_the_paired_origin_is_accepted() {
+        let origin = ok("https://vds.example.com:8443");
+        let code = "A".repeat(43);
+        let good = format!("https://vds.example.com:8443/panel/grant-login?code={code}");
+        assert_eq!(grant_login_url(&origin, &good), Some(good.clone()));
+        assert_eq!(target_origin(&good), Some(origin.clone()));
+        assert_eq!(
+            target_origin("https://vds.example.com:8443"),
+            Some(origin.clone())
+        );
+        for bad in [
+            format!("https://vds.example.com/panel/grant-login?code={code}"),
+            format!("https://other.example.com:8443/panel/grant-login?code={code}"),
+            format!("http://vds.example.com:8443/panel/grant-login?code={code}"),
+            format!("https://u@vds.example.com:8443/panel/grant-login?code={code}"),
+            format!("https://vds.example.com:8443/panel/grant-login?code={code}&x=1"),
+            format!("https://vds.example.com:8443/panel/grant-login?code={code}#f"),
+            format!("https://vds.example.com:8443/panel/other?code={code}"),
+            format!("https://vds.example.com:8443/panel/grant-login?code={code}/"),
+            format!("https://vds.example.com:8443/panel/grant-login?code=%41{code}"),
+            "https://vds.example.com:8443/panel/grant-login?code=short".to_owned(),
+            "https://vds.example.com:8443/panel/grant-login".to_owned(),
+            "https://vds.example.com:8443/panel/".to_owned(),
+        ] {
+            assert_eq!(grant_login_url(&origin, &bad), None, "{bad}");
+            if bad.contains("vds.example.com:8443") {
+                assert!(target_origin(&bad).is_none(), "{bad}");
+            }
+        }
     }
 
     #[test]

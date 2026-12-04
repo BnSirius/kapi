@@ -54,8 +54,8 @@ TSM = ref("TimestampMicros")
 
 schemas = {}
 schemas["Error"] = obj(
-    {"detail": STR, "code": STR},
-    description="Ortak hata gövdesi (P.2). `detail` sabit Türkçe metindir; `code` her hatada bulunan kararlı makine kodudur (katalog: spec/openapi/error-codes.json).",
+    {"detail": STR, "code": STR, "reason": opt({"type": "string", "pattern": "^[a-z0-9_]{1,64}$"})},
+    description="Ortak hata gövdesi (P.2). `detail` sabit Türkçe metindir; `code` her hatada bulunan kararlı makine kodudur (katalog: spec/openapi/error-codes.json). `reason` yalnız `PUT /v1/sources/{name}` `400 FIELD_INVALID` yanıtında, ayarın neden reddedildiği biliniyorsa bulunur (kararlı snake_case kod; bu durumda `detail` de o nedenin sabit Türkçe metnidir, kullanıcı girdisi içermez).",
 )
 schemas["LbError"] = obj(
     {"code": INT, "error": STR},
@@ -402,7 +402,7 @@ SETTINGS = {
             "poll_seconds": opt({"type": "integer", "minimum": 2, "maximum": 60}),
             "hyprland_listener": opt(BOOL),
             "browser_apps": opt(arr(STR)),
-            "backfill_on_first_enable": backfill_mode("days", desc=_BF_ONCE + "`days`: son N gün (ActivityWatch'ta `all` yok)."),
+            "backfill_on_first_enable": backfill_mode("days", "all", desc=_BF_ONCE + "`days`: son N gün; `all`: en eski ActivityWatch kovasının `created` saatinden (yoksa son 365 gün; `previous_source` yok)."),
             "backfill_days": backfill_days(90),
         },
         req=[],
@@ -769,13 +769,15 @@ schemas["WrappedGenreSection"] = obj(
     {
         "events": INT,
         "events_with_genres": INT,
-        "top_genres": arr(obj({"name": STR, "count": INT}), maxItems=10),
+        "coverage": {"type": ["number", "null"]},
+        "available": BOOL,
+        "top_genres": arr(obj({"name": STR, "count": INT, "share": NUM}), maxItems=10),
     },
-    description="`events`: yılda sayılan olay; `events_with_genres`: bunlardan `meta.genres` listesi taşıyanlar. Tür sağlayıcıdan sorgulanmaz, uydurulmaz.",
+    description="`events`: yılda sayılan olay; `events_with_genres`: bunlardan türü bilinenler (olayın `meta.genres` listesi ya da arka plan medya işinin önbelleğe aldığı TMDB / MusicBrainz türleri). `coverage`: `events_with_genres / events` (0..1, üç ondalık; olay yoksa `null`). `available`: bölüm yeterince bilinen türe sahip (en az 5 olay ve en az %10 kapsam); değilse `top_genres` boştur. `share`: türün `events_with_genres` içindeki payı. Tür bu uçta sağlayıcıdan sorgulanmaz, uydurulmaz.",
 )
 schemas["WrappedGenres"] = obj(
     {**_WRAPPED_HEAD, "available": BOOL, "music": nul(ref("WrappedGenreSection")), "watch": nul(ref("WrappedGenreSection"))},
-    description="`GET /v1/wrapped/{year}/genres` (K19): kayıtlı olayların `meta.genres` listelerinden tür sayıları. Hiçbir kaynak şu an bu alanı yazmadığı için genellikle `available: false` ve boş listeler döner. " + _WRAPPED_HEAD_DOC,
+    description="`GET /v1/wrapped/{year}/genres` (K19): kayıtlı olayların türleri: olayın `meta.genres` listesi, yoksa arka plan medya işinin kasadaki medya önbelleğine yazdığı TMDB (film/dizi) ve MusicBrainz (albüm) türleri. Hiçbiri yoksa `available: false`. Üst düzey `available`: en az bir bölüm yeterli. " + _WRAPPED_HEAD_DOC,
 )
 
 # --- discover
@@ -876,7 +878,7 @@ schemas["ProductivityTaskPage"] = obj({"items": arr(ref("ProductivityTask")), "n
 schemas["ProductivityDayPage"] = obj({"items": arr(ref("ProductivityDay")), "next_cursor": nul("string")})
 
 # --- sessions
-schemas["PanelSession"] = obj({"authenticated": BOOL, "locked": BOOL})
+schemas["PanelSession"] = obj({"authenticated": BOOL, "locked": BOOL, "grant": opt({"description": "K36: yalnız tek tık oturumunda bulunur ve `true`'dur (parola isteyen işlemler `403 PASSWORD_REQUIRED`); parola oturumunda alan yoktur.", "type": "boolean"})})
 schemas["AppSession"] = obj({"authenticated": BOOL, "kind": {"type": ["string", "null"], "enum": ["owner", "view", "local", "setup", None]}, "locked": BOOL, "read_only": {**BOOL, "x-opt": True, "description": "Yalnız oturum açıkken bulunur; `owner` ve `setup` dışındaki oturumlar salt okunurdur (`local`: parolasız masaüstü oturumu, yönetim uçları `403 PASSWORD_REQUIRED`; `setup`: masaüstü ilk açılış sihirbazının oturumu, 7.4a)."}})
 schemas["LocalLoginCode"] = obj({"code": STR, "expires_in": INT})
 schemas["AppLoginBody"] = obj({"token": STR})
@@ -949,6 +951,10 @@ schemas["SyncBackfill"] = obj(
     {"state": STR, "pending": INT, "sent": INT, "total": INT, "skipped": INT},
     description="K14: bu cihazın katılımdan ÖNCE topladığı bulut kayıtlarının gruba yayını. `state`: `running` | `done`; `total` başta sayılan aday olay, `pending` henüz okunmamış, `sent` kuyruğa alınan, `skipped` saklamama kuralı/pause ya da sözleşme dışı olduğu için atlanan. Grup sahibinde ve izin (history_grant) gelmemiş cihazda `null`.",
 )
+schemas["SyncRelay"] = obj(
+    {"packets": INT, "bytes": INT, "disk_free_bytes": nul("integer"), "disk_total_bytes": nul("integer"), "near_full": BOOL},
+    description="K47: VDS'nin (sunucu rolü) sakladığı diğer cihaz paketleri (`sync_relay`) ve veri dizininin bulunduğu diskin durumu. `packets` satır sayısı, `bytes` paket baytları toplamı. `disk_free_bytes|disk_total_bytes`: kasanın dosya sistemindeki kullanılabilir/toplam bayt (okunamazsa `null`). `near_full`: boş alan 2 GiB'ın ya da diskin %10'unun altındaysa `true`. Hiçbir veri silinmez; yalnız gösterge.",
+)
 schemas["SyncStatus"] = obj(
     {
         "enabled": BOOL,
@@ -972,6 +978,7 @@ schemas["SyncStatus"] = obj(
         "backfill": opt(nul(ref("SyncBackfill"))),
         "activitywatch_missing": opt(INT),
         "left_group": BOOL,
+        "relay": opt(ref("SyncRelay")),
         "leave": opt(nul(ref("SyncLeaveState"))),
         "leave_options": opt(nul(ref("SyncLeaveOptions"))),
         "leave_requests": opt(arr(ref("SyncLeaveRequest"))),
@@ -1007,7 +1014,7 @@ schemas["VdsCopyStatus"] = obj(
         "imported_total": INT,
         "through": INT,
     },
-    description="K31 tam kopya durumu (içeriksiz; ağa çıkmaz). `active`: `read_mode=full` ve bir HTTPS hedefi var, yani çalışan işçi VDS'in mühürlü paketlerini indiriyor. `last_attempt_at|last_ok_at`: son deneme/son başarılı tur (unix saniye) ya da `null`. `error`: son turun sabit kodu (`COPY_SERVER_UNKNOWN|COPY_AUTH|COPY_BAD_REPLY|COPY_GAP|COPY_BAD_BUNDLE|COPY_REJECTED|COPY_STORE`) ya da `null`. `imported_total`: bugüne kadar içe alınan paket sayısı. `through`: VDS yazarının bu kasadaki konumu (uygulanan son sıra). `cache`e dönmek indirilmiş veriyi silmez.",
+    description="K31 tam kopya durumu (içeriksiz; ağa çıkmaz). `active`: `read_mode=full` ve bir HTTPS hedefi var, yani çalışan işçi VDS'in mühürlü paketlerini indiriyor. `last_attempt_at|last_ok_at`: son deneme/son başarılı tur (unix saniye) ya da `null`. `error`: son turun sabit kodu (`COPY_SERVER_UNKNOWN|COPY_AUTH|COPY_BAD_REPLY|COPY_GAP|COPY_BAD_BUNDLE|COPY_REJECTED|COPY_STORE`) ya da `null`. `imported_total`: bugüne kadar içe alınan paket sayısı. `through`: VDS yazarının bu kasadaki konumu (uygulanan son sıra). `cache`e dönmek indirilmiş veriyi silmez; `DELETE /v1/vds/copy` siler ve konumu sıfırlar (`through` 0).",
 )
 schemas["VdsStatus"] = obj(
     {
@@ -1031,13 +1038,17 @@ schemas["SyncBundleIndex"] = obj(
         "through": INT,
         "items": {"type": "array", "items": obj({"first_seq": INT, "last_seq": INT, "hash": STR, "bytes": INT})},
     },
-    description="K31: VDS'in (çağıranın değil, yanıtlayanın) yazdığı mühürlü paketlerin dizini. `through`: yazarın en büyük `last_seq`'i (paket yoksa 0).",
+    description="K31: VDS'in (çağıranın değil, yanıtlayanın) yazdığı mühürlü paketlerin dizini; K37: `from/{author}` biçiminde VDS'in aktardığı bir üyenin paketleri (`author` o üyedir). `through`: yazarın bu dizindeki en büyük `last_seq`'i (paket yoksa 0).",
 )
 schemas["VdsReadMode"] = obj(
     {"read_mode": {"type": "string", "enum": ["cache", "full"]}},
     description="K31: B bilgisayarın okuma biçimi. `cache` (varsayılan): uygulama VDS'ye sorar, son sonucu kasada şifreli tutar, çevrimdışıyken eskimiş diye işaretleyerek gösterir. `full`: tüm veri bu bilgisayara iner ve yerelden okunur; `cache`'ten çıkınca tutulan yanıtlar silinir. Cihaz başına bir kasa ayarıdır (`vds.read_mode`); senkronize edilmez, dışa aktarılmaz.",
 )
 schemas["VdsReadModeBody"] = obj({"read_mode": {"type": "string", "enum": ["cache", "full"]}}, description="Yeni okuma biçimi.")
+schemas["VdsCopyRemoved"] = obj(
+    {"events_removed": INT, "usage_removed": INT, "snapshots_removed": INT, "authors_reset": INT},
+    description="K37: indirilen kopyadan silinenlerin sayıları (içeriksiz). `authors_reset`: içe aktarma konumu (importer durumu) sıfırlanan yazar sayısı; tekrar çağrı hepsi `0` döner.",
+)
 schemas["SyncReadEnvelope"] = obj(
     {"v": {"type": "integer", "enum": [1]}, "status": INT, "body": {}},
     description="K31 önbellek kipi, VDS tarafı: izin listesindeki bir `GET`'in iç sonucu. Dış durum her zaman 200'dür (ulaşım hatası ile okumanın kendi cevabı karışmasın); `status` iç `GET`'in durumu, `body` iç JSON gövdesi (gövdesizse `null`). Yerel taraf yalnız `status` 200/202 ve 4xx (401/408/429 hariç) olanları cevap sayar.",
@@ -1343,7 +1354,8 @@ op("GET", "/health", "getHealth", "Sağlık denetimi (kilitliyken de 200; yalnı
 op("POST", "/v1/identity", "postIdentity", "Kimlik kanıtı (HMAC; tray için).", ANON, {"200": jr(ref("IdentityProof"))}, [400, 413, 503],
    rbody=body(ref("IdentityBody")), limit=256)
 op("POST", "/v1/unlock", "unlock", "Kasayı aç / parolayı doğrula.", auth(["none"], note="Parola gövdede; Host ve Origin denetimli; ortak giriş sayacı."), {"204": nocontent("Parola doğru.")},
-   [400, 401, 403, 413, 429], rbody=body(ref("PasswordBody")), limit=4096)
+   [400, 401, 403, 409, 413, 429, 503], rbody=body(ref("PasswordBody")), limit=4096,
+   extra={"x-kapi-notes": "409 VAULT_KEYFILE_OLD kasa eski bir kapi sürümüyle oluşturulmuş (anahtar dosyası `format_version` farklı; parola doğru olabilir); 503 VAULT_OPEN_FAILED kasa parola dışı bir nedenle açılamadı. İkisi de giriş sayacına yazılmaz; gövde `{\"detail\": ..., \"code\": ...}` (sabit metin)."})
 op("POST", "/v1/lock", "lock", "Kasayı kilitle (oturumlar silinir, SSE `locked`).", CONTROL, {"204": nocontent()}, AUTHED)
 op("GET", "/v1/status", "getStatus", "Kapi ve kaynak durumu.", auth(["bearer", "local-control", "owner-session"], "read|control", "token"),
    {"200": jr(ref("Status"))}, AUTHED)
@@ -1371,7 +1383,7 @@ op("GET", "/v1/sources", "listSources", "Kaynak listesi.", ADMIN, {"200": jr(arr
 op("GET", "/v1/sources/{name}", "getSource", "Kaynak ayarları ve durumu (sırlar süzülür).", ADMIN, {"200": jr(ref("SourceDetail"))}, AUTHED + [404], params=[SRC])
 op("PUT", "/v1/sources/{name}", "putSource", "Kaynak ayarlarını yaz.", ADMIN, {"200": jr(ref("SourceDetail"))}, AUTHED + [400, 404, 409, 413], params=[SRC],
    rbody=body(ref("SourceSettingsBody")), limit=16384,
-   extra={"description": "409: sunucu rolünde yerel toplayıcı (`SERVER_ROLE_LOCAL_SOURCE`). Müzik kaynaklarında gövdedeki `replace_music_source: true` istek bayrağı (ayar değil) etkin başka müzik kaynağını aynı işlemde kapatır; bayraksız ikinci müzik kaynağını açmak `400`."})
+   extra={"description": "409: sunucu rolünde yerel toplayıcı (`SERVER_ROLE_LOCAL_SOURCE`). Müzik kaynaklarında gövdedeki `replace_music_source: true` istek bayrağı (ayar değil) etkin başka müzik kaynağını aynı işlemde kapatır; bayraksız ikinci müzik kaynağını açmak `400`. `400 FIELD_INVALID` gövdesi ayarın reddedilme nedenini biliyorsa `reason` (kararlı snake_case) ve o nedene özgü sabit Türkçe `detail` taşır: `listenbrainz_username_required|listenbrainz_username_invalid|invalid_user_agent|lastfm_username_required|lastfm_username_invalid|lastfm_api_key_invalid|selfhosted_url_required|selfhosted_url_invalid|selfhosted_api_key_invalid|steam_api_key_invalid|steam_id_invalid|hardcover_token_invalid|superproductivity_url_invalid|superproductivity_token_invalid|superproductivity_timezone_invalid|trakt_app_invalid|another_music_source_enabled`; başka reddedilmelerde `reason` yoktur ve `detail` genel metindir."})
 op("DELETE", "/v1/sources/{name}/data", "deleteSourceData", "Kaynağın olay ve anlık görüntülerini sil (ayarlar kalır).", ADMIN, {"200": jr(ref("SourceDeleted"))}, AUTHED + [404, 409], params=[SRC])
 op("POST", "/v1/sources/{name}/test", "testSource", "Bağlantı testi (kayıtlı ya da aday ayarlarla).", ADMIN, {"200": jr(ref("SourceTestResult"))},
    AUTHED + [400, 404, 409, 413, 429, 504], params=[SRC],
@@ -1424,7 +1436,8 @@ op("GET", "/panel/assets/{path}", "getPanelAsset", "Panel statik dosyası (içer
    [400, 404], params=[P("path", desc="`assets/` altında göreli yol (eğik çizgi içerebilir).")], extra={"x-kapi-path-greedy": True, "x-kapi-host-checked": True})
 SESSION_HDR = {"Set-Cookie": {"description": "Giriş: `kapi_session` (HttpOnly) + `kapi_csrf` (https'te `__Host-` önekli).", "schema": STR}}
 op("POST", "/v1/panel/login", "panelLogin", "Panel girişi (kilitliyse kasayı açar).", auth(["none"], note="Parola gövdede; Host ve Origin denetimli; ortak giriş sayacı."),
-   {"204": {"description": "Giriş başarılı.", "headers": SESSION_HDR}}, [400, 401, 403, 413, 429], rbody=body(ref("PasswordBody")), limit=4096)
+   {"204": {"description": "Giriş başarılı.", "headers": SESSION_HDR}}, [400, 401, 403, 409, 413, 429, 503], rbody=body(ref("PasswordBody")), limit=4096,
+   extra={"x-kapi-notes": "409 VAULT_KEYFILE_OLD kasa eski bir kapi sürümüyle oluşturulmuş (anahtar dosyası `format_version` farklı; parola doğru olabilir); 503 VAULT_OPEN_FAILED kasa parola dışı bir nedenle açılamadı. İkisi de giriş sayacına yazılmaz; gövde `{\"detail\": ..., \"code\": ...}` (sabit metin)."})
 op("POST", "/v1/panel/logout", "panelLogout", "Panel çıkışı (çerezleri siler).", auth(["owner-session", "bearer", "none"], note="Çerez oturumu varsa CSRF; Authorization varsa admin; oturumsuz her zaman 204."),
    {"204": {"description": "Çerezler `Max-Age=0` ile silinir.", "headers": {"Set-Cookie": {"schema": STR}}}}, [400, 401, 403])
 op("GET", "/v1/panel/session", "getPanelSession", "Panel oturum durumu.", ANON, {"200": jr(ref("PanelSession"))}, [400])
@@ -1490,9 +1503,12 @@ op("POST", "/v1/device/key", "postDeviceKey", "Kasa parolayla açıkken cihaz an
    rbody=body(obj({}), required=False, desc="Gövde yok ya da `{}`."), limit=256,
    extra={"x-kapi-notes": "404 bu çekirdekte masaüstü anahtar zinciri bağlayıcısı yok (sunucu rolü); 409 DEVICE_KEYRING_UNAVAILABLE anahtar zinciri yok/yazılamadı; 504 DEVICE_KEYRING_TIMEOUT 20 sn içinde yanıt yok. Parolasız yerel oturum (7.3) `403 PASSWORD_REQUIRED`; yönetim oturumu için önce `POST /v1/panel/login`."})
 
-op("GET", "/v1/update", "getUpdate", "Güncelleme denetiminin durumu (7.5a, K28; önbellekten, ağa çıkmaz).", auth(["bearer", "local-control", "owner-session"], "admin|control", "owner", "Token'ın görünümü `owner` olmalı. Tepsinin yerel `control` yetkisi yalnız okuyabilir."), {"200": jr(ref("UpdateStatus"))}, AUTHED + [404], extra={"x-kapi-notes": "404: bu çekirdekte güncelleme hizmeti yok."})
+op("GET", "/v1/update", "getUpdate", "Güncelleme denetiminin durumu (7.5a, K28; önbellekten, ağa çıkmaz).", auth(["bearer", "local-control", "owner-session", "app-session"], "admin|control", "owner", "Token'ın görünümü `owner` olmalı. Tepsinin yerel `control` yetkisi ve parolasız yerel uygulama oturumu (7.5c) yalnız okuyabilir."), {"200": jr(ref("UpdateStatus"))}, AUTHED + [404], extra={"x-kapi-notes": "404: bu çekirdekte güncelleme hizmeti yok."})
 op("PUT", "/v1/update", "putUpdate", "Otomatik güncelleme denetimini aç/kapat (varsayılan açık); yeni durumu döner.", ADMIN_OWNER, {"200": jr(ref("UpdateStatus"))}, AUTHED + [400, 404, 413], rbody=body(ref("UpdateBody")), limit=256,
    extra={"x-kapi-notes": "Denetim GitHub'a IP adresi ve `kapi/<sürüm>` kullanıcı aracısını gönderir; kasa verisi gitmez (docs/PAKETLEME.md)."})
+
+op("POST", "/v1/update/check", "checkUpdate", "\"Şimdi denetle\" (7.5c): imzalı güncelleme denetimini hemen bir kez çalıştırır; `GET /v1/update` ile aynı gövdeyi döner.", auth(["bearer", "local-control", "owner-session", "app-session"], "admin|control", "owner", "Token'ın görünümü `owner` olmalı. Tepsinin yerel `control` yetkisi ve parolasız yerel uygulama oturumu (CSRF'li) da çağırabilir: veri değiştirmez, yalnız arka plan denetiminin yaptığı dış isteği tetikler."), {"200": jr(ref("UpdateStatus"))}, AUTHED + [404, 409, 429],
+   extra={"x-kapi-notes": "Gövde yok. 200: denetim çalıştı; başarısızsa (ağ, imza, yer tutucu anahtar `no_key` ...) durum `error` kodunu taşır. 409 UPDATE_DISABLED: otomatik denetim kapalı. 429 + Retry-After: sunucu genelinde dakikada en fazla bir elle denetim. 404: bu çekirdekte güncelleme hizmeti yok. İstek en çok ~40 sn sürebilir; GitHub'a IP adresi ve `kapi/<sürüm>` kullanıcı aracısı gider (docs/PAKETLEME.md)."})
 
 # ---- views
 VID = P("id")
@@ -1600,6 +1616,9 @@ op("GET", "/v1/vds/read-mode", "getVdsReadMode", "B bilgisayarın okuma biçimi 
 op("PUT", "/v1/vds/read-mode", "putVdsReadMode", "Okuma biçimini seç (K31); yeni değeri döner. `full`'a geçmek tutulan yanıtları siler.",
    auth(["bearer", "owner-session", "setup-session"], "admin", "owner", "Token'ın görünümü `owner` olmalı. `setup-session`: masaüstü sihirbazı. Parolasız yerel `/app` oturumu YAZAMAZ (veri konumunu ve indirmeyi değiştirir; parola ister)."),
    {"200": jr(ref("VdsReadMode"))}, AUTHED + [400, 413], rbody=body(ref("VdsReadModeBody")), limit=256)
+op("DELETE", "/v1/vds/copy", "deleteVdsCopy", "Bu bilgisayardaki tam kopyayı sil (K37): başka yazarlardan içe alınan veri silinir, içe aktarma konumları sıfırlanır; sayıları döner.",
+   auth(["bearer", "owner-session"], "admin", "owner", "Token'ın görünümü `owner` olmalı. Parolasız yerel `/app` oturumu ve kurulum oturumu ÇAĞIRAMAZ (`403 PASSWORD_REQUIRED`; veri silme). Yalnız `read_mode=cache` iken (`409 COPY_ACTIVE`) senkron klasörü yokken (`409 COPY_FOLDER`) ve VDS'in kendisinde değil (`409 COPY_SERVER`)."),
+   {"200": jr(ref("VdsCopyRemoved"))}, AUTHED + [409])
 op("GET", "/v1/sync/status", "getSyncStatus", "Senkron durumu (içeriksiz).", SYNCW, {"200": jr(ref("SyncStatus"))}, AUTHED)
 op("POST", "/v1/sync/enable", "enableSync", "Senkronu aç / klasörü ayarla.", SYNCA, {"200": jr(ref("SyncStatus"))}, SYNC + [429], rbody=body(ref("SyncEnableBody")), limit=8192)
 op("POST", "/v1/sync/resume", "resumeSync", "Çalıştırıcıyı sürdür.", SYNCA, {"200": jr(ref("SyncStatus"))}, SYNC, rbody=EMPTY, limit=256)
@@ -1632,8 +1651,8 @@ op("POST", "/v1/setup", "postSetup", "İlk kurulum: kasayı oluştur; kurtarma a
    extra={"x-kapi-host-checked": True, "x-kapi-setup-only": True,
           "x-kapi-notes": "Kodlu kurulum: 403 SETUP_CODE_WRONG / SETUP_CODE_VOID / SETUP_INSECURE_TRANSPORT; 429 beklemede (5 yanlıştan sonra 5 sn, ikiye katlanır, en çok 300 sn; toplam 20 yanlışta kod geçersiz); 400 ACCOUNT_PASSWORD_SHORT / TIMEZONE_INVALID / FIELD_INVALID (kod doğruysa deneme saymaz); 409 SETUP_FAILED kasa bu arada başka yoldan oluştu; ikinci çağrı 404. Masaüstü sihirbazı: kod alanı yok (FIELD_UNKNOWN), oturumsuz 401, eş/Host/CSRF/Origin ihlali 403/400, kasa varken (resume/wizard) 404, 500 SETUP_FAILED (geri alınır, yeniden denenebilir)."})
 op("POST", "/v1/setup/resume", "resumeSetup", "Yarım kalan kurulumun kasasını parolayla aç (masaüstü sihirbazı, kasa kilitli).", SETUPS,
-   {"200": jr(ref("SetupResumeResult"))}, [400, 401, 404, 409, 413, 429], rbody=body(ref("SetupResumeBody")), limit=4096,
-   extra={**WIZ, "x-kapi-notes": "401 yanlış parola (oturum sürer; giriş sınırlayıcısı: istemci başına 5 başarısızlık sonrası 429 + Retry-After); 409 SETUP_STAGE kasa kilitli değil ya da henüz yok."})
+   {"200": jr(ref("SetupResumeResult"))}, [400, 401, 404, 409, 413, 429, 503], rbody=body(ref("SetupResumeBody")), limit=4096,
+   extra={**WIZ, "x-kapi-notes": "401 yanlış parola (oturum sürer; giriş sınırlayıcısı: istemci başına 5 başarısızlık sonrası 429 + Retry-After); 409 SETUP_STAGE kasa kilitli değil ya da henüz yok; 409 VAULT_KEYFILE_OLD kasa eski bir kapi sürümüyle oluşturulmuş; 503 VAULT_OPEN_FAILED kasa parola dışı bir nedenle açılamadı (ikisi de sayaca yazılmaz)."})
 op("GET", "/v1/setup/environment", "getSetupEnvironment", "Makinenin sunduğu şeyler: anahtar zinciri, systemd kullanıcı yöneticisi, AW/SP \"kurulu görünüyor\" ipuçları.", SETUPS,
    {"200": jr(ref("SetupEnvironment"))}, [400, 401, 403, 404], extra=WIZ)
 op("POST", "/v1/setup/device-key", "postSetupDeviceKey", "Cihaz anahtarını çekirdekte anahtar zincirine kaydet (kasa açık; 20 sn zaman aşımı).", SETUPS,
@@ -1674,6 +1693,14 @@ op("GET", "/v1/sync/control/{revision}", "getSyncControl", "Belirli revizyonun k
 op("GET", "/v1/sync/bundles/index/{after}", "getSyncBundleIndex", "K31 tam kopya: VDS'in kendi mühürlü paketlerinin dizini (`last_seq > after`, en çok 64 kayıt, ilk sıraya göre).", DEVSIG,
    {"200": jr(ref("SyncBundleIndex"))}, RECV, errkind="sync",
    params=[P("after", {"type": "integer", "minimum": 0}, desc="Bu sıradan sonra biten paketler; sayı değilse `400 BAD_CURSOR`.")])
+op("GET", "/v1/sync/bundles/from/{author}/index/{after}", "getSyncRelayIndex", "K37 aktarma: VDS'in başka bir üyeden aldığı ve uyguladığı paketlerin dizini (`last_seq > after`, en çok 64 kayıt, ilk sıraya göre). Çağıranın kendi paketi, bilinmeyen ya da iptal edilmiş yazar `404 BUNDLE_UNKNOWN`.", DEVSIG,
+   {"200": jr(ref("SyncBundleIndex"))}, RECV, errkind="sync",
+   params=[P("author", STR, desc="Yazar cihaz kimliği (küçük harf onaltılı ve tire, en çok 36); bozuksa `400 BAD_CURSOR`."),
+           P("after", {"type": "integer", "minimum": 0}, desc="Bu sıradan sonra biten paketler; sayı değilse `400 BAD_CURSOR`.")])
+op("GET", "/v1/sync/bundles/from/{author}/{first_seq}", "getSyncRelayBundle", "K37 aktarma: VDS'in başka bir üyeden aldığı tek mühürlü paket (ham bayt, en çok 4 MiB; yazarın kendi imzası, VDS yeniden mühürlemez).", DEVSIG,
+   {"200": {"description": "Paket baytları (kapi-sync paketi; içe alıcı doğrular).", "content": {"application/vnd.kapi.sync-packet": {"schema": {"type": "string", "format": "binary"}}}}}, RECV, errkind="sync",
+   params=[P("author", STR, desc="Yazar cihaz kimliği."),
+           P("first_seq", {"type": "integer", "minimum": 1}, desc="Paketin ilk sırası; yoksa `404 BUNDLE_UNKNOWN`, sayı değilse `400 BAD_CURSOR`.")])
 op("GET", "/v1/sync/bundles/{first_seq}", "getSyncBundle", "K31 tam kopya: VDS'in tek mühürlü paketi (ham bayt, en çok 4 MiB).", DEVSIG,
    {"200": {"description": "Paket baytları (kapi-sync paketi; içe alıcı doğrular).", "content": {"application/vnd.kapi.sync-packet": {"schema": {"type": "string", "format": "binary"}}}}}, RECV, errkind="sync",
    params=[P("first_seq", {"type": "integer", "minimum": 1}, desc="Paketin ilk sırası; yoksa `404 BUNDLE_UNKNOWN`, sayı değilse `400 BAD_CURSOR`.")])
@@ -1681,7 +1708,7 @@ op("GET", "/v1/sync/keys", "getSyncKeys", "Cihaz için bekleyen anahtar kapsül�
    {"200": {"description": "Kapsül baytları.", "content": {"application/vnd.kapi.sync-capsule": {"schema": {"type": "string", "format": "binary"}}}}}, RECV, errkind="sync")
 op("POST", "/v1/sync/keys", "putSyncKeys", "Owner kapsülünü posta kutusuna yükle.", auth(["none"], note="Kapsül kendi imzasını taşır; alıcı kapalıysa 404 (`Error`)."),
    {"200": jr(ref("SyncStored"))}, RECV, errkind="sync",
-   rbody=body({"type": "string", "format": "binary"}, ctype="application/vnd.kapi.sync-capsule"), limit=4096, extra={"x-kapi-anonymous-body-read": True})
+   rbody=body({"type": "string", "format": "binary"}, ctype="application/vnd.kapi.sync-capsule"), limit=8192, extra={"x-kapi-anonymous-body-read": True})
 
 # ---- listenbrainz
 LBA = auth(["lb-token"], "scrobble.write", None, "`Authorization: Token <kapi token>` (Bearer şeması da kabul); token AÇIKÇA `scrobble.write` taşımalı; `admin` kapsamaz. Hata gövdesi LbError.")
@@ -1695,6 +1722,75 @@ op("GET", "/apis/listenbrainz/1/user/{user_name}/listens", "lbUserListens", "Kul
    params=[P("user_name", desc="Ayarlı `username`'e eşit olmalı (yoksa 404).")])
 op("GET", "/apis/listenbrainz/1/user/{user_name}/playing-now", "lbUserPlayingNow", "Şimdi çalıyor (her zaman boş).", LBA, {"200": jr(ref("LbListensPage"))}, [400, 401, 403, 404, 429, 503], errkind="lb",
    params=[P("user_name", desc="Ayarlı `username`'e eşit olmalı (yoksa 404).")])
+
+# ---- K36 one-click VDS panel login (VDS side: device-signed enrolment/login; desktop core: keyring client)
+def _k36():
+    r = lambda n: {"$ref": f"#/components/responses/{n}"}
+    errs = lambda *codes: {str(c): r(f"Error{c}") for c in codes}
+    rbody_ = lambda schema, required=True: {"content": {"application/json": {"schema": schema}}, "required": required}
+    empty_obj = {"additionalProperties": False, "properties": {}, "type": "object"}
+    schemas["PanelGrantEnrollBody"] = {"additionalProperties": False, "description": "K36: VDS yönetim parolası (panel girişiyle aynı sayaç).", "properties": {"password": STR}, "required": ["password"], "type": "object"}
+    schemas["PanelGrantEnrolled"] = {"additionalProperties": False, "description": "K36: yeni tek tık girişi. `secret` (43 karakter base64url) YALNIZ burada döner; VDS yalnız özetini tutar.", "properties": {"device_id": STR, "id": STR, "secret": STR}, "required": ["device_id", "id", "secret"], "type": "object"}
+    schemas["PanelGrantLoginBody"] = {"additionalProperties": False, "properties": {"secret": STR}, "required": ["secret"], "type": "object"}
+    schemas["PanelGrantInfo"] = {"additionalProperties": False, "description": "K36: bir cihazın tek tık girişi (sır ve özeti yok). `expires_at` = `last_used_at` + 90 gün; her başarılı kullanım yeniler.", "properties": {"created_at": STR, "device_id": STR, "device_name": STR, "expires_at": STR, "id": STR, "last_used_at": STR}, "required": ["created_at", "device_id", "device_name", "expires_at", "id", "last_used_at"], "type": "object"}
+    schemas["VdsPanelLoginUrl"] = {"additionalProperties": False, "description": "K36: pencerenin açacağı tek kullanımlık adres `https://<origin>/panel/grant-login?code=…` (kod 30 sn geçerli; günlüğe girmez).", "properties": {"url": STR}, "required": ["url"], "type": "object"}
+    schemas["VdsPanelGrantEnrolled"] = {"additionalProperties": False, "properties": {"enrolled": BOOL}, "required": ["enrolled"], "type": "object"}
+    schemas["VdsStatus"]["properties"]["panel_grant"] = BOOL
+    schemas["VdsStatus"]["required"] = sorted(schemas["VdsStatus"]["required"] + ["panel_grant"])
+    schemas["VdsStatus"]["description"] += " `panel_grant` (K36): bu bilgisayarın bu VDS için anahtar zincirinde tek tık panel girişi tuttuğu (kasadaki işaret; sır yok, anahtar zincirine sorulmaz)."
+    sig_note = "İmza `POST /v1/panel/grants` ile aynı alan ve biçim."
+    paths["/v1/panel/grants"] = {
+        "post": {"operationId": "enrollPanelGrant", "requestBody": rbody_(ref("PanelGrantEnrollBody")),
+                 "responses": {"200": {"content": {"application/json": {"schema": ref("PanelGrantEnrolled")}}, "description": "Tek tık girişi oluşturuldu (önceki varsa yerini alır). `Cache-Control: no-store`."}, **errs(400, 401, 404, 413, 429, 503)},
+                 "security": [{"deviceSignature": []}],
+                 "summary": "K36 (VDS): eşlenmiş bilgisayar tek tık panel girişi kaydeder; sır yalnız bu yanıtta döner.",
+                 "x-kapi-auth": {"note": "`X-Kapi-Auth: <device_id>.<ts>.<imza>`; imza `kapi-panel-grant-v1` alanında `{group_id, device_id, method:POST, path, ts, body_sha256}` üzerindedir (gövdeye bağlı, 60 sn; çekme/okuma imzaları buraya oynatılamaz). Cihaz bilinen, etkin, sunucu olmayan üye olmalı; imza öncesi her ret aynı `401 SYNC_AUTH`. Yönetim parolası gövdede, panel girişiyle ortak sayaçla denenir (yanlış 401, çok deneme 429). Alıcı kapalıysa 404.", "principals": ["device-signature"]},
+                 "x-kapi-body-limit": 4096},
+        "get": {"operationId": "listPanelGrants", "responses": {"200": {"content": {"application/json": {"schema": arr(ref("PanelGrantInfo"))}}, "description": "Başarılı."}, **errs(401, 403, 404, 503)},
+                "security": [{"ownerSession": []}],
+                "summary": "K36 (VDS): tek tık girişleri (cihaz, oluşturma, son kullanım, bitiş).",
+                "x-kapi-auth": {"note": "YALNIZ parola oturumu (panel çerezi): token, tek tık oturumu ve parolasız oturum `403 PASSWORD_REQUIRED`. 90 gün kullanılmamış ve artık etkin üye olmayan cihazların girişleri listelemeden önce silinir.", "principals": ["owner-session"], "scope": "admin", "view": "owner"}},
+    }
+    paths["/v1/panel/grants/{id}"] = {"delete": {"operationId": "revokePanelGrant", "parameters": [{"in": "path", "name": "id", "required": True, "schema": STR}],
+        "responses": {"204": {"description": "İptal edildi; o girişten açılmış panel oturumları da biter."}, **errs(401, 403, 404, 503)},
+        "security": [{"ownerSession": []}], "summary": "K36 (VDS): bir tek tık girişini iptal et (yalnız parola oturumu).",
+        "x-kapi-auth": {"note": "YALNIZ parola oturumu; CSRF'li.", "principals": ["owner-session"], "scope": "admin", "view": "owner"}}}
+    paths["/v1/panel/grant-login"] = {"post": {"operationId": "panelGrantLogin", "requestBody": rbody_(ref("PanelGrantLoginBody")),
+        "responses": {"200": {"content": {"application/json": {"schema": ref("LocalLoginCode")}}, "description": "`code`: 43 karakter base64url, 30 sn, tek kullanımlık (en çok 8 açık). Giriş bu çağrıyla 90 günlük süresini yeniler. `Cache-Control: no-store`."}, **errs(400, 401, 404, 413, 429, 503)},
+        "security": [{"deviceSignature": []}], "summary": "K36 (VDS): imzalı cihaz + giriş sırrıyla tek kullanımlık panel giriş kodu al.",
+        "x-kapi-auth": {"note": sig_note + " Sır geçersiz/iptal/90 gün boşta: `401 PANEL_GRANT_INVALID` (ayırt edilemez; ayrı hata sayacı, 429).", "principals": ["device-signature"]},
+        "x-kapi-body-limit": 1024}}
+    paths["/v1/panel/grant-release"] = {"post": {"operationId": "panelGrantRelease", "requestBody": rbody_(empty_obj, False),
+        "responses": {"204": {"description": "Cihazın kendi girişi (varsa) silindi; ondan açılmış oturumlar biter. Tekrarı da 204."}, **errs(400, 401, 404, 413, 429, 503)},
+        "security": [{"deviceSignature": []}], "summary": "K36 (VDS): cihaz kendi tek tık girişini bırakır.",
+        "x-kapi-auth": {"note": sig_note + " Yalnız imzalayan cihazın kendi girişi.", "principals": ["device-signature"]},
+        "x-kapi-body-limit": 256}}
+    paths["/panel/grant-login"] = {"get": {"operationId": "panelGrantRedeem", "parameters": [Q("code", STR, desc="Tek kullanımlık giriş kodu (`POST /v1/panel/grant-login`)."), Q("step", STR, desc="`2`: kodu tüket ve oturum aç; yoksa ara sayfa.")],
+        "responses": {"200": {"content": {"text/html": {"schema": STR}}, "description": "Adım 1: çerezsiz ara sayfa; `/panel/grant-login?code=…&step=2`'ye yönlendirir (çapraz site başlatılan gezintide `SameSite=Strict` çerezler atılabildiği için). `Cache-Control: no-store`."},
+                      "303": {"description": "`Location: /panel/` (geçerli kodda tek tık oturum çerezleriyle). Geçersiz/kullanılmış/süresi dolmuş/bozuk kod aynı yönlendirme, çerezsiz. `Cache-Control: no-store`.", "headers": {"Location": {"schema": STR}, "Set-Cookie": {"schema": STR}}}, **errs(400, 404, 429)},
+        "security": [], "summary": "K36 (VDS): giriş kodunu tek tık panel oturumuna çevir.",
+        "x-kapi-auth": {"note": "İki adım (yerel girişteki gibi). Oturum parola oturumundan farklı: yalnız izin listesindeki uçlar çalışır, diğerleri `403 PASSWORD_REQUIRED`. Alıcı olmayan çekirdekte 404.", "principals": ["none"]},
+        "x-kapi-host-checked": True}}
+    ctl = [{"localControl": []}, {"bearerToken": ["control"]}, {"ownerSession": []}]
+    ctl_auth = {"principals": ["local-control", "bearer", "owner-session"], "scope": "control", "view": "owner", "note": "Yerel `control` kimlik bilgisi (tepsi/kabuk) ya da owner admin oturumu; parolasız yerel `/app` oturumu ve kurulum oturumu ÇAĞIRAMAZ (`403 PASSWORD_REQUIRED`). VDS'in kendisinde ve masaüstü ana bilgisayarı (anahtar zinciri kabuğu) olmayan çekirdekte 404."}
+    paths["/v1/vds/panel-grant"] = {
+        "post": {"operationId": "postVdsPanelGrant", "requestBody": rbody_(ref("PanelGrantEnrollBody")),
+                 "responses": {"200": {"content": {"application/json": {"schema": ref("VdsPanelGrantEnrolled")}}, "description": "Sır işletim sistemi anahtar zincirine yazıldı (`kapi:<kimlik>` / `vds-panel:<sunucu cihaz kimliği>`); dosyaya hiç yazılmaz."}, **errs(400, 401, 403, 404, 409, 413, 429, 503)},
+                 "security": ctl, "summary": "K36 (masaüstü çekirdeği): VDS'e tek tık girişi kaydet ve sırrı anahtar zincirine koy.", "x-kapi-auth": ctl_auth,
+                 "x-kapi-notes": "409 PANEL_GRANT_KEYRING_UNAVAILABLE (anahtar zinciri yok; VDS'ye hiç sorulmaz), PANEL_GRANT_NO_VDS, PANEL_GRANT_UNSUPPORTED; 401 yanlış parola; 503 VDS_UNAVAILABLE.",
+                 "x-kapi-body-limit": 4096},
+        "delete": {"operationId": "deleteVdsPanelGrant", "responses": {"204": {"description": "Anahtar zinciri öğesi ve işaret silindi; VDS'e en iyi çabayla `grant-release` gönderildi."}, **errs(401, 403, 404, 409, 503)},
+                   "security": ctl, "summary": "K36 (masaüstü çekirdeği): bu bilgisayardaki tek tık girişini unut.", "x-kapi-auth": ctl_auth},
+    }
+    paths["/v1/vds/panel-login"] = {"post": {"operationId": "postVdsPanelLogin", "requestBody": rbody_(empty_obj, False),
+        "responses": {"200": {"content": {"application/json": {"schema": ref("VdsPanelLoginUrl")}}, "description": "Pencerenin açacağı adres. `Cache-Control: no-store`."}, **errs(400, 401, 403, 404, 409, 413, 429, 503)},
+        "security": ctl, "summary": "K36 (masaüstü çekirdeği): anahtar zincirindeki sırla VDS'ten giriş kodu al, tek tık adresini döndür.", "x-kapi-auth": ctl_auth,
+        "x-kapi-notes": "Tepsi 200 dışındaki her cevapta düz `/panel/` adresini açar. 409 NO_PANEL_GRANT (kayıt yok), 409 PANEL_GRANT_INVALID (VDS reddetti: anahtar zinciri öğesi silinir), 409 PANEL_GRANT_KEYRING_UNAVAILABLE, 503 VDS_UNAVAILABLE (ulaşılamadı ya da imza reddi; öğe korunur).",
+        "x-kapi-body-limit": 256}}
+
+
+_k36()
+
 
 def refs_in(v, out):
     if isinstance(v, dict):

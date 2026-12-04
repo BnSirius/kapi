@@ -194,7 +194,7 @@ fn from_i64(value: i64) -> Result<u64> {
 struct TypeSpec {
     name: &'static str,
     class: Class,
-    /// §4: only `device.rename` and `redacted` have null source fields.
+    /// §4: only `device.rename`, `follow.set` and `redacted` have null source fields.
     sourced: bool,
 }
 /// Appendable record types. `redacted` is produced only by [`redact_unsealed`].
@@ -269,6 +269,12 @@ const TYPES: &[TypeSpec] = &[
     },
     TypeSpec {
         name: "device.rename",
+        class: Class::Normal,
+        sourced: false,
+    },
+    // K35: a watch-list change; sourceless like `device.rename`.
+    TypeSpec {
+        name: "follow.set",
         class: Class::Normal,
         sourced: false,
     },
@@ -354,7 +360,7 @@ pub struct NewRecord<'a> {
     pub op_id: &'a str,
     pub record_type: &'a str,
     pub version: u32,
-    /// `Some` for every type except `device.rename`, which must pass `None` (§4).
+    /// `Some` for every type except `device.rename` and `follow.set`, which must pass `None` (§4).
     pub source: Option<SourceRef<'a>>,
     pub payload: &'a [u8],
     pub at: Utc,

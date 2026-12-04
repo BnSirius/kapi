@@ -479,6 +479,33 @@ async fn lastfm_connection_test_uses_candidate_and_reports_history() {
     assert_eq!(forbidden.calls.load(Ordering::SeqCst), 0);
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn listenbrainz_connection_test_needs_only_a_username_and_sends_the_default_agent() {
+    let store = storage(DEVICE);
+    let net = Func::new(|_, _| (200, json!({"payload": {"listens": [], "count": 0}})));
+    let runner = runner(&store, net.clone());
+    let none = runner
+        .test_connection("listenbrainz", &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(none["reason"], "listenbrainz_username_required");
+    assert!(
+        net.log.lock().unwrap().is_empty(),
+        "no request without a username"
+    );
+    let result = runner
+        .test_connection("listenbrainz", &json!({"username": "candidate"}))
+        .await
+        .unwrap();
+    assert_ne!(result["reason"], "listenbrainz_username_required");
+    let log = net.log.lock().unwrap();
+    assert!(!log.is_empty());
+    assert_eq!(
+        log[0].3.get("user-agent").as_deref(),
+        Some(kapi_sources::media::DEFAULT_AGENT)
+    );
+}
+
 fn runner_with(store: &Storage, transport: Arc<dyn Transport>) -> SourceRunner {
     runner(store, transport)
 }

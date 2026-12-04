@@ -1,9 +1,10 @@
 import { L } from '../i18n.js';
 import { date } from '../format.js';
-import { el, heading, card, check, errorBox, showError, submit, more } from './ui.js';
+import { el, heading, card, check, errorBox, showError, submit, more, button, actions } from './ui.js';
 
 // "Güncelleme" (7.5b, K28): çekirdeğin imzalı sürüm denetiminin durumu ve aç/kapa anahtarı.
-// Denetimi çekirdek yapar; panel yalnız önbellekteki durumu okur (GET /v1/update) ve ayarı yazar (PUT).
+// Denetimi çekirdek yapar; panel önbellekteki durumu okur (GET /v1/update), ayarı yazar (PUT) ve
+// "Şimdi denetle" ile bir denetim ister (POST /v1/update/check; çekirdek dakikada bir kez izin verir).
 
 const PACKAGES = { aur: 'AUR', deb: '.deb', rpm: '.rpm', appimage: 'AppImage', tarball: 'tar.gz', docker: 'Docker' };
 const ERRORS = {
@@ -43,6 +44,16 @@ export function applyText(status) {
   return L('Kurulum türü bilinmiyor; yeni sürümü sürüm notlarındaki adresten elle kur.', 'The install type is unknown; install the new version by hand from the release notes.');
 }
 
+/** `POST /v1/update/check` hatası için sabit metin (ham ayrıntı gösterilmez). */
+export function checkFailureText(failure) {
+  if (failure?.code === 'UPDATE_DISABLED') return L('Otomatik denetim kapalı; önce yukarıdaki anahtarı aç.', 'The automatic check is off; turn the switch on first.');
+  if (failure?.status === 429) {
+    const wait = Number.isFinite(failure.retryAfter) && failure.retryAfter > 0 ? Math.min(60, Math.ceil(failure.retryAfter)) : 60;
+    return L(`Az önce denetlendi. ${wait} saniye sonra yeniden dene.`, `A check just ran. Try again in ${wait} seconds.`);
+  }
+  return '';
+}
+
 const row = (label, value) => el('div', {}, el('dt', {}, label), el('dd', {}, value));
 
 export async function updateView(ctx) {
@@ -52,6 +63,24 @@ export async function updateView(ctx) {
   const toggle = check('update-enabled', L('Yeni sürümleri düzenli denetle', 'Check for new versions regularly'), true,
     L('Denetim günde bir kez yapılır. Kapatırsan kapi kendiliğinden hiçbir sürüm sorgusu yapmaz.', 'The check runs about once a day. If you turn it off, kapi makes no version requests on its own.'));
   const error = errorBox();
+  const checkError = errorBox();
+  const checkNow = button(L('Şimdi denetle', 'Check now'), () => {
+    submit(checkNow, checkError, async () => {
+      try {
+        const next = await ctx.api('/v1/update/check', { method: 'POST' });
+        if (!alive()) return;
+        paint(next);
+        const failure = updateErrorText(next.error);
+        const summary = updateSummary(next);
+        if (failure) ctx.notify(failure, true);
+        else ctx.notify(summary ? summary.title : L('kapi güncel.', 'kapi is up to date.'));
+      } catch (failure) {
+        const text = checkFailureText(failure);
+        if (!text) throw failure;
+        if (alive()) showError(checkError, new Error(text));
+      }
+    });
+  }, 'secondary');
 
   function paint(status) {
     toggle.input.checked = status.enabled === true;
@@ -96,7 +125,7 @@ export async function updateView(ctx) {
 
   const node = el('div', { class: 'page' },
     heading(L('Güncelleme', 'Updates'), L('kapi yeni sürüm ve güvenlik düzeltmelerini imzalı bir bildirimden öğrenir; kendiliğinden kurulum yapmaz.', 'kapi learns about new versions and security fixes from a signed notice; it never installs anything by itself.'), '11'),
-    card(L('Durum', 'Status'), body),
+    card(L('Durum', 'Status'), body, actions(checkNow), checkError),
     card(L('Otomatik denetim', 'Automatic check'), toggle.node, error,
       more(L('Bu istek ne gönderir?', 'What does this request send?'),
         L('Denetim, GitHub’daki sürüm bildirimini indirir. GitHub bu isteği alırken IP adresini ve kapi sürümünü görür; başka bir veri gönderilmez. Bildirim, kapi’nin içindeki anahtarla imza doğrulanmadan kullanılmaz.', 'The check downloads the release notice from GitHub. GitHub sees your IP address and the kapi version when it receives the request; nothing else is sent. The notice is not used unless its signature verifies against the key built into kapi.'))),

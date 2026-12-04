@@ -252,7 +252,7 @@ test('Last.fm card keeps keys write-only, consumes backfill and localizes reason
   assert.equal(key.placeholder, 'kayıtlı');
   assert.ok(nodes.some(node => node.textContent?.includes('istek sınırına')));
   byId('lf-enabled').checked = true;
-  byId('lf-backfill').value = 'days'; byId('lf-backfill-days').value = '7';
+  assert.equal(byId('lf-backfill'), undefined);
   const form = nodes.find(node => node.tag === 'form');
   form.handlers.submit({ preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
@@ -260,9 +260,8 @@ test('Last.fm card keeps keys write-only, consumes backfill and localizes reason
   assert.equal(first.body.api_key, undefined);
   assert.equal(first.body.api_key_set, undefined);
   assert.equal(first.body.enabled, true);
-  assert.equal(first.body.backfill_on_first_enable, 'days');
-  assert.equal(first.body.backfill_days, 7);
-  assert.equal(byId('lf-backfill').value, 'none');
+  assert.equal(first.body.backfill_on_first_enable, undefined);
+  assert.equal(first.body.backfill_days, undefined);
   assert.equal(refreshes, 1);
   key.value = 'a'.repeat(32);
   form.handlers.submit({ preventDefault() {} });
@@ -326,10 +325,22 @@ for (const withSecret of [false, true]) test(`sources page keeps optional Trakt 
   assert.equal(nodes.filter(node => node.tag === 'form').length, 8);
   assert.equal(nodes.filter(node => node.className === 'soon').length, 0);
   assert.ok(!titles.includes('Diğer kaynaklar'));
-  for (const id of ['lf-key', 'trakt-id', 'trakt-secret', 'steam-key', 'steam-id', 'hc-token']) {
+  // Common sources first; the rest sits under a collapsed "Daha fazla kaynak" group.
+  const restBox = nodes.find(node => node.tag === 'details' && node.className === 'more' && text(node).startsWith('Daha fazla kaynak'));
+  assert.ok(restBox, 'more-sources group exists');
+  const restTitles = all(restBox).filter(node => node.className === 'source-card-name').map(text);
+  const commonTitles = titles.filter(name => !restTitles.includes(name));
+  assert.deepEqual(commonTitles, ['ActivityWatch', 'Last.fm', 'ListenBrainz', 'Trakt', 'Steam']);
+  for (const name of ['Hardcover', 'TMDB', 'MusicBrainz', 'Cover Art Archive']) assert.ok(restTitles.includes(name), name);
+  assert.ok(!restBox.open, 'collapsed while none of its sources is on');
+  for (const id of ['lf-key', 'trakt-id', 'trakt-secret', 'steam-key', 'hc-token']) {
     assert.equal(byId(id).attrs.type, 'password');
     assert.equal(byId(id).value, '');
   }
+  // SteamID64 is a plain 17-digit number: shown as text (numeric keyboard), the API key stays a password.
+  assert.equal(byId('steam-id').attrs.type, 'text');
+  assert.equal(byId('steam-id').attrs.inputmode, 'numeric');
+  assert.equal(byId('steam-id').value, '');
   assert.equal(byId('trakt-id').placeholder, 'Kayıtlı');
   assert.equal(byId('trakt-secret').placeholder, withSecret ? 'Kayıtlı' : 'Client Secret');
   assert.ok(nodes.some(node => node.tag === 'label' && text(node) === 'Client Secret (isteğe bağlı)'));
@@ -369,19 +380,18 @@ for (const withSecret of [false, true]) test(`sources page keeps optional Trakt 
     assert.equal(testButton.disabled, false);
   }
   assert.ok(!calls.some(call => call.method === 'PUT'));
-  byId('trakt-backfill').value = 'days'; byId('trakt-backfill-days').value = '7';
+  assert.equal(byId('trakt-backfill'), undefined);
   const form = nodes.find(node => node.tag === 'form' && all(node).includes(byId('trakt-id')));
   form.handlers.submit({ preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
   const saved = calls.find(call => call.path === '/v1/sources/trakt' && call.method === 'PUT');
-  assert.deepEqual(saved.body, { enabled: false, poll_seconds: 60, backfill_on_first_enable: 'days', backfill_days: 7 });
-  assert.equal(byId('trakt-backfill').value, 'none');
+  assert.deepEqual(saved.body, { enabled: false, poll_seconds: 60 });
   assert.equal(timers.size, 1);
   byId('trakt-id').value = 'candidate-id';
   const connect = nodes.find(node => node.tag === 'button' && text(node) === 'Trakt’a bağlan');
   await connect.handlers.click();
   const put = calls.filter(call => call.path === '/v1/sources/trakt' && call.method === 'PUT').at(-1);
-  assert.deepEqual(put.body, { enabled: false, poll_seconds: 60, backfill_on_first_enable: 'none', client_id: 'candidate-id' });
+  assert.deepEqual(put.body, { enabled: false, poll_seconds: 60, client_id: 'candidate-id' });
   const link = all(body).find(node => node.tag === 'a' && text(node) === 'Trakt onay sayfasını aç');
   assert.equal(link.href ?? link.attrs.href, 'https://auth.trakt.tv/activate');
   authResult = { state: 'none', reason: 'trakt_auth_denied' };
@@ -464,10 +474,10 @@ test('ListenBrainz saves only its public-read settings and tests candidates with
   assert.deepEqual(calls.at(-1).body, { username: 'candidate-user', user_agent: settings.user_agent });
   assert.equal(calls.some(item => item.method === 'PUT'), false);
   assert.match(view.node.textContent, /henüz dinleme kaydı yok/);
-  field('lb-enabled').checked = true; field('lb-backfill').value = 'days'; field('lb-backfill-days').value = '3';
+  assert.equal(field('lb-backfill'), undefined);
+  field('lb-enabled').checked = true;
   await nodes.find(item => item.tag === 'form').handlers.submit({ preventDefault() {} });
-  assert.deepEqual(calls.at(-1).body, { username: 'candidate-user', user_agent: settings.user_agent, enabled: true, poll_seconds: 30, backfill_on_first_enable: 'days', backfill_days: 3 });
-  assert.equal(field('lb-backfill').value, 'none');
+  assert.deepEqual(calls.at(-1).body, { username: 'candidate-user', user_agent: settings.user_agent, enabled: true, poll_seconds: 30 });
   view.dispose();
 });
 
@@ -502,8 +512,10 @@ test('Steam initial settings read fails with a fixed message before Trakt pollin
 test('Steam saves enabled and poll, preserves omitted secrets and wipes submitted values', async t => {
   const f = await steamFixture(t);
   const key = f.byId('steam-key'), id = f.byId('steam-id');
+  assert.equal(key.attrs.type, 'password');
+  assert.equal(id.attrs.type, 'text');
+  assert.equal(id.attrs.inputmode, 'numeric');
   for (const input of [key, id]) {
-    assert.equal(input.attrs.type, 'password');
     assert.equal(input.value, '');
     assert.ok(!input.required);
   }
@@ -698,7 +710,8 @@ test('Trakt opens an accessible code dialog with countdown, select-all and clipb
   assert.equal(link.attrs.href, 'https://auth.trakt.tv/activate');
   assert.equal(link.attrs.target, '_blank');
   assert.equal(link.attrs.rel, 'noopener noreferrer');
-  assert.match(dialog.textContent, /Development.*uygulamayı oluşturan Trakt hesabıyla/);
+  assert.match(dialog.textContent, /Trakt uygulamasını oluşturan hesapla gir/);
+  assert.doesNotMatch(dialog.textContent, /Development/);
   assert.match(dialog.textContent, /Kalan süre: 2 dk 0 sn/);
   await fixture.advance(1000);
   assert.match(dialog.textContent, /Kalan süre: 1 dk 59 sn/);
@@ -1460,12 +1473,12 @@ for (const [name, id, title] of [['maloja', 'ml', 'Maloja'], ['koito', 'ko', 'Ko
   assert.equal(calls.some(item => item.method === 'PUT'), false);
   assert.match(view.node.textContent, /henüz dinleme kaydı yok/);
   // saving sends the typed key once, then wipes the field and shows that a key is stored
-  field(`${id}-enabled`).checked = true; field(`${id}-backfill`).value = 'days'; field(`${id}-backfill-days`).value = '3';
+  assert.equal(field(`${id}-backfill`), undefined);
+  field(`${id}-enabled`).checked = true;
   await nodes.find(item => item.tag === 'form').handlers.submit({ preventDefault() {} });
-  assert.deepEqual(calls.at(-1), { path: `/v1/sources/${name}`, method: 'PUT', body: { enabled: true, base_url: 'http://nas.lan:4110', poll_seconds: 30, backfill_on_first_enable: 'days', backfill_days: 3, api_key: 'fixture-key' } });
+  assert.deepEqual(calls.at(-1), { path: `/v1/sources/${name}`, method: 'PUT', body: { enabled: true, base_url: 'http://nas.lan:4110', poll_seconds: 30, api_key: 'fixture-key' } });
   assert.equal(field(`${id}-key`).value, '');
   assert.equal(field(`${id}-key`).placeholder, 'kayıtlı');
-  assert.equal(field(`${id}-backfill`).value, 'none');
   // an empty key field keeps the stored key (no api_key at all) ...
   await nodes.find(item => item.tag === 'form').handlers.submit({ preventDefault() {} });
   assert.equal('api_key' in calls.at(-1).body, false);

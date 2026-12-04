@@ -25,6 +25,9 @@ export const actions = (...children) => el('div', { class: 'actions' }, ...child
 /** Katlanır ikincil açıklama (“Nasıl çalışır?”); ana içerik kısa kalsın diye. */
 export const more = (summary, ...children) => el('details', { class: 'more' }, el('summary', {}, summary), ...children.map(child => typeof child === 'string' ? el('p', {}, child) : child));
 
+/** Resmi, herkese açık bir sayfaya düz bağlantı (yeni sekme; CSP yalnız gezinmeye izin verir, istek atmaz). */
+export const extLink = (href, label) => el('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'text-link' }, label);
+
 /** 6.3 / K4: sunucu rolünde kasa her yeniden başlatmada kilitli açılır; bilgi kutusu metni `textContent` ile basılır. */
 export const serverLockText = () => L('Sunucu her yeniden başladığında kilitli açılır; panelden parolanla açman gerekir. Kilitliyken toplama ve okuma durur.', 'The server starts locked after every restart; you must unlock it from the panel with your password. While it is locked, collecting and reading stop.');
 export function serverLockNote() {

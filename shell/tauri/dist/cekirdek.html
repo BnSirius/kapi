@@ -13,12 +13,20 @@ code { font-family: ui-monospace, monospace; }
 nav { margin-top: 1.5rem; display: flex; gap: .75rem; flex-wrap: wrap; }
 a { padding: .5rem 1rem; border: 1px solid currentColor; border-radius: .4rem; color: inherit; text-decoration: none; }
 a.primary { background: #2a6fdb; border-color: #2a6fdb; color: #fff; }
+details { margin-top: 1.25rem; }
+summary { cursor: pointer; font-weight: 600; }
+details p { font-size: .9rem; }
 </style>
 <main>
-<h1>kapi çekirdeği çalışmıyor</h1>
-<p>Arka plandaki kapi servisine ulaşılamadı.</p>
-<p>Terminalden <code>kapi serve</code> ile başlat ya da bir kez <code>kapi autostart enable</code> çalıştır; sonra yeniden dene.</p>
+<h1>kapi şu an açılamadı</h1>
+<p>Arka plandaki kapi servisi yanıt vermiyor. Bilgisayarı ya da oturumu yeni açtıysan servis birkaç saniye içinde ayağa kalkar.</p>
+<p>Önce bir süre bekleyip “Yeniden dene”ye bas. Düzelmezse bilgisayarı yeniden başlatmak çoğu zaman yeter.</p>
 <nav>
 <a class="primary" href="kapi-action:retry">Yeniden dene</a>
 </nav>
+<details>
+<summary>Gelişmiş</summary>
+<p>Servisi elle başlatmak için bir terminalde <code>kapi serve</code> çalıştır. Bilgisayar açılınca kendiliğinden başlasın istersen bir kez <code>kapi autostart enable</code> çalıştır.</p>
+<p>Servis neden durduğunu görmek için: <code>journalctl --user -u kapi</code></p>
+</details>
 </main>

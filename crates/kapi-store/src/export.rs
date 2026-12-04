@@ -206,6 +206,16 @@ pub const POLICY: &[Policy] = &[
         excluded: Excluded::Table("sealed packet bytes"),
     },
     Policy {
+        table: "sync_relay",
+        exported: &[],
+        excluded: Excluded::Table("relayed sealed packet bytes"),
+    },
+    Policy {
+        table: "panel_grants",
+        exported: &[],
+        excluded: Excluded::Table("one-click panel login grants (digest of a secret)"),
+    },
+    Policy {
         table: "sync_baseline",
         exported: &[],
         excluded: Excluded::Table("sync state"),
@@ -298,7 +308,11 @@ pub const POLICY: &[Policy] = &[
     Policy {
         table: "sync_devices",
         exported: &["device_id", "role", "status", "admitted_revision"],
-        excluded: Excluded::Columns(&[("sign_pk", "key material"), ("kx_pk", "key material")]),
+        excluded: Excluded::Columns(&[
+            ("sign_pk", "key material"),
+            ("kx_pk", "key material"),
+            ("kx_pq_pk", "key material"),
+        ]),
     },
     Policy {
         table: "sync_keys",

@@ -9,8 +9,13 @@
  *     &anahtar=var|yok|zaman|ikinci (anahtar zinciri: çalışır | 409 SETUP_KEYRING_UNAVAILABLE | 504 SETUP_KEYRING_TIMEOUT | ilk deneme 409, ikincisi çalışır),
  *     &ortam=tam|bos (AW/SP kurulu ve çalışıyor | kurulu değil), &oturum=yok (kurulum oturumu yok), &kasa=hata (POST /v1/setup 500), &trakt=reddedildi.
  *     Kurulum yapay parolaları: devam ekranında `yanlis` yazılan parola 401 verir, diğerleri kabul edilir. Bitirince ~1,5 sn sonra `dolu` senaryosuna geçilir (yeni çekirdek).
+ * VDS sayfası (K34, `/app/vds`): GET /v1/vds, GET|PUT /v1/vds/read-mode, DELETE /v1/vds/copy, POST /v1/sync/join|join-confirm|join-finish, PUT /v1/sync/push-target ve
+ *   POST /v1/panel/login mock örneğinde DURUM tutar. &vds=local (varsayılan) | pairing (istek oluşturulmuş) | vds (https hedefli) ile başlangıç modu;
+ *   &kopya=var (daha önce inmiş yapay kopya: imported_total 42, through 17); &vdsparola=1 ya da senaryo yerel: yazmalar 403 PASSWORD_REQUIRED verir, `POST /v1/panel/login`
+ *   ile (parola `yanlis` 401, gerisi geçer) açılır. Yapay `join` parmak izi `yanlis` ise 409 PAIR_FINGERPRINT.
  * Takip listesi (7.2): GET /v1/discover/follows ve PUT|DELETE /v1/discover/follows/{movie|show}/{id} mock örneğinde durum tutar (kalıcı değil; `yerel` dahil yazılabilir,
  *   sunucudaki gibi). Başlangıçta bir film takipte (takvimde film satırı); bırakılan geçmiş dizisi takvimden düşer.
+ * Güncelleme (7.5c): GET /v1/update ve POST /v1/update/check (kabuktaki bildirim şeridi). &guncelleme=yok (varsayılan) | var (v0.2.0) | guvenlik | hata (yeni sürüm var; "Şimdi denetle" `fetch` hatası bırakır) | kapali (denetim 409 UPDATE_DISABLED).
  * Wrapped (/v1/wrapped/{yıl}): içinde bulunulan yıl kısmi (`partial`, `through`), geçmiş yıllar tam; 2024 öncesi boş yıl.
  *   &wrapped=kisitli: görünüm müzik ve kullanımı kapatmış (bölüm null), başarım null. hata → 422, 202 → iş kuyruğu.
  * Ek: &gecikme=MS (her yanıta gecikme), &gorsel=0 (görselli türlerin stats sıralama satırlarından ve `/v1/now` slotlarından `image_event` alanını çıkarır: görselsiz durum;
@@ -394,6 +399,18 @@
         watching: Object.assign({ episode: show.episodes[1], episode_number: 2, expires_at: tsOf(new Date(t + 24 * 60000)), season: 1, show: show.name, since: tsOf(st), started_at: tsOf(st), title: show.name + ' · S01E02', type: 'episode' }, img(show.id)),
       };
     }
+    // Güncelleme durumu (7.5c; &guncelleme=yok (varsayılan) | var | guvenlik | hata | kapali): yapay sürümler, ağ yok.
+    const updateMode = ['yok', 'var', 'guvenlik', 'hata', 'kapali'].indexOf(options.guncelleme) >= 0 ? options.guncelleme : 'yok';
+    let updateChecks = 0; let lastCheckAt = 0; let updateCheckedAt = updateMode === 'yok' || updateMode === 'kapali' ? null : 1796000000;
+    const updateBody = () => {
+      const newer = updateMode === 'var' || updateMode === 'guvenlik' || updateMode === 'hata';
+      return {
+        checked_at: updateCheckedAt, current: '0.1.0', enabled: updateMode !== 'kapali', error: updateMode === 'hata' && updateChecks > 0 ? 'fetch' : null,
+        hint: { apply_supported: false, command: newer ? 'yay -Syu kapi-bin' : null }, latest: newer ? '0.2.0' : null,
+        notes_url: newer ? 'https://github.com/BnSirius/kapi/releases/tag/v0.2.0' : null, package: 'aur', released: newer ? '2026-12-01' : null,
+        security: updateMode === 'guvenlik', update_available: newer,
+      };
+    };
     const posterRef = id => '/' + String(id).replace(/\W/g, '') + '.jpg';
     // Takip listesi (7.2): kalıcı değil, mock örneğiyle yaşar. `muted`: takibi bırakılan diziler (geçmişten gelse de takvime dönmez).
     const follows = new Map(); const muted = new Set(); let followSeq = 0;
@@ -577,7 +594,7 @@
       const allowed = SRC_FIELDS[n].concat(['enabled', 'backfill_on_first_enable', 'backfill_days', 'replace_music_source']);
       if (!exactKeys(body, allowed)) return err(400, 'FIELD_INVALID', 'geçersiz istek');
       if (body.backfill_on_first_enable !== undefined) {
-        const modes = n === 'activitywatch' ? ['none', 'days'] : n === 'trakt' ? ['none', 'days', 'all'] : MUSIC.indexOf(n) >= 0 ? ['none', 'days', 'all', 'previous_source'] : [];
+        const modes = n === 'activitywatch' ? ['none', 'days', 'all'] : n === 'trakt' ? ['none', 'days', 'all'] : MUSIC.indexOf(n) >= 0 ? ['none', 'days', 'all', 'previous_source'] : [];
         if (modes.indexOf(body.backfill_on_first_enable) < 0) return err(400, 'FIELD_INVALID', 'geçersiz istek');
         const max = n === 'activitywatch' ? 90 : 36500;
         if (body.backfill_on_first_enable === 'days' && !(body.backfill_days >= 1 && body.backfill_days <= max)) return err(400, 'FIELD_INVALID', 'geçersiz istek');
@@ -665,6 +682,11 @@
       const allowed = (method === 'GET' && (path === '/v1/sources' || path === '/v1/settings' || path === '/v1/device' || path === '/v1/media/config' || path === '/v1/sources/trakt/auth'))
         || (method === 'PUT' && (path === '/v1/settings' || path === '/v1/device' || path === '/v1/media/config'))
         || (method === 'POST' && (path === '/v1/sources/trakt/auth' || path === '/v1/media/tmdb/test')) || (!!sm && (sm[2] ? method === 'POST' : method === 'GET' || method === 'PUT'));
+      // K34: sihirbazın VDS adımı (webapp::setup_allowed: katılan yarı, adres, durum, okuma biçimi) aynı yapay VDS durumunu kullanır; kurulum oturumu parola istemez.
+      const vdsAllowed = (method === 'GET' && (path === '/v1/vds' || path === '/v1/vds/read-mode' || path === '/v1/sync/status'))
+        || (method === 'POST' && (path === '/v1/sync/join' || path === '/v1/sync/join-confirm' || path === '/v1/sync/join-finish'))
+        || (method === 'PUT' && (path === '/v1/sync/push-target' || path === '/v1/vds/read-mode'));
+      if (vdsAllowed && phase === 'wizard') { const vr = vdsHandle(method, path, body); if (vr) return vr; }
       if (!allowed) return phase === 'wizard' ? err(403, 'PASSWORD_REQUIRED', 'Bu işlem parola ister.') : err(503, 'SETUP_REQUIRED', 'kurulum gerekli');
       if (phase !== 'wizard') return err(503, 'SETUP_REQUIRED', 'kurulum gerekli');
       if (path === '/v1/sources') return ok(SRC_NAMES.map(n => ({ enabled: wiz.sources[n].enabled, name: n, status: srcStatus(n) })));
@@ -700,6 +722,70 @@
       return err(404, 'NOT_FOUND', 'bulunamadı');
     }
 
+    // ---- VDS sayfası (K34): yapay durum ------------------------------------------------------------
+    const vdsMode0 = ['local', 'pairing', 'vds'].indexOf(options.vds) >= 0 ? options.vds : 'local';
+    const vdsSt = {
+      mode: vdsMode0, joining: vdsMode0 === 'pairing' ? 'requested' : null, readMode: 'cache', elevated: false,
+      origin: vdsMode0 === 'vds' ? 'https://vds.example.test' : null,
+      copy: { imported_total: options.kopya === 'var' ? 42 : 0, through: options.kopya === 'var' ? 17 : 0 },
+    };
+    const vdsNeedsPw = () => (scenario === 'yerel' || options.vdsparola === '1') && !vdsSt.elevated;
+    const vdsBody = () => ({
+      mode: vdsSt.mode, origin: vdsSt.origin, server_device_id: vdsSt.mode === 'vds' ? 'dev_srv00001' : null, server_status: vdsSt.mode === 'vds' ? 'active' : null,
+      acked_through: vdsSt.mode === 'vds' ? 128 : null, push_error: null, joining: vdsSt.joining, read_mode: vdsSt.readMode,
+      reads_from_vds: vdsSt.mode === 'vds' && vdsSt.readMode === 'cache', panel_grant: false,
+      copy: { active: vdsSt.mode === 'vds' && vdsSt.readMode === 'full', last_attempt_at: vdsSt.copy.through ? 1764000000 : null, last_ok_at: vdsSt.copy.through ? 1764000000 : null, error: null, imported_total: vdsSt.copy.imported_total, through: vdsSt.copy.through },
+    });
+    /** `undefined` → VDS ucu değil. */
+    function vdsHandle(method, path, body) {
+      if (path === '/v1/panel/login' && method === 'POST') {
+        if (!body || typeof body.password !== 'string') return err(400, 'FIELD_INVALID', 'geçersiz istek');
+        if (body.password === 'yanlis') return err(401, 'UNAUTHORIZED', 'parola yanlış');
+        vdsSt.elevated = true; return { status: 204, body: null, headers: {} };
+      }
+      if (path === '/v1/vds' && method === 'GET') return ok(vdsBody());
+      if (path === '/v1/vds/read-mode') {
+        if (method === 'GET') return ok({ read_mode: vdsSt.readMode });
+        if (method !== 'PUT') return undefined;
+        if (vdsNeedsPw()) return err(403, 'PASSWORD_REQUIRED', 'Bu işlem parola ister.');
+        if (!body || (body.read_mode !== 'cache' && body.read_mode !== 'full')) return err(400, 'FIELD_INVALID', 'geçersiz istek');
+        vdsSt.readMode = body.read_mode; return ok({ read_mode: vdsSt.readMode });
+      }
+      if (path === '/v1/vds/copy' && method === 'DELETE') {
+        if (vdsNeedsPw()) return err(403, 'PASSWORD_REQUIRED', 'Bu işlem parola ister.');
+        if (vdsSt.readMode === 'full') return err(409, 'COPY_ACTIVE', 'tam kopya açık');
+        const n = vdsSt.copy.imported_total; vdsSt.copy = { imported_total: 0, through: 0 };
+        return ok({ events_removed: n * 20, usage_removed: n * 5, snapshots_removed: n ? 3 : 0, authors_reset: n ? 2 : 0 });
+      }
+      if (method === 'POST' && (path === '/v1/sync/join' || path === '/v1/sync/join-confirm' || path === '/v1/sync/join-finish')) {
+        if (vdsNeedsPw()) return err(403, 'PASSWORD_REQUIRED', 'Bu işlem parola ister.');
+        if (!body || typeof body !== 'object') return err(400, 'FIELD_INVALID', 'geçersiz istek');
+        if (path === '/v1/sync/join') {
+          if (!body.invite || !body.fingerprint) return err(400, 'SYNC_INPUT', 'geçersiz istek');
+          if (body.fingerprint === 'yanlis') return err(409, 'PAIR_FINGERPRINT', 'parmak izi uyuşmuyor');
+          vdsSt.joining = 'requested'; vdsSt.mode = 'pairing';
+          return ok({ request: 'KAPI-ISTEK-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAA', owner_fingerprint: 'ab12 cd34 ef56 7890', sign_fingerprint: '1111 2222 3333 4444', kx_fingerprint: '5555 6666 7777 8888', folder: null });
+        }
+        if (path === '/v1/sync/join-confirm') {
+          if (!body.offer) return err(400, 'SYNC_INPUT', 'geçersiz istek');
+          if (vdsSt.joining !== 'requested') return err(409, 'PAIR_PHASE', 'sırayla ilerle');
+          vdsSt.joining = 'confirmed'; return ok({ confirm: 'KAPI-ONAY-v1:BBBBBBBBBBBBBBBBBBBBBBBBBBBB' });
+        }
+        if (!body.complete) return err(400, 'SYNC_INPUT', 'geçersiz istek');
+        if (vdsSt.joining !== 'confirmed') return err(409, 'PAIR_PHASE', 'sırayla ilerle');
+        vdsSt.joining = null; vdsSt.mode = 'local';
+        return ok({ head_revision: 3, key_epoch: 1, reconciled_sources: [] });
+      }
+      if (method === 'PUT' && path === '/v1/sync/push-target') {
+        if (vdsNeedsPw()) return err(403, 'PASSWORD_REQUIRED', 'Bu işlem parola ister.');
+        const m = body && typeof body.url === 'string' ? /^https:\/\/([^/?#@\s]+)$/i.exec(body.url) : null;
+        if (!m) return err(400, 'SYNC_PUSH_URL', 'adres kabul edilmedi');
+        vdsSt.mode = 'vds'; vdsSt.origin = 'https://' + m[1].toLowerCase();
+        return ok({ url: vdsSt.origin, server_device_id: 'dev_srv00001', server_status: 'active', acked_through: 0 });
+      }
+      return undefined;
+    }
+
     const jobs = new Map(); let jobSeq = 0;
     const JOBBED = p => p.indexOf('/v1/stats/') === 0 || p === '/v1/summary' || p.indexOf('/v1/wrapped/') === 0;
 
@@ -717,7 +803,16 @@
         jobs.delete(jm[1]);
         return compute(job.path, new URLSearchParams(job.search));
       }
+      if (scenario !== 'kurulum' && scenario !== 'oturumsuz') { const vr = vdsHandle(method, path, body); if (vr) return vr; }
       if (scenario === 'yerel' && MANAGEMENT.some(m => path === m || path.indexOf(m + '/') === 0)) return err(403, 'PASSWORD_REQUIRED', 'Bu işlem parola ister.');
+      // Güncelleme (7.5c): GET /v1/update ve POST /v1/update/check (yerel oturum dahil, sunucudaki gibi). Durum mock örneğiyle yaşar.
+      if (path === '/v1/update' && method === 'GET') return ok(updateBody());
+      if (path === '/v1/update/check' && method === 'POST') {
+        if (updateMode === 'kapali') return { status: 409, body: { code: 'UPDATE_DISABLED', detail: 'Otomatik güncelleme denetimi kapalı; önce aç.' }, headers: {} };
+        if (updateChecks > 0 && updateMode !== 'hata' && Date.now() - lastCheckAt < 60000) return err(429, 'RATE_LIMITED', 'Çok fazla istek', { 'Retry-After': String(Math.max(1, 60 - Math.floor((Date.now() - lastCheckAt) / 1000))) });
+        updateChecks++; lastCheckAt = Date.now(); updateCheckedAt = Math.floor(lastCheckAt / 1000);
+        return ok(updateBody());
+      }
       // Takip listesi yazımı: sunucuda sahip oturumu ve parolasız yerel oturum yapar (`yerel` dahil), görünüme bağlı oturum 403 alır.
       const fm = /^\/v1\/discover\/follows\/([^/]+)\/([^/]+)$/.exec(path);
       if (fm && (method === 'PUT' || method === 'DELETE')) {
@@ -760,7 +855,7 @@
   const params = new URLSearchParams(root.location.search);
   const mock = createMock({
     senaryo: params.get('senaryo'), gecikme: params.get('gecikme'), gorsel: params.get('gorsel'),
-    asama: params.get('asama'), adim: params.get('adim'), anahtar: params.get('anahtar'), ortam: params.get('ortam'), oturum: params.get('oturum'), kasa: params.get('kasa'), trakt: params.get('trakt'),
+    asama: params.get('asama'), adim: params.get('adim'), anahtar: params.get('anahtar'), ortam: params.get('ortam'), oturum: params.get('oturum'), kasa: params.get('kasa'), trakt: params.get('trakt'), vds: params.get('vds'), kopya: params.get('kopya'), vdsparola: params.get('vdsparola'),
   }, root);
   const realFetch = root.fetch.bind(root);
   root.kapiMock = mock;

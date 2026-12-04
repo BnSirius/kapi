@@ -2,13 +2,15 @@
 //! when the core has no update service, strict body.
 mod common;
 use common::{Options, World};
-use kapi_api::update_routes::UpdateHost;
+use kapi_api::update_routes::{CheckNow, UpdateHost};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
 struct FakeHost {
     enabled: Mutex<bool>,
     fail: bool,
+    /// Counts `check_now`; the second and later calls answer `TooSoon`.
+    checks: Mutex<u32>,
 }
 
 impl FakeHost {
@@ -41,6 +43,18 @@ impl UpdateHost for FakeHost {
         *self.enabled.lock().unwrap() = enabled;
         Some(FakeHost::status(self))
     }
+
+    fn check_now(&self) -> CheckNow {
+        if !*self.enabled.lock().unwrap() {
+            return CheckNow::Disabled;
+        }
+        let mut count = self.checks.lock().unwrap();
+        *count += 1;
+        if *count > 1 {
+            return CheckNow::TooSoon { retry_after_s: 42 };
+        }
+        CheckNow::Done(FakeHost::status(self))
+    }
 }
 
 fn world(host: Option<Arc<FakeHost>>) -> World {
@@ -56,6 +70,7 @@ fn host(fail: bool) -> Arc<FakeHost> {
     Arc::new(FakeHost {
         enabled: Mutex::new(true),
         fail,
+        checks: Mutex::new(0),
     })
 }
 
@@ -191,4 +206,89 @@ async fn without_an_update_service_both_routes_are_404_and_locked_cores_answer_5
             .status,
         503
     );
+}
+
+#[tokio::test]
+async fn the_manual_check_answers_like_get_and_is_limited_and_refused_when_off() {
+    let world = world(Some(host(false)));
+    world.unlock().await;
+    let tokens = world.tokens();
+    let auth = [("Authorization", tokens.admin.as_str())];
+    let first = world.send("POST", "/v1/update/check", &auth, None).await;
+    assert_eq!(first.status, 200);
+    assert_eq!(first.json()["latest"], "0.2.0");
+    common::contract::Contract::load().check("POST", "/v1/update/check", &first);
+    let again = world.send("POST", "/v1/update/check", &auth, None).await;
+    assert_eq!(again.status, 429);
+    assert_eq!(again.header("retry-after").as_deref(), Some("42"));
+    assert_eq!(again.json()["code"], "RATE_LIMITED");
+    let off = world
+        .send("PUT", "/v1/update", &auth, Some(json!({"enabled": false})))
+        .await;
+    assert_eq!(off.status, 200);
+    let refused = world.send("POST", "/v1/update/check", &auth, None).await;
+    assert_eq!(refused.status, 409);
+    assert_eq!(refused.json()["code"], "UPDATE_DISABLED");
+    common::contract::Contract::load().check("POST", "/v1/update/check", &refused);
+}
+
+#[tokio::test]
+async fn the_manual_check_is_for_the_owner_admin_or_the_tray_control_token_only() {
+    let world = world(Some(host(false)));
+    world.unlock().await;
+    let tokens = world.tokens();
+    let none = world.send("POST", "/v1/update/check", &[], None).await;
+    assert_eq!(none.status, 401);
+    let read = world
+        .send(
+            "POST",
+            "/v1/update/check",
+            &[("Authorization", tokens.read.as_str())],
+            None,
+        )
+        .await;
+    assert_eq!(read.status, 403);
+    let live = world.live();
+    let restricted = world
+        .app
+        .state
+        .tokens(&live)
+        .create_token("restricted-admin-check", &["admin"], &tokens.private_view)
+        .unwrap();
+    let bearer = format!("Bearer {restricted}");
+    let other_view = world
+        .send(
+            "POST",
+            "/v1/update/check",
+            &[("Authorization", &bearer)],
+            None,
+        )
+        .await;
+    assert_eq!(other_view.status, 403);
+    // the tray's control scope may press it (no data changes, only the outbound check)
+    let control = world
+        .send(
+            "POST",
+            "/v1/update/check",
+            &[("Authorization", tokens.control.as_str())],
+            None,
+        )
+        .await;
+    assert_eq!(control.status, 200);
+}
+
+#[tokio::test]
+async fn without_an_update_service_the_manual_check_is_404() {
+    let world = world(None);
+    world.unlock().await;
+    let tokens = world.tokens();
+    let reply = world
+        .send(
+            "POST",
+            "/v1/update/check",
+            &[("Authorization", tokens.admin.as_str())],
+            None,
+        )
+        .await;
+    assert_eq!(reply.status, 404);
 }

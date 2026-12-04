@@ -87,7 +87,11 @@ impl Op {
         let t = self.template.as_str();
         if t.starts_with("/apis/listenbrainz/") {
             Family::Lb
-        } else if t.starts_with("/v1/sync/")
+        } else if (t.starts_with("/v1/sync/")
+            || matches!(
+                t,
+                "/v1/panel/grants" | "/v1/panel/grant-login" | "/v1/panel/grant-release"
+            ))
             && (matches!(
                 (self.method.as_str(), t),
                 (

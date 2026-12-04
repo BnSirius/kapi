@@ -201,7 +201,17 @@ pub trait Control {
     fn vds_origin(&self) -> Result<Option<VdsOrigin>, &'static str> {
         Err("yok")
     }
+    /// K36: asks the local core for a one-click login URL of the VDS panel
+    /// (`POST /v1/vds/panel-login`, control credential). `Err` for every refusal (no grant,
+    /// expired, no keyring, VDS unreachable, locked, old core): the caller opens the plain panel.
+    /// The URL carries a single-use code: never log or print it.
+    fn vds_panel_login(&self) -> Result<String, &'static str> {
+        Err("yok")
+    }
 }
+
+/// K36: the local core's endpoint that mints the one-click VDS panel URL.
+pub const VDS_PANEL_LOGIN_PATH: &str = "/v1/vds/panel-login";
 
 /// PLACEHOLDER (7.6, to be fixed by the core side): the one place that names the local core's
 /// endpoint for the paired VDS. Expected: `GET` with the control credential, 200 and
@@ -508,6 +518,21 @@ impl<T: Transport> Control for TrayClient<T> {
         }
     }
 
+    fn vds_panel_login(&self) -> Result<String, &'static str> {
+        let (locked, credential) = self.verify().map_err(|_| "ulaşılamıyor")?;
+        if locked {
+            return Err("kilitli");
+        }
+        match self.call("POST", VDS_PANEL_LOGIN_PATH, Some(&credential), None) {
+            Ok((200, Some(payload))) => payload
+                .get("url")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or("anlaşılmadı"),
+            _ => Err("yanıt yok"),
+        }
+    }
+
     fn poll(&self) -> TrayState {
         match self.poll_inner() {
             Ok(state) => state,
@@ -732,6 +757,43 @@ mod tests {
         ] {
             let script = Script::default();
             assert!(run(&script, false, vec![answer], |c| c.vds_origin()).is_err());
+        }
+    }
+
+    #[test]
+    fn the_one_click_url_comes_from_the_local_core_with_the_control_credential_only() {
+        let script = Script::default();
+        let url = "https://vds.example.com/panel/grant-login?code=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        let got = run(
+            &script,
+            false,
+            vec![Ok((200, Some(json!({"url": url}))))],
+            |c| c.vds_panel_login(),
+        );
+        assert_eq!(got.as_deref(), Ok(url));
+        let seen = script.seen.borrow();
+        assert_eq!(
+            (seen[2].0.as_str(), seen[2].1.as_str()),
+            ("POST", VDS_PANEL_LOGIN_PATH)
+        );
+        assert_eq!(
+            seen[2].2.as_deref(),
+            Some(local_control_credential(&SECRET, 8765).as_str())
+        );
+        drop(seen);
+        // locked: no request; every refusal is a quiet error (the tray opens the plain panel)
+        let script = Script::default();
+        assert!(run(&script, true, vec![], |c| c.vds_panel_login()).is_err());
+        assert_eq!(script.seen.borrow().len(), 2);
+        for answer in [
+            Ok((409, Some(json!({"code": "NO_PANEL_GRANT"})))),
+            Ok((503, None)),
+            Ok((404, None)),
+            Ok((200, Some(json!({"x": 1})))),
+            Err(TransportError::Unreachable),
+        ] {
+            let script = Script::default();
+            assert!(run(&script, false, vec![answer], |c| c.vds_panel_login()).is_err());
         }
     }
 

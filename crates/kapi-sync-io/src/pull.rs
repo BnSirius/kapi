@@ -41,7 +41,9 @@ pub const CONTROL_GET_PREFIX: &str = "/v1/sync/control/";
 pub const KEYS_PATH: &str = "/v1/sync/keys";
 pub const CAPSULE_CONTENT_TYPE: &str = "application/vnd.kapi.sync-capsule";
 pub const AUTH_HEADER: &str = "x-kapi-auth";
-pub const MAX_CAPSULE_BYTES: usize = 4096;
+/// One hybrid (K48) capsule is about 2.4 KiB (ML-KEM ciphertext 1088 bytes); the pairing layer
+/// caps the parse at the same 8 KiB.
+pub const MAX_CAPSULE_BYTES: usize = 8192;
 /// Largest `heads` answer (device positions included) the client reads.
 pub const MAX_HEADS_BYTES: usize = 16 * 1024;
 const AUTH_DOMAIN: &[u8] = b"kapi-pull-v1\0";
@@ -138,13 +140,13 @@ pub(crate) fn now_s(clock: &dyn Clock) -> i64 {
 
 /// The parts of an `x-kapi-auth` header that can be checked without any state: shape, a
 /// numeric timestamp inside the 60 s window. Cheap; runs before the vault is touched.
-struct Header<'a> {
-    id: &'a str,
-    ts: i64,
-    signature: &'a str,
+pub(crate) struct Header<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) ts: i64,
+    pub(crate) signature: &'a str,
 }
 
-fn parse_header<'a>(
+pub(crate) fn parse_header<'a>(
     clock: &dyn Clock,
     header: Option<&'a str>,
 ) -> std::result::Result<Header<'a>, Reject> {
@@ -209,6 +211,7 @@ fn authenticate(
     let bad = Reject::auth;
     let msg = message(domain, &trust.group_id(), id, path, ts).map_err(|_| bad())?;
     kapi_crypto::verify(&device.sign_pk, &msg, &signature).map_err(|_| bad())?;
+    gate.note_verified(client, now);
     // Authenticated: only now is the server-wide byte budget spent.
     gate.charge_global(now, 512)?;
     let device_permit = if domain == READ_DOMAIN {

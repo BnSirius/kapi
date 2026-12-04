@@ -65,6 +65,10 @@ describe('Genel bakış', () => {
     mount(<Overview />, '/?period=2026-11');
     expect(await screen.findByText('Bu dönemde kayıt yok', {}, T)).toBeTruthy();
     expect(screen.queryByText('Şimdi çalıyor')).toBeNull();
+    // Hangi kaynakların açık olduğu uygulama oturumundan okunamaz: iki durum da söylenir, Kaynaklar sayfasına bağlantı verilir.
+    expect(screen.getByText(/Henüz kaynak bağlamadıysan/)).toBeTruthy();
+    expect(screen.getByText(/ilk veriler birkaç dakika içinde gelir/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Kaynakları bağla/ }).getAttribute('href')).toBe('/panel/#/kaynaklar');
   });
 
   it('hata: ErrorState ve tekrar dene', async () => {
@@ -189,9 +193,9 @@ describe('Keşif', () => {
     mount(<Discover />, '/kesif');
     expect((await screen.findAllByRole('alert', {}, T)).length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.getAllByText(/TMDB gerekiyor/).length).toBeGreaterThanOrEqual(2), T);
-    expect(screen.getAllByText(/Yönetim panelinden TMDB'yi aç/).length).toBeGreaterThanOrEqual(2);
-    const link = screen.getAllByRole('link', { name: 'Yönetim paneline git' })[0]!;
-    expect(link.getAttribute('href')).toBe('/panel/');
+    expect(screen.getAllByText(/TMDB henüz bağlı değil.*Yönetim paneli/).length).toBeGreaterThanOrEqual(2);
+    const link = screen.getAllByRole('link', { name: /TMDB’yi bağla/ })[0]!;
+    expect(link.getAttribute('href')).toBe('/panel/#/kaynaklar');
   });
 
   it('aynı nedenle düşen bölümler tek uyarı gösterir', async () => {

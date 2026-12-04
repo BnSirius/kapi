@@ -96,7 +96,7 @@ impl Drop for HttpsPush {
 
 impl HttpsPush {
     pub fn new() -> Result<Self, PushFail> {
-        let client = reqwest::Client::builder()
+        let client = crate::tls::client_builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(IO_TIMEOUT)
@@ -135,6 +135,25 @@ impl HttpsPush {
             .get(url.as_str())
             .header(kapi_sync_io::pull::AUTH_HEADER, auth)
             .header("accept-encoding", "identity")
+            .timeout(GET_TIMEOUT);
+        self.finish(request, max_bytes).await
+    }
+
+    async fn send_signed(
+        &self,
+        url: Url,
+        auth: &str,
+        body: &[u8],
+        max_bytes: usize,
+    ) -> Result<PushReply, PushFail> {
+        let request = self
+            .client
+            .post(url.as_str())
+            .header("content-type", "application/json")
+            .header("accept", "application/json")
+            .header("accept-encoding", "identity")
+            .header(kapi_sync_io::pull::AUTH_HEADER, auth)
+            .body(body.to_vec())
             .timeout(GET_TIMEOUT);
         self.finish(request, max_bytes).await
     }
@@ -192,6 +211,22 @@ impl PushTransport for HttpsPush {
         }
         let runtime = self.runtime.as_ref().ok_or(PushFail::Network)?;
         runtime.block_on(self.send(url, kind, body))
+    }
+
+    fn post_signed(
+        &self,
+        base_url: &str,
+        path: &str,
+        auth: &str,
+        body: &[u8],
+        max_bytes: usize,
+    ) -> Result<PushReply, PushFail> {
+        let url = endpoint_path(base_url, path).ok_or(PushFail::Url)?;
+        if literal_host_blocked(&url) {
+            return Err(PushFail::Url);
+        }
+        let runtime = self.runtime.as_ref().ok_or(PushFail::Network)?;
+        runtime.block_on(self.send_signed(url, auth, body, max_bytes.min(MAX_GET_BYTES)))
     }
 
     fn get(

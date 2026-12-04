@@ -16,6 +16,13 @@
 //! When the VDS does not answer, the last kept copy is served with `X-Kapi-Stale: <fetched_at>`;
 //! without a copy the answer is `503 VDS_UNAVAILABLE`. A view-bound (non-owner) caller is never
 //! sent to the VDS: its filters are the local ones and the VDS cannot know them.
+//!
+//! K35 (watch list): a local follow change is queued as a `follow.set` record and the kept answer
+//! of `/v1/discover/follows` is dropped; while that record is unacknowledged this one read is
+//! answered by the local core (the change shows at once, also offline), afterwards by the VDS
+//! again (which then holds the follows of every device). `calendar` and `continue` keep coming
+//! from the VDS (the local core has no TMDB key or history in B), so they show the change once
+//! the VDS has it (seconds online; offline they are the stale copy, marked as such).
 use crate::codes;
 use crate::handlers::S;
 use crate::http::{Ctx, Fail, R};
@@ -200,7 +207,7 @@ fn plan(state: &Arc<AppState>, ctx: &Ctx, target: &str) -> Option<Plan> {
         return None;
     }
     let live = state.require_unlocked().ok()?;
-    let (push, mode, keys, me) = live
+    let (push, mode, keys, me, pending) = live
         .db
         .read(|c| {
             Ok((
@@ -208,9 +215,15 @@ fn plan(state: &Arc<AppState>, ctx: &Ctx, target: &str) -> Option<Plan> {
                 vds_read_mode::get(c)?,
                 kapi_store::sync_control::device_keys(c)?,
                 kapi_store::device::device_id_in(c)?,
+                kapi_store::follows::has_pending(c)?,
             ))
         })
         .ok()?;
+    // K35: a follow change of this computer that the VDS has not acknowledged yet is not in
+    // the VDS's answer; the watch-list read is served locally until it is.
+    if pending && target.split('?').next() == Some(vds_cache::FOLLOWS_PATH) {
+        return None;
+    }
     let push = push?;
     if mode != vds_read_mode::ReadMode::Cache {
         return None;

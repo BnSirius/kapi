@@ -255,7 +255,10 @@ impl ListenBrainz {
             url.query_pairs_mut()
                 .extend_pairs(params.iter().map(|(k, v)| (*k, v.to_string())));
         }
-        let agent = env.settings.str("user_agent").to_owned();
+        let agent = match env.settings.str("user_agent") {
+            "" => crate::media::DEFAULT_AGENT.to_owned(),
+            custom => custom.to_owned(),
+        };
         let request = Request::new(Method::Get, url, &[("user-agent", &agent)]);
         let mut retry: Option<f64> = None;
         let outcome: Result<Listens, (&'static str, bool, bool)> =
@@ -434,8 +437,8 @@ impl Source for ListenBrainz {
         {
             return Err(err("Geçersiz User-Agent"));
         }
-        if enabled && (username.is_empty() || agent.is_empty()) {
-            return Err(err("Kullanıcı adı ve iletişim adresi gerekli"));
+        if enabled && username.is_empty() {
+            return Err(err("ListenBrainz kullanıcı adı gerekli"));
         }
         let mut settings = Settings::default();
         for (k, v) in [
@@ -660,9 +663,8 @@ impl Source for ListenBrainz {
     ) -> BoxFuture<'a, RunnerResult<Value>> {
         Box::pin(async move {
             let failed = |reason: &str| json!({"ok": false, "reason": reason, "has_history": false, "latest_at": null});
-            if ctx.settings.str("username").is_empty() || ctx.settings.str("user_agent").is_empty()
-            {
-                return Ok(failed("listenbrainz_settings_required"));
+            if ctx.settings.str("username").is_empty() {
+                return Ok(failed("listenbrainz_username_required"));
             }
             let clock: &(dyn Fn() -> Utc + Send + Sync) = ctx.clock.as_ref();
             let env = Env {
@@ -717,6 +719,32 @@ mod tests {
         ] {
             assert!(!contact_ok(bad), "{bad}");
         }
+    }
+
+    fn lb_values(v: Value) -> Map<String, Value> {
+        v.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn enabling_needs_only_a_username() {
+        let ok = ListenBrainz::new()
+            .validate(lb_values(
+                json!({"enabled": true, "username": "fixture-user"}),
+            ))
+            .unwrap();
+        assert_eq!(ok.str("user_agent"), "");
+        let missing = ListenBrainz::new().validate(lb_values(json!({"enabled": true})));
+        assert!(
+            matches!(&missing, Err(RunnerError::Value(m)) if m == "ListenBrainz kullanıcı adı gerekli")
+        );
+        let custom = ListenBrainz::new().validate(lb_values(
+            json!({"enabled": true, "username": "u", "user_agent": "kapi/1.0 (a@b.example)"}),
+        ));
+        assert!(custom.is_ok());
+        let bad = ListenBrainz::new().validate(lb_values(
+            json!({"enabled": true, "username": "u", "user_agent": "Mozilla/5.0"}),
+        ));
+        assert!(matches!(&bad, Err(RunnerError::Value(m)) if m == "Geçersiz User-Agent"));
     }
 
     #[test]

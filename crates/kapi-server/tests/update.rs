@@ -1247,3 +1247,79 @@ fn kapi_update_apply_says_so_when_the_state_file_cannot_be_written() {
     assert!(err.contains("hiçbir şey indirilmedi"), "{err}");
     assert_eq!(std::fs::read(&exe).unwrap(), b"\x7fELF old core");
 }
+
+// ---- 7.5c "Şimdi denetle" (POST /v1/update/check through the host) ---------------------------
+
+fn manual(dir: &Path, fake: &Arc<Fake>, key: [u8; 32]) -> update::ApiHost {
+    update::ApiHost::new(Arc::new(updater(dir, fake, key, PackageKind::Aur)))
+}
+
+fn done(outcome: kapi_api::update_routes::CheckNow) -> Value {
+    match outcome {
+        kapi_api::update_routes::CheckNow::Done(status) => status,
+        _ => panic!("expected a finished check"),
+    }
+}
+
+#[test]
+fn a_manual_check_runs_the_same_verified_path_and_stores_the_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::default());
+    fake.publish_signed(&manifest_json("0.2.0", true, json!([])));
+    let host = manual(dir.path(), &fake, public());
+    let status = done(host.check_now_at(1_000));
+    assert_eq!(status["latest"], "0.2.0");
+    assert_eq!(status["update_available"], true);
+    assert_eq!(status["security"], true);
+    assert_eq!(status["error"], Value::Null);
+    assert_eq!(fake.calls(), 2);
+    // stored: the cached read (GET) shows the same without touching the network
+    use kapi_api::update_routes::UpdateHost;
+    assert_eq!(host.status()["latest"], "0.2.0");
+    assert_eq!(fake.calls(), 2);
+}
+
+#[test]
+fn a_bad_signature_is_reported_in_the_status_not_as_an_http_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::default());
+    fake.publish(&manifest_json("0.2.0", false, json!([])), &"00".repeat(64));
+    let host = manual(dir.path(), &fake, public());
+    let status = done(host.check_now_at(1_000));
+    assert_eq!(status["error"], "signature");
+    assert_eq!(status["update_available"], false);
+}
+
+#[test]
+fn manual_checks_are_limited_to_one_per_minute_and_off_refuses() {
+    use kapi_api::update_routes::CheckNow;
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::default());
+    fake.publish_signed(&manifest_json("0.2.0", false, json!([])));
+    let host = manual(dir.path(), &fake, public());
+    done(host.check_now_at(1_000));
+    match host.check_now_at(1_010) {
+        CheckNow::TooSoon { retry_after_s } => assert_eq!(retry_after_s, 50),
+        _ => panic!("expected the rate limit"),
+    }
+    assert_eq!(fake.calls(), 2, "the refused call made no request");
+    done(host.check_now_at(1_060));
+    assert_eq!(fake.calls(), 4);
+    // switched off: refused before anything else
+    use kapi_api::update_routes::UpdateHost;
+    host.set_enabled(false).unwrap();
+    assert!(matches!(host.check_now_at(9_000), CheckNow::Disabled));
+    assert_eq!(fake.calls(), 4);
+}
+
+#[test]
+fn the_placeholder_key_makes_no_request_and_says_no_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::default());
+    let host = manual(dir.path(), &fake, [0u8; 32]);
+    let status = done(host.check_now_at(1_000));
+    assert_eq!(status["error"], "no_key");
+    assert_eq!(fake.calls(), 0);
+    // no budget used: asking again right away is answered the same way
+    assert_eq!(done(host.check_now_at(1_001))["error"], "no_key");
+}

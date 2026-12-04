@@ -1,26 +1,11 @@
 import { L } from '../i18n.js';
-import { el, card, button, actions, check, field, errorBox, confirmAction } from './ui.js';
+import { el, card, button, actions, check, field, errorBox, confirmAction, more, extLink } from './ui.js';
+import { knownReason } from './reasons.js';
 import { sourceCardContext } from './source-card.js';
 
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(value);
 const eventPath = id => `/v1/media/events/${encodeURIComponent(id)}`;
-const reasonLabels = {
-  __proto__: null,
-  rate_limited: L('Sağlayıcı istek sınırında; bekleyip elle yeniden deneyebilirsin.', 'The provider is rate-limited; you can wait and retry by hand.'),
-  unsafe_url: L('Sağlayıcının görsel adresi güvenlik denetiminden geçmedi.', 'The provider’s image address failed the security check.'),
-  unsafe_dns: L('Sağlayıcının ağ adresi güvenlik denetiminden geçmedi.', 'The provider’s network address failed the security check.'),
-  dns_busy: L('Adres çözümleme meşgul.', 'Address resolution is busy.'),
-  dns_timeout: L('Adres çözümleme zaman aşımına uğradı.', 'Address resolution timed out.'),
-  fetch_budget: L('İşin ağ bütçesi doldu.', 'The job’s network budget is used up.'),
-  response_limit: L('Sağlayıcı yanıtı boyut sınırını aştı.', 'The provider response exceeded the size limit.'),
-  invalid_response: L('Sağlayıcı yanıtı doğrulanamadı.', 'The provider response couldn’t be verified.'),
-  invalid_image: L('Görsel doğrulanamadı.', 'The image couldn’t be verified.'),
-  upstream_error: L('Sağlayıcıya şu anda ulaşılamıyor.', 'Can’t reach the provider right now.'),
-  commit_failed: L('Sonuç kaydedilemedi (genelde önbellek kotası dolu).', 'The result couldn’t be stored (usually the cache quota is full).'),
-  plan_failed: L('Eşleştirme başlatılamadı.', 'The match couldn’t start.'),
-  fetch_failed: L('Eşleştirme tamamlanamadı.', 'The match couldn’t finish.'),
-  unavailable: L('Sağlayıcı sonucu alınamadı.', 'The provider result couldn’t be fetched.'),
-};
+const reasonLabel = code => knownReason(code);
 const USER_AGENT_PATTERN = /^kapi\/[0-9][A-Za-z0-9.-]* \((?:https:\/\/[^\s()]+|[^\s()@]+@[^\s()@]+)\)$/;
 const USER_AGENT_FALLBACK = 'kapi/<sürüm> (https://github.com/BnSirius/kapi)';
 const userAgentOk = value => value === '' || (/^[\x20-\x7e]*$/.test(value) && USER_AGENT_PATTERN.test(value));
@@ -43,12 +28,14 @@ const countsLine = (results, label) => {
   const bad = Object.entries(r.unavailable && typeof r.unavailable === 'object' ? r.unavailable : {}).filter(([code, count]) => /^[a-z_]{1,40}$/.test(code) && Number.isSafeInteger(count) && count > 0);
   const lost = bad.reduce((sum, [, count]) => sum + count, 0);
   if (!n('ready') && !n('ready_no_cover') && !n('not_found') && !lost) return null;
-  const detail = bad.map(([code, count]) => `${code} ${count}`).join(', ');
+  const detail = bad.map(([code, count]) => `${reasonLabel(code) ?? L('diğer neden', 'other reason')} ×${count}`).join(', ');
   return L(`${label[0]}: ${n('ready')} kapaklı, ${n('ready_no_cover')} kapaksız, ${n('not_found')} bulunamadı, ${lost} alınamadı${lost ? ` (${detail})` : ''}.`, `${label[1]}: ${n('ready')} with cover, ${n('ready_no_cover')} without, ${n('not_found')} not found, ${lost} unavailable${lost ? ` (${detail})` : ''}.`);
 };
-function describeError(failure) {
+function describeError(failure, provider) {
   const messages = {
-    400: L('Ayarlar geçersiz. Token biçimini ve bakımcı iletişim adresini kontrol et.', 'Invalid settings. Check the token format and the maintainer contact address.'),
+    400: provider === 'tmdb' ? L('Ayarlar geçersiz. TMDB token’ının biçimini kontrol et.', 'Invalid settings. Check the format of the TMDB token.')
+      : provider === 'musicbrainz' ? L('Ayarlar geçersiz. “Gelişmiş” bölümündeki User-Agent biçimini kontrol et ya da boş bırak.', 'Invalid settings. Check the User-Agent format under “Advanced”, or leave it empty.')
+        : L('Ayarlar geçersiz. Girdiğin değerleri kontrol et.', 'Invalid settings. Check the values you entered.'),
     401: L('Oturum sona erdi. Yeniden giriş yap.', 'Your session has ended. Sign in again.'),
     403: L('İşlem doğrulanamadı. Sayfayı yenileyip yeniden dene.', 'The action couldn’t be verified. Refresh the page and try again.'),
     404: L('Olay, metadata veya görsel bulunamadı ya da bu görünümde erişilemiyor.', 'Event, metadata or image not found, or not accessible in this view.'),
@@ -101,7 +88,7 @@ function autoCard(ctx, initial, serialize, broadcast) {
     else if (!providers) lines.push(L('Henüz çalışmıyor: TMDB (token ile) veya MusicBrainz etkin olmalı.', 'Not running yet: enable TMDB (with a token) or MusicBrainz.'));
     else if (typeof auto.last_round_at !== 'number') lines.push(L('Açık; ilk tur kısa süre içinde çalışır.', 'On; the first round runs shortly.'));
     else lines.push(L(`Son tur: ${when(auto.last_round_at)} · bu turda ${auto.last_round_processed ?? 0} kayıt · toplam ${auto.total_processed ?? 0}.`, `Last round: ${when(auto.last_round_at)} · ${auto.last_round_processed ?? 0} records this round · ${auto.total_processed ?? 0} in total.`));
-    if (on && providers && typeof auto.last_error === 'string') lines.push(L(`Son hata: ${reasonLabels[auto.last_error] ?? auto.last_error}`, `Last error: ${reasonLabels[auto.last_error] ?? auto.last_error}`));
+    if (on && providers && typeof auto.last_error === 'string') lines.push(L(`Son hata: ${reasonLabel(auto.last_error) ?? 'sağlayıcı sonucu alınamadı.'}`, `Last error: ${reasonLabel(auto.last_error) ?? 'the provider result couldn’t be fetched.'}`));
     if (on && providers) {
       const last = countsLine(auto.last_results, ['Son tur', 'Last round']);
       const total = countsLine(auto.total_results, ['Toplam', 'Total']);
@@ -233,7 +220,7 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
     try { await action(); }
     catch (failure) {
       if (!alive() || failure?.name === 'AbortError') return;
-      const message = describeError(failure);
+      const message = describeError(failure, provider);
       if (propagate) throw new Error(message);
       error.textContent = message;
       error.hidden = false;
@@ -298,8 +285,8 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
       const retry = !limit && cached && seconds !== null ? L(`Yaklaşık ${minutes(seconds)} dk sonra yeniden denenebilir.`, `Can be retried in about ${minutes(seconds)} min.`) : null;
       const held = !cached && !(seconds !== null && seconds > 900);
       preview.append(el('p', { class: 'hint' }, L(
-        `Metadata şu anda kullanılamıyor. ${reasonLabels[metadata.reason] ?? 'Sağlayıcı sonucu alınamadı.'}${rejected ? ` Reddedilen host: ${rejected}.` : ''}${limit ? ` ${limit}` : ''}${cached ? ' Bu sonuç önbellekten gösteriliyor; yeni istek atılmadı.' : ''}${retry ? ` ${retry}` : ''}${held ? ' Bu sonuç 15 dakika bekletilir; sonrasında otomatik tur ya da yeni bir tıklama yeniden dener.' : ''}`,
-        `Metadata isn’t available right now. ${reasonLabels[metadata.reason] ?? 'The provider result couldn’t be fetched.'}${rejected ? ` Rejected host: ${rejected}.` : ''}${limit ? ` ${limit}` : ''}${cached ? ' This result is shown from the cache; no new request was sent.' : ''}${retry ? ` ${retry}` : ''}${held ? ' This result is held for 15 minutes; after that the automatic round or a new click retries.' : ''}`)));
+        `Metadata şu anda kullanılamıyor. ${reasonLabel(metadata.reason) ?? 'Sağlayıcı sonucu alınamadı.'}${rejected ? ` Reddedilen host: ${rejected}.` : ''}${limit ? ` ${limit}` : ''}${cached ? ' Bu sonuç önbellekten gösteriliyor; yeni istek atılmadı.' : ''}${retry ? ` ${retry}` : ''}${held ? ' Bu sonuç 15 dakika bekletilir; sonrasında otomatik tur ya da yeni bir tıklama yeniden dener.' : ''}`,
+        `Metadata isn’t available right now. ${reasonLabel(metadata.reason) ?? 'The provider result couldn’t be fetched.'}${rejected ? ` Rejected host: ${rejected}.` : ''}${limit ? ` ${limit}` : ''}${cached ? ' This result is shown from the cache; no new request was sent.' : ''}${retry ? ` ${retry}` : ''}${held ? ' This result is held for 15 minutes; after that the automatic round or a new click retries.' : ''}`)));
     } else if (metadata.status === 'ready') {
       const musicResult = metadata.kind === 'music';
       preview.append(el('p', { class: 'hint' }, musicResult ? L('Müzik metadata hazır. Görsel varsa albüm kapağıdır; sanatçı fotoğrafı değildir.', 'Music metadata is ready. If there’s an image, it’s the album cover, not an artist photo.') : L('Film/dizi metadata hazır. Bölüm görseli dizi afişi olabilir.', 'Movie/show metadata is ready. An episode image may be the show poster.')));
@@ -367,15 +354,17 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
     });
   } }, ...(isTmdb ? [tmdb.node,
     field('media-token', 'TMDB API Read Access Token (Bearer)', token, L('API key değil, API Read Access Token gir. Boş alan kayıtlı token’ı korur; test yalnız kaydedilmiş token’ı dener.', 'Enter the API Read Access Token, not the API key. An empty field keeps the saved token; the test only tries the saved token.')), tokenState,
+    more(L('Nereden alırım?', 'Where do I get it?'), el('p', {}, L('TMDB hesabınla giriş yapıp API ayarları sayfasından “API Read Access Token” değerini kopyala ve buraya yapıştır (kısa “API Key” değil, uzun olan).', 'Sign in to TMDB, copy the “API Read Access Token” from the API settings page and paste it here (the long one, not the short “API Key”).')), extLink('https://www.themoviedb.org/settings/api', L('TMDB API ayarlarını aç', 'Open the TMDB API settings'))),
     actions(save, test, remove)] : [music.node,
-    field('media-user-agent', 'MusicBrainz User-Agent', userAgent, L('Boş bırakırsan kapi varsayılan User-Agent’ı gönderir (yer tutucudaki metin). Kendi iletişim bilgini yazacaksan biçim: kapi/<sürüm> (https://adres) veya kapi/<sürüm> (e-posta). Last.fm kullanıcı adını istemez.', 'Leave it empty and kapi sends its default User-Agent (the placeholder text). To use your own contact details the format is kapi/<version> (https://address) or kapi/<version> (email). It doesn’t ask for your Last.fm username.')),
+    more(L('Gelişmiş', 'Advanced'), field('media-user-agent', L('MusicBrainz User-Agent (isteğe bağlı)', 'MusicBrainz User-Agent (optional)'), userAgent, L('Boş bırakırsan kapi varsayılan User-Agent’ı gönderir (yer tutucudaki metin). Kendi iletişim bilgini yazacaksan biçim: kapi/<sürüm> (https://adres) veya kapi/<sürüm> (e-posta). Last.fm kullanıcı adını istemez.', 'Leave it empty and kapi sends its default User-Agent (the placeholder text). To use your own contact details the format is kapi/<version> (https://address) or kapi/<version> (email). It doesn’t ask for your Last.fm username.'))),
     actions(save)]));
   const node = card(isTmdb ? 'TMDB' : isMusic ? 'MusicBrainz' : 'Cover Art Archive',
     el('p', {}, isTmdb ? L('Trakt film ve dizileri için afiş ve metadata.', 'Posters and metadata for Trakt movies and shows.') : isMusic ? L('Dinlemelere albüm bilgisi ekler; kapaklar Cover Art Archive üzerinden gelir.', 'Adds album details to listens; covers come from the Cover Art Archive.') : L('Albüm kapakları MusicBrainz üzerinden bulunur. Ayrı bir etkinleştirme ayarı yoktur; kapak akışı MusicBrainz ayarına bağlıdır. API anahtarı gerekmez.', 'Album covers are found through MusicBrainz. There’s no separate switch; the cover flow follows the MusicBrainz setting. No API key needed.')),
     ...(form ? [form] : [caaState]),
-    el('h3', {}, isTmdb ? L('Afiş önizlemesi', 'Poster preview') : L('Albüm kapağı önizlemesi', 'Album cover preview')),
-    el('p', { class: 'hint' }, L('Liste yalnız son 10 uygun olayı okur. Bu düğme elle yedek yoldur; otomatik zenginleştirme açıkken kayıtlar zaten arka planda eşleşir.', 'The list only reads the last 10 eligible events. This button is the manual fallback; with automatic enrichment on, records already match in the background.')),
-    actions(load), field(`media-event-${provider}`, L('Saklanmış olay', 'Stored event'), selection), actions(enrich), error, status, result, preview);
+    more(isTmdb ? L('Gelişmiş: afiş önizlemesini elle dene', 'Advanced: try the poster preview by hand') : L('Gelişmiş: albüm kapağı önizlemesini elle dene', 'Advanced: try the album cover preview by hand'),
+      el('p', { class: 'hint' }, L('Liste yalnız son 10 uygun olayı okur. Bu düğme elle yedek yoldur; otomatik zenginleştirme açıkken kayıtlar zaten arka planda eşleşir.', 'The list only reads the last 10 eligible events. This button is the manual fallback; with automatic enrichment on, records already match in the background.')),
+      actions(load), field(`media-event-${provider}`, L('Saklanmış olay', 'Stored event'), selection), actions(enrich), preview),
+    error, status, result);
   function dispose() {
     disposed = true;
     shell.dispose();

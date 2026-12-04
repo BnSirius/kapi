@@ -372,9 +372,10 @@ fn minimal(value: &Value, count: usize, now_at: Option<Utc>) -> Check<Vec<Minima
     Ok(result)
 }
 
-type Buckets = BTreeMap<&'static str, (String, Option<Utc>)>;
-/// `(rank, identity, last_updated)` of the best bucket per watcher type.
-type Ranked = ((Option<Utc>, String), String, Option<Utc>);
+/// `(identity, last_updated, created)` of the best bucket per watcher type.
+type Buckets = BTreeMap<&'static str, (String, Option<Utc>, Option<Utc>)>;
+/// `(rank, identity, last_updated, created)` of the best bucket per watcher type.
+type Ranked = ((Option<Utc>, String), String, Option<Utc>, Option<Utc>);
 /// `((kind, normalized name), (display name, seconds))`.
 type Total = ((&'static str, String), (String, f64));
 
@@ -408,14 +409,18 @@ fn parse_buckets(value: &Value, host: &str) -> Check<Buckets> {
                 .and_then(|s| date(s).ok());
             // Multiple watchers of a type: most recently updated, id tie break. Never sum.
             let rank = (seen, identity.clone());
-            if found.get(key).is_none_or(|(best, _, _)| rank > *best) {
-                found.insert(key, (rank, identity.clone(), seen));
+            let created = metadata
+                .get("created")
+                .and_then(Value::as_str)
+                .and_then(|s| date(s).ok());
+            if found.get(key).is_none_or(|(best, ..)| rank > *best) {
+                found.insert(key, (rank, identity.clone(), seen, created));
             }
         }
     }
     Ok(found
         .into_iter()
-        .map(|(k, (_, id, seen))| (k, (id, seen)))
+        .map(|(k, (_, id, seen, created))| (k, (id, seen, created)))
         .collect())
 }
 
@@ -438,7 +443,7 @@ fn queries(buckets: &Buckets, browsers: &[String], live: bool) -> Vec<String> {
         "active = filter_keyvals(a, \"status\", [\"not-afk\"]);".to_owned(),
         "apps = merge_events_by_keys(filter_period_intersect(w, active), [\"app\"]);".to_owned(),
     ];
-    if let Some((web, _)) = buckets.get("web") {
+    if let Some((web, ..)) = buckets.get("web") {
         lines.push(format!("web = query_bucket({});", py_dumps(web)));
         lines.push(format!(
             "focused = filter_keyvals(w, \"app\", {});",
@@ -530,6 +535,19 @@ async fn discover(env: &Env<'_>, ctx: Option<&SourceContext>) -> PollResult<Buck
 }
 
 // ---- source ----------------------------------------------------------------------------
+
+/// Start of an `all` history when no bucket reports a usable `created`.
+const ALL_FALLBACK_DAYS: i64 = 365;
+
+/// Earliest `created` among the buckets kapi reads (window / afk / web) that is not in the
+/// future; `None` when no bucket has one.
+fn earliest_created(buckets: &Buckets, now: Utc) -> Option<Utc> {
+    buckets
+        .values()
+        .filter_map(|b| b.2)
+        .filter(|c| *c <= now)
+        .min()
+}
 
 fn period(from: Utc, to: Utc) -> String {
     format!("{}/{}", from.timestamp(), to.timestamp())
@@ -664,8 +682,12 @@ impl Source for ActivityWatch {
         now: Utc,
     ) -> RunnerResult<ConfigureEffects> {
         let request = backfill::requested(new);
+        let all = request == backfill::Request::All;
         let days = match request {
             backfill::Request::Days(days) => days,
+            // `all`: the true start (oldest bucket `created`) is only known from AW itself, so
+            // the first poll resolves it; until then the bounded fallback is the start.
+            backfill::Request::All => ALL_FALLBACK_DAYS,
             _ => 0,
         };
         if new.enabled()
@@ -677,14 +699,14 @@ impl Source for ActivityWatch {
             let start = hour_of(now)
                 .checked_add_seconds(-days * 86_400)
                 .unwrap_or(now);
-            save_state_in(
-                c,
-                STATE_KEY,
-                &json!({
-                    "watermark": start.timestamp(),
-                    "collect_since": if days > 0 { start } else { now }.timestamp(),
-                }),
-            )?;
+            let mut state = json!({
+                "watermark": start.timestamp(),
+                "collect_since": if days > 0 { start } else { now }.timestamp(),
+            });
+            if all {
+                state["resolve_all"] = Value::Bool(true);
+            }
+            save_state_in(c, STATE_KEY, &state)?;
             // Backfill is a one-shot request, never a sticky re-enable policy.
             backfill::reset(new);
         }
@@ -784,6 +806,25 @@ impl Source for ActivityWatch {
                     state.as_object().cloned().unwrap_or_default()
                 }
             };
+            // `all` backfill: pick the real start once, before any hour is collected.
+            if state.get("resolve_all").and_then(Value::as_bool) == Some(true) {
+                if let Some(first) = earliest_created(&buckets, now) {
+                    let start = hour_of(first);
+                    state.insert("watermark".into(), Value::String(start.timestamp()));
+                    state.insert("collect_since".into(), Value::String(start.timestamp()));
+                }
+                state.remove("resolve_all");
+                let superseded = ctx.db.exclusive(|| -> PollResult<bool> {
+                    if stale() {
+                        return Ok(true);
+                    }
+                    save_state(&ctx.db, STATE_KEY, &Value::Object(state.clone()))?;
+                    Ok(false)
+                })?;
+                if superseded {
+                    return Ok(());
+                }
+            }
             let text = |key: &str| {
                 state
                     .get(key)

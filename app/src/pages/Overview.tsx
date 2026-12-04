@@ -17,6 +17,7 @@ import {
 } from './OverviewLib';
 import { PeriodSentence, RankCard, Reveal, Segment, useKeepSearch } from './OverviewKit';
 import { L, plural } from '../lib/i18n';
+import { EmptyHint, emptyAction } from '../shell/EmptyHint';
 
 // ---- Şimdi hero'su ---------------------------------------------------------------------------
 
@@ -345,7 +346,7 @@ export function Overview() {
         <OverviewSkeleton />
       ) : summary.error ? null : summary.data ? (
         isEmptySummary(summary.data) ? (
-          <EmptyState title={L('Bu dönemde kayıt yok', 'Nothing recorded in this period')} description={L(`${period.label} için hiçbir kaynaktan veri bulunamadı. Başka bir dönem seçebilirsin.`, `No source has data for ${period.label}. Try another period.`)} />
+          <EmptyState title={L('Bu dönemde kayıt yok', 'Nothing recorded in this period')} description={<EmptyHint lead={L(`${period.label} için hiçbir kaynaktan veri bulunamadı; başka bir dönem de seçebilirsin.`, `No source has data for ${period.label}; you can also pick another period.`)} />} action={emptyAction()} />
         ) : (
           <>
             <Reveal><PeriodHero summary={summary.data} period={period} withGlow={!live} /></Reveal>

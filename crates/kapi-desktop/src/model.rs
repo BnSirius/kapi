@@ -3,6 +3,12 @@ use crate::startup::LoginStartupState;
 use serde_json::Value;
 use std::net::IpAddr;
 
+/// `activitywatch` label while the core reports no ActivityWatch source at all: the tray then hides
+/// the ActivityWatch line (nothing to say about a source the user never set up).
+pub const AW_NOT_CONFIGURED: &str = "Yapılandırılmadı";
+/// `activitywatch` label for an enabled ActivityWatch that is unreachable or has no watcher.
+pub const AW_PROBLEM: &str = "Ulaşılamıyor ya da izleyici çalışmıyor";
+
 pub const POLL_SECONDS: u64 = 5;
 /// How often the tray asks its local core for the cached update status (the core, not the tray,
 /// talks to GitHub; this call stays on loopback).
@@ -53,26 +59,34 @@ impl TrayState {
         }
     }
 
+    /// Whether the ActivityWatch line is worth showing (it is not when the source is not set up).
+    pub fn shows_activitywatch(&self) -> bool {
+        self.activitywatch != AW_NOT_CONFIGURED
+    }
+
     pub fn status_text(&self) -> &'static str {
         match self.kind {
-            Kind::Unreachable => "kapi çalışmıyor / ulaşılamıyor",
-            Kind::Unverified => "Sunucu doğrulanamadı",
-            Kind::Locked => "kapi kilitli",
-            Kind::Paused => "Toplama duraklatıldı",
+            Kind::Unreachable => "kapi arka planda çalışmıyor",
+            Kind::Unverified => "kapi doğrulanamadı (başka bir program yanıt veriyor olabilir)",
+            Kind::Locked => "kapi kilitli (parola gerekir)",
+            Kind::Paused => "Veri toplama duraklatıldı",
             Kind::Active => "kapi etkin",
-            Kind::Degraded => "kapi: bağlantı veya kaynak sorunu",
-            Kind::AuthError => "Yerel denetim yetkisi geçersiz veya yetersiz",
+            // The only source the status model reads is ActivityWatch, so it is named when it is the cause.
+            Kind::Degraded if self.activitywatch == AW_PROBLEM => {
+                "ActivityWatch'a ulaşılamıyor ya da izleyicisi çalışmıyor"
+            }
+            Kind::Degraded => "Bir kaynakta ya da bağlantıda sorun var",
+            Kind::AuthError => "kapi bu tepsiyi tanımıyor (yetki hatası); kapi'yi yeniden başlat",
         }
     }
 
     pub fn tooltip(&self) -> String {
-        let mut text = format!(
-            "{}\nActivityWatch: {}",
-            self.status_text(),
-            self.activitywatch
-        );
+        let mut text = self.status_text().to_owned();
+        if self.shows_activitywatch() {
+            text.push_str(&format!("\nActivityWatch: {}", self.activitywatch));
+        }
         if self.action_failed {
-            text.push_str("\nİşlem tamamlanamadı; paneli kontrol et.");
+            text.push_str("\nİşlem yapılamadı. Paneli açıp durumu kontrol et.");
         }
         text
     }
@@ -125,14 +139,15 @@ pub fn menu_model(state: &TrayState, startup: &LoginStartupState) -> Vec<MenuIte
         minutes,
         ..MenuItem::new(text, "pause", true)
     };
-    vec![
+    let mut items = vec![
         MenuItem::new(state.status_text(), "", false),
         MenuItem::new(
             &format!("ActivityWatch: {}", state.activitywatch),
             "",
             false,
         ),
-        MenuItem::new("Paneli aç", "panel", true),
+        // "Paneli aç" is the settings page (sources, tokens, export); "Kilidi aç" below is the unlock form.
+        MenuItem::new("Paneli aç (kaynaklar ve ayarlar)", "panel", true),
         MenuItem {
             children: vec![
                 pause("15 dk", Some(15)),
@@ -143,7 +158,7 @@ pub fn menu_model(state: &TrayState, startup: &LoginStartupState) -> Vec<MenuIte
         },
         MenuItem::new("Devam et", "resume", state.kind == Kind::Paused),
         if state.kind == Kind::Locked {
-            MenuItem::new("Kilidi aç (panel)", "panel", true)
+            MenuItem::new("Kilidi aç (parolayla)", "panel", true)
         } else {
             MenuItem::new("Kilitle", "lock", can_control)
         },
@@ -156,8 +171,13 @@ pub fn menu_model(state: &TrayState, startup: &LoginStartupState) -> Vec<MenuIte
             )
         },
         MenuItem::new("", "separator", true),
-        MenuItem::new("Tray'den çık", "quit", true),
-    ]
+        MenuItem::new("Tepsiden çık", "quit", true),
+    ];
+    // Nothing to say about an ActivityWatch the user never set up: drop its line.
+    if !state.shows_activitywatch() {
+        items.remove(1);
+    }
+    items
 }
 
 /// A newer release the core has verified (`GET /v1/update`, 7.5b).
@@ -212,7 +232,7 @@ pub fn map_status(payload: &Value) -> Option<TrayState> {
     let locked = kapi.get("locked")?.as_bool()?;
     let paused = kapi.get("paused")?.as_bool()?;
     let (label, bad) = match sources.get("activitywatch") {
-        None | Some(Value::Null) => ("Yapılandırılmadı", false),
+        None | Some(Value::Null) => (AW_NOT_CONFIGURED, false),
         Some(aw) => {
             let aw = aw.as_object()?;
             if !aw.get("enabled")?.as_bool()? {
@@ -220,7 +240,7 @@ pub fn map_status(payload: &Value) -> Option<TrayState> {
             } else if aw.get("state").and_then(Value::as_str) == Some("ok") {
                 ("Çalışıyor", false)
             } else {
-                ("Bağlantı veya watcher sorunu", true)
+                (AW_PROBLEM, true)
             }
         }
     };
@@ -439,7 +459,11 @@ mod tests {
         );
         let degraded = map_status(&status(false, false, sick)).unwrap();
         assert_eq!(degraded.kind, Kind::Degraded);
-        assert_eq!(degraded.activitywatch, "Bağlantı veya watcher sorunu");
+        assert_eq!(degraded.activitywatch, AW_PROBLEM);
+        assert_eq!(
+            degraded.status_text(),
+            "ActivityWatch'a ulaşılamıyor ya da izleyicisi çalışmıyor"
+        );
         let active = map_status(&status(false, false, ok)).unwrap();
         assert_eq!(
             (active.kind, active.activitywatch.as_str()),
@@ -452,7 +476,17 @@ mod tests {
             "Kapalı"
         );
         let none = json!({"kapi": {"locked": false, "paused": false}, "sources": {}});
-        assert_eq!(map_status(&none).unwrap().activitywatch, "Yapılandırılmadı");
+        let unconfigured = map_status(&none).unwrap();
+        assert_eq!(unconfigured.activitywatch, AW_NOT_CONFIGURED);
+        // An ActivityWatch the user never set up is not mentioned at all.
+        assert!(!unconfigured.shows_activitywatch());
+        assert_eq!(unconfigured.tooltip(), "kapi etkin");
+        let menu = menu_model(&unconfigured, &LoginStartupState::default());
+        assert!(menu.iter().all(|i| !i.text.starts_with("ActivityWatch")));
+        assert_eq!(menu[1].action, "panel");
+        let configured = menu_model(&TrayState::new(Kind::Active), &LoginStartupState::default());
+        assert!(configured[1].text.starts_with("ActivityWatch: "));
+        assert_eq!(configured[2].action, "panel");
     }
 
     #[test]
@@ -477,12 +511,20 @@ mod tests {
             (state.icon(), state.status_text()),
             ("normal", "kapi etkin")
         );
+        assert_eq!(
+            TrayState::new(Kind::Locked).status_text(),
+            "kapi kilitli (parola gerekir)"
+        );
+        assert_eq!(
+            TrayState::new(Kind::Paused).status_text(),
+            "Veri toplama duraklatıldı"
+        );
         assert_eq!(state.tooltip(), "kapi etkin\nActivityWatch: Bilinmiyor");
         state.action_failed = true;
         assert_eq!(state.icon(), "error");
         assert!(state
             .tooltip()
-            .ends_with("İşlem tamamlanamadı; paneli kontrol et."));
+            .ends_with("İşlem yapılamadı. Paneli açıp durumu kontrol et."));
         for (kind, icon) in [
             (Kind::Unreachable, "grey"),
             (Kind::Unverified, "grey"),
@@ -513,6 +555,11 @@ mod tests {
         assert!(find(&paused, "Devam et").enabled);
         let locked = menu_model(&TrayState::new(Kind::Locked), &startup);
         assert_eq!(find(&locked, "Kilidi aç").action, "panel");
+        // Two different panel entries are told apart by their labels.
+        assert!(find(&active, "Paneli aç")
+            .text
+            .contains("kaynaklar ve ayarlar"));
+        assert_eq!(find(&locked, "Kilidi aç").text, "Kilidi aç (parolayla)");
         assert!(!find(&locked, "Duraklat").enabled);
         let unreachable = menu_model(&TrayState::new(Kind::Unreachable), &startup);
         assert!(!find(&unreachable, "Kilitle").enabled);

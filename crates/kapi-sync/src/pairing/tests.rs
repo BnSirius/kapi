@@ -1,5 +1,6 @@
 use super::*;
 use crate::control::{Device, Role, Status};
+use kapi_crypto::pq::MlKemKeypair;
 use kapi_crypto::{kx_public_key, signing_public_key, Key, SecretBytes};
 use serde_json::json;
 
@@ -9,6 +10,9 @@ const DEVICE: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 fn key(byte: u8) -> Key {
     Key::from_slice(&[byte; 32]).unwrap()
+}
+fn pq() -> MlKemKeypair {
+    MlKemKeypair::generate().unwrap()
 }
 fn invite(code: [u8; 16]) -> (Invite, Key) {
     let eph = key(9);
@@ -161,8 +165,15 @@ fn envelopes_seal_open_and_bind_header_and_key() {
     let (invite, eph_owner) = invite([7; 16]);
     let eph_joiner = key(5);
     let (owner, joiner) = channels(&invite, &eph_owner, &eph_joiner);
-    let body =
-        RequestBody::create(DEVICE, &key(4), kx_public_key(&key(6)), "Dizüstü", [3; 32]).unwrap();
+    let body = RequestBody::create(
+        DEVICE,
+        &key(4),
+        kx_public_key(&key(6)),
+        *pq().public_key(),
+        "Dizüstü",
+        [3; 32],
+    )
+    .unwrap();
     let envelope = Envelope::seal(
         Phase::Request,
         PAIR,
@@ -196,10 +207,19 @@ fn envelopes_seal_open_and_bind_header_and_key() {
 
 #[test]
 fn request_proof_binds_every_field() {
-    let body = RequestBody::create(DEVICE, &key(4), kx_public_key(&key(6)), "B", [3; 32]).unwrap();
+    let body = RequestBody::create(
+        DEVICE,
+        &key(4),
+        kx_public_key(&key(6)),
+        *pq().public_key(),
+        "B",
+        [3; 32],
+    )
+    .unwrap();
     assert!(body.verify().is_ok());
     for mutate in [
         |b: &mut RequestBody| b.kx_pk[0] ^= 1,
+        |b: &mut RequestBody| b.kx_pq_pk[0] ^= 1,
         |b: &mut RequestBody| b.device_name = "C".into(),
         |b: &mut RequestBody| b.client_nonce[0] ^= 1,
         |b: &mut RequestBody| b.device_id = PAIR.into(),
@@ -272,88 +292,200 @@ fn confirm_and_complete_bodies_are_strict() {
     assert!(CompleteBody::from_value(&value).is_err());
 }
 
+fn seal_for(target: &Key, target_pq: &MlKemKeypair, purpose: CapsulePurpose) -> Capsule {
+    Capsule::seal(
+        &key(1),
+        &key(11),
+        GROUP,
+        DEVICE,
+        &kx_public_key(target),
+        target_pq.public_key(),
+        3,
+        &"d".repeat(64),
+        2,
+        purpose,
+        &[0x5a; 32],
+        1_000,
+    )
+    .unwrap()
+}
+
 #[test]
 fn capsule_wraps_for_exactly_one_device_and_expires() {
     let owner = key(1);
     let target = key(6);
+    let target_pq = pq();
     let value = [0x5a; 32];
-    let capsule = Capsule::seal(
-        &owner,
-        &key(11),
-        GROUP,
-        DEVICE,
-        &kx_public_key(&target),
-        3,
-        &"d".repeat(64),
-        2,
-        CapsulePurpose::EpochKey,
-        &value,
-        1_000,
-    )
-    .unwrap();
+    let capsule = seal_for(&target, &target_pq, CapsulePurpose::EpochKey);
     let pk = signing_public_key(&owner);
-    let opened = capsule.open(&pk, GROUP, DEVICE, &target, 1_100).unwrap();
+    let opened = capsule
+        .open(&pk, GROUP, DEVICE, &target, &target_pq, 1_100)
+        .unwrap();
     assert_eq!(opened.value, SecretBytes::new(value));
     assert_eq!(opened.control_sha256, "d".repeat(64));
     assert_eq!(opened.expires_at, 1_000 + CAPSULE_TTL_S);
     // The same capsule opens again (idempotent), and survives the byte round trip.
-    let again = Capsule::parse(&capsule.to_bytes().unwrap()).unwrap();
+    let bytes = capsule.to_bytes().unwrap();
+    assert!(bytes.len() < 3 << 10, "{}", bytes.len());
+    let again = Capsule::parse(&bytes).unwrap();
     assert_eq!(
-        again.open(&pk, GROUP, DEVICE, &target, 1_200).unwrap(),
+        again
+            .open(&pk, GROUP, DEVICE, &target, &target_pq, 1_200)
+            .unwrap(),
         opened
     );
-    // Wrong target device / group, wrong recipient key, wrong owner, expiry, tampering.
+    // Wrong target device / group, wrong recipient key (either half), wrong owner, expiry.
     assert_eq!(
-        capsule.open(&pk, GROUP, GROUP, &target, 1_100).unwrap_err(),
-        PairError::Mismatch
-    );
-    assert_eq!(
-        capsule.open(&pk, PAIR, DEVICE, &target, 1_100).unwrap_err(),
+        capsule
+            .open(&pk, GROUP, GROUP, &target, &target_pq, 1_100)
+            .unwrap_err(),
         PairError::Mismatch
     );
     assert_eq!(
         capsule
-            .open(&pk, GROUP, DEVICE, &key(7), 1_100)
+            .open(&pk, PAIR, DEVICE, &target, &target_pq, 1_100)
+            .unwrap_err(),
+        PairError::Mismatch
+    );
+    assert_eq!(
+        capsule
+            .open(&pk, GROUP, DEVICE, &key(7), &target_pq, 1_100)
             .unwrap_err(),
         PairError::Auth
     );
     assert_eq!(
         capsule
-            .open(&signing_public_key(&key(2)), GROUP, DEVICE, &target, 1_100)
+            .open(&pk, GROUP, DEVICE, &target, &pq(), 1_100)
+            .unwrap_err(),
+        PairError::Auth
+    );
+    assert_eq!(
+        capsule
+            .open(
+                &signing_public_key(&key(2)),
+                GROUP,
+                DEVICE,
+                &target,
+                &target_pq,
+                1_100
+            )
             .unwrap_err(),
         PairError::Signature
     );
     assert_eq!(
         capsule
-            .open(&pk, GROUP, DEVICE, &target, 1_000 + CAPSULE_TTL_S + 301)
+            .open(
+                &pk,
+                GROUP,
+                DEVICE,
+                &target,
+                &target_pq,
+                1_000 + CAPSULE_TTL_S + 301
+            )
             .unwrap_err(),
         PairError::Expired
     );
     assert!(capsule
-        .open(&pk, GROUP, DEVICE, &target, 1_000 + CAPSULE_TTL_S + 299)
+        .open(
+            &pk,
+            GROUP,
+            DEVICE,
+            &target,
+            &target_pq,
+            1_000 + CAPSULE_TTL_S + 299
+        )
         .is_ok());
+}
+
+#[test]
+fn tampered_capsules_fail_signature_or_authentication() {
+    let owner_pk = signing_public_key(&key(1));
+    let target = key(6);
+    let target_pq = pq();
+    let capsule = seal_for(&target, &target_pq, CapsulePurpose::EpochKey);
+    let open = |c: &Capsule| c.open(&owner_pk, GROUP, DEVICE, &target, &target_pq, 1_100);
+    // Anything covered by the owner signature fails there first.
     let mut bad = capsule.clone();
     bad.ciphertext[0] ^= 1;
-    assert_eq!(
-        bad.open(&pk, GROUP, DEVICE, &target, 1_100).unwrap_err(),
-        PairError::Signature
-    );
+    assert_eq!(open(&bad).unwrap_err(), PairError::Signature);
     let mut bad = capsule.clone();
     bad.header.key_epoch = 9;
+    assert_eq!(open(&bad).unwrap_err(), PairError::Signature);
+    let mut bad = capsule.clone();
+    bad.header.mlkem_ct[5] ^= 1;
+    assert_eq!(open(&bad).unwrap_err(), PairError::Signature);
+    let mut bad = capsule.clone();
+    bad.header.owner_ephemeral_pk[0] ^= 1;
+    assert_eq!(open(&bad).unwrap_err(), PairError::Signature);
+    // A malicious owner-signed capsule with a damaged ct still fails authentication, not
+    // by a distinct ML-KEM error (implicit rejection).
+    let mut forged = capsule.clone();
+    forged.header.mlkem_ct[5] ^= 1;
+    forged.owner_signature = kapi_crypto::sign(
+        &key(1),
+        &capsule::signed_bytes(&forged.header, &forged.nonce, &forged.ciphertext).unwrap(),
+    );
+    assert_eq!(open(&forged).unwrap_err(), PairError::Auth);
+    // A different purpose in the header is bound by signature and AAD.
+    let mut bad = capsule.clone();
+    bad.header.purpose = CapsulePurpose::PairChallenge;
+    assert_eq!(open(&bad).unwrap_err(), PairError::Signature);
+}
+
+#[test]
+fn v1_capsules_and_other_versions_are_refused_with_a_clear_code() {
+    let target = key(6);
+    let capsule = seal_for(&target, &pq(), CapsulePurpose::PairChallenge);
+    let mut value = capsule.to_value();
+    value["header"]["v"] = json!(1);
+    value["header"].as_object_mut().unwrap().remove("mlkem_ct");
+    assert_eq!(Capsule::from_value(&value).unwrap_err(), PairError::Upgrade);
+    assert_eq!(PairError::Upgrade.code(), "PAIR_UPGRADE_REQUIRED");
+    let mut value = capsule.to_value();
+    value["header"]["v"] = json!(3);
+    assert_eq!(Capsule::from_value(&value).unwrap_err(), PairError::Format);
+    // v2 without the ciphertext field is malformed.
+    let mut value = capsule.to_value();
+    value["header"].as_object_mut().unwrap().remove("mlkem_ct");
+    assert!(Capsule::from_value(&value).is_err());
+}
+
+#[test]
+fn old_invites_and_requests_are_upgrade_required() {
+    let (invite, _) = invite([7; 16]);
+    let mut value: serde_json::Value = serde_json::from_slice(&invite.to_bytes().unwrap()).unwrap();
+    value["v"] = json!(1);
     assert_eq!(
-        bad.open(&pk, GROUP, DEVICE, &target, 1_100).unwrap_err(),
-        PairError::Signature
+        Invite::parse(&serde_json::to_vec(&value).unwrap()).unwrap_err(),
+        PairError::Upgrade
+    );
+    let body = RequestBody::create(
+        DEVICE,
+        &key(4),
+        kx_public_key(&key(6)),
+        *pq().public_key(),
+        "B",
+        [3; 32],
+    )
+    .unwrap();
+    let mut value = body.to_value();
+    value.as_object_mut().unwrap().remove("kx_pq_pk");
+    assert_eq!(
+        RequestBody::from_value(&value).unwrap_err(),
+        PairError::Upgrade
     );
 }
 
 #[test]
 fn offer_body_round_trips_with_its_certificate_and_capsule() {
+    let target_pq = pq();
     let capsule = Capsule::seal(
         &key(1),
         &key(11),
         GROUP,
         DEVICE,
         &kx_public_key(&key(6)),
+        target_pq.public_key(),
         2,
         &"d".repeat(64),
         1,
@@ -369,6 +501,7 @@ fn offer_body_round_trips_with_its_certificate_and_capsule() {
             device_id: DEVICE.into(),
             sign_pk: signing_public_key(&key(4)),
             kx_pk: kx_public_key(&key(6)),
+            kx_pq_pk: *target_pq.public_key(),
             role: Role::Desktop,
             status: Status::Active,
             admitted_revision: 2,
@@ -384,8 +517,15 @@ fn offer_body_round_trips_with_its_certificate_and_capsule() {
 
 #[test]
 fn s10_a_request_with_a_weak_signing_key_is_refused() {
-    let request =
-        RequestBody::create(DEVICE, &key(5), kx_public_key(&key(6)), "Laptop", [3; 32]).unwrap();
+    let request = RequestBody::create(
+        DEVICE,
+        &key(5),
+        kx_public_key(&key(6)),
+        *pq().public_key(),
+        "Laptop",
+        [3; 32],
+    )
+    .unwrap();
     assert!(RequestBody::from_value(&request.to_value()).is_ok());
     let mut weak = [0u8; 32];
     weak[0] = 1;

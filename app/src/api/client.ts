@@ -5,6 +5,11 @@ import { L } from '../lib/i18n';
 export const LOGIN_PATH = '/app/giris';
 export const CSRF_HEADER = 'X-Kapi-CSRF';
 const CSRF_COOKIES = ['__Host-kapi_app_csrf', 'kapi_app_csrf'];
+/**
+ * Yönetim (parola) oturumunun CSRF çerezi (`POST /v1/panel/login` sonrası). Sunucu varlığında paneli uygulama oturumunun
+ * önüne koyar ve CSRF'i onun çerezine karşı denetler; parola girildikten sonra yazmalar bu belirteci taşımalıdır.
+ */
+const PANEL_CSRF_COOKIES = ['__Host-kapi_csrf', 'kapi_csrf'];
 
 /** Zamanlama ayarları; testler kısaltabilir. */
 export const timing = {
@@ -129,12 +134,28 @@ function readCookie(name: string): string {
   return '';
 }
 
-export function csrfToken(): string {
-  for (const name of CSRF_COOKIES) {
+function firstCookie(names: string[]): string {
+  for (const name of names) {
     const v = readCookie(name);
     if (v) return v;
   }
   return '';
+}
+
+/** Uygulama oturumunun CSRF belirteci. */
+export function csrfToken(): string {
+  return firstCookie(CSRF_COOKIES);
+}
+
+/**
+ * Yazmada denenecek belirteçler, sırayla: önce yönetim oturumununki (varsa; parola girilmişse sunucu o oturumu seçer), sonra
+ * uygulama oturumunki. Yönetim çerezi bayatsa (çekirdek yeniden başladı, oturum bellekte düştü) sunucu uygulama oturumuna
+ * döner ve ilk belirteç 403 alır; bu yüzden ikincisi bir kez denenir. Başlık her istekte tektir.
+ */
+function csrfCandidates(): string[] {
+  const out: string[] = [];
+  for (const v of [firstCookie(PANEL_CSRF_COOKIES), csrfToken()]) if (!out.includes(v)) out.push(v);
+  return out.filter((v) => v !== '').length ? out.filter((v) => v !== '') : [''];
 }
 
 function abortError(): DOMException {
@@ -216,9 +237,10 @@ async function parseError(res: Response): Promise<ApiError> {
 
 type Method = 'GET' | 'PUT' | 'POST' | 'DELETE';
 
-async function send<T>(method: Method, path: string, opts: RequestOptions): Promise<RawResponse<T>> {
+async function send<T>(method: Method, path: string, opts: RequestOptions, csrfTry = 0): Promise<RawResponse<T>> {
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (method !== 'GET') headers[CSRF_HEADER] = csrfToken();
+  const candidates = method === 'GET' ? [''] : csrfCandidates();
+  if (method !== 'GET') headers[CSRF_HEADER] = candidates[csrfTry] ?? '';
   const hasBody = (method === 'PUT' || method === 'POST') && opts.body !== undefined;
   if (hasBody) headers['Content-Type'] = 'application/json';
   await acquire(opts.signal);
@@ -244,7 +266,12 @@ async function send<T>(method: Method, path: string, opts: RequestOptions): Prom
     throw err;
   }
   if (res.status === 204) return { status: 204, data: undefined as T };
-  if (!res.ok) throw await parseError(res);
+  if (!res.ok) {
+    const err = await parseError(res);
+    // CSRF reddi gövdesiz/kodsuz 403'tür; başka belirteç varsa onunla bir kez daha dene.
+    if (err.status === 403 && !err.code && csrfTry + 1 < candidates.length) return send<T>(method, path, opts, csrfTry + 1);
+    throw err;
+  }
   try {
     const meta = readMetaOf(res);
     const data = (await res.json()) as T;

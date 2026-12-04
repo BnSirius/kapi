@@ -106,6 +106,7 @@ fn secret_bearing_columns_are_never_exported() {
         "sync_outbox",
         "sync_packets",
         "sync_pending",
+        "panel_grants",
     ] {
         let policy = POLICY.iter().find(|p| p.table == table).unwrap();
         assert!(policy.exported.is_empty(), "{table} stays in the vault");

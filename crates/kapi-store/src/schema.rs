@@ -229,4 +229,42 @@ pub const MIGRATIONS: &[&[&str]] = &[
         r##"DROP TABLE track_lengths"##,
         r##"ALTER TABLE track_lengths_new RENAME TO track_lengths"##,
     ],
+    // Migration 22 (Rust-native, purely additive: one new table and one trigger). K37 packet
+    // relay: a VDS (the HTTPS push receiver) keeps the exact sealed bytes of every member
+    // packet it applied, so a computer in full-copy mode can fetch the other computers'
+    // packets from it. Unbounded by decision (the full history must reach every computer),
+    // derived from the packets (never exported) and forgotten when the group is left. Empty
+    // on every vault that does not receive pushes.
+    &[
+        r##"CREATE TABLE IF NOT EXISTS sync_relay (author TEXT NOT NULL, first_seq INTEGER NOT NULL CHECK (first_seq >= 1), last_seq INTEGER NOT NULL, hash TEXT NOT NULL UNIQUE, packet BLOB NOT NULL CHECK (length(packet) > 0), created_at TEXT NOT NULL, PRIMARY KEY (author, first_seq), CHECK (last_seq >= first_seq))"##,
+        r##"CREATE TRIGGER IF NOT EXISTS sync_relay_no_overlap BEFORE INSERT ON sync_relay WHEN EXISTS (SELECT 1 FROM sync_relay WHERE author = NEW.author AND first_seq <= NEW.last_seq AND last_seq >= NEW.first_seq) BEGIN SELECT RAISE(ABORT, 'sync relay ranges overlap'); END"##,
+    ],
+    // Migration 23 (Rust-native, purely additive: one new table). K36 one-click panel login: the
+    // VDS keeps one grant per paired device (id, device, a digest of the secret, creation and
+    // last use). Idle for 90 days kills it. Never exported, forgotten when the group is left.
+    &[
+        r##"CREATE TABLE IF NOT EXISTS panel_grants (id TEXT PRIMARY KEY NOT NULL, device_id TEXT NOT NULL UNIQUE, secret_hash TEXT NOT NULL CHECK (length(secret_hash) = 64), created_at TEXT NOT NULL, last_used_at TEXT NOT NULL)"##,
+    ],
+    // Migration 24 (Rust-native, purely additive: two nullable columns and one index). K48
+    // hybrid capsule: the ML-KEM-768 public key of a group device (`sync_devices`, projected
+    // from the control document) and of a pending joiner (`sync_pair_owner`). NULL only on rows
+    // written before this migration; a group from that era cannot replay its v1 control chain
+    // and fails sync operations with a clear code, the rest of the vault is untouched. The
+    // private key lives sealed in `sync_keys` (`device_kx_pq_dk`), never here.
+    &[
+        r##"ALTER TABLE sync_devices ADD COLUMN kx_pq_pk BLOB CHECK (kx_pq_pk IS NULL OR length(kx_pq_pk) = 1184)"##,
+        r##"CREATE UNIQUE INDEX IF NOT EXISTS sync_devices_kx_pq_pk ON sync_devices (kx_pq_pk) WHERE kx_pq_pk IS NOT NULL"##,
+        r##"ALTER TABLE sync_pair_owner ADD COLUMN kx_pq_pk BLOB CHECK (kx_pq_pk IS NULL OR length(kx_pq_pk) = 1184)"##,
+    ],
+    // Migration 25 (Rust-native, purely additive: three triggers). K52 genres: the Wrapped
+    // `genres` document reads the `genres` the background media job cached in `media_cache`, so
+    // a cache write that adds, changes or drops a genre list invalidates the cached summary
+    // results (the revision moves). Writes without a genre list (covers, misses, other
+    // metadata) leave the revision alone, so the media job's steady stream of writes does not
+    // flush every cached statistic.
+    &[
+        r##"CREATE TRIGGER IF NOT EXISTS summary_media_genres_insert AFTER INSERT ON media_cache WHEN json_extract(NEW.metadata_json, '$.genres[0]') IS NOT NULL BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"##,
+        r##"CREATE TRIGGER IF NOT EXISTS summary_media_genres_update AFTER UPDATE ON media_cache WHEN json_extract(NEW.metadata_json, '$.genres') IS NOT json_extract(OLD.metadata_json, '$.genres') OR json_extract(NEW.metadata_json, '$.status') IS NOT json_extract(OLD.metadata_json, '$.status') AND json_extract(NEW.metadata_json, '$.genres[0]') IS NOT NULL BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"##,
+        r##"CREATE TRIGGER IF NOT EXISTS summary_media_genres_delete AFTER DELETE ON media_cache WHEN json_extract(OLD.metadata_json, '$.genres[0]') IS NOT NULL BEGIN UPDATE summary_revision SET revision = revision + 1 WHERE id = 1; END"##,
+    ],
 ];

@@ -120,6 +120,8 @@ pub struct Importer {
     clock: Arc<dyn Clock>,
     limits: ImportLimits,
     probe: Option<ImportProbe>,
+    /// K37: keep the bytes of every applied packet for the full-copy download (VDS only).
+    relay: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -361,7 +363,10 @@ fn precheck(trust: &dyn Trust, author: &str, records: &[Record]) -> Result<Optio
                     Check::Unknown => note(Wait::Control),
                 }
             }
-            Body::DeviceRename(_) | Body::DeviceLeave(_) | Body::Redacted(_) => {}
+            Body::DeviceRename(_)
+            | Body::DeviceLeave(_)
+            | Body::FollowSet(_)
+            | Body::Redacted(_) => {}
         }
     }
     Ok(wait)
@@ -373,7 +378,15 @@ impl Importer {
             clock,
             limits: ImportLimits::default(),
             probe: None,
+            relay: false,
         }
+    }
+    /// Relay every packet this importer applies (K37, see [`crate::relay`]). Only the VDS's
+    /// HTTPS receiver turns this on; the bytes are stored in the apply transaction itself, so
+    /// packets applied later from the waiting queue are relayed too.
+    pub fn with_relay(mut self) -> Self {
+        self.relay = true;
+        self
     }
     pub fn with_limits(mut self, limits: ImportLimits) -> Self {
         self.limits = limits;
@@ -630,6 +643,17 @@ impl Importer {
                  updated_at = excluded.updated_at",
                 params![local, header.device_id, header.last_seq as i64, hash, stamp],
             )?;
+            if self.relay {
+                // A failed store fails the whole apply: no packet is applied but unrelayed.
+                crate::relay::store_in(
+                    c,
+                    &header.device_id,
+                    (header.first_seq, header.last_seq),
+                    &hash,
+                    bytes,
+                    &stamp,
+                )?;
+            }
             c.execute("DELETE FROM sync_pending WHERE hash = ?", [&hash])?;
             self.fire(ImportPoint::BeforeCommit)?;
             Ok(Outcome::Applied(Receipt {

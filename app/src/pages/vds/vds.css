@@ -1,0 +1,24 @@
+/* VDS sayfası ve yeniden kullanılan parçaları (k-vds-). Ortak k-setup-* stillerini kullanır; setup.css ayrıca yüklenir. */
+.k-vds { display: flex; flex-direction: column; gap: var(--s-6); max-width: 760px; }
+.k-vds-grid { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-2) var(--s-5); margin: 0; font-size: var(--fs-sm); }
+.k-vds-grid dt { color: var(--text-3); }
+.k-vds-grid dd { margin: 0; overflow-wrap: anywhere; }
+.k-vds-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s-3); border: 0; padding: 0; margin: 0; min-width: 0; }
+.k-vds-choices legend { grid-column: 1 / -1; padding: 0; margin-bottom: var(--s-1); }
+.k-vds-choice { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-4); border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--border); cursor: pointer; }
+.k-vds-choice[data-checked='true'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.k-vds-choice input { margin-top: 4px; }
+.k-vds-choice:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+.k-vds-choice__body { display: flex; flex-direction: column; gap: var(--s-1); }
+.k-vds-choice__title { font-weight: 700; }
+.k-vds-choice__text { font-size: var(--fs-sm); color: var(--text-2); }
+.k-vds-readmode { display: flex; flex-direction: column; gap: var(--s-3); }
+.k-vds-text { height: auto; padding: var(--s-3); font-family: ui-monospace, Menlo, monospace; font-size: var(--fs-xs); resize: vertical; word-break: break-all; }
+.k-vds-copybox { display: flex; flex-direction: column; gap: var(--s-2); }
+.k-vds-fp { font-family: ui-monospace, Menlo, monospace; font-size: var(--fs-sm); overflow-wrap: anywhere; user-select: all; }
+.k-vds-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-4); }
+.k-vds-step { display: flex; flex-direction: column; gap: var(--s-3); }
+.k-vds-step[data-state='todo'] { opacity: 0.55; }
+.k-vds-step__title { font-weight: 700; display: flex; align-items: center; gap: var(--s-2); margin: 0; font-size: var(--fs-base); }
+.k-vds-step[data-state='done'] .k-vds-step__title::after { content: '✓'; color: var(--pos); }
+.k-vds-gate { max-width: 520px; }

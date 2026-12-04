@@ -376,6 +376,102 @@ fn aw_each_device_owns_its_own_source_and_b_usage_reaches_a_and_s_once() {
     assert_eq!(lab.a.count("sync_controls"), revisions);
 }
 
+// =================================================================================================
+// K35: the watch list travels as `follow.set` records
+// =================================================================================================
+
+fn follow_state(node: &Node, kind: kapi_store::follows::Kind, id: i64) -> Option<String> {
+    let list = node.db.read(kapi_store::follows::load).unwrap();
+    list.get(kind, id).map(|e| e.state.name().to_owned())
+}
+
+#[test]
+fn k35_a_follow_made_on_one_device_reaches_the_others_and_conflicts_resolve_the_same_everywhere() {
+    use kapi_store::follows::{self, Kind};
+    let mut lab = Lab::new();
+    // A follows a show and a movie (with a title), B follows another show
+    let now = lab.clock.now().timestamp();
+    lab.a
+        .db
+        .transaction(|c| {
+            follows::put(c, Kind::Show, 100, Some("Dizi Yüz"), &now)?;
+            follows::put(c, Kind::Movie, 200, None, &now)
+        })
+        .unwrap();
+    lab.clock.advance(1);
+    let now = lab.clock.now().timestamp();
+    lab.b
+        .db
+        .transaction(|c| follows::put(c, Kind::Show, 300, None, &now))
+        .unwrap();
+    lab.settle(6);
+    for node in [&lab.a, &lab.b, &lab.s] {
+        let list = node.db.read(follows::load).unwrap();
+        assert_eq!(list.followed().len(), 3, "device {}", node.id);
+        assert_eq!(
+            list.get(Kind::Show, 100).unwrap().title.as_deref(),
+            Some("Dizi Yüz")
+        );
+        assert_eq!(list.get(Kind::Show, 100).unwrap().by, A);
+    }
+    // an applied record is not queued again: A's outbox holds only what A wrote
+    assert_eq!(
+        lab.b.count("sync_outbox WHERE type = 'follow.set'"),
+        0,
+        "B's own record was acknowledged and released, nothing was echoed"
+    );
+
+    // concurrent changes while nobody has synced: A and B both drop show 100 and movie 200,
+    // B later than A; the later writer's record is the one every device ends up holding
+    lab.clock.advance(5);
+    let t1 = lab.clock.now().timestamp();
+    lab.a
+        .db
+        .transaction(|c| {
+            follows::delete(c, Kind::Show, 100, &t1)?;
+            follows::delete(c, Kind::Movie, 200, &t1)
+        })
+        .unwrap();
+    lab.clock.advance(5);
+    let t2 = lab.clock.now().timestamp();
+    lab.b
+        .db
+        .transaction(|c| {
+            follows::delete(c, Kind::Show, 100, &t2)?;
+            follows::delete(c, Kind::Movie, 200, &t2)
+        })
+        .unwrap();
+    lab.settle(8);
+    for node in [&lab.a, &lab.b, &lab.s] {
+        let list = node.db.read(follows::load).unwrap();
+        assert!(list.is_muted(Kind::Show, 100), "{}", node.id);
+        assert_eq!(list.raw(Kind::Show, 100).unwrap().by, B, "{}", node.id);
+        assert_eq!(list.raw(Kind::Show, 100).unwrap().changed_at, t2);
+        assert_eq!(follow_state(node, Kind::Movie, 200), None, "{}", node.id);
+        // the tombstone of the movie is there, hidden
+        assert_eq!(
+            list.raw(Kind::Movie, 200).unwrap().state,
+            follows::State::Removed
+        );
+    }
+    // S follows the dropped show again, later than both: it comes back everywhere
+    lab.clock.advance(5);
+    let t3 = lab.clock.now().timestamp();
+    lab.s
+        .db
+        .transaction(|c| follows::put(c, Kind::Show, 100, None, &t3))
+        .unwrap();
+    lab.settle(6);
+    for node in [&lab.a, &lab.b, &lab.s] {
+        assert_eq!(
+            follow_state(node, Kind::Show, 100).as_deref(),
+            Some("follow"),
+            "{}",
+            node.id
+        );
+    }
+}
+
 #[test]
 fn an_owner_grants_the_missing_aw_source_to_devices_admitted_before_the_fix() {
     let clock = Fixed::new("2026-11-18T09:30:00Z");
@@ -394,6 +490,9 @@ fn an_owner_grants_the_missing_aw_source_to_devices_admitted_before_the_fix() {
                     device_id: legacy.to_owned(),
                     sign_pk: kapi_crypto::signing_public_key(&Key::random().unwrap()),
                     kx_pk: kapi_crypto::kx_public_key(&Key::random().unwrap()),
+                    kx_pq_pk: *kapi_crypto::pq::MlKemKeypair::generate()
+                        .unwrap()
+                        .public_key(),
                     role: Role::Desktop,
                 },
             }],

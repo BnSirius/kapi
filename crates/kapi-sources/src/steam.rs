@@ -1111,7 +1111,11 @@ impl Source for Steam {
                 value.len() == 17 && ascii_digits
             };
             if !ok {
-                return Err(err("Geçersiz Steam kimlik bilgisi"));
+                return Err(err(if name == "api_key" {
+                    "Geçersiz Steam API anahtarı"
+                } else {
+                    "Geçersiz SteamID64"
+                }));
             }
             if name == "steamid64" {
                 // Public universe, individual desktop account (not clan/lobby IDs).

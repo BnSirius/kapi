@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { updateView, updateSummary, updateErrorText, applyText } from '../assets/views/update.js';
+import { updateView, updateSummary, updateErrorText, applyText, checkFailureText } from '../assets/views/update.js';
 import { ApiError } from '../assets/api.js';
 
 const walk = node => [node, ...node.children.flatMap(walk)];
@@ -102,7 +102,7 @@ test('toggle: a failed save restores the switch and shows the error', async t =>
   const box = walk(view.node).find(n => n.attrs.id === 'update-enabled');
   box.checked = false; box.handlers.change(); await tick();
   assert.equal(box.checked, true);
-  const alert = walk(view.node).find(n => n.attrs.role === 'alert' && n.tag === 'p');
+  const alert = walk(view.node).filter(n => n.attrs.role === 'alert' && n.tag === 'p').at(-1);
   assert.equal(alert.hidden, false); assert.match(alert.textContent, /Kaydedilemedi/);
 });
 
@@ -111,4 +111,53 @@ test('a core without the update service gets a plain page; other errors propagat
   const view = await updateView(fixture(async () => { throw new ApiError('yok', 404); }).ctx);
   assert.match(view.node.textContent, /güncelleme denetimi yok/);
   await assert.rejects(updateView(fixture(async () => { throw new ApiError('x', 500); }).ctx));
+});
+
+const findButton = (node, label) => walk(node).find(n => n.tag === 'button' && n.textContent === label);
+
+test('"Şimdi denetle": POST /v1/update/check, repaints from the answer, notifies', async t => {
+  dom(t);
+  const f = fixture(async (path, o) => o.method === 'POST' ? status({ latest: '0.3.0', security: true }) : status({ update_available: false, latest: null }));
+  const view = await updateView(f.ctx);
+  assert.doesNotMatch(view.node.textContent, /v0\.3\.0/);
+  findButton(view.node, 'Şimdi denetle').handlers.click(); await tick();
+  const post = f.calls.find(c => c.method === 'POST');
+  assert.equal(post.path, '/v1/update/check');
+  assert.match(view.node.textContent, /Güvenlik güncellemesi var: v0\.3\.0/);
+  assert.match(f.notes.at(-1)[0], /Güvenlik güncellemesi var: v0\.3\.0/);
+  assert.equal(findButton(view.node, 'Şimdi denetle').disabled, false);
+});
+
+test('"Şimdi denetle": a failed check shows the fixed error text, an up-to-date answer says so', async t => {
+  dom(t);
+  let answer = status({ update_available: false, latest: null, error: 'signature' });
+  const f = fixture(async (path, o) => o.method === 'POST' ? answer : status());
+  const view = await updateView(f.ctx);
+  findButton(view.node, 'Şimdi denetle').handlers.click(); await tick();
+  assert.match(f.notes.at(-1)[0], /imzası doğrulanamadı/);
+  assert.equal(f.notes.at(-1)[1], true);
+  answer = status({ update_available: false, latest: null, error: null });
+  findButton(view.node, 'Şimdi denetle').handlers.click(); await tick();
+  assert.match(f.notes.at(-1)[0], /kapi güncel/);
+});
+
+test('"Şimdi denetle": disabled and rate-limited answers become plain Turkish', async t => {
+  dom(t);
+  assert.match(checkFailureText({ code: 'UPDATE_DISABLED', status: 409 }), /Otomatik denetim kapalı/);
+  assert.match(checkFailureText({ status: 429, retryAfter: 42 }), /42 saniye/);
+  assert.match(checkFailureText({ status: 429, retryAfter: 0 }), /60 saniye/);
+  assert.equal(checkFailureText({ status: 500 }), '');
+  for (const failure of [Object.assign(new ApiError('x', 409), { code: 'UPDATE_DISABLED' }), new ApiError('x', 429, 30)]) {
+    const f = fixture(async (path, o) => { if (o.method === 'POST') throw failure; return status(); });
+    const view = await updateView(f.ctx);
+    findButton(view.node, 'Şimdi denetle').handlers.click(); await tick();
+    const alert = walk(view.node).find(n => n.attrs.role === 'alert' && n.tag === 'p' && !n.hidden);
+    assert.ok(alert, 'error shown');
+    assert.match(alert.textContent, /kapalı|saniye/);
+  }
+  // other failures keep the generic message of the API layer
+  const g = fixture(async (path, o) => { if (o.method === 'POST') throw new ApiError('Beklenmeyen', 500); return status(); });
+  const view = await updateView(g.ctx);
+  findButton(view.node, 'Şimdi denetle').handlers.click(); await tick();
+  assert.match(walk(view.node).find(n => n.attrs.role === 'alert' && n.tag === 'p' && !n.hidden).textContent, /Beklenmeyen/);
 });

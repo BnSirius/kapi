@@ -233,7 +233,10 @@ fn reference_and_rust_refuse_the_same_hostile_input() {
         }
         fs::write(&path, serde_json::to_string(&changed).unwrap()).unwrap();
         assert!(
-            matches!(vault.unlock(PASSWORD), Err(Error::Unlock)),
+            matches!(
+                vault.unlock(PASSWORD),
+                Err(Error::Unlock | Error::KeyfileFormat)
+            ),
             "{field}"
         );
     }
@@ -698,7 +701,10 @@ fn corrupt_keyfiles_are_refused_identically() {
         fs::write(&path, &bytes).unwrap();
         if target != Target::Recovery {
             assert!(
-                matches!(vault.unlock(PASSWORD), Err(Error::Unlock)),
+                matches!(
+                    vault.unlock(PASSWORD),
+                    Err(Error::Unlock | Error::KeyfileFormat)
+                ),
                 "rust password: {label}"
             );
             assert!(vault.is_locked(), "{label}");
@@ -707,7 +713,7 @@ fn corrupt_keyfiles_are_refused_identically() {
             assert!(
                 matches!(
                     vault.unlock_with_recovery(&fixture.recovery, NEW_PASSWORD),
-                    Err(Error::Unlock)
+                    Err(Error::Unlock | Error::KeyfileFormat)
                 ),
                 "rust recovery: {label}"
             );

@@ -853,6 +853,7 @@ fn the_url_allowlist_is_exact() {
         "https://musicbrainz.org/ws/2/recording",
         "https://musicbrainz.org/ws/2/release",
         "https://musicbrainz.org/ws/2/release/11111111-2222-3333-4444-555555555555",
+        "https://musicbrainz.org/ws/2/artist/11111111-2222-3333-4444-555555555555",
         "https://coverartarchive.org/release/11111111-2222-3333-4444-555555555555/front",
         "https://ws.audioscrobbler.com/2.0/",
     ];
@@ -2081,4 +2082,54 @@ async fn length_lookups_need_the_music_provider_and_a_name() {
         .enrich(&r.s.db, "k", &length_target("", "b"))
         .await;
     assert!(matches!(got, Err(JobError::Other("unsupported_content"))));
+}
+
+/// K52: a release without genres falls back to its artist's genres, asked once per artist.
+#[tokio::test]
+async fn a_release_without_genres_uses_the_artists_genres_asked_once() {
+    const ARTIST: &str = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+    let r = rig(false, true);
+    r.net.on(
+        "musicbrainz.org/ws/2/release",
+        json_reply(json!({"releases": [
+            {"id": UUID, "title": "OK Computer", "artist-credit": [{"name": "Radiohead"}]}]})),
+    );
+    r.net.on(
+        &format!("musicbrainz.org/ws/2/release/{UUID}"),
+        json_reply(json!({"id": UUID, "title": "OK Computer", "genres": [],
+            "artist-credit": [{"name": "Radiohead", "artist": {"id": ARTIST, "name": "Radiohead"}}]})),
+    );
+    r.net.on(
+        &format!("musicbrainz.org/ws/2/artist/{ARTIST}"),
+        json_reply(
+            json!({"id": ARTIST, "genres": [{"name": "rock"}, {"name": "alternative rock"}]}),
+        ),
+    );
+    r.net.on(
+        &format!("coverartarchive.org/release/{UUID}/front"),
+        status_reply(404, vec![]),
+    );
+    let got = r
+        .service
+        .enrich(&r.s.db, "m1", &music_target("radiohead", "", "ok computer"))
+        .await
+        .unwrap();
+    assert_eq!(got["status"], "ready");
+    assert_eq!(got["genres"], json!(["rock", "alternative rock"]));
+    let artist_calls = |r: &Rig| {
+        r.net
+            .urls()
+            .iter()
+            .filter(|u| u.contains("/ws/2/artist/"))
+            .count()
+    };
+    assert_eq!(artist_calls(&r), 1);
+    // a second album of the same artist: the artist is not asked again
+    let again = r
+        .service
+        .enrich(&r.s.db, "m2", &music_target("radiohead", "", "ok computer"))
+        .await
+        .unwrap();
+    assert_eq!(again["genres"], json!(["rock", "alternative rock"]));
+    assert_eq!(artist_calls(&r), 1);
 }

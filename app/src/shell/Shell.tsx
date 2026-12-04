@@ -4,6 +4,7 @@ import { Outlet, useLocation } from 'react-router';
 import { Sidebar } from './Sidebar';
 import { TabBar } from './TabBar';
 import { TopBar } from './TopBar';
+import { UpdateNotice } from './UpdateNotice';
 import { isEn, L } from '../lib/i18n';
 
 const KEY = 'kapi-app.sidebar';
@@ -57,6 +58,7 @@ export function Shell() {
       <Sidebar collapsed={collapsed} onToggle={toggle} />
       <div className="k-main">
         <TopBar />
+        <UpdateNotice />
         <motion.main
           key={pathname}
           id="icerik"

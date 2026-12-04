@@ -85,16 +85,26 @@ struct Aw {
     fail: Arc<Mutex<bool>>,
 }
 fn aw_net() -> Aw {
+    aw_net_created(None, None)
+}
+/// Same fake AW; the window / afk buckets report the given `created` (omitted when `None`).
+fn aw_net_created(window: Option<&'static str>, afk: Option<&'static str>) -> Aw {
     let fail = Arc::new(Mutex::new(false));
     let flag = fail.clone();
     let net = Func::new(move |req, _| {
         match req.url.path() {
             "/api/0/info" => return (200, json!({"hostname": "fake-host", "version": "fake"})),
             "/api/0/buckets/" => {
-                let meta = |kind: &str| json!({"hostname": "fake-host", "type": kind, "last_updated": "2026-11-15T12:30:00Z"});
+                let meta = |kind: &str, created: Option<&str>| {
+                    let mut m = json!({"hostname": "fake-host", "type": kind, "last_updated": "2026-11-15T12:30:00Z"});
+                    if let Some(c) = created {
+                        m["created"] = json!(c);
+                    }
+                    m
+                };
                 return (
                     200,
-                    json!({"unexpected-w": meta("currentwindow"), "unexpected-a": meta("afkstatus")}),
+                    json!({"unexpected-w": meta("currentwindow", window), "unexpected-a": meta("afkstatus", afk)}),
                 );
             }
             _ => {}
@@ -187,6 +197,92 @@ async fn aw_catch_up_runs_in_24_hour_batches_and_the_watermark_resumes_after_res
         .unwrap()
         .to_owned();
     assert!(first.starts_with("2026-11-13T12:00"), "{first}");
+}
+
+fn aw_all() -> Value {
+    json!({"enabled": true, "hyprland_listener": false, "backfill_on_first_enable": "all"})
+}
+fn ts(day: i64, h: i64) -> String {
+    Utc::from_civil(2026, 11, day, h, 0, 0, 0)
+        .unwrap()
+        .timestamp()
+}
+
+#[tokio::test]
+async fn aw_all_starts_at_the_earliest_bucket_created_paces_24h_and_resumes() {
+    let aw = aw_net_created(
+        Some("2026-11-10T08:45:12+00:00"),
+        Some("2026-11-12T00:00:00+00:00"),
+    );
+    let (s, runner) = aw_rig(aw_all(), &aw);
+    // Before the first poll the bounded fallback is stored and the one-shot request is consumed.
+    assert_eq!(state(&s)["resolve_all"], true);
+    assert_eq!(
+        runner.get_settings("activitywatch").unwrap()["backfill_on_first_enable"],
+        "none"
+    );
+    run_round(&ActivityWatch::new(), &aw_ctx(&s, &runner, &aw))
+        .await
+        .unwrap();
+    let st = state(&s);
+    assert!(st.get("resolve_all").is_none());
+    assert_eq!(
+        st["collect_since"],
+        ts(10, 8),
+        "hour of the earliest created"
+    );
+    assert_eq!(st["watermark"], ts(11, 8), "24 hours per poll");
+    let first = hourly(&aw)[0]["timeperiods"][0]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(first.starts_with("2026-11-10T08:00"), "{first}");
+    assert!(hourly(&aw)
+        .iter()
+        .all(|b| b["timeperiods"].as_array().unwrap().len() <= 26));
+    // A fresh collector instance resumes from the stored cursor, not from `created`.
+    run_round(&ActivityWatch::new(), &aw_ctx(&s, &runner, &aw))
+        .await
+        .unwrap();
+    assert_eq!(state(&s)["watermark"], ts(12, 8));
+    assert_eq!(state(&s)["collect_since"], ts(10, 8));
+}
+
+#[tokio::test]
+async fn aw_all_without_created_falls_back_to_365_days() {
+    let aw = aw_net();
+    let (s, runner) = aw_rig(aw_all(), &aw);
+    run_round(&ActivityWatch::new(), &aw_ctx(&s, &runner, &aw))
+        .await
+        .unwrap();
+    let st = state(&s);
+    assert!(st.get("resolve_all").is_none());
+    let start = hour(12).checked_add_seconds(-365 * 86_400).unwrap();
+    assert_eq!(st["collect_since"], start.timestamp());
+    assert_eq!(
+        st["watermark"],
+        start.checked_add_seconds(24 * 3600).unwrap().timestamp()
+    );
+}
+
+#[tokio::test]
+async fn aw_all_backfill_is_idempotent() {
+    let aw = aw_net_created(Some("2026-11-14T10:00:00+00:00"), None);
+    let (s, runner) = aw_rig(aw_all(), &aw);
+    let mut ctx = aw_ctx(&s, &runner, &aw);
+    run_round(&ActivityWatch::new(), &ctx).await.unwrap();
+    // Re-running the same hours (cursor reset) must not double anything.
+    let n = rows(&s, "SELECT COUNT(*) FROM usage_hours");
+    s.db.transaction(|c| {
+        c.put_setting_json(
+            STATE_KEY,
+            &json!({"watermark": ts(14, 10), "collect_since": ts(14, 10)}),
+        )
+    })
+    .unwrap();
+    ctx.settings = runner.settings("activitywatch").unwrap();
+    run_round(&ActivityWatch::new(), &ctx).await.unwrap();
+    assert_eq!(rows(&s, "SELECT COUNT(*) FROM usage_hours"), n);
 }
 
 #[tokio::test]

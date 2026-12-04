@@ -320,6 +320,9 @@ fn day_range(state: &AppState, zone: &kapi_model::Zone) -> (Utc, Utc) {
     (start, end)
 }
 
+/// Longest `group=hour` range an anonymous `/public/usage` request may ask for.
+const PUBLIC_HOURLY_MAX_US: i64 = 31 * 86_400_000_000;
+
 pub fn usage(state: S, ctx: &Ctx) -> R {
     let _guard = state.mutex.lock();
     let (live, _, store_view) = state.read_view(ctx)?;
@@ -345,6 +348,8 @@ pub fn usage(state: S, ctx: &Ctx) -> R {
     let group = ctx.query.get("group").unwrap_or("total");
     if first >= last
         || last.micros_since(first) > 366 * 86_400_000_000
+        // Anonymous hourly reads are the expensive shape: cap the range (31 days).
+        || (ctx.is_public() && group == "hour" && last.micros_since(first) > PUBLIC_HOURLY_MAX_US)
         || !["hour", "total"].contains(&group)
         || !(1..=500).contains(&count)
     {
@@ -371,7 +376,9 @@ pub fn usage(state: S, ctx: &Ctx) -> R {
             queries::usage_totals(&live.db, &range, count, Some(&policy)).map_err(invalid_query)?;
         return ok(&Value::Array(rows.into_iter().map(with_device).collect()));
     }
-    let rows = queries::usage(&live.db, &range, Some(&policy)).map_err(invalid_query)?;
+    let bound = ctx.is_public().then_some(queries::PUBLIC_USAGE_BOUND);
+    let rows =
+        queries::usage_bounded(&live.db, &range, Some(&policy), bound).map_err(invalid_query)?;
     // Serialise straight into the body: no per-row `Value` map (a 366-day hourly range is tens of
     // thousands of rows). Keys keep the `Value` order (sorted), so the bytes are unchanged.
     let mut body = Vec::with_capacity(rows.len() * 96 + 2);
@@ -755,7 +762,28 @@ pub fn panel_session(state: S, ctx: &Ctx) -> R {
             true,
         )
     };
-    ok(&json!({"authenticated": session.is_some(), "locked": locked}))
+    // K36: a one-click session lives only while its grant does
+    let session = match (session, state.live()) {
+        (Some(s), Some(live))
+            if s.grant
+                .as_deref()
+                .is_some_and(|g| !crate::panel_grant::session_alive(state, &live, g)) =>
+        {
+            state.sessions.remove(
+                ctx.cookie(crate::sessions::session_cookie_name(ctx.scheme == "https"))
+                    .as_deref(),
+            );
+            None
+        }
+        (session, _) => session,
+    };
+    let mut body = json!({"authenticated": session.is_some(), "locked": locked});
+    if session.as_ref().is_some_and(|s| s.grant.is_some()) {
+        // K36: present (and `true`) only for a one-click session; password-only actions answer
+        // PASSWORD_REQUIRED. The reference shape of a password session is unchanged.
+        body["grant"] = json!(true);
+    }
+    ok(&body)
 }
 
 pub fn panel_logout(state: S, ctx: &Ctx) -> R {

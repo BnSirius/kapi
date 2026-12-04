@@ -181,7 +181,7 @@ fn document_mac(dek: &Key, document: &Value) -> Result<Key> {
 /// Unlock paths report rollback as such and everything else as the generic failure.
 fn unlock_error(error: Error) -> Error {
     match error {
-        Error::KeyfileRollback => error,
+        Error::KeyfileRollback | Error::KeyfileFormat => error,
         _ => Error::Unlock,
     }
 }
@@ -287,6 +287,11 @@ impl Vault {
             return Err(Error::Invalid);
         }
         let value: Value = serde_json::from_slice(&bytes)?;
+        if let Some(version) = value["format_version"].as_u64() {
+            if version != FORMAT_VERSION {
+                return Err(Error::KeyfileFormat);
+            }
+        }
         if value["format_version"].as_u64() != Some(FORMAT_VERSION)
             || !value["slots"].is_object()
             || value["generation"].as_u64().is_none_or(|g| g == 0)

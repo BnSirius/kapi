@@ -200,6 +200,9 @@ impl Shared {
         }
         if let Err(error) = self.build_window(create) {
             eprintln!("kapi: pencere açılamadı: {error}");
+            downloads::notify_text(
+                "kapi penceresi açılamadı. Tepsideki kapi simgesinden yeniden dene.",
+            );
             self.dispatch(Input::WindowDestroyed);
         }
     }
@@ -244,11 +247,15 @@ impl Shared {
             .map(drop)
     }
 
-    /// Main thread only (7.6): show the VDS panel window for `origin_text` (re-validated here),
-    /// or bring the open one to the front. A changed origin (re-paired VDS) navigates it.
+    /// Main thread only (7.6): show the VDS panel window for `origin_text` (re-validated here: a
+    /// plain origin, or K36's one-click login URL of that origin), or bring the open one to the
+    /// front. A changed origin (re-paired VDS) or a login URL navigates it.
     fn present_vds(self: &Arc<Self>, origin_text: &str) {
         let Some((origin, url)) = vds_panel::start_url(origin_text) else {
             eprintln!("kapi: VDS paneli açılmadı: adres geçersiz");
+            downloads::notify_text(
+                "VDS paneli açılamadı: kayıtlı VDS adresi geçersiz. Eşleştirmeyi kontrol et.",
+            );
             return;
         };
         let title = vds_title(&origin);
@@ -261,7 +268,8 @@ impl Shared {
             Err(_) => return,
         };
         if let Some(window) = self.app.get_webview_window(vds_panel::LABEL) {
-            if changed {
+            // K36: a fresh one-click login page replaces what the window shows (new session)
+            if changed || vds_panel::is_login(&url) {
                 let _ = window.set_title(&title);
                 let _ = window.navigate(url);
             }
@@ -291,6 +299,9 @@ impl Shared {
                 .build();
         if let Err(error) = built {
             eprintln!("kapi: VDS paneli açılamadı: {error}");
+            downloads::notify_text(
+                "VDS paneli açılamadı. Tepsideki VDS paneli düğmesiyle yeniden dene.",
+            );
         }
     }
 

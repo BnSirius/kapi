@@ -1,9 +1,9 @@
-import { Copy, KeyRound } from 'lucide-react';
+import { Copy, Download, KeyRound, Printer } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { putWizard } from '../../../api/setup';
 import { L } from '../../../lib/i18n';
 import { describeSetupError } from '../errors';
-import { CONFIRM_CHARS, confirmsKey } from '../recovery';
+import { CONFIRM_CHARS, confirmsKey, recoveryFileText, RECOVERY_FILE_NAME } from '../recovery';
 import { Field, Frame, Notice, Spinner } from '../ui';
 
 /**
@@ -20,6 +20,7 @@ export function Recovery({ recoveryKey, renewed, onAcknowledged, onError }: {
   const [typed, setTyped] = useState('');
   const [wrong, setWrong] = useState(false);
   const [copied, setCopied] = useState<'ok' | 'manual' | null>(null);
+  const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -40,6 +41,20 @@ export function Recovery({ recoveryKey, renewed, onAcknowledged, onError }: {
       box.current?.select();
       setCopied('manual');
     }
+  }
+
+  /** Metin dosyası olarak indirir (`<a download>` + Blob: kabuk yalnız çekirdeğin kendi blob adreslerini indirir, indirme bildirimi çıkar). */
+  function saveFile() {
+    const url = URL.createObjectURL(new Blob([recoveryFileText(recoveryKey)], { type: 'text/plain;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = RECOVERY_FILE_NAME;
+    a.rel = 'noopener';
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    setSaved(true);
   }
 
   async function submit(e: FormEvent) {
@@ -65,6 +80,8 @@ export function Recovery({ recoveryKey, renewed, onAcknowledged, onError }: {
   return (
     <Frame
       title={L('Kurtarma anahtarın', 'Your recovery key')}
+      icon={<KeyRound size={24} />}
+      hue="books"
       lead={L(
         'Bu anahtar yalnız şimdi gösterilir; kapi onu saklamaz ve geri getiremez. Parolanı unutursan verine dönmenin tek yolu budur. Parola yöneticine ya da kâğıda kaydet.',
         'This key is shown only now; kapi does not keep it and cannot show it again. If you forget your password it is the only way back to your data. Save it in a password manager or on paper.',
@@ -82,8 +99,16 @@ export function Recovery({ recoveryKey, renewed, onAcknowledged, onError }: {
         <div className="k-setup-actions">
           <button type="button" className="k-btn" onClick={copy}><Copy size={15} aria-hidden="true" />{L('Kopyala', 'Copy')}</button>
           {copied === 'ok' && <span role="status" className="k-setup-hint">{L('Kopyalandı.', 'Copied.')}</span>}
+          <button type="button" className="k-btn" onClick={saveFile}><Download size={15} aria-hidden="true" />{L('Metin dosyası olarak kaydet', 'Save as a text file')}</button>
+          <button type="button" className="k-btn" onClick={() => window.print()}><Printer size={15} aria-hidden="true" />{L('Yazdır', 'Print')}</button>
           {copied === 'manual' && <span role="status" className="k-setup-hint">{L('Kopyalanamadı; seçili anahtarı elle kopyala.', 'Could not copy; copy the selected key by hand.')}</span>}
         </div>
+        {saved && <p role="status" className="k-setup-hint">{L('Dosya indirilenler klasörüne kaydedildi. Onu parola yöneticine ya da güvendiğin bir USB belleğe taşı; bilgisayarda öylece bırakma.', 'The file was saved to your downloads folder. Move it to your password manager or a USB stick you trust; do not just leave it on this computer.')}</p>}
+      </div>
+      <div className="k-setup-print" aria-hidden="true">
+        <h1>{L('kapi kurtarma anahtarı', 'kapi recovery key')}</h1>
+        <p>{L('Parolanı unutursan verine dönmenin tek yolu bu anahtardır. Güvenli bir yerde sakla; kimseyle paylaşma.', 'If you forget your password, this key is the only way back to your data. Keep it safe and do not share it.')}</p>
+        <pre>{recoveryKey}</pre>
       </div>
       <form className="k-setup-form" onSubmit={submit} noValidate>
         <Field

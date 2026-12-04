@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sourceCardContext, historyField, historyPrompt, HISTORY_RULES } from '../assets/views/source-card.js';
+import { sourceCardContext, historyPrompt, HISTORY_RULES } from '../assets/views/source-card.js';
 import { el, card, check } from '../assets/views/ui.js';
 
 // K17: kaynak açılırken "Eski geçmiş çekilsin mi?" sorusu, müzik geçişi ve "arka planda çekiliyor".
@@ -109,15 +109,23 @@ test('first enable without another music source defaults to “All”; days are 
   assert.deepEqual(f.calls.find(call => call.method === 'PUT').body, { enabled: true, backfill_on_first_enable: 'days', backfill_days: 14 });
 });
 
-test('ActivityWatch offers no “All” and Trakt no “previous source”; a source with history defaults to “Don’t fetch”', async t => {
+test('ActivityWatch offers only “From now on” and “All”, and Trakt no “previous source”; a source with history defaults to “Don’t fetch”', async t => {
   dom(t);
   const handover = { source: 'lastfm', last_event_at: '2026-11-20T10:00:00Z' };
   let result = historyPrompt({ name: 'activitywatch', title: 'ActivityWatch', rules: HISTORY_RULES.activitywatch, handover: null });
   let dialog = dialogOf(document.body);
-  assert.deepEqual(radios(dialog).map(item => item.value), ['days', 'none']);
-  assert.equal(radios(dialog).find(item => item.checked).value, 'days');
+  assert.deepEqual(radios(dialog).map(item => item.value), ['all', 'none']);
+  assert.equal(radios(dialog).find(item => item.checked).value, 'none');
+  assert.match(text(dialog), /Bundan sonrası/);
+  assert.match(text(dialog), /Hepsi/);
+  assert.doesNotMatch(text(dialog), /Son N gün/);
+  assert.equal(all(dialog).some(item => item.attrs.type === 'number'), false, 'no day count input');
+  radios(dialog).forEach(item => { item.checked = item.value === 'all'; });
   pressed(dialog, 'Aç');
-  assert.deepEqual(await result, { backfill_on_first_enable: 'days', backfill_days: 90 });
+  assert.deepEqual(await result, { backfill_on_first_enable: 'all' });
+  result = historyPrompt({ name: 'activitywatch', title: 'ActivityWatch', rules: HISTORY_RULES.activitywatch, handover: null });
+  pressed(dialogOf(document.body), 'Aç');
+  assert.deepEqual(await result, { backfill_on_first_enable: 'none' });
   result = historyPrompt({ name: 'trakt', title: 'Trakt', rules: HISTORY_RULES.trakt, handover });
   dialog = dialogOf(document.body);
   assert.deepEqual(radios(dialog).map(item => item.value), ['all', 'days', 'none']);
@@ -143,22 +151,9 @@ test('the card shows “fetching in the background” only while a *_backfill_pe
   assert.equal(f.indicator.hidden, true);
 });
 
-test('settings form field: previous source only with a handover, days validated, stored request reflected', t => {
+test('settings forms no longer ask about past history (only the enable dialog does)', async t => {
   dom(t);
-  const options = node => all(node).filter(item => item.tag === 'option');
-  const field = historyField('lf-backfill', HISTORY_RULES.music, { settings: { backfill_on_first_enable: 'none', backfill_days: 0 } });
-  const visible = () => options(field.node).filter(item => !item.hidden).map(item => item.value);
-  assert.deepEqual(visible(), ['all', 'days', 'none']);
-  assert.equal(field.select.value, 'none');
-  assert.deepEqual(field.body(), { backfill_on_first_enable: 'none' });
-  field.update({ settings: { backfill_on_first_enable: 'previous_source' }, handover: { source: 'maloja', last_event_at: '2026-11-01T00:00:00Z' } });
-  assert.deepEqual(visible(), ['all', 'previous_source', 'days', 'none']);
-  assert.equal(field.select.value, 'previous_source');
-  field.select.value = 'days'; field.days.value = '36501';
-  assert.throws(() => field.body(), /1–36500/);
-  field.days.value = '365';
-  assert.deepEqual(field.body(), { backfill_on_first_enable: 'days', backfill_days: 365 });
-  const aw = historyField('aw-backfill', HISTORY_RULES.activitywatch, { settings: { backfill_on_first_enable: 'days', backfill_days: 7 } });
-  assert.deepEqual(options(aw.node).filter(item => !item.hidden).map(item => item.value), ['days', 'none']);
-  assert.equal(aw.select.value, 'days'); assert.equal(aw.days.value, 7);
+  const card = await import('../assets/views/source-card.js');
+  assert.equal('historyField' in card, false);
+  assert.equal(typeof card.historyPrompt, 'function');
 });

@@ -9,7 +9,9 @@ pub mod export;
 pub mod follows;
 pub mod ingest;
 pub mod media;
+pub mod media_target;
 pub mod ownership;
+pub mod panel_grants;
 pub mod productivity;
 pub mod queries;
 pub mod schema;
@@ -30,6 +32,7 @@ pub mod tokens;
 pub mod track_length;
 mod vault;
 pub mod vds_cache;
+pub mod vds_copy;
 pub mod vds_read_mode;
 pub mod views;
 pub use database::{Conn, Database, DeviceIdSource, Origin};
@@ -54,6 +57,9 @@ pub enum Error {
     KeyfileExists,
     /// The key file is older than one this installation has already used (K38 anti-rollback).
     KeyfileRollback,
+    /// The key file is valid JSON but its `format_version` is not this build's `FORMAT_VERSION`
+    /// (for example an older v1 file).
+    KeyfileFormat,
     DeviceExists,
     Backend,
     /// The reference `ValueError`: a stable contract message, never user secrets.
@@ -83,6 +89,7 @@ impl fmt::Debug for Error {
             Self::PasswordTooShort => f.write_str("PasswordTooShort"),
             Self::KeyfileExists => f.write_str("KeyfileExists"),
             Self::KeyfileRollback => f.write_str("KeyfileRollback"),
+            Self::KeyfileFormat => f.write_str("KeyfileFormat"),
             Self::DeviceExists => f.write_str("DeviceExists"),
             Self::Backend => f.write_str("Backend"),
             Self::Value(_) => f.write_str("Value(..)"),
@@ -109,6 +116,7 @@ impl fmt::Display for Error {
             Self::PasswordTooShort => "Parola en az 12 karakter olmalı",
             Self::KeyfileExists => "Anahtar dosyası zaten var",
             Self::KeyfileRollback => "Anahtar dosyası eski bir sürüme döndürülmüş",
+            Self::KeyfileFormat => "Anahtar dosyası farklı bir kapi sürümünün biçiminde",
             Self::DeviceExists => "Cihaz zaten kayıtlı",
             Self::Backend => "Anahtar zinciri kullanılamıyor",
             Self::ViewMissing => "Görünüm bulunamadı",

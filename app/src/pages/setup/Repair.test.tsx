@@ -61,7 +61,8 @@ describe('cihaz anahtarı onarımı', () => {
     });
     mount();
     await screen.findByRole('heading', { name: 'Kasa kendiliğinden açılsın' }, T);
-    expect(screen.getByText(/Anahtar zinciri aracı bulunamadı/)).toBeTruthy();
+    expect(screen.getByText('Anahtar zinciri bulunamadı')).toBeTruthy();
+    expect(screen.getByDisplayValue('sudo pacman -S gnome-keyring libsecret')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cihaz anahtarını kaydet' }));
     expect((await screen.findByText(/Anahtar zinciri bulunamadı ya da yazılamadı/, undefined, T)).textContent).toMatch(/her seferinde parola|her açılışta parola/);
     await waitFor(() => expect((screen.getByRole('button', { name: 'Cihaz anahtarını kaydet' }) as HTMLButtonElement).disabled).toBe(false));

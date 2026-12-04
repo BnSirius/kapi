@@ -65,6 +65,10 @@ pub const SYNC_PUSH_URL: &str = "SYNC_PUSH_URL";
 pub const SYNC_PUSH_SERVER: &str = "SYNC_PUSH_SERVER";
 // 7.6 (K31 cache mode): the VDS did not answer and no local copy exists
 pub const VDS_UNAVAILABLE: &str = "VDS_UNAVAILABLE";
+// K37: deleting the downloaded copy is refused while the read mode is `full` / a sync folder is set
+pub const COPY_ACTIVE: &str = "COPY_ACTIVE";
+pub const COPY_FOLDER: &str = "COPY_FOLDER";
+pub const COPY_SERVER: &str = "COPY_SERVER";
 pub const RECOVERY_WRONG: &str = "RECOVERY_WRONG";
 pub const PAIR_UNKNOWN: &str = "PAIR_UNKNOWN";
 pub const PAIR_NOT_OWNER: &str = "PAIR_NOT_OWNER";
@@ -91,6 +95,9 @@ pub const SETUP_CODE_WRONG: &str = "SETUP_CODE_WRONG";
 pub const SETUP_CODE_VOID: &str = "SETUP_CODE_VOID";
 pub const SETUP_INSECURE_TRANSPORT: &str = "SETUP_INSECURE_TRANSPORT";
 pub const SETUP_FAILED: &str = "SETUP_FAILED";
+// Unlock/login: the vault could not be opened for a reason other than the password
+pub const VAULT_KEYFILE_OLD: &str = "VAULT_KEYFILE_OLD";
+pub const VAULT_OPEN_FAILED: &str = "VAULT_OPEN_FAILED";
 // 7.4a desktop first-run wizard (`kapi serve --setup-app`) and device-key enrollment
 pub const SETUP_STAGE: &str = "SETUP_STAGE";
 pub const SETUP_NEEDS_DEVICE_KEY_ACK: &str = "SETUP_NEEDS_DEVICE_KEY_ACK";
@@ -100,6 +107,15 @@ pub const DEVICE_KEYRING_UNAVAILABLE: &str = "DEVICE_KEYRING_UNAVAILABLE";
 pub const DEVICE_KEYRING_TIMEOUT: &str = "DEVICE_KEYRING_TIMEOUT";
 // 7.3 passwordless read-only desktop session: management needs the password
 pub const PASSWORD_REQUIRED: &str = "PASSWORD_REQUIRED";
+// K36 one-click VDS panel login: the grant secret was refused / is gone; this computer holds no
+// grant; no keyring; the computer is not bound to a VDS; the VDS has no grant routes (old build)
+pub const PANEL_GRANT_INVALID: &str = "PANEL_GRANT_INVALID";
+pub const NO_PANEL_GRANT: &str = "NO_PANEL_GRANT";
+pub const PANEL_GRANT_KEYRING_UNAVAILABLE: &str = "PANEL_GRANT_KEYRING_UNAVAILABLE";
+pub const PANEL_GRANT_NO_VDS: &str = "PANEL_GRANT_NO_VDS";
+pub const PANEL_GRANT_UNSUPPORTED: &str = "PANEL_GRANT_UNSUPPORTED";
+// 7.5c "Şimdi denetle": the automatic update check is switched off
+pub const UPDATE_DISABLED: &str = "UPDATE_DISABLED";
 
 /// Every code spelled in this crate (for the registry test).
 pub const OWN: &[&str] = &[
@@ -136,6 +152,14 @@ pub const OWN: &[&str] = &[
     SYNC_PUSH_URL,
     SYNC_PUSH_SERVER,
     VDS_UNAVAILABLE,
+    PANEL_GRANT_INVALID,
+    NO_PANEL_GRANT,
+    PANEL_GRANT_KEYRING_UNAVAILABLE,
+    PANEL_GRANT_NO_VDS,
+    PANEL_GRANT_UNSUPPORTED,
+    COPY_ACTIVE,
+    COPY_FOLDER,
+    COPY_SERVER,
     RECOVERY_WRONG,
     PAIR_UNKNOWN,
     PAIR_NOT_OWNER,
@@ -155,11 +179,14 @@ pub const OWN: &[&str] = &[
     EXPORT_KIND,
     EXPORT_RANGE,
     EXPORT_BUSY,
+    UPDATE_DISABLED,
     SETUP_REQUIRED,
     SETUP_CODE_WRONG,
     SETUP_CODE_VOID,
     SETUP_INSECURE_TRANSPORT,
     SETUP_FAILED,
+    VAULT_KEYFILE_OLD,
+    VAULT_OPEN_FAILED,
     SETUP_STAGE,
     SETUP_NEEDS_DEVICE_KEY_ACK,
     SETUP_KEYRING_UNAVAILABLE,
@@ -196,6 +223,8 @@ pub const STORE_PASSTHROUGH: &[&str] = &[
     "CONTROL_DEVICE_NOT_ACTIVE",
     "WAIT_CONTROL",
     "PAIR_LIMIT",
+    // K48: the other side speaks the pre-hybrid (v1) invite/request/capsule format.
+    "PAIR_UPGRADE_REQUIRED",
     // K6b (P.6): leaving the sync group; the first two are request mistakes (400), the rest
     // state conflicts (409), see `sync_routes::leave_fail`.
     "LEAVE_SOURCE_PLAN",

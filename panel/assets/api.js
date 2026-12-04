@@ -9,6 +9,7 @@ export class ApiError extends Error {
     this.status = status;
     this.retryAfter = retryAfter;
     this.code = '';
+    this.reason = '';
   }
 }
 
@@ -53,21 +54,36 @@ export async function api(path, { method = 'GET', body, signal, login = false } 
   return payload;
 }
 
+/** K36: a one-click panel session meets a password-only action (`403 PASSWORD_REQUIRED`). */
+export const passwordRequiredText = () => L(
+  'Bu işlem parola ister. Tek tık girişi yeterli değil; parolanla giriş yap.',
+  'This action needs your password. One-click sign-in isn’t enough; sign in with your password.');
+
+/** The vault could not be opened for a reason other than a wrong password (409 / 503 of unlock and login). */
+export function vaultOpenText(code) {
+  if (code === 'VAULT_KEYFILE_OLD') return L('Bu kasa eski bir kapi sürümüyle oluşturulmuş; bu sürüm açamıyor. Parolan doğru olabilir.', 'This vault was created by an older kapi version and this version can’t open it. Your password may be correct.');
+  if (code === 'VAULT_OPEN_FAILED') return L('Kasa açılamadı; sorun parolada değil. Sunucu kayıtlarına bak.', 'The vault couldn’t be opened; it’s not a password problem. Check the server logs.');
+  return '';
+}
+
 function failureFor(response, payload, login) {
   if (response.status === 401 && !login) authHandler(false);
   const setup = response.status === 503 && payload?.code === 'SETUP_REQUIRED';
   if (setup) setupHandler();
-  else if (response.status === 503) authHandler(true);
+  else if (response.status === 503 && payload?.code !== 'VAULT_OPEN_FAILED') authHandler(true);
   const messages = {
     401: login ? L('Parola yanlış', 'Wrong password') : L('Oturum sona erdi. Yeniden giriş yap.', 'Your session has ended. Sign in again.'),
-    403: L('İşlem doğrulanamadı. Sayfayı yenileyip yeniden dene.', 'The action couldn’t be verified. Refresh the page and try again.'),
+    403: payload?.code === 'PASSWORD_REQUIRED' ? passwordRequiredText() : L('İşlem doğrulanamadı. Sayfayı yenileyip yeniden dene.', 'The action couldn’t be verified. Refresh the page and try again.'),
     429: L('Çok fazla deneme. Biraz bekleyip yeniden dene.', 'Too many attempts. Wait a moment and try again.'),
     503: setup ? L('kapi’nin ilk kurulumu bekleniyor.', 'kapi is waiting for its first-time setup.') : 'kapi kilitli',
   };
+  const vaultText = vaultOpenText(payload?.code);
   const detail = typeof payload?.detail === 'string' ? payload.detail.slice(0, 300) : null;
-  const failure = new ApiError(messages[response.status] || detail || L('İşlem tamamlanamadı. Yeniden dene.', 'The action couldn’t be completed. Try again.'), response.status, response.status === 429 ? retrySeconds(response.headers.get('Retry-After')) : 0);
+  const failure = new ApiError(vaultText || messages[response.status] || detail || L('İşlem tamamlanamadı. Yeniden dene.', 'The action couldn’t be completed. Try again.'), response.status, response.status === 429 ? retrySeconds(response.headers.get('Retry-After')) : 0);
   // Fixed machine code of the sync/account routes (never request content).
   failure.code = typeof payload?.code === 'string' && /^[A-Z0-9_]{1,48}$/.test(payload.code) ? payload.code : '';
+  // Fixed snake_case reason of a refused source setting (`PUT /v1/sources/{name}` 400); never content.
+  failure.reason = typeof payload?.reason === 'string' && /^[a-z0-9_]{1,64}$/.test(payload.reason) ? payload.reason : '';
   return failure;
 }
 

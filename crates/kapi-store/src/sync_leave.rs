@@ -391,10 +391,12 @@ pub fn advance_in(c: &Conn<'_>, at: Utc) -> Result<Progress> {
 /// Tables forgotten when the group is left, children before parents. Three of them are guarded
 /// by "permanent" triggers; those are dropped for the delete and created again from the SQL
 /// kept in `sqlite_master`.
-const WIPE: [&str; 26] = [
+const WIPE: [&str; 28] = [
+    "panel_grants",
     "sync_baseline",
     "sync_outbox",
     "sync_packets",
+    "sync_relay",
     "sync_peer_state",
     "sync_packet_ledger",
     "sync_operations",
@@ -450,6 +452,7 @@ pub fn finish_in(c: &Conn<'_>, at: Utc) -> Result<()> {
         sync_state::PUSH_TARGET_KEY,
         LEAVE_KEY,
         crate::sync_history::KEY,
+        crate::panel_grants::LOCAL_KEY,
     ] {
         c.execute("DELETE FROM settings WHERE key = ?", [key])?;
     }

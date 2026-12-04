@@ -19,6 +19,24 @@ const RULES: Array<[RegExp, () => string]> = [
   [/(unavailable|http_error|upstream_error|not_found)$/, () => L('Servise ulaşılamıyor ya da isteği kabul etmedi.', 'The service is unreachable or rejected the request.')],
 ];
 
+/** `FIELD_INVALID` yanıtının isteğe bağlı `reason` kodları (kaynak ayarı doğrulaması); bilinmeyen kod `null`. */
+const FIELD_REASONS: Record<string, () => string> = {
+  lastfm_username_required: () => L('Last.fm kullanıcı adını yaz.', 'Enter your Last.fm username.'),
+  listenbrainz_username_required: () => L('ListenBrainz kullanıcı adını yaz.', 'Enter your ListenBrainz username.'),
+  steam_id_invalid: () => L('SteamID64 17 haneli bir sayı olmalı.', 'SteamID64 must be a 17-digit number.'),
+  invalid_user_agent: () => L('User-Agent kabul edilmedi. Boş bırak ya da “kapi/1.0 (e-posta)” biçimini kullan.', 'The User-Agent was not accepted. Leave it empty or use “kapi/1.0 (email)”.'),
+};
+
+/** `FIELD_INVALID` için en uygun metin: bilinen `reason` → sunucunun kısa `detail` metni → `null` (genel metin). */
+export function fieldInvalidText(e: { reason: string; hasDetail: boolean; message: string }): string | null {
+  const known = FIELD_REASONS[e.reason];
+  if (known) return known();
+  // Sunucu bu hata için sabit, sır içermeyen bir Türkçe metin gönderir (doğrulama iletisi); aşırı uzunsa gösterilmez.
+  // Uzun, boşluksuz bir dizi (anahtar/belirteç gibi) içeren metin hiç gösterilmez.
+  if (e.hasDetail && e.message.length <= 200 && !/[A-Za-z0-9_-]{24,}/.test(e.message)) return e.message;
+  return null;
+}
+
 export function reasonText(reason: string | null | undefined): string {
   if (!reason) return L('Bağlantı kurulamadı.', 'Could not connect.');
   for (const [re, fn] of RULES) if (re.test(reason)) return fn();

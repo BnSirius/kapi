@@ -16,6 +16,7 @@ import { dataView } from './views/data.js';
 import { updateView } from './views/update.js';
 import { el, heading, button, errorBox, showError } from './views/ui.js';
 import { setupPalette } from './palette.js';
+import { isGrantSession, grantBannerText } from './views/panel-grants.js';
 
 const content = document.getElementById('content');
 const navigation = document.getElementById('navigation');
@@ -166,6 +167,22 @@ let refreshTimer;
 let overviewPromise = null;
 let overviewController = null;
 
+// K36: a one-click session says so, once, above the page; its button goes to the password sign-in
+// (the same browser then gets a normal session).
+const grantBanner = el('div', { id: 'grant-banner', class: 'notice grant-banner', role: 'status', hidden: true },
+  el('span', {}, grantBannerText()),
+  button(L('Parolayla giriş yap', 'Sign in with password'), () => showLogin(false)));
+notice.before(grantBanner);
+
+async function refreshGrantBanner(signal) {
+  try {
+    const session = await api('/v1/panel/session', { signal });
+    grantBanner.hidden = !isGrantSession(session);
+  } catch (error) {
+    if (error.name !== 'AbortError') grantBanner.hidden = true;
+  }
+}
+
 function notify(message, failed = false) {
   notice.textContent = message;
   notice.classList.toggle('is-error', failed);
@@ -198,6 +215,7 @@ function showLogin(locked = false) {
   Object.assign(state, { status: null, now: null, today: null });
   navigation.hidden = true;
   logout.hidden = true;
+  grantBanner.hidden = true;
   if (paletteOpen) paletteOpen.hidden = true;
   if (pageTitle) pageTitle.textContent = locked ? L('Kilitli', 'Locked') : L('Giriş', 'Sign in');
   notify('');
@@ -352,6 +370,7 @@ async function enter() {
   content.setAttribute('aria-busy', 'true');
   content.append(el('p', { class: 'loading', role: 'status' }, L('Genel durum alınıyor…', 'Loading status…')));
   const epoch = sessionGeneration;
+  refreshGrantBanner();
   await refreshOverview();
   if (!authenticated || epoch !== sessionGeneration) return;
   await renderRoute();

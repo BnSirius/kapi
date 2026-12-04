@@ -71,6 +71,9 @@ pub(crate) fn pair_message(code: &str) -> &'static str {
             "Kontrol zinciri bu cihaza henüz gelmedi; `kapi serve` çalışırken klasör eşitlenince tekrar dene."
         }
         "PAIR_LIMIT" => "Mesaj veya zincir boyut sınırını aşıyor.",
+        "PAIR_UPGRADE_REQUIRED" => {
+            "Karşı cihaz eski sürüm (kuantum sonrası dayanıklı kapsül yok): iki tarafta da kapi'yi güncelle."
+        }
         _ => "Eşleştirme tamamlanamadı.",
     }
 }

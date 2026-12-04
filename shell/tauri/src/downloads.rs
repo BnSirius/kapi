@@ -80,6 +80,17 @@ pub fn notify_finished(path: Option<PathBuf>, success: bool) {
     });
 }
 
+/// A plain desktop notification (no action), for failures the user would otherwise never see
+/// (the window or the VDS panel could not be opened). Returns immediately; a missing
+/// notification service only costs one stderr line.
+pub fn notify_text(body: &'static str) {
+    std::thread::spawn(move || {
+        if let Err(error) = notify(body, None) {
+            eprintln!("kapi: bildirim gönderilemedi: {error}");
+        }
+    });
+}
+
 fn notify(body: &str, folder: Option<&Path>) -> zbus::Result<()> {
     let conn = Connection::session()?;
     let proxy = Proxy::new(&conn, NOTIFY_DEST, NOTIFY_PATH, NOTIFY_DEST)?;

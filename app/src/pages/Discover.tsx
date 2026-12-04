@@ -10,6 +10,7 @@ import { episodeCode } from './OverviewLib';
 import { Reveal } from './OverviewKit';
 import { FollowButton, resetFollowOverrides } from './FollowButton';
 import { byLang, L, locale } from '../lib/i18n';
+import { panelExplain } from '../shell/AdminLinks';
 
 /** Takip değişince takvim ve takip listesini yenileyen işlev (Discover sağlar; düğmeler çağırır). */
 const FollowChanged = createContext<() => void>(() => undefined);
@@ -27,10 +28,10 @@ export function TmdbNote({ what }: { what: [string, string] }) {
         <p className="dc-note__title">{L(`${tr} için TMDB gerekiyor`, `${en} needs TMDB`)}</p>
         <p className="dc-note__text">
           {L(
-            `TMDB henüz bağlı değil. Yönetim panelinden TMDB'yi aç; ${tr.toLocaleLowerCase('tr-TR')} burada görünmeye başlar.`,
-            `TMDB is not connected yet. Turn it on in the admin panel and ${en.toLowerCase()} will show up here.`,
+            `TMDB henüz bağlı değil. TMDB’yi bağlayınca ${tr.toLocaleLowerCase('tr-TR')} burada görünmeye başlar. ${panelExplain()}`,
+            `TMDB is not connected yet. Once you connect it, ${en.toLowerCase()} will show up here. ${panelExplain()}`,
           )}{' '}
-          <a className="dc-note__link" href="/panel/">{L('Yönetim paneline git', 'Open the admin panel')}</a>
+          <a className="dc-note__link" href="/panel/#/kaynaklar">{L('TMDB’yi bağla (parola ister)', 'Connect TMDB (asks for password)')}</a>
         </p>
       </div>
     </div>

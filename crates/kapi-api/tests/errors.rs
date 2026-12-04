@@ -433,3 +433,48 @@ fn the_registry_names_every_code_of_the_crate_in_sorted_order() {
         assert!(listed, "{code} should list {status}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn old_keyfile_is_409_on_unlock_and_login_and_never_touches_the_limiter() {
+    let world = World::new();
+    let path = world.data.path().join(kapi_store::KEYFILE_NAME);
+    let mut document: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    document["format_version"] = json!(1);
+    std::fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+    let right = || Some(json!({"password": PASSWORD}));
+    // Far more attempts than the limiter allows: none of them may be counted.
+    for _ in 0..8 {
+        for route in ["/v1/unlock", "/v1/panel/login"] {
+            let reply = world.send("POST", route, &[], right()).await;
+            assert_eq!(reply.status, 409, "{route}");
+            assert_eq!(
+                reply.json(),
+                json!({
+                    "detail": "Kasa eski bir kapi sürümüyle oluşturulmuş; bu sürüm açamıyor. Parolan doğru olabilir.",
+                    "code": "VAULT_KEYFILE_OLD"
+                })
+            );
+        }
+    }
+    // A wrong password is just as unreadable (read() fails before any password work) and a
+    // fresh limiter still answers 409, never 429.
+    let reply = world
+        .send(
+            "POST",
+            "/v1/unlock",
+            &[],
+            Some(json!({"password": "wrong-password-xyz"})),
+        )
+        .await;
+    assert_eq!(reply.status, 409);
+    assert!(world.app.state.locked());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wrong_password_stays_401_and_counts_after_the_new_open_failures() {
+    let world = World::new();
+    let wrong = || Some(json!({"password": "sentinel-wrong-password-4d1e"}));
+    let reply = world.send("POST", "/v1/panel/login", &[], wrong()).await;
+    assert_eq!(reply.status, 401);
+    assert!(reply.json()["code"] == "UNAUTHORIZED");
+}

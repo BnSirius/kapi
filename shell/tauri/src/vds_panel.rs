@@ -41,12 +41,24 @@ pub fn decide(origin: &VdsOrigin, target: &Url) -> VdsNav {
     }
 }
 
-/// The page the window opens. `None` if the origin text is not a valid VDS origin (the shell
-/// re-checks what the tray passed, so a bad value never opens a window).
-pub fn start_url(origin_text: &str) -> Option<(VdsOrigin, Url)> {
-    let origin = VdsOrigin::from_origin(origin_text).ok()?;
-    let url = Url::parse(&origin.panel_url()).ok()?;
+/// The page the window opens: `https://<vds>/panel/` for a plain origin, or (K36) the one-click
+/// login page `https://<vds>/panel/grant-login?code=<code>` of that same origin. `None` if the
+/// text is neither (the shell re-checks what the tray passed, so a bad value never opens a
+/// window). The login URL holds a single-use code: it is never printed or logged.
+pub fn start_url(target_text: &str) -> Option<(VdsOrigin, Url)> {
+    if let Ok(origin) = VdsOrigin::from_origin(target_text) {
+        let url = Url::parse(&origin.panel_url()).ok()?;
+        return same_origin(&origin, &url).then_some((origin, url));
+    }
+    let origin = kapi_desktop::vds::target_origin(target_text)?;
+    let url = Url::parse(target_text).ok()?;
     same_origin(&origin, &url).then_some((origin, url))
+}
+
+/// `true` for the one-click login page (the open window must navigate to it even when the
+/// origin did not change).
+pub fn is_login(url: &Url) -> bool {
+    url.path() == kapi_desktop::vds::GRANT_LOGIN_PATH
 }
 
 #[cfg(test)]
@@ -76,6 +88,31 @@ mod tests {
             "",
         ] {
             assert!(start_url(bad).is_none(), "{bad:?} opened");
+        }
+    }
+
+    #[test]
+    fn the_one_click_login_page_of_the_origin_is_a_start_url_and_nothing_else_is() {
+        let code = "A".repeat(43);
+        let good = format!("https://vds.example.com/panel/grant-login?code={code}");
+        let (o, url) = start_url(&good).unwrap();
+        assert_eq!(
+            (o.display().as_str(), url.as_str()),
+            ("vds.example.com", good.as_str())
+        );
+        assert!(is_login(&url));
+        assert!(!is_login(&start_url("https://vds.example.com").unwrap().1));
+        // the navigation policy still allows exactly this origin (the page redirects within it)
+        assert_eq!(decide(&o, &url), VdsNav::Allow);
+        for bad in [
+            format!("https://vds.example.com/panel/grant-login?code={code}&x=1"),
+            format!("https://vds.example.com/panel/other?code={code}"),
+            format!("http://vds.example.com/panel/grant-login?code={code}"),
+            format!("https://u@vds.example.com/panel/grant-login?code={code}"),
+            format!("https://127.0.0.1:8765/panel/grant-login?code={code}"),
+            format!("https://vds.example.com/panel/grant-login?code={code}#f"),
+        ] {
+            assert!(start_url(&bad).is_none(), "{bad} opened");
         }
     }
 

@@ -85,7 +85,7 @@ describe('Kabuk', () => {
     mount('/app/muzik');
     const nav = screen.getByRole('navigation', { name: 'Ana menü' });
     for (const n of NAV) expect(within(nav).getByRole('link', { name: n.label })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Yönetim paneli' }).getAttribute('href')).toBe('/panel/');
+    expect(screen.getByRole('link', { name: 'Kaynakları bağla ve ayarla, yönetim paneli' }).getAttribute('href')).toBe('/panel/');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Müzik');
     await waitFor(() => expect(document.querySelector('.k-sec[data-source="music"]')).toBeTruthy());
   });

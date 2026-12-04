@@ -268,7 +268,11 @@ fn keyfile_tampering_fails() {
         write_keyfile(vault.data_dir(), &document);
         vault.lock();
         let error = vault.unlock(PASSWORD).unwrap_err();
-        assert_eq!(error.to_string(), "Kasa açılamadı", "{field}");
+        if field == "format_version" {
+            assert!(matches!(error, Error::KeyfileFormat));
+        } else {
+            assert_eq!(error.to_string(), "Kasa açılamadı", "{field}");
+        }
     }
 }
 
@@ -452,10 +456,10 @@ fn v1_keyfile_is_refused() {
     object.remove("mac");
     write_keyfile(vault.data_dir(), &document);
     vault.lock();
-    assert!(matches!(vault.unlock(PASSWORD), Err(Error::Unlock)));
+    assert!(matches!(vault.unlock(PASSWORD), Err(Error::KeyfileFormat)));
     assert!(matches!(
         vault.unlock_with_recovery(&recovery, NEW_PASSWORD),
-        Err(Error::Unlock)
+        Err(Error::KeyfileFormat)
     ));
     assert!(vault.is_locked());
 }
@@ -634,4 +638,23 @@ fn database_mark_follows_every_write_while_open() {
         mark(&reopened),
         keyfile(&path)["generation"].as_u64().unwrap()
     );
+}
+
+#[test]
+fn a_format_version_1_keyfile_is_reported_as_keyfile_format_not_as_a_wrong_password() {
+    let directory = tempfile::tempdir().unwrap();
+    let (vault, _) = create(&directory.path().join("data"));
+    vault.lock();
+    let mut document = keyfile(vault.data_dir());
+    document["format_version"] = serde_json::json!(1);
+    write_keyfile(vault.data_dir(), &document);
+    assert!(matches!(vault.unlock(PASSWORD), Err(Error::KeyfileFormat)));
+    assert!(matches!(
+        vault.unlock("another-wrong-password"),
+        Err(Error::KeyfileFormat)
+    ));
+    // Structural damage without a numeric version stays the generic failure.
+    document["format_version"] = serde_json::json!("x");
+    write_keyfile(vault.data_dir(), &document);
+    assert!(matches!(vault.unlock(PASSWORD), Err(Error::Unlock)));
 }

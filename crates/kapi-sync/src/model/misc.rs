@@ -1,4 +1,5 @@
-//! `tombstone` and `purge` (§4.5), `device.rename` and `redacted` (§4.7), `device.leave` (§4.8).
+//! `tombstone` and `purge` (§4.5), `device.rename` and `redacted` (§4.7), `device.leave` (§4.8),
+//! `follow.set` (§4.10).
 use super::field::{text_in, Obj};
 use super::source_snapshot::SNAPSHOT_KINDS;
 use crate::canonical::{is_uuid, parse_timestamp};
@@ -304,6 +305,65 @@ impl DeviceRename {
     }
     pub fn to_value(&self) -> Value {
         json!({"name": self.name})
+    }
+}
+
+/// Longest display title of a follow (characters); the same bound as the HTTP route.
+pub const FOLLOW_TITLE_CHARS: usize = 200;
+
+/// One watch-list change (K35, §4.10): the new state of `(kind, tmdb_id)` on the signer's
+/// device. Sourceless; the author is the packet signer. `removed` is a tombstone (a movie
+/// that was dropped); `title` is a display fallback and is `null` for `removed`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FollowSet {
+    /// `movie` | `show`.
+    pub kind: String,
+    pub tmdb_id: u64,
+    /// `follow` | `mute` | `removed` (a movie is never `mute`).
+    pub state: String,
+    pub title: Option<String>,
+    /// First follow time (kept across repeated follows).
+    pub added_at: String,
+    /// Time of this change: the last-writer-wins key together with the author.
+    pub changed_at: String,
+}
+impl FollowSet {
+    pub fn from_value(value: &Value) -> Result<Self> {
+        let mut o = Obj::new(value)?;
+        let kind = o.str("kind", 1, 8)?.to_owned();
+        let tmdb_id = o.uint("tmdb_id", 1, 2_147_483_647)?;
+        let state = o.str("state", 1, 8)?.to_owned();
+        let title = match o.nullable("title")? {
+            None => None,
+            Some(v) => Some(text_in(v, 1, FOLLOW_TITLE_CHARS)?.to_owned()),
+        };
+        let added_at = o.str("added_at", 1, 32)?.to_owned();
+        let changed_at = o.str("changed_at", 1, 32)?.to_owned();
+        o.finish(Error::Schema)?;
+        parse_timestamp(&added_at)?;
+        parse_timestamp(&changed_at)?;
+        let normalized = title
+            .as_deref()
+            .is_none_or(|t| t.split_whitespace().collect::<Vec<_>>().join(" ") == t);
+        let state_ok = matches!(
+            (kind.as_str(), state.as_str()),
+            ("show", "follow" | "mute" | "removed") | ("movie", "follow" | "removed")
+        );
+        if !normalized || !state_ok || (state == "removed" && title.is_some()) {
+            return Err(Error::Schema);
+        }
+        Ok(Self {
+            kind,
+            tmdb_id,
+            state,
+            title,
+            added_at,
+            changed_at,
+        })
+    }
+    pub fn to_value(&self) -> Value {
+        json!({"kind": self.kind, "tmdb_id": self.tmdb_id, "state": self.state,
+            "title": self.title, "added_at": self.added_at, "changed_at": self.changed_at})
     }
 }
 

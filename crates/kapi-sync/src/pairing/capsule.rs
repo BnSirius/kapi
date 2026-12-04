@@ -1,24 +1,32 @@
-//! Key capsules (§2.4): one 32-byte value wrapped for one target device.
+//! Key capsules (§2.4, hybrid v2 / K48): one 32-byte value wrapped for one target device.
 //!
-//! Header `{v,group_id,target_device_id,control_revision,key_epoch,owner_ephemeral_pk,
-//! purpose}`; the owner uses a fresh ephemeral X25519 *server* pair against the target's
-//! registered key-agreement public key, content is sealed under
-//! `derive_subkey(server_tx, "kapi-keywrap-v1")` with AAD `CJ(header)`, and the owner signs
-//! `b"kapi-keywrap-v1\0" || CJ(header) || nonce || ciphertext`. A capsule is never written
-//! to the transport folder.
+//! Header `{v:2,group_id,target_device_id,control_revision,key_epoch,owner_ephemeral_pk,
+//! mlkem_ct,purpose}`. The owner combines a fresh ephemeral X25519 secret against the
+//! target's registered `kx_pk` with an ML-KEM-768 encapsulation to the target's `kx_pq_pk`
+//! (`kapi_crypto::pq::hybrid_capsule_key`, binding ct, eph pk, both recipient keys and the
+//! header hash); the content is sealed under that key with AAD `CJ(header)`, and the owner
+//! signs `b"kapi-keywrap-v2\0" || CJ(header) || nonce || ciphertext`. v1 capsules (classic
+//! X25519 only) are not read: they fail with [`PairError::Upgrade`]. A capsule is never
+//! written to the transport folder.
 use super::{b64_array, PairError, Result};
-use crate::canonical::{cj, encode_b64url, parse_strict};
+use crate::canonical::{cj, decode_b64url, encode_b64url, parse_strict, MAX_SAFE_INT};
 use crate::model::field::Obj;
-use kapi_crypto::{
-    derive_subkey, kx_client_session_keys, kx_public_key, kx_server_session_keys, seal, sign,
-    unseal, verify, Key, SecretBytes,
+use kapi_crypto::pq::{
+    hybrid_capsule_key, mlkem_encapsulate, CombinerContext, MlKemKeypair, MLKEM_CT_LEN,
+    MLKEM_PK_LEN,
 };
+use kapi_crypto::{kx_dh, kx_public_key, seal, sign, unseal, verify, Key, SecretBytes};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 /// A capsule lives 10 minutes; the receiver tolerates 5 minutes of clock skew.
 pub const CAPSULE_TTL_S: i64 = 600;
 const SKEW_S: i64 = 300;
-const SIGN_DOMAIN: &[u8] = b"kapi-keywrap-v1\0";
+const SIGN_DOMAIN: &[u8] = b"kapi-keywrap-v2\0";
+/// Capsule wire version; `1` was the classic X25519 construction and is refused.
+pub const CAPSULE_VERSION: u64 = 2;
+/// Upper bound of one serialized capsule (~2.4 KiB in practice).
+pub const MAX_CAPSULE_BYTES: usize = 8 << 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CapsulePurpose {
@@ -48,19 +56,33 @@ pub struct CapsuleHeader {
     pub control_revision: u64,
     pub key_epoch: u64,
     pub owner_ephemeral_pk: [u8; 32],
+    pub mlkem_ct: [u8; MLKEM_CT_LEN],
     pub purpose: CapsulePurpose,
 }
 impl CapsuleHeader {
-    fn to_value(&self) -> Value {
-        json!({"v": 1, "group_id": self.group_id, "target_device_id": self.target_device_id,
+    fn fields(&self) -> Value {
+        json!({"v": CAPSULE_VERSION, "group_id": self.group_id,
+            "target_device_id": self.target_device_id,
             "control_revision": self.control_revision, "key_epoch": self.key_epoch,
             "owner_ephemeral_pk": encode_b64url(&self.owner_ephemeral_pk),
             "purpose": self.purpose.as_str()})
     }
+    fn to_value(&self) -> Value {
+        let mut value = self.fields();
+        value["mlkem_ct"] = json!(encode_b64url(&self.mlkem_ct));
+        value
+    }
+    /// `SHA-256(CJ(header without mlkem_ct))`: the header binding of the combiner (the
+    /// ciphertext itself is a separate combiner input).
+    fn hash_without_ct(&self) -> Result<[u8; 32]> {
+        Ok(Sha256::digest(cj(&self.fields())?).into())
+    }
     fn from_value(value: &Value) -> Result<Self> {
         let mut o = Obj::new(value)?;
-        if o.uint("v", 1, 1)? != 1 {
-            return Err(PairError::Format);
+        match o.uint("v", 1, MAX_SAFE_INT)? {
+            CAPSULE_VERSION => {}
+            1 => return Err(PairError::Upgrade),
+            _ => return Err(PairError::Format),
         }
         let header = Self {
             group_id: o.uuid("group_id", Some(4))?,
@@ -68,6 +90,7 @@ impl CapsuleHeader {
             control_revision: o.counter("control_revision")?,
             key_epoch: o.counter("key_epoch")?,
             owner_ephemeral_pk: b64_array(&mut o, "owner_ephemeral_pk")?,
+            mlkem_ct: b64_array(&mut o, "mlkem_ct")?,
             purpose: CapsulePurpose::parse(o.str("purpose", 1, 16)?)?,
         };
         o.finish(crate::Error::Schema)?;
@@ -92,10 +115,31 @@ pub struct Capsule {
     pub owner_signature: [u8; 64],
 }
 
-fn wrap_key(base: &Key) -> Result<Key> {
-    Ok(derive_subkey(base, "kapi-keywrap-v1")?)
+/// The AEAD key of the hybrid construction (receiver and sender derive the same one).
+fn wrap_key(
+    ss_m: &Key,
+    ss_x: &Key,
+    header: &CapsuleHeader,
+    target_kx_pk: &[u8; 32],
+    target_pq_pk: &[u8; MLKEM_PK_LEN],
+) -> Result<Key> {
+    Ok(hybrid_capsule_key(
+        ss_m,
+        ss_x,
+        &CombinerContext {
+            mlkem_ct: &header.mlkem_ct,
+            eph_pk: &header.owner_ephemeral_pk,
+            target_kx_pk,
+            target_pq_pk,
+            header_hash: &header.hash_without_ct()?,
+        },
+    )?)
 }
-fn signed_bytes(header: &CapsuleHeader, nonce: &[u8; 24], ciphertext: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn signed_bytes(
+    header: &CapsuleHeader,
+    nonce: &[u8; 24],
+    ciphertext: &[u8],
+) -> Result<Vec<u8>> {
     let mut out = SIGN_DOMAIN.to_vec();
     out.extend_from_slice(&cj(&header.to_value())?);
     out.extend_from_slice(nonce);
@@ -104,8 +148,8 @@ fn signed_bytes(header: &CapsuleHeader, nonce: &[u8; 24], ciphertext: &[u8]) -> 
 }
 
 impl Capsule {
-    /// Wrap `value` for `target_kx_pk`. `ephemeral_seed` is a fresh random key the caller
-    /// drops afterwards; `now` is unix seconds.
+    /// Wrap `value` for the target's `target_kx_pk` and `target_pq_pk`. `ephemeral_seed` is a
+    /// fresh random key the caller drops afterwards; `now` is unix seconds.
     #[allow(clippy::too_many_arguments)]
     pub fn seal(
         owner_seed: &Key,
@@ -113,6 +157,7 @@ impl Capsule {
         group_id: &str,
         target_device_id: &str,
         target_kx_pk: &[u8; 32],
+        target_pq_pk: &[u8; MLKEM_PK_LEN],
         control_revision: u64,
         control_sha256: &str,
         key_epoch: u64,
@@ -120,24 +165,24 @@ impl Capsule {
         value: &[u8; 32],
         now: i64,
     ) -> Result<Self> {
+        // An invalid or small-order recipient key fails here, before anything is built.
+        let ss_x = kx_dh(ephemeral_seed, target_kx_pk)?;
+        let (mlkem_ct, ss_m) = mlkem_encapsulate(target_pq_pk)?;
         let header = CapsuleHeader {
             group_id: group_id.to_owned(),
             target_device_id: target_device_id.to_owned(),
             control_revision,
             key_epoch,
             owner_ephemeral_pk: kx_public_key(ephemeral_seed),
+            mlkem_ct,
             purpose,
         };
         let content = json!({"capsule_id": kapi_crypto::ids::new_device_id()
                 .map_err(|_| PairError::Key)?,
             "value": encode_b64url(value), "control_sha256": control_sha256,
             "expires_at": now + CAPSULE_TTL_S});
-        let session = kx_server_session_keys(ephemeral_seed, target_kx_pk)?;
-        let (nonce, ciphertext) = seal(
-            &wrap_key(&session.tx)?,
-            &cj(&content)?,
-            &cj(&header.to_value())?,
-        )?;
+        let key = wrap_key(&ss_m, &ss_x, &header, target_kx_pk, target_pq_pk)?;
+        let (nonce, ciphertext) = seal(&key, &cj(&content)?, &cj(&header.to_value())?)?;
         let owner_signature = sign(owner_seed, &signed_bytes(&header, &nonce, &ciphertext)?);
         Ok(Self {
             header,
@@ -161,14 +206,15 @@ impl Capsule {
         .map_err(|_| PairError::Signature)
     }
 
-    /// Verify the owner signature, open with the target's key-agreement seed and check the
-    /// binding (`group_id`, target device) and the lifetime. Idempotent: no state.
+    /// Verify the owner signature, open with the target's key-agreement seed and ML-KEM key
+    /// pair and check the binding (`group_id`, target device) and the lifetime. Idempotent: no state.
     pub fn open(
         &self,
         owner_pk: &[u8; 32],
         group_id: &str,
         my_device_id: &str,
         my_kx_seed: &Key,
+        my_pq: &MlKemKeypair,
         now: i64,
     ) -> Result<CapsuleContent> {
         if self.header.group_id != group_id || self.header.target_device_id != my_device_id {
@@ -180,9 +226,17 @@ impl Capsule {
             &self.owner_signature,
         )
         .map_err(|_| PairError::Signature)?;
-        let session = kx_client_session_keys(my_kx_seed, &self.header.owner_ephemeral_pk)?;
+        let ss_x = kx_dh(my_kx_seed, &self.header.owner_ephemeral_pk)?;
+        let ss_m = my_pq.decapsulate(&self.header.mlkem_ct)?;
+        let key = wrap_key(
+            &ss_m,
+            &ss_x,
+            &self.header,
+            &kx_public_key(my_kx_seed),
+            my_pq.public_key(),
+        )?;
         let plain = unseal(
-            &wrap_key(&session.rx)?,
+            &key,
             &self.nonce,
             &self.ciphertext,
             &cj(&self.header.to_value())?,
@@ -211,8 +265,8 @@ impl Capsule {
         let mut o = Obj::new(value)?;
         let header = CapsuleHeader::from_value(o.get("header")?)?;
         let nonce = b64_array::<24>(&mut o, "nonce")?;
-        let text = o.str("ciphertext", 1, 8192)?;
-        let ciphertext = crate::canonical::decode_b64url(text).ok_or(PairError::Format)?;
+        let text = o.str("ciphertext", 1, 2048)?;
+        let ciphertext = decode_b64url(text).ok_or(PairError::Format)?;
         if encode_b64url(&ciphertext) != text {
             return Err(PairError::Format);
         }
@@ -229,6 +283,6 @@ impl Capsule {
         Ok(cj(&self.to_value())?)
     }
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        Self::from_value(&parse_strict(bytes, 16 << 10)?)
+        Self::from_value(&parse_strict(bytes, MAX_CAPSULE_BYTES)?)
     }
 }

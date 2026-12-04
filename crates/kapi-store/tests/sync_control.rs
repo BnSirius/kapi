@@ -79,6 +79,7 @@ fn admit(device: &str, seed: u8, role: Role) -> Change {
             device_id: device.to_owned(),
             sign_pk: signing_public_key(&Key::from_slice(&[seed; 32]).unwrap()),
             kx_pk: kx_public_key(&Key::from_slice(&[seed ^ 0x80; 32]).unwrap()),
+            kx_pq_pk: [seed; 1184],
             role,
         },
     }
@@ -129,7 +130,7 @@ fn migration_14_is_additive_goes_from_13_and_survives_reopen() {
         .execute("UPDATE schema_version SET version = 13", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(21));
+    assert_eq!(env.db.schema_version().unwrap(), Some(25));
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     for table in TRUST_TABLES {
@@ -168,7 +169,7 @@ fn migration_14_is_additive_goes_from_13_and_survives_reopen() {
         .execute("DELETE FROM sync_controls WHERE 0", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(21));
+    assert_eq!(env.db.schema_version().unwrap(), Some(25));
 }
 
 #[test]
@@ -179,11 +180,18 @@ fn migration_15_is_additive_goes_from_14_and_guards_pair_state() {
     for table in ["sync_pair_owner", "sync_pair_join"] {
         env.db.execute(&format!("DROP TABLE {table}"), []).unwrap();
     }
+    // Back to the v14 shape of `sync_devices` (migration 24 adds this column).
+    env.db
+        .execute("DROP INDEX sync_devices_kx_pq_pk", [])
+        .unwrap();
+    env.db
+        .execute("ALTER TABLE sync_devices DROP COLUMN kx_pq_pk", [])
+        .unwrap();
     env.db
         .execute("UPDATE schema_version SET version = 14", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(21));
+    assert_eq!(env.db.schema_version().unwrap(), Some(25));
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     assert_eq!(env.count("sync_pair_owner"), 0);
@@ -206,7 +214,7 @@ fn migration_15_is_additive_goes_from_14_and_guards_pair_state() {
         .execute("UPDATE sync_pair_owner SET state = 'open'", [])
         .is_err());
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(21));
+    assert_eq!(env.db.schema_version().unwrap(), Some(25));
 }
 
 // ---- genesis ----------------------------------------------------------------------------
@@ -398,8 +406,10 @@ fn genesis_turns_sync_on_with_revision_1_keys_and_sources() {
         .db
         .read(|c| c.all("SELECT ciphertext FROM sync_keys", [], |r| r.get(0)))
         .unwrap();
-    assert_eq!(sealed.len(), 4); // sign, kx, owner root, G[1]
-    assert!(sealed.iter().all(|s| s.len() == 48));
+    assert_eq!(sealed.len(), 6); // sign, kx, ML-KEM dk, ML-KEM pk, owner root, G[1]
+    let mut lengths: Vec<usize> = sealed.iter().map(Vec::len).collect();
+    lengths.sort_unstable();
+    assert_eq!(lengths, [48, 48, 48, 48, 1184 + 16, 2400 + 16]);
     assert!(sealed
         .iter()
         .all(|s| !s.windows(32).any(|w| w == keys.sign_seed.bytes())));
@@ -915,4 +925,119 @@ fn scrobble_intake_events_are_synced_like_other_music_sources() {
     .unwrap();
     env.ingest().submit_events(&[scrobble]).unwrap();
     assert_eq!(env.count("sync_outbox"), before + 1);
+}
+
+// ---- K48: the device ML-KEM key and migration 24 ---------------------------------------
+
+#[test]
+fn device_pq_key_is_stored_sealed_stable_and_projected() {
+    let mut env = setup();
+    let g = env.genesis();
+    let keys = env.db.read(control::device_keys).unwrap().unwrap();
+    let pk = keys.kx_pq_pk();
+    // The projection and the control chain carry the same public key; the private key only
+    // exists sealed in `sync_keys` (no plain 1184/2400 byte value anywhere else).
+    let projected: Vec<u8> = env
+        .db
+        .read(|c| {
+            Ok(
+                c.one("SELECT kx_pq_pk FROM sync_devices", [], |r| r.get(0))?
+                    .unwrap(),
+            )
+        })
+        .unwrap();
+    assert_eq!(projected, pk);
+    assert_eq!(env.state().device(DEVICE).unwrap().kx_pq_pk, pk);
+    assert_eq!(g.group_id, env.state().group_id());
+    // Restart: the restored pair is the same and passes its self-test.
+    env.reopen();
+    let again = env.db.read(control::device_keys).unwrap().unwrap();
+    assert_eq!(again.kx_pq_pk(), pk);
+    let (ct, sent) = kapi_crypto::pq::mlkem_encapsulate(&pk).unwrap();
+    assert!(again.kx_pq.decapsulate(&ct).unwrap().same_as(&sent));
+    let names: Vec<String> = env
+        .db
+        .read(|c| {
+            c.all(
+                "SELECT name FROM sync_keys WHERE name LIKE 'device_kx_pq%'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(names.len(), 2);
+}
+
+#[test]
+fn seeds_from_before_the_hybrid_capsule_get_a_pq_key_and_read_fails_clearly() {
+    let env = setup();
+    let first = env
+        .db
+        .transaction(|c| control::ensure_device_keys(c, now()))
+        .unwrap();
+    env.db
+        .execute("DELETE FROM sync_keys WHERE name LIKE 'device_kx_pq%'", [])
+        .unwrap();
+    match env.db.read(control::device_keys) {
+        Err(Error::Value(code)) => assert_eq!(code, control::PQ_KEY_MISSING),
+        other => panic!("{:?}", other.map(|k| k.is_some())),
+    }
+    let upgraded = env
+        .db
+        .transaction(|c| control::ensure_device_keys(c, now()))
+        .unwrap();
+    assert_eq!(upgraded.sign_pk(), first.sign_pk());
+    assert_eq!(upgraded.kx_pk(), first.kx_pk());
+    assert_ne!(upgraded.kx_pq_pk(), first.kx_pq_pk());
+    let read = env.db.read(control::device_keys).unwrap().unwrap();
+    assert_eq!(read.kx_pq_pk(), upgraded.kx_pq_pk());
+}
+
+#[test]
+fn migration_24_adds_the_pq_columns_to_a_vault_with_an_old_group_row() {
+    let mut env = setup();
+    env.db.set_setting("keep", "\"1\"").unwrap();
+    // A v23 vault: no ML-KEM columns, one device row written by the old code.
+    env.db
+        .execute("DROP INDEX sync_devices_kx_pq_pk", [])
+        .unwrap();
+    env.db
+        .execute("ALTER TABLE sync_devices DROP COLUMN kx_pq_pk", [])
+        .unwrap();
+    env.db
+        .execute("ALTER TABLE sync_pair_owner DROP COLUMN kx_pq_pk", [])
+        .unwrap();
+    env.db
+        .execute(
+            "INSERT INTO sync_devices (device_id, sign_pk, kx_pk, role, status, admitted_revision) \
+             VALUES ('old', zeroblob(32), x'01020304050607080910111213141516171819202122232425262728293031ff', 'desktop', 'active', 1)",
+            [],
+        )
+        .unwrap();
+    env.db
+        .execute("UPDATE schema_version SET version = 23", [])
+        .unwrap();
+    env.reopen();
+    assert_eq!(env.db.schema_version().unwrap(), Some(25));
+    assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
+    let pq: Option<Vec<u8>> = env
+        .db
+        .read(|c| {
+            Ok(c.one(
+                "SELECT kx_pq_pk FROM sync_devices WHERE device_id = 'old'",
+                [],
+                |r| r.get(0),
+            )?
+            .unwrap())
+        })
+        .unwrap();
+    assert!(pq.is_none());
+    // The column is length-checked and unique.
+    assert!(env
+        .db
+        .execute("UPDATE sync_devices SET kx_pq_pk = zeroblob(10)", [])
+        .is_err());
+    env.db
+        .execute("UPDATE sync_devices SET kx_pq_pk = zeroblob(1184)", [])
+        .unwrap();
 }

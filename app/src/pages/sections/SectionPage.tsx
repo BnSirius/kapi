@@ -14,6 +14,7 @@ import {
   BUCKET_ADJ, BUCKET_NOUN, BUCKET_NOUNS, activity, bucketTitle, elapsedDays, hasData, peakRow, splitName, type SectionConfig, type Stat,
 } from './model';
 import { L, locale, plural } from '../../lib/i18n';
+import { EmptyHint, emptyAction } from '../../shell/EmptyHint';
 
 export type { SectionConfig, RankSpec, Stat, SeriesOption, SectionCtx } from './model';
 
@@ -242,7 +243,8 @@ export function SectionPage({ config }: { config: SectionConfig }) {
           <EmptyState
             icon={config.icon}
             title={L(`${period.label} içinde ${config.title.toLocaleLowerCase('tr-TR')} verisi yok`, `No ${config.title.toLowerCase()} data in ${period.label}`)}
-            description={L('Başka bir dönem seç ya da aşağıdan tüm zamanların sıralamasına bak.', 'Pick another period, or see the all-time ranking below.')}
+            description={<EmptyHint lead={L('Başka bir dönem seç ya da aşağıdan tüm zamanların sıralamasına bak.', 'Pick another period, or see the all-time ranking below.')} />}
+            action={emptyAction()}
           />
         </Reveal>
       ) : (

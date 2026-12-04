@@ -1,17 +1,15 @@
 # kapi VDS kurulumu: kapi (yalnız iç ağda) + Caddy (80/443, otomatik HTTPS). Rehber: docs/DOCKER.md
 #   cp env.ornek .env   # KAPI_DOMAIN ve ACME_EMAIL'i doldur
-#   docker compose up -d --build
+#   docker compose up -d   # hazır GHCR imajını çeker (depo klonu/derleme gerekmez)
+#   # kaynaktan derleme (yedek yol): docker compose -f compose.yaml -f compose.build.yaml up -d --build
 #   docker compose logs kapi   # ilk kurulum kodu (bir kez yazılır); sonra https://KAPI_DOMAIN/panel
 name: kapi
 
 services:
   kapi:
-    build:
-      context: ../..
-      dockerfile: deploy/docker/Dockerfile
-    # kapi:local yerel derlemedir (özet sabitleme gerekmez). Taban imajlar için Dockerfile'daki
-    # FROM satırlarını da `@sha256:` ile sabitle (docs/DOCKER.md).
-    image: kapi:local
+    # Varsayılan: sürüm işinin (release.yml) GHCR'ye ittiği hazır imaj. Üretimde .env'de KAPI_IMAGE ile
+    # sürüm etiketine ya da özete sabitle (docs/DOCKER.md). Kaynaktan derleme: compose.build.yaml.
+    image: ${KAPI_IMAGE:-ghcr.io/bnsirius/kapi:latest}
     restart: unless-stopped
     # kapi'nin portu yayımlanmaz (`ports:` yok); yalnız iç ağdan Caddy erişir.
     expose:

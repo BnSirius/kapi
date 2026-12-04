@@ -1042,13 +1042,9 @@ pub fn put_follow(state: S<'_>, ctx: &Ctx) -> R {
     let (kind, id) = follow_target(ctx)?;
     let title = follow_title(ctx)?;
     let now = state.clock().timestamp();
-    let (change, _) = live
+    let change = live
         .db
-        .transaction(|c| {
-            follows::change(c, |list| {
-                list.follow(kind.follow(), id, title.as_deref(), &now)
-            })
-        })
+        .transaction(|c| follows::put(c, kind.follow(), id, title.as_deref(), &now))
         .map_err(dbf)?;
     if change == follows::Change::Full {
         return Err(Fail::new(409));
@@ -1065,9 +1061,9 @@ pub fn delete_follow(state: S<'_>, ctx: &Ctx) -> R {
     only(ctx, &[])?;
     let (kind, id) = follow_target(ctx)?;
     let now = state.clock().timestamp();
-    let (change, _) = live
+    let change = live
         .db
-        .transaction(|c| follows::change(c, |list| list.unfollow(kind.follow(), id, &now)))
+        .transaction(|c| follows::delete(c, kind.follow(), id, &now))
         .map_err(dbf)?;
     if change == follows::Change::Full {
         return Err(Fail::new(409));

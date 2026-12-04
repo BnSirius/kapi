@@ -433,6 +433,9 @@ button.soon { font-size: 12px; font-weight: 500; padding: 6px 12px; min-height: 
 .login-form .primary { width: 100%; margin-top: 8px; }
 .loading { color: var(--muted); padding: 24px 0; animation: pulse 1.4s ease-in-out infinite; }
 .notice { color: var(--good); background: var(--good-soft); border: 1px solid color-mix(in srgb, var(--good) 30%, transparent); padding: 10px 16px; font-size: 13.5px; border-radius: var(--r-md); margin-top: 16px; overflow-wrap: anywhere; }
+.grant-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: var(--ink); background: var(--surface-2, var(--good-soft)); border-color: var(--line, currentColor); }
+.grant-banner[hidden] { display: none; }
+.workspace > .grant-banner { width: min(calc(100% - 2 * var(--pad)), calc(var(--content-max) - 2 * var(--pad))); margin-inline: auto; }
 .notice.is-error { color: var(--danger); background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
 .credit-link { color: var(--text-2); font-weight: 600; text-decoration: none; }
 .credit-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
@@ -592,8 +595,6 @@ button.soon { font-size: 12px; font-weight: 500; padding: 6px 12px; min-height: 
 @keyframes backfill-pulse { 50% { opacity: .3; transform: scale(.75); } }
 @media (prefers-reduced-motion: reduce) { .source-card-backfill-dot { animation: none; } }
 /* Geçmiş çekme: form alanı ve açılış penceresi */
-.history-select { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.history-select select { flex: 1 1 200px; min-width: 0; }
 .history-days { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .history-days[hidden] { display: none; }
 .history-days input[type="number"] { width: 96px; flex: 0 0 auto; }

@@ -196,6 +196,9 @@ test('joiner: a pending request is re-shown from the status after leaving the pa
   view.dispose();
 });
 
+// K36: the Account page also asks `GET /v1/panel/grants` (the one-click sign-in card); these tests count the others
+const mine = f => f.calls.filter(c => c.path !== '/v1/panel/grants');
+
 test('account: password rules run before the API, success wipes the fields, wrong password is mapped', async t => {
   let wrong = true;
   const f = setup(t, async (path, options) => {
@@ -208,11 +211,11 @@ test('account: password rules run before the API, success wipes the fields, wron
   const form = walk(view.node).find(x => x.tag === 'form');
   const set = (cur, next, again) => { byId(view.node, 'account-current-field').value = cur; byId(view.node, 'account-new-field').value = next; byId(view.node, 'account-again-field').value = again; };
   set('eski', 'kisa', 'kisa'); form.handlers.submit({ preventDefault() {} }); await tick();
-  assert.equal(f.calls.length, 0); assert.match(view.node.textContent, /en az 12/);
+  assert.equal(mine(f).length, 0); assert.match(view.node.textContent, /en az 12/);
   set('eski-parola-12345', 'yeni-parola-12345', 'baska-parola-12345'); form.handlers.submit({ preventDefault() {} }); await tick();
-  assert.equal(f.calls.length, 0); assert.match(view.node.textContent, /eşleşmiyor/);
+  assert.equal(mine(f).length, 0); assert.match(view.node.textContent, /eşleşmiyor/);
   set('eski-parola-12345', 'yeni-parola-12345', 'yeni-parola-12345'); form.handlers.submit({ preventDefault() {} }); await tick();
-  assert.deepEqual(f.calls[0].body, { current: 'eski-parola-12345', new: 'yeni-parola-12345' });
+  assert.deepEqual(mine(f)[0].body, { current: 'eski-parola-12345', new: 'yeni-parola-12345' });
   assert.equal(byId(view.node, 'account-new-field').value, ''); assert.match(view.node.textContent, /Parola yanlış\./);
   assert.doesNotMatch(view.node.textContent, /yeni-parola-12345/);
   wrong = false; set('eski-parola-12345', 'yeni-parola-12345', 'yeni-parola-12345'); form.handlers.submit({ preventDefault() {} }); await tick();
@@ -225,13 +228,13 @@ test('account: recovery rotation confirms, shows the key once and wipes it after
   const f = setup(t, async () => ({ recovery_key: 'YENI-KURTARMA-ANAHTARI' }));
   const view = await accountView(f.ctx);
   click(view.node, 'Yeni kurtarma anahtarı üret'); await tick();
-  assert.equal(f.calls.length, 0, 'empty password stops before the dialog');
+  assert.equal(mine(f).length, 0, 'empty password stops before the dialog');
   byId(view.node, 'rotate-password-field').value = 'parolam-12345';
   click(view.node, 'Yeni kurtarma anahtarı üret');
-  assert.equal(f.calls.length, 0, 'confirmation first');
+  assert.equal(mine(f).length, 0, 'confirmation first');
   const dialog = f.doc.body.children.at(-1); assert.match(dialog.textContent, /Eski anahtar hemen çalışmaz/);
   click(dialog, 'Yenile'); await tick();
-  assert.deepEqual(f.calls[0], { path: '/v1/account/recovery-key', method: 'POST', body: { password: 'parolam-12345' } });
+  assert.deepEqual(mine(f)[0], { path: '/v1/account/recovery-key', method: 'POST', body: { password: 'parolam-12345' } });
   assert.equal(byId(view.node, 'rotate-password-field').value, '');
   const box = byId(view.node, 'new-recovery-key'); assert.equal(box.value, 'YENI-KURTARMA-ANAHTARI');
   const hide = buttons(view.node, 'Tamam, anahtarı gizle')[0]; assert.equal(hide.disabled, true);

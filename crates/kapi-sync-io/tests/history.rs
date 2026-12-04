@@ -579,6 +579,9 @@ fn a_device_admitted_before_k14_gets_its_grant_from_the_owner_command() {
                     device_id: legacy.to_owned(),
                     sign_pk: kapi_crypto::signing_public_key(&kapi_crypto::Key::random().unwrap()),
                     kx_pk: kapi_crypto::kx_public_key(&kapi_crypto::Key::random().unwrap()),
+                    kx_pq_pk: *kapi_crypto::pq::MlKemKeypair::generate()
+                        .unwrap()
+                        .public_key(),
                     role: kapi_sync::control::Role::Desktop,
                 },
             }],

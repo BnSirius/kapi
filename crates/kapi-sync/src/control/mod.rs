@@ -60,7 +60,7 @@ pub enum ControlError {
     DeviceMutated,
     /// A device entry the changes do not explain.
     DeviceUnexplained,
-    /// `sign_pk` or `kx_pk` of an existing device changed.
+    /// `sign_pk`, `kx_pk` or `kx_pq_pk` of an existing device changed.
     KeyChange,
     RevokedReactivated,
     /// `pending` is never produced by any change.

@@ -13,7 +13,10 @@ fn reqwest_has_no_decompression_or_proxy_features() {
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
     let line = manifest.lines().find(|l| l.starts_with("reqwest")).unwrap();
     assert!(line.contains("default-features = false"), "{line}");
-    assert!(line.contains(r#"features = ["rustls-tls"]"#), "{line}");
+    assert!(
+        line.contains(r#"features = ["rustls-tls-webpki-roots-no-provider"]"#),
+        "{line}"
+    );
     for forbidden in [
         "gzip",
         "brotli",

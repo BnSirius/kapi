@@ -182,7 +182,7 @@ pub fn main(
         Err(_) => {
             let _ = writeln!(
                 err,
-                "Tray başlatılamadı. Çalışma zamanı dizinini kontrol et."
+                "Tepsi simgesi başlatılamadı (D-Bus oturumu bulunamadı olabilir). Çalışma zamanı dizinini kontrol et."
             );
             return 1;
         }

@@ -288,7 +288,7 @@ pub fn run_with(
     config_home_override: Option<&Path>,
     wiring: Wiring,
 ) -> Result<(), &'static str> {
-    const FAILED: &str = "Tray başlatılamadı. Çalışma zamanı dizinini kontrol et.";
+    const FAILED: &str = "Tepsi simgesi başlatılamadı (D-Bus oturumu bulunamadı olabilir). Çalışma zamanı dizinini kontrol et.";
     let client = TcpTransport::new(base_url)
         .and_then(|t| TrayClient::new(base_url, t, runtime_dir.map(Path::to_path_buf)))
         .map_err(|_| FAILED)?;
@@ -448,7 +448,7 @@ mod tests {
         };
         assert_eq!(
             (lock.label.as_str(), lock.enabled),
-            ("Kilidi aç (panel)", true)
+            ("Kilidi aç (parolayla)", true)
         );
     }
 

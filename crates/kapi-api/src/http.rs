@@ -14,6 +14,8 @@ pub struct Fail {
     /// Stable machine code (`SYNC_*`, `PAIR_*`, `ACCOUNT_*`); sent as `{"code": ..}` next to
     /// the fixed `detail`. Never carries content.
     pub code: Option<&'static str>,
+    /// Optional snake_case machine reason (`^[a-z0-9_]{1,64}$`) next to `code`; fixed, never content.
+    pub reason: Option<&'static str>,
     /// ListenBrainz-style failure (`{"code": status, "error": text}`), used only by the
     /// `/apis/listenbrainz/*` intake; `text` is fixed or built from structure, never content.
     pub lb: Option<String>,
@@ -26,6 +28,7 @@ impl Fail {
             headers: Vec::new(),
             text: None,
             code: None,
+            reason: None,
             lb: None,
         }
     }
@@ -94,10 +97,13 @@ impl Fail {
             .code
             .unwrap_or_else(|| crate::codes::for_status(self.status));
         let mut response = match text {
-            Some(text) => json_response(
-                self.status,
-                &serde_json::json!({ "detail": text, "code": code }),
-            ),
+            Some(text) => {
+                let mut body = serde_json::json!({ "detail": text, "code": code });
+                if let Some(reason) = self.reason {
+                    body["reason"] = reason.into();
+                }
+                json_response(self.status, &body)
+            }
             None => json_response(
                 self.status,
                 &serde_json::json!({ "detail": detail(self.status), "code": code }),

@@ -28,7 +28,8 @@ pub trait Ui {
     fn supports_vds(&self) -> bool {
         false
     }
-    /// 7.6: open the VDS panel window for this validated origin (`https://host[:port]`).
+    /// 7.6: open the VDS panel window for this validated origin (`https://host[:port]`), or (K36)
+    /// for the one-click login URL of exactly that origin (`crate::vds::grant_login_url`).
     fn open_vds(&mut self, _origin: &str) {}
 }
 
@@ -106,8 +107,9 @@ impl<C: Control, S: LoginService, U: Ui> Controller<C, S, U> {
             let item = update_menu_item(notice);
             tooltip.push('\n');
             tooltip.push_str(&item.text);
-            // After the two status lines, before "Paneli aç".
-            menu.insert(2, item);
+            // After the status lines (one or two), before "Paneli aç".
+            let at = menu.iter().position(|i| i.action == "panel").unwrap_or(2);
+            menu.insert(at, item);
         }
         if let (Some(origin), true) = (&self.vds, self.ui.supports_vds()) {
             // Right after "Paneli aç".
@@ -234,8 +236,16 @@ impl<C: Control, S: LoginService, U: Ui> Controller<C, S, U> {
                 }
                 "vds" => {
                     if let Some(origin) = &self.vds {
-                        let origin = origin.as_origin();
-                        self.ui.open_vds(&origin);
+                        // K36: one click when the core can mint a login URL of exactly this
+                        // origin; anything else (no grant, expired, no keyring, VDS down, a URL
+                        // of another origin) opens the plain panel as before
+                        let target = self
+                            .client
+                            .vds_panel_login()
+                            .ok()
+                            .and_then(|url| crate::vds::grant_login_url(origin, &url))
+                            .unwrap_or_else(|| origin.as_origin());
+                        self.ui.open_vds(&target);
                     }
                     Flow::Continue
                 }
@@ -294,6 +304,9 @@ mod tests {
         /// `None`: the VDS call fails; `Some(x)`: the core answered `x`.
         vds: Rc<RefCell<Option<Option<VdsOrigin>>>>,
         vds_calls: Rc<std::cell::Cell<u32>>,
+        /// K36: `None`: no one-click URL (the core refused); `Some(url)`: it answered `url`.
+        panel_login: Rc<RefCell<Option<String>>>,
+        panel_login_calls: Rc<std::cell::Cell<u32>>,
     }
 
     impl Control for FakeClient {
@@ -326,6 +339,10 @@ mod tests {
         fn vds_origin(&self) -> Result<Option<VdsOrigin>, &'static str> {
             self.vds_calls.set(self.vds_calls.get() + 1);
             self.vds.borrow().clone().ok_or("x")
+        }
+        fn vds_panel_login(&self) -> Result<String, &'static str> {
+            self.panel_login_calls.set(self.panel_login_calls.get() + 1);
+            self.panel_login.borrow().clone().ok_or("x")
         }
     }
 
@@ -465,13 +482,7 @@ mod tests {
         assert_eq!(flow, Flow::Continue);
         assert!(c.state().action_failed);
         assert_eq!(c.ui.renders.last().unwrap().1, "error");
-        assert!(c
-            .ui
-            .renders
-            .last()
-            .unwrap()
-            .0
-            .contains("İşlem tamamlanamadı"));
+        assert!(c.ui.renders.last().unwrap().0.contains("İşlem yapılamadı"));
     }
 
     #[test]
@@ -646,6 +657,51 @@ mod tests {
         });
         assert_eq!(c.ui.opened_vds, ["https://vds.example.com"]);
         assert!(c.ui.opened.is_empty(), "never through the system browser");
+    }
+
+    #[test]
+    fn a_one_click_url_of_the_paired_origin_opens_the_window_other_answers_open_the_plain_panel() {
+        let code = "A".repeat(43);
+        let good = format!("https://vds.example.com/panel/grant-login?code={code}");
+        let open = |answer: Option<String>| {
+            let (mut c, client, _) = controller(None);
+            c.ui.vds_capable = true;
+            *client.vds.borrow_mut() = Some(paired());
+            *client.panel_login.borrow_mut() = answer;
+            c.handle(Event::Tick);
+            c.handle(Event::Menu {
+                action: "vds".into(),
+                minutes: None,
+            });
+            assert_eq!(client.panel_login_calls.get(), 1);
+            assert!(c.ui.opened.is_empty(), "never through the system browser");
+            c.ui.opened_vds.clone()
+        };
+        assert_eq!(open(Some(good.clone())), [good]);
+        // refused by the core, or a URL that is not exactly the paired origin's login page
+        for answer in [
+            None,
+            Some(format!(
+                "https://evil.example.com/panel/grant-login?code={code}"
+            )),
+            Some(format!(
+                "https://vds.example.com.evil.example/panel/grant-login?code={code}"
+            )),
+            Some(format!(
+                "http://vds.example.com/panel/grant-login?code={code}"
+            )),
+            Some(format!(
+                "https://vds.example.com/panel/grant-login?code={code}&next=//x"
+            )),
+            Some("https://vds.example.com/other".to_owned()),
+            Some("javascript:alert(1)".to_owned()),
+        ] {
+            assert_eq!(
+                open(answer.clone()),
+                ["https://vds.example.com"],
+                "{answer:?}"
+            );
+        }
     }
 
     #[test]

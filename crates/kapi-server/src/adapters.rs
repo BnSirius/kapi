@@ -26,7 +26,10 @@ pub fn source_fail(error: RunnerError) -> SourceFail {
         RunnerError::Timeout => SourceFail::Timeout,
         RunnerError::Suspended => SourceFail::Suspended,
         RunnerError::Reason(reason) => SourceFail::Reason(reason),
-        RunnerError::Value(_) | RunnerError::Store(_) => SourceFail::Invalid,
+        RunnerError::Value(_) | RunnerError::Store(_) => match error.refusal() {
+            Some((detail, reason)) => SourceFail::Field { detail, reason },
+            None => SourceFail::Invalid,
+        },
     }
 }
 

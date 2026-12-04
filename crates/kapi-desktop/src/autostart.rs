@@ -145,7 +145,7 @@ pub struct AutostartStatus {
 }
 
 const FAILED: DesktopError = DesktopError(
-    "systemd kullanıcı servisi işlemi tamamlanamadı. Kullanıcı oturumunu ve `journalctl --user -u kapi` çıktısını kontrol et.",
+    "Arka plan servisi (systemd kullanıcı servisi) ayarlanamadı. Masaüstü oturumunun açık olduğunu kontrol et; ayrıntı için `journalctl --user -u kapi`.",
 );
 
 fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {

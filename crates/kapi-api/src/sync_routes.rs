@@ -313,12 +313,62 @@ fn push_json(live: &Live, me: Option<&str>) -> Result<Value, Fail> {
 pub fn status(state: S, ctx: &Ctx) -> R {
     let _guard = state.mutex.lock();
     let live = owner_only(state, ctx)?;
-    ok(&status_json(&live, now(state))?)
+    let mut out = status_json(&live, now(state))?;
+    if state.cfg.sync_receiver.is_some() {
+        // K47: only the VDS (server role) reports what its relay keeps and how full the disk is
+        let relay = live.db.read(kapi_sync_io::relay::stats).map_err(dbf)?;
+        if let Some(map) = out.as_object_mut() {
+            map.insert(
+                "relay".into(),
+                relay_json(relay.packets, relay.bytes, disk_space(&state.cfg.data_dir)),
+            );
+        }
+    }
+    ok(&out)
+}
+
+/// `near_full` when less than this share of the disk is free ...
+const NEAR_FULL_PERCENT: u64 = 10;
+/// ... or less than this many bytes are free (whichever fires first).
+const NEAR_FULL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// `(free, total)` bytes of the file system holding `dir`; free is what an unprivileged
+/// process may still use (`f_bavail`).
+fn disk_space(dir: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `path` is a valid NUL-terminated string and `stat` is a plain-data out struct.
+    let stat = unsafe {
+        let mut stat: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(path.as_ptr(), &mut stat) != 0 {
+            return None;
+        }
+        stat
+    };
+    let unit = stat.f_frsize as u64;
+    Some((
+        (stat.f_bavail as u64).saturating_mul(unit),
+        (stat.f_blocks as u64).saturating_mul(unit),
+    ))
+}
+
+fn near_full(free: u64, total: u64) -> bool {
+    free < NEAR_FULL_BYTES || free.saturating_mul(100) < total.saturating_mul(NEAR_FULL_PERCENT)
+}
+
+fn relay_json(packets: u64, bytes: u64, disk: Option<(u64, u64)>) -> Value {
+    json!({
+        "packets": packets,
+        "bytes": bytes,
+        "disk_free_bytes": disk.map(|d| d.0),
+        "disk_total_bytes": disk.map(|d| d.1),
+        "near_full": disk.is_some_and(|(free, total)| near_full(free, total)),
+    })
 }
 
 /// `scheme://host[:port]` of a validated HTTPS push URL, `None` for anything else (the CLI
 /// also accepts loopback `http`, which is never an origin the shell may open).
-fn https_origin(url: &str) -> Option<String> {
+pub(crate) fn https_origin(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://")?;
     let authority = rest.split(['/', '?', '#']).next()?;
     if authority.is_empty() || authority.contains('@') {
@@ -389,9 +439,19 @@ pub fn vds(state: S, ctx: &Ctx) -> R {
             .and_then(Value::as_str),
     )
     .filter(|_| !push.is_null());
+    // K36: whether this computer stored a one-click panel grant for this VDS (a vault marker,
+    // never the keyring itself; no secret)
+    let panel_grant = match push.get("server_device_id").and_then(Value::as_str) {
+        Some(id) => live
+            .db
+            .read(|c| kapi_store::panel_grants::local_present(c, id))
+            .map_err(dbf)?,
+        None => false,
+    };
     ok(&json!({
         "mode": mode,
         "origin": origin,
+        "panel_grant": panel_grant,
         "server_device_id": push.get("server_device_id").cloned().unwrap_or(Value::Null),
         "server_status": push.get("server_status").cloned().unwrap_or(Value::Null),
         "acked_through": push.get("acked_through").cloned().unwrap_or(Value::Null),
@@ -437,6 +497,43 @@ pub fn read_mode_put(state: S, ctx: &Ctx) -> R {
     state.vds_reads.reset();
     state.wake_sync();
     ok(&json!({"read_mode": mode.name()}))
+}
+
+/// `DELETE /v1/vds/copy` (K37): removes the full copy this computer downloaded (everything the
+/// importer wrote for authors other than this device) and rewinds the importer for them, so a
+/// later switch to `full` downloads again from the start. Owner view, `admin` scope; the
+/// passwordless local `/app` session and the setup session cannot call it (it is neither in
+/// `webapp::read_allowed` nor in `setup_allowed`: `403 PASSWORD_REQUIRED`). Only while the read
+/// mode is `cache` (`409 COPY_ACTIVE`, so the worker does not refill it) and without a sync
+/// folder (`409 COPY_FOLDER`: that data came from the group, not from a VDS copy) and never on
+/// the VDS itself (`409 COPY_SERVER`: what it holds is the group's data). One
+/// transaction on the vault connection, the same one the importer's packet transactions use.
+/// Answers the counters; repeating it answers zeros.
+pub fn copy_delete(state: S, ctx: &Ctx) -> R {
+    let _guard = state.mutex.lock();
+    let live = owner_only(state, ctx)?;
+    if state.cfg.sync_receiver.is_some() {
+        // a core that receives pushes is the VDS: what it holds is the group's data
+        return Err(Fail::coded(409, codes::COPY_SERVER));
+    }
+    let removed = match kapi_store::vds_copy::delete_copy(&live.db).map_err(dbf)? {
+        Ok(removed) => removed,
+        Err(kapi_store::vds_copy::Refusal::Active) => {
+            return Err(Fail::coded(409, codes::COPY_ACTIVE))
+        }
+        Err(kapi_store::vds_copy::Refusal::Folder) => {
+            return Err(Fail::coded(409, codes::COPY_FOLDER))
+        }
+        Err(kapi_store::vds_copy::Refusal::Server) => {
+            return Err(Fail::coded(409, codes::COPY_SERVER))
+        }
+    };
+    ok(&json!({
+        "events_removed": removed.events,
+        "usage_removed": removed.usage_hours,
+        "snapshots_removed": removed.snapshots,
+        "authors_reset": removed.authors,
+    }))
 }
 
 // ---- on/off, folder -------------------------------------------------------------------------
@@ -1020,7 +1117,17 @@ pub fn rotate_recovery_key(state: S, ctx: &Ctx) -> R {
 
 #[cfg(test)]
 mod vds_tests {
-    use super::{fixed_code, https_origin};
+    use super::{fixed_code, https_origin, near_full};
+
+    #[test]
+    fn near_full_is_under_two_gib_or_under_ten_percent_free() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        assert!(near_full(GIB, 1000 * GIB));
+        assert!(near_full(50 * GIB, 1000 * GIB));
+        assert!(!near_full(150 * GIB, 1000 * GIB));
+        assert!(!near_full(5 * GIB, 20 * GIB));
+        assert!(near_full(0, 0));
+    }
 
     #[test]
     fn the_origin_is_scheme_host_and_port_of_an_https_target_only() {

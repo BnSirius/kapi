@@ -1,8 +1,8 @@
 import { L } from '../i18n.js';
 import { stateLabel } from '../format.js';
 import { connectionTest } from './connection-test.js';
-import { historyField, HISTORY_RULES } from './source-card.js';
-import { el, card, field, check, button, actions, errorBox, submit, confirmAction, showDialog } from './ui.js';
+import { el, card, field, check, button, actions, errorBox, submit, confirmAction, showDialog, more, extLink } from './ui.js';
+import { reasonText, fieldReasonText } from './reasons.js';
 
 const reasons = {
   trakt_auth_required: L('Trakt hesabını bağla.', 'Connect your Trakt account.'),
@@ -44,7 +44,7 @@ function authCodeDialog(result, notify) {
   const link = allowed ? el('a', { class: 'secondary', href: result.verification_url, target: '_blank', rel: 'noopener noreferrer' }, L('Trakt onay sayfasını aç', 'Open the Trakt approval page')) : null;
   const close = button(L('Kapat', 'Close'), () => closeDialog());
   dialog.append(el('h2', { id: 'trakt-auth-title' }, L('Trakt\'a bağlan', 'Connect to Trakt')),
-    el('p', { id: 'trakt-auth-description' }, L('Development uygulamasında kodu uygulamayı oluşturan Trakt hesabıyla girmelisin.', 'With a Development app you must enter the code with the Trakt account that created the app.')),
+    el('p', { id: 'trakt-auth-description' }, L('Kodu, Trakt uygulamasını oluşturan hesapla gir (genelde kendi hesabın).', 'Enter the code with the Trakt account that created the app (usually your own account).')),
     code, actions(copy, link), copied, countdown, message, actions(close));
   const closeDialog = showDialog(dialog, notify, () => {
     clearTimeout(timer);
@@ -79,6 +79,7 @@ export async function traktCard(ctx) {
     try { return await ctx.api(path, options); }
     catch (error) {
       if (reasons[error.message]) error.message = reasons[error.message];
+      else if (error.status === 400 && fieldReasonText(error.reason)) error.message = fieldReasonText(error.reason);
       throw error;
     }
   }
@@ -101,12 +102,11 @@ export async function traktCard(ctx) {
   const secret = el('input', { type: 'password', autocomplete: 'new-password', placeholder: settings.client_secret_set ? L('Kayıtlı', 'Saved') : 'Client Secret' });
   const enabled = check('trakt-enabled', L('Trakt’tan veri al', 'Collect data from Trakt'), settings.enabled);
   const poll = el('input', { type: 'number', min: 30, max: 600, step: 1, required: true, value: settings.poll_seconds });
-  const backfill = historyField('trakt-backfill', HISTORY_RULES.trakt, { settings });
   const badge = el('span', { class: 'badge' }, stateLabel(response.status.state));
   function setStatus(value) {
     currentStatus = value;
     badge.textContent = stateLabel(value.state);
-    status.textContent = `${stateLabel(value.state)}${value.reason ? ` · ${reasons[value.reason] ?? 'Kaynak kontrol edilemedi.'}` : ''}`;
+    status.textContent = `${stateLabel(value.state)}${value.reason ? ` · ${reasonText(value.reason, reasons)}` : ''}`;
     if (authState === 'connected' && value.state !== 'ok') status.textContent += L(' Bağlandı. İlk veri çekimi birkaç saniye içinde başlar; durum güncellenmezse bir süre sonra yenile.', ' Connected. The first fetch starts within a few seconds; if the status doesn’t update, refresh in a while.');
   }
   setStatus(response.status);
@@ -127,7 +127,7 @@ export async function traktCard(ctx) {
     }
   }
   async function saveSettings() {
-    const body = { enabled: enabled.input.checked, poll_seconds: Number(poll.value), ...backfill.body() };
+    const body = { enabled: enabled.input.checked, poll_seconds: Number(poll.value) };
     if (id.value.trim()) body.client_id = id.value.trim();
     if (secret.value.trim()) body.client_secret = secret.value.trim();
     const result = await api('/v1/sources/trakt', { method: 'PUT', body });
@@ -136,7 +136,6 @@ export async function traktCard(ctx) {
     id.value = ''; secret.value = '';
     id.placeholder = settings.client_id_set ? L('Kayıtlı', 'Saved') : 'Client ID';
     secret.placeholder = settings.client_secret_set ? L('Kayıtlı', 'Saved') : 'Client Secret';
-    backfill.update({ settings });
     stopStatus();
     setStatus(result.status);
     ctx.refreshOverview();
@@ -148,7 +147,7 @@ export async function traktCard(ctx) {
     if (disposed || version !== authVersion) return;
     const previous = authState;
     authState = result.state;
-    auth.textContent = `${authLabels[result.state] ?? 'Bağlantı okunamadı'}${result.reason ? ` · ${reasons[result.reason] ?? 'Yeniden dene.'}` : ''}`;
+    auth.textContent = `${authLabels[result.state] ?? L('Bağlantı okunamadı', 'The connection couldn’t be read')}${result.reason ? ` · ${reasonText(result.reason, reasons)}` : ''}`;
     authDialog?.update(result);
     setStatus(currentStatus);
     if (result.state === 'pending') timer = setTimeout(() => submit(connect, error, refreshAuth), 2000);
@@ -215,10 +214,15 @@ export async function traktCard(ctx) {
   } }, enabled.node,
   field('trakt-id', 'Client ID', id, L('Kendi Trakt uygulamanın kimliği. Kayıtlı değer geri gösterilmez.', 'Your own Trakt app’s ID. The saved value isn’t shown again.')),
   field('trakt-secret', L('Client Secret (isteğe bağlı)', 'Client Secret (optional)'), secret, L('Yeni Trakt uygulamalarında gerekmez. Eski uygulamanda varsa girebilirsin. Boş bırakırsan kayıtlı değer korunur.', 'Not needed for new Trakt apps. You can enter it if your older app has one. Leave it empty to keep the saved value.')),
-  el('div', { class: 'split form-split' }, field('trakt-poll', L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('30–600 saniye. Geçmiş yalnız değiştiğinde sorgulanır.', '30–600 seconds. History is only queried when it changes.')),
-    backfill.node),
+  more(L('Gelişmiş', 'Advanced'), field('trakt-poll', L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('30–600 saniye. Geçmiş yalnız değiştiğinde sorgulanır.', '30–600 seconds. History is only queried when it changes.'))),
   error, actions(save, test.button, connect, disconnect), test.result, status, auth, actions(remove));
   await refreshAuth();
-  return { node: card('Trakt', el('div', { class: 'section-meta' }, el('span', { class: 'eyebrow' }, L('Dizi / film', 'Show / movie')), badge), el('p', {}, L('Dizi/film geçmişi, puanlar, izleme listesi ve anlık izleme. Bağlantı için kendi Trakt uygulamanı oluştur.', 'Show/movie history, ratings, watchlist and current watching. Create your own Trakt app to connect.')), form),
+  const steps = more(L('Nereden alırım? (3 adım)', 'Where do I get it? (3 steps)'),
+    el('ol', {},
+      el('li', {}, L('Trakt’ta kendi uygulamanı oluştur: ', 'Create your own app on Trakt: '), extLink('https://trakt.tv/oauth/applications/new', L('Yeni uygulama sayfasını aç', 'Open the new app page'))),
+      el('li', {}, L('Name alanına istediğin bir ad yaz. “Redirect URI” alanına şunu yaz: urn:ietf:wg:oauth:2.0:oob. Diğer kutuları boş bırakabilirsin.', 'Type any name in the Name field. In “Redirect URI” type: urn:ietf:wg:oauth:2.0:oob. You can leave the other boxes empty.')),
+      el('li', {}, L('Kaydedince çıkan Client ID’yi buraya yapıştır (Client Secret gerekmez), sonra “Trakt’a bağlan” düğmesine bas.', 'After saving, paste the Client ID shown here (the Client Secret isn’t needed), then press “Connect to Trakt”.'))));
+  steps.open = true;
+  return { node: card('Trakt', el('div', { class: 'section-meta' }, el('span', { class: 'eyebrow' }, L('Dizi / film', 'Show / movie')), badge), el('p', {}, L('Dizi/film geçmişi, puanlar, izleme listesi ve anlık izleme. Bağlantı için kendi Trakt uygulamanı oluştur.', 'Show/movie history, ratings, watchlist and current watching. Create your own Trakt app to connect.')), steps, form),
     dispose: () => { disposed = true; stopAuth(); stopStatus(); clearTimeout(successTimer); closeDialog(); authDialog = null; } };
 }

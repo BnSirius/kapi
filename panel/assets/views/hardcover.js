@@ -1,6 +1,7 @@
 import { L } from '../i18n.js';
 import { stateLabel } from '../format.js';
-import { el, card, button, actions, check, field, errorBox, confirmAction } from './ui.js';
+import { el, card, button, actions, check, field, errorBox, confirmAction, more, extLink } from './ui.js';
+import { fieldReasonText } from './reasons.js';
 
 const reasons = {
   __proto__: null,
@@ -44,6 +45,7 @@ export async function hardcoverCard(ctx) {
     if (failure.status === 401) return L('Oturum sona erdi. Yeniden giriş yap.', 'Your session has ended. Sign in again.');
     if (failure.status === 403) return L('İşlem doğrulanamadı. Sayfayı yenileyip yeniden dene.', 'The action couldn’t be verified. Refresh the page and try again.');
     if (failure.status === 503) return L('kapi kilitli. Yeniden giriş yap.', 'kapi is locked. Sign in again.');
+    if (failure.status === 400 && fieldReasonText(failure.reason)) return fieldReasonText(failure.reason);
     return reasons[failure.message] ?? L('İşlem tamamlanamadı. Yeniden dene.', 'The action couldn’t be completed. Try again.');
   }
   async function request(method, path, body) {
@@ -105,7 +107,7 @@ export async function hardcoverCard(ctx) {
       result.textContent = L('Ayarlar kaydedildi.', 'Settings saved.');
       ctx.refreshOverview();
     });
-  } }, enabled.node, field('hc-token', L('Hardcover token', 'Hardcover token'), token, L('Token geri gösterilmez; boş bırakırsan kayıtlı değer korunur. Bağlantı testi yazdığın token’ı kaydetmez; alan boşsa kayıtlı token’ı dener.', 'The token isn’t shown again; leave it empty to keep the saved value. The connection test doesn’t save the token you type; if the field is empty it tries the saved token.')), field('hc-poll', L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('60–3600 saniye. Varsayılan: 60 saniye.', '60–3600 seconds. Default: 60 seconds.')), error, actions(save, test), status, result);
+  } }, enabled.node, field('hc-token', L('Hardcover token', 'Hardcover token'), token, L('Token geri gösterilmez; boş bırakırsan kayıtlı değer korunur. Bağlantı testi yazdığın token’ı kaydetmez; alan boşsa kayıtlı token’ı dener.', 'The token isn’t shown again; leave it empty to keep the saved value. The connection test doesn’t save the token you type; if the field is empty it tries the saved token.')), more(L('Nereden alırım?', 'Where do I get it?'), el('p', {}, L('Hardcover hesabınla giriş yapıp API sayfasından kişisel erişim token’ını kopyala ve buraya yapıştır. Token yalnız okumak için kullanılır.', 'Sign in to Hardcover, copy your personal access token from the API page and paste it here. It is only used for reading.')), extLink('https://hardcover.app/account/api', L('Hardcover API sayfasını aç', 'Open the Hardcover API page'))), more(L('Gelişmiş', 'Advanced'), field('hc-poll', L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('60–3600 saniye. Varsayılan: 60 saniye.', '60–3600 seconds. Default: 60 seconds.'))), error, actions(save, test), status, result);
   function dispose() {
     disposed = true;
     wipe();

@@ -1,15 +1,15 @@
 import { L } from '../i18n.js';
 import { date, stateLabel } from '../format.js';
 import { connectionTest } from './connection-test.js';
-import { historyField, HISTORY_RULES } from './source-card.js';
-import { el, card, button, actions, check, field, errorBox, submit, confirmAction } from './ui.js';
+import { el, card, button, actions, check, field, errorBox, submit, confirmAction, more } from './ui.js';
+import { fieldReasonText } from './reasons.js';
 
 // Maloja (S.1) and Koito (S.2): the user's own scrobble server is the music source. Both cards
 // share this form; the differences are the labels, the field ids and how the key is explained.
 const SPECS = {
   maloja: {
     id: 'ml', title: 'Maloja', eyebrow: L('Müzik · kendi sunucun', 'Music · your own server'),
-    intro: L('Kendi Maloja sunucundaki scrobble geçmişini okur. Sanatçı, parça, albüm ve dinleme zamanı saklanır; dinleme süresi ve kaynak istemci bilgisi saklanmaz. Sunucu “şu an çalıyor” bilgisi vermediği için anlık şarkı gösterilmez.', 'Reads the scrobble history on your own Maloja server. Artist, track, album and listen time are stored; listening duration and client info aren’t. The server doesn’t report “now playing”, so no current track is shown.'),
+    intro: L('Kendi Maloja sunucundaki scrobble geçmişini okur. Sanatçı, parça, albüm ve dinleme zamanı saklanır; Maloja dinleme süresini bildirirse o da saklanır; kaynak istemci bilgisi saklanmaz. Sunucu “şu an çalıyor” bilgisi vermediği için anlık şarkı gösterilmez.', 'Reads the scrobble history on your own Maloja server. Artist, track, album and listen time are stored; listening duration is stored when Maloja reports it; client info isn’t. The server doesn’t report “now playing”, so no current track is shown.'),
     hint: L('kapi yalnız okur; Maloja’ya scrobble veya değişiklik göndermez. Okuma çoğu kurulumda anahtar istemez.', 'kapi only reads; it never scrobbles or changes anything on Maloja. Reading needs no key on most setups.'),
     url: L('Örnek: http://192.168.1.20:42010 veya https://maloja.alan.adi. Yönlendirme izlenmez; adres doğrudan Maloja’ya çıkmalı.', 'Example: http://192.168.1.20:42010 or https://maloja.example.org. Redirects aren’t followed; the address must point straight at Maloja.'),
     key: L('İsteğe bağlı. Maloja bu anahtarı adres satırında (key=…) kabul eder; yalnız kendi sunucuna gider. Kayıtlı anahtar geri gösterilmez; boş bırakırsan korunur.', 'Optional. Maloja accepts this key in the URL (key=…); it only goes to your own server. The saved key isn’t shown again; leave it empty to keep it.'),
@@ -39,7 +39,7 @@ function reasonsFor(name, label) {
   };
 }
 
-const failureText = error => ({ 400: L('Ayarları kontrol et. Adres http:// veya https:// ile başlamalı, kullanıcı adı/parola içermemeli; başka bir müzik kaynağı açıksa önce onu kapat.', 'Check the settings. The address must start with http:// or https:// and must not contain a username/password; if another music source is on, turn it off first.'), 401: L('Oturum sona erdi. Yeniden giriş yap.', 'Your session has ended. Sign in again.'), 403: L('İşlem doğrulanamadı. Sayfayı yenile.', 'The action couldn’t be verified. Refresh the page.'), 429: L('Çok fazla deneme. Biraz bekleyip yeniden dene.', 'Too many attempts. Wait a moment and try again.'), 503: L('kapi kilitli. Yeniden giriş yap.', 'kapi is locked. Sign in again.') })[error?.status] ?? null;
+const failureText = error => ({ 400: fieldReasonText(error?.reason) ?? L('Ayarları kontrol et. Adres http:// veya https:// ile başlamalı, kullanıcı adı/parola içermemeli.', 'Check the settings. The address must start with http:// or https:// and must not contain a username/password.'), 401: L('Oturum sona erdi. Yeniden giriş yap.', 'Your session has ended. Sign in again.'), 403: L('İşlem doğrulanamadı. Sayfayı yenile.', 'The action couldn’t be verified. Refresh the page.'), 429: L('Çok fazla deneme. Biraz bekleyip yeniden dene.', 'Too many attempts. Wait a moment and try again.'), 503: L('kapi kilitli. Yeniden giriş yap.', 'kapi is locked. Sign in again.') })[error?.status] ?? null;
 
 async function selfhostedCard(ctx, name) {
   const spec = SPECS[name];
@@ -51,7 +51,6 @@ async function selfhostedCard(ctx, name) {
   const key = el('input', { type: 'password', autocomplete: 'new-password', maxlength: 512, spellcheck: 'false', placeholder: settings.api_key_set ? L('kayıtlı', 'saved') : L('API anahtarı (isteğe bağlı)', 'API key (optional)') });
   const clear = check(`${spec.id}-clear-key`, L('Kayıtlı API anahtarını sil', 'Delete the saved API key'), false);
   const poll = el('input', { type: 'number', min: 15, max: 300, step: 1, required: true, value: settings.poll_seconds });
-  const backfill = historyField(`${spec.id}-backfill`, HISTORY_RULES.music, { settings, handover: response.status?.handover });
   const badge = el('span', { class: 'badge' }, stateLabel(response.status.state));
   const reason = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const updateStatus = status => {
@@ -73,7 +72,7 @@ async function selfhostedCard(ctx, name) {
   const form = el('form', { class: 'settings-form', onSubmit: event => {
     event.preventDefault();
     return submit(save, error, async () => {
-      const body = { enabled: enabled.input.checked, base_url: url.value.trim(), poll_seconds: Number(poll.value), ...backfill.body() };
+      const body = { enabled: enabled.input.checked, base_url: url.value.trim(), poll_seconds: Number(poll.value) };
       if (key.value) body.api_key = key.value;
       else if (clear.input.checked) body.api_key = '';
       let current;
@@ -91,7 +90,6 @@ async function selfhostedCard(ctx, name) {
       enabled.input.checked = settings.enabled;
       url.value = settings.base_url ?? '';
       poll.value = settings.poll_seconds;
-      backfill.update({ settings, handover: current.status?.handover });
       clear.input.checked = false;
       key.placeholder = settings.api_key_set ? L('kayıtlı', 'saved') : L('API anahtarı (isteğe bağlı)', 'API key (optional)');
       updateStatus(current.status);
@@ -102,7 +100,7 @@ async function selfhostedCard(ctx, name) {
   field(`${spec.id}-url`, L(`${spec.title} sunucu adresi`, `${spec.title} server address`), url, spec.url),
   field(`${spec.id}-key`, L('API anahtarı', 'API key'), key, spec.key),
   clear.node,
-  el('div', { class: 'split form-split' }, field(`${spec.id}-poll`, L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('15–300 saniye. Varsayılan: 30.', '15–300 seconds. Default: 30.')), backfill.node),
+  more(L('Gelişmiş', 'Advanced'), field(`${spec.id}-poll`, L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('15–300 saniye. Varsayılan: 30.', '15–300 seconds. Default: 30.'))),
   error, actions(save, test.button), test.result, saved);
   let closeDialog = () => {};
   const remove = button(L(`kapi’deki ${spec.title} verisini sil`, `Delete ${spec.title} data in kapi`), () => {

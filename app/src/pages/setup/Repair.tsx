@@ -8,6 +8,7 @@ import { L } from '../../lib/i18n';
 import { describeSetupError } from './errors';
 import { SetupLayout } from './SetupLayout';
 import { Field, Frame, Notice, Spinner } from './ui';
+import { KeyringHelp } from './steps/KeyringHelp';
 
 type View = { kind: 'loading' } | { kind: 'password' } | { kind: 'status'; status: DeviceKeyStatus } | { kind: 'done' } | { kind: 'error'; error: unknown };
 
@@ -98,7 +99,10 @@ export function Repair() {
           </>}
         >
           {!view.status.enrolled && !view.status.keyring_available && (
-            <Notice tone="warn">{L('Anahtar zinciri aracı bulunamadı; kaydetme başarısız olabilir.', 'No keyring tool was found; saving may fail.')}</Notice>
+            <Notice tone="warn" title={L('Anahtar zinciri bulunamadı', 'No keyring was found')}>
+              <p>{L('Kaydetme büyük olasılıkla başarısız olur. Önce bir anahtar zinciri kur, sonra yeniden dene.', 'Saving will most likely fail. Install a keyring first, then try again.')}</p>
+              <KeyringHelp />
+            </Notice>
           )}
           {error && <Notice tone="error">{error}</Notice>}
         </Frame>

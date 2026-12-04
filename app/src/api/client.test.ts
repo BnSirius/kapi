@@ -25,6 +25,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   restoreHandler();
   document.cookie = 'kapi_app_csrf=; max-age=0';
+  document.cookie = 'kapi_csrf=; max-age=0';
 });
 
 describe('202 bildirimi', () => {
@@ -252,5 +253,30 @@ describe('K31 okuma biçimi uçları', () => {
     expect(init.method).toBe('PUT');
     expect(init.body).toBe('{"read_mode":"full"}');
     expect((init.headers as Record<string, string>)['X-Kapi-CSRF']).toBe('tok9');
+  });
+});
+
+describe('yönetim (parola) oturumu CSRF belirteci', () => {
+  const csrfOf = (i: number) => ((fetchMock.mock.calls[i] as [string, RequestInit])[1].headers as Record<string, string>)['X-Kapi-CSRF'];
+  it('parola girişinden sonra (kapi_csrf çerezi var) yazma onu taşır', async () => {
+    document.cookie = 'kapi_app_csrf=app1';
+    document.cookie = 'kapi_csrf=panel1';
+    fetchMock.mockResolvedValueOnce(json(200, { read_mode: 'full' }));
+    await setVdsReadMode('full');
+    expect(csrfOf(0)).toBe('panel1');
+  });
+  it('yönetim çerezi bayatsa kodsuz 403 sonrası uygulama belirteciyle bir kez daha dener', async () => {
+    document.cookie = 'kapi_app_csrf=app1';
+    document.cookie = 'kapi_csrf=eski';
+    fetchMock.mockResolvedValueOnce(json(403, { detail: 'yasak' })).mockResolvedValueOnce(json(200, { read_mode: 'full' }));
+    await expect(setVdsReadMode('full')).resolves.toEqual({ read_mode: 'full' });
+    expect([csrfOf(0), csrfOf(1)]).toEqual(['eski', 'app1']);
+  });
+  it('kodlu 403 (PASSWORD_REQUIRED) yeniden denenmez', async () => {
+    document.cookie = 'kapi_app_csrf=app1';
+    document.cookie = 'kapi_csrf=panel1';
+    fetchMock.mockResolvedValueOnce(json(403, { detail: 'x', code: 'PASSWORD_REQUIRED' }));
+    await expect(setVdsReadMode('full')).rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

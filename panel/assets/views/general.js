@@ -1,6 +1,7 @@
 import { L } from '../i18n.js';
 import { ago, date, duration, pauseText, seconds, sourceLabel, stateLabel } from '../format.js';
 import { el, text, card, heading, button, actions, bars, sourceEntries, errorBox, submit, field } from './ui.js';
+import { reasonText } from './reasons.js';
 
 export function generalView(ctx) {
   let disposed = false;
@@ -27,12 +28,18 @@ export function generalView(ctx) {
     ctx.locked();
   }));
   const awNote = el('p', { class: 'hint' }, L('Uygulama ve domain süreleri saatlik toplam olarak saklanır; pencere başlığı ve tam URL tutulmaz.', 'App and domain time is stored as hourly totals; window titles and full URLs aren’t kept.'), ' ', el('a', { href: '#/gizlilik', class: 'text-link' }, L('Gizlilik ayarları →', 'Privacy settings →')));
+  // Hiç kaynak açık değilken: ne yapılacağını söyle ve Kaynaklar sayfasına götür.
+  const noSources = el('section', { class: 'card empty-sources', 'aria-label': L('Henüz kaynak yok', 'No sources yet'), hidden: true },
+    el('h2', {}, L('Henüz kaynak bağlamadın', 'You haven’t connected a source yet')),
+    el('p', {}, L('kapi, bağladığın kaynaklardan (ActivityWatch, Last.fm, Trakt, Steam…) veri toplar. Başlamak için en az birini aç.', 'kapi collects data from the sources you connect (ActivityWatch, Last.fm, Trakt, Steam…). Turn on at least one to begin.')),
+    el('a', { href: '#/kaynaklar', class: 'text-link' }, L('Kaynaklara git →', 'Go to Sources →')));
+  const awHealth = card(L('ActivityWatch sağlığı', 'ActivityWatch health'), health, awNote);
   const node = el('div', { class: 'page' },
     heading(L('Genel bakış', 'Overview'), L('Veri akışı, kaynak sağlığı ve bugünün özeti.', 'Data flow, source health and today’s summary.'), '01'),
     el('section', { class: 'state-band', 'aria-label': L('kapi durumu', 'kapi status') }, state, actions(lock)), error,
-    stats,
+    stats, noSources,
     card(L('Şu an', 'Right now'), now),
-    el('div', { class: 'split' }, card(L('ActivityWatch sağlığı', 'ActivityWatch health'), health, awNote), card(L('Bu cihaz', 'This device'), device)),
+    el('div', { class: 'split' }, awHealth, card(L('Bu cihaz', 'This device'), device)),
     el('div', { class: 'split' }, card(L('Bugün · uygulamalar', 'Today · apps'), apps), card(L('Bugün · domainler', 'Today · domains'), domains)));
   const update = snapshot => {
     const paused = Boolean(snapshot.status?.kapi?.paused);
@@ -44,12 +51,18 @@ export function generalView(ctx) {
     const entries = sourceEntries(snapshot.status?.sources).filter(source => source.state !== 'off');
     const healthy = entries.filter(source => source.state === 'ok');
     const unhealthy = entries.filter(source => source.state !== 'ok');
+    noSources.hidden = entries.length > 0;
+    // "Dikkat" satırı hangi kaynak ve neden: kaynağın durum gerekçesi, Kaynaklar sayfasına bağlantıyla.
+    const attention = list => {
+      const parts = list.map(source => `${sourceLabel(source.name)}${source.reason ? ` (${reasonText(source.reason)})` : ''}`);
+      return el('span', {}, L('Dikkat: ', 'Attention: '), parts.join('; '), ' ', el('a', { href: '#/kaynaklar', class: 'text-link' }, L('Kaynaklara bak →', 'See Sources →')));
+    };
     const stat = (label, value, sub) => el('div', { class: 'stat' }, el('p', { class: 'stat-label' }, label), el('p', { class: 'stat-value' }, value), el('p', { class: 'stat-sub' }, sub));
     stats.replaceChildren(
       stat(L('Bugün ekran süresi', 'Screen time today'), total ? duration(total) : '—', total ? L('uygulama toplamı', 'app total') : L('henüz veri yok', 'no data yet')),
       stat(L('En çok kullanılan uygulama', 'Most used app'), topApp ? topApp.name : '—', topApp ? duration(topApp.seconds) : L('henüz veri yok', 'no data yet')),
       stat(L('En çok açılan domain', 'Most visited domain'), topDomain ? topDomain.name : '—', topDomain ? duration(topDomain.seconds) : L('henüz veri yok', 'no data yet')),
-      stat(L('Açık kaynaklar', 'Active sources'), entries.length ? L(`${healthy.length} / ${entries.length} sağlıklı`, `${healthy.length} / ${entries.length} healthy`) : '—', unhealthy.length ? L(`Dikkat: ${unhealthy.map(source => sourceLabel(source.name)).join(', ')}`, `Attention: ${unhealthy.map(source => sourceLabel(source.name)).join(', ')}`) : entries.length ? L('hepsi çalışıyor', 'all working') : L('kaynak açık değil', 'no source is on')),
+      stat(L('Açık kaynaklar', 'Active sources'), entries.length ? L(`${healthy.length} / ${entries.length} sağlıklı`, `${healthy.length} / ${entries.length} healthy`) : '—', unhealthy.length ? attention(unhealthy) : entries.length ? L('hepsi çalışıyor', 'all working') : L('kaynak açık değil', 'no source is on')),
     );
     now.replaceChildren(...[
       [L('Müzik', 'Music'), snapshot.now?.listening, item => [text(item.title), text(item.artist, '')].filter(Boolean).join(' · ')],
@@ -59,9 +72,11 @@ export function generalView(ctx) {
     ].map(([label, item, describe]) => el('div', { class: `now-item ${item ? 'is-active' : ''}` }, el('h3', {}, label), el('p', { class: 'now-title' }, item ? describe(item) : L('Şu an etkinlik yok', 'No activity right now')), el('p', { class: 'hint' }, item?.since ? L(`${date(item.since)} başlangıçlı`, `started ${date(item.since)}`) : '—'))));
     const aw = sourceEntries(snapshot.status?.sources).find(source => source.name.toLowerCase() === 'activitywatch') || {};
     const watchers = aw.watchers || {};
+    // ActivityWatch açık değilse sağlık kartı anlamsız: gizle (kaynak kapalıysa "Durum bilinmiyor" satırları yanıltır).
+    awHealth.hidden = !(aw.state && aw.state !== 'off');
     const rows = [[L('Sunucu', 'Server'), stateLabel(aw.state), aw.last_sync, aw.state === 'ok'], ...[['window', L('Pencere', 'Window')], ['afk', 'AFK'], ['web', 'Firefox']].map(([key, label]) => [label, watchers[key]?.ok === true ? L('Veri geliyor', 'Data coming in') : watchers[key]?.ok === false ? L('Veri yok', 'No data') : L('Durum bilinmiyor', 'Status unknown'), watchers[key]?.last_seen, watchers[key]?.ok === true])];
     health.replaceChildren(...rows.map(([label, value, seen, good]) => el('div', { class: 'health-row' }, el('div', {}, el('span', { class: 'health-name' }, label), el('span', { class: 'hint' }, L(`son veri: ${ago(seen)}`, `last data: ${ago(seen)}`))), el('span', { class: `badge ${good ? 'good' : ''}` }, value))));
-    if (aw.reason) health.append(el('p', { class: 'hint' }, text(aw.reason)));
+    if (aw.reason) health.append(el('p', { class: 'hint' }, reasonText(aw.reason)));
     apps.replaceChildren(bars(snapshot.today?.apps));
     domains.replaceChildren(bars(snapshot.today?.domains));
   };

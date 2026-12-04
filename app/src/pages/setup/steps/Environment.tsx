@@ -1,10 +1,11 @@
-import { CircleCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheck, TriangleAlert, Wrench } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getSetupEnvironment, type SetupEnvironment } from '../../../api/setup';
 import { isAbort } from '../../../api/errors';
 import { L } from '../../../lib/i18n';
 import { describeSetupError } from '../errors';
 import { Frame, Notice, Spinner } from '../ui';
+import { KeyringHelp } from './KeyringHelp';
 
 function Row({ ok, title, text }: { ok: boolean; title: string; text: string }) {
   const Icon = ok ? CircleCheck : TriangleAlert;
@@ -19,23 +20,32 @@ function Row({ ok, title, text }: { ok: boolean; title: string; text: string }) 
   );
 }
 
-/** 1. Ortam denetimi: anahtar zinciri ve systemd kullanıcı yöneticisi. Hiçbiri engel değildir; yalnız ne olacağı söylenir. */
-export function Environment({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
-  const [env, setEnv] = useState<SetupEnvironment | null>(null);
+/**
+ * 1. Ortam denetimi: anahtar zinciri ve systemd kullanıcı yöneticisi. Hiçbiri engel değildir; yalnız ne olacağı söylenir.
+ * Yalnız bir şey eksikse gösterilir (`environmentIsReady` ile sihirbaz hazır bir bilgisayarda bu adımı atlar).
+ * `initial`: Karşılama'da zaten okunan sonuç (tekrar sorulmaz); `onLoaded` sonucu üst bileşene bildirir.
+ */
+export const environmentIsReady = (e: SetupEnvironment): boolean => e.keyring.available && e.systemd_user.available;
+
+export function Environment({ initial = null, onLoaded, onNext, onBack }: { initial?: SetupEnvironment | null; onLoaded?: (e: SetupEnvironment) => void; onNext: () => void; onBack: () => void }) {
+  const [env, setEnv] = useState<SetupEnvironment | null>(initial);
   const [error, setError] = useState<unknown>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const ctl = new AbortController();
     setError(null);
+    if (initial && tick === 0) return;
     getSetupEnvironment({ signal: ctl.signal })
-      .then(setEnv)
+      .then((e) => { setEnv(e); onLoaded?.(e); })
       .catch((e: unknown) => { if (!isAbort(e)) setError(e); });
     return () => ctl.abort();
   }, [tick]);
   return (
     <Frame
-      title={L('Bu bilgisayar hazır mı?', 'Is this computer ready?')}
-      lead={L('Hiçbiri zorunlu değil; yalnız kurulumun nasıl ilerleyeceğini söylüyoruz.', 'None of this is required; we just tell you how setup will go.')}
+      icon={<Wrench size={24} />}
+      hue="work"
+      title={L('Bir şey eksik görünüyor', 'Something seems to be missing')}
+      lead={L('Hiçbiri zorunlu değil; kurulumla devam edebilirsin. Eksik olanın ne değiştireceğini aşağıda yazdık.', 'None of this is required; you can carry on with setup. Below is what each missing piece changes.')}
       actions={<>
         <button type="button" className="k-btn" onClick={onBack}>{L('Geri', 'Back')}</button>
         <button type="button" className="k-btn k-setup-primary" onClick={onNext} disabled={!env && !error}>{L('Devam', 'Continue')}</button>
@@ -62,6 +72,7 @@ export function Environment({ onNext, onBack }: { onNext: () => void; onBack: ()
           />
         </ul>
       )}
+      {env && !env.keyring.available && <KeyringHelp open={false} />}
     </Frame>
   );
 }

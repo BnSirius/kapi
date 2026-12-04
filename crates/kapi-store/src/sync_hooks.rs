@@ -25,11 +25,11 @@ use crate::{device, Conn, Error, Origin, Result};
 use kapi_model::{Event, ProductivityDay, ProductivityTask, UsageKind, Utc};
 use kapi_sync::canonical::cj;
 use kapi_sync::model::{
-    validate_cursor, AbortReason, Authorization, Body, DeviceRename, EventPut, HandoffChunk, Purge,
-    PurgeScope, Record, SnapshotAbort, SnapshotBegin, SnapshotChunk, SnapshotCommit, SnapshotItem,
-    SnapshotItemKind, SourceHandoff, SourceScope, SourceSnapshotFinish, SourceSnapshotPut, Target,
-    Tombstone, UsageReplace, UsageRow, VectorEntry, EVENT_SOURCES, SNAPSHOT_CHUNK_BYTES,
-    SNAPSHOT_CHUNK_ITEMS,
+    validate_cursor, AbortReason, Authorization, Body, DeviceRename, EventPut, FollowSet,
+    HandoffChunk, Purge, PurgeScope, Record, SnapshotAbort, SnapshotBegin, SnapshotChunk,
+    SnapshotCommit, SnapshotItem, SnapshotItemKind, SourceHandoff, SourceScope,
+    SourceSnapshotFinish, SourceSnapshotPut, Target, Tombstone, UsageReplace, UsageRow,
+    VectorEntry, EVENT_SOURCES, SNAPSHOT_CHUNK_BYTES, SNAPSHOT_CHUNK_ITEMS,
 };
 use rusqlite::params;
 use serde_json::{json, Map, Value};
@@ -600,6 +600,31 @@ impl Emitter {
             &NewRecord {
                 op_id: &op_id,
                 record_type: "device.rename",
+                version: 1,
+                source: None,
+                payload: &payload,
+                at: self.at,
+            },
+        )?;
+        Ok(())
+    }
+
+    /// `follow.set` (§4.10, K35): sourceless. `body` is the entry's state after a local change.
+    pub fn follow_set(&self, c: &Conn<'_>, body: FollowSet) -> Result<()> {
+        let op_id = outbox::new_op_id()?;
+        let record = Record {
+            seq: 1,
+            op_id: op_id.clone(),
+            source: None,
+            body: Body::FollowSet(body),
+        };
+        Record::from_value(&record.to_value()).map_err(contract)?;
+        let payload = cj(&record.body.to_value()).map_err(contract)?;
+        outbox::append(
+            c,
+            &NewRecord {
+                op_id: &op_id,
+                record_type: "follow.set",
                 version: 1,
                 source: None,
                 payload: &payload,

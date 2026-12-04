@@ -61,7 +61,14 @@ fn mixed_records() -> Vec<Record> {
             false,
             json!({"name": "Masaüstü"}),
         )),
-        rec(record(8, "redacted", false, json!({}))),
+        rec(record(
+            8,
+            "follow.set",
+            false,
+            json!({"kind": "show", "tmdb_id": 1399, "state": "follow", "title": "Dizi Bir",
+                "added_at": "2026-11-18T09:00:00.000000Z", "changed_at": "2026-11-18T09:00:00.000000Z"}),
+        )),
+        rec(record(9, "redacted", false, json!({}))),
     ]
 }
 
@@ -139,8 +146,8 @@ fn header_and_frame_layout() {
         format!(
             "{{\"compression\":\"none\",\"control_revision\":3,\"created_at\":\"{CREATED}\",\
 \"device_id\":\"{DEVICE}\",\"first_seq\":5,\"group_id\":\"{GROUP}\",\"key_epoch\":1,\
-\"last_seq\":8,\"plaintext_bytes\":{},\"prev_packet_sha256\":\"{ZERO}\",\
-\"protocol_major\":1,\"protocol_minor\":0,\"record_count\":4}}",
+\"last_seq\":9,\"plaintext_bytes\":{},\"prev_packet_sha256\":\"{ZERO}\",\
+\"protocol_major\":1,\"protocol_minor\":0,\"record_count\":5}}",
             sealed_plaintext_len()
         )
     );
@@ -150,7 +157,7 @@ fn header_and_frame_layout() {
     let path = PacketPath::from_header(&Frame::parse(&bytes).unwrap().header().clone()).unwrap();
     assert_eq!(
         path.format(),
-        format!("{DEVICE}/2026-11/0000000000000005-0000000000000008.packet")
+        format!("{DEVICE}/2026-11/0000000000000005-0000000000000009.packet")
     );
 }
 
@@ -639,4 +646,56 @@ fn path_strictness() {
     ] {
         assert_eq!(PacketPath::parse(&bad).unwrap_err(), Error::Path, "{bad}");
     }
+}
+
+#[test]
+fn follow_set_is_strict() {
+    let at = "2026-11-18T09:00:00.000000Z";
+    let ok = |body: Value| Record::from_value(&record(3, "follow.set", false, body));
+    let base = || {
+        json!({"kind": "movie", "tmdb_id": 7, "state": "follow", "title": null,
+            "added_at": at, "changed_at": at})
+    };
+    let parsed = ok(base()).unwrap();
+    assert_eq!(parsed.to_value()["body"], base());
+    assert!(parsed.source.is_none(), "follow.set is sourceless");
+    // a tombstone has no title; a movie is never muted; a show may be
+    let mut v = base();
+    v["state"] = json!("removed");
+    assert!(ok(v.clone()).is_ok());
+    v["title"] = json!("x");
+    assert!(ok(v).is_err());
+    let mut v = base();
+    v["state"] = json!("mute");
+    assert!(ok(v.clone()).is_err());
+    v["kind"] = json!("show");
+    assert!(ok(v).is_ok());
+    // bad fields: kind, id range, state, title shape, timestamps, unknown and missing keys
+    for (key, bad) in [
+        ("kind", json!("book")),
+        ("tmdb_id", json!(0)),
+        ("tmdb_id", json!(2_147_483_648u64)),
+        ("tmdb_id", json!(1.0)),
+        ("state", json!("maybe")),
+        ("title", json!("")),
+        ("title", json!(" padded")),
+        ("title", json!("two  spaces")),
+        ("title", json!("x".repeat(201))),
+        ("title", json!(5)),
+        ("added_at", json!("2026-11-18T09:00:00Z")),
+        ("changed_at", json!("2026-11-18 09:00:00.000000Z")),
+        ("changed_at", json!(null)),
+    ] {
+        let mut v = base();
+        v[key] = bad.clone();
+        assert!(ok(v).is_err(), "{key}={bad}");
+    }
+    let mut v = base();
+    v["extra"] = json!(1);
+    assert!(ok(v).is_err());
+    let mut v = base();
+    v.as_object_mut().unwrap().remove("title");
+    assert!(ok(v).is_err());
+    // a source scope on a sourceless type is a contract violation
+    assert!(Record::from_value(&record(3, "follow.set", true, base())).is_err());
 }

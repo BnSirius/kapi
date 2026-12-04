@@ -101,6 +101,9 @@ enum Check {
 
 /// The in-memory state of one setup mode (a process holds at most one).
 pub struct SetupGate {
+    /// The code as printed, kept in memory only so the owner-only setup socket can show it again
+    /// (`kapi setup-code`); never written to disk, never logged a second time.
+    code: String,
     digest: [u8; 32],
     failures: u32,
     blocked_until: f64,
@@ -113,6 +116,7 @@ impl SetupGate {
     pub fn new(config: SetupConfig) -> Self {
         Self {
             digest: digest(&normalize(&config.code)),
+            code: config.code,
             failures: 0,
             blocked_until: 0.0,
             voided: false,
@@ -123,6 +127,11 @@ impl SetupGate {
 
     pub fn voided(&self) -> bool {
         self.voided
+    }
+
+    /// The printed code while it is still usable, `None` once it is void.
+    pub fn active_code(&self) -> Option<&str> {
+        (!self.voided).then_some(self.code.as_str())
     }
 
     /// Compares `code` and records a failure. A correct code during a waiting period is refused

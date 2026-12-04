@@ -1,5 +1,6 @@
 import type { ApiErrorBody } from './types';
 import { L } from '../lib/i18n';
+import { codeText } from './errorText';
 
 /** Sunucunun ortak hata gövdesinden ({detail, code}) ya da ağ/ayrıştırma hatasından türeyen tipli hata. */
 export class ApiError extends Error {
@@ -7,12 +8,18 @@ export class ApiError extends Error {
   readonly status: number;
   /** Kararlı makine kodu (spec/openapi/error-codes.json); yoksa boş. */
   readonly code: string;
+  /** Sunucunun isteğe bağlı kararlı nedeni (`reason`, snake_case); yoksa boş. */
+  readonly reason: string;
+  /** Sunucunun kendi `detail` metni gelmiş mi (yoksa `message` "HTTP 400" gibi bir yedektir). */
+  readonly hasDetail: boolean;
   /** `Retry-After` saniyesi (429). */
   readonly retryAfter: number | null;
   constructor(status: number, body: Partial<ApiErrorBody> | null, retryAfter: number | null = null) {
     super(body?.detail || `HTTP ${status}`);
     this.status = status;
     this.code = body?.code ?? '';
+    this.reason = typeof body?.reason === 'string' ? body.reason : '';
+    this.hasDetail = typeof body?.detail === 'string' && body.detail !== '';
     this.retryAfter = retryAfter;
   }
   /** Ağ erişilemedi (fetch reddedildi) ya da yanıt çözülemedi. */
@@ -36,6 +43,9 @@ export function isAbort(e: unknown): boolean {
 /** Kullanıcıya gösterilecek kısa açıklama (arayüz dilinde). */
 export function describeError(e: unknown): string {
   if (!isApiError(e)) return L('Beklenmeyen bir hata oluştu.', 'Something unexpected went wrong.');
+  // Kararlı hata kodu bilinen bir açıklamaya sahipse o söylenir; yoksa HTTP durumuna göre genel metin.
+  const byCode = e.status === 0 ? null : codeText(e.code);
+  if (byCode) return byCode;
   switch (e.status) {
     case 0:
       return L('Sunucuya ulaşılamadı. Bağlantını kontrol et.', 'Could not reach the server. Check your connection.');

@@ -45,7 +45,8 @@ pub fn put(
     let key = key_of(target);
     c.put_setting_json(
         &key,
-        &json!({"v": 1, "at": fetched_at, "u": used_at, "b": text}),
+        &json!({"v": 1, "at": fetched_at, "u": used_at, "b": text,
+            "p": target.split('?').next().unwrap_or_default()}),
     )?;
     let like = format!("{PREFIX}%");
     let count: i64 = c
@@ -103,5 +104,17 @@ pub fn count(c: &Conn<'_>) -> Result<usize> {
 pub fn clear(c: &Conn<'_>) -> Result<()> {
     let like = format!("{PREFIX}%");
     c.execute("DELETE FROM settings WHERE key LIKE ?", [like.as_str()])?;
+    Ok(())
+}
+
+/// The watch-list read (K35): the one answer a local follow change makes stale at once.
+pub const FOLLOWS_PATH: &str = "/v1/discover/follows";
+
+/// Drops the kept answers of [`FOLLOWS_PATH`] (any query).
+pub fn drop_follows(c: &Conn<'_>) -> Result<()> {
+    c.execute(
+        "DELETE FROM settings WHERE key LIKE ?1 AND json_extract(value_json, '$.p') = ?2",
+        rusqlite::params![format!("{PREFIX}%"), FOLLOWS_PATH],
+    )?;
     Ok(())
 }

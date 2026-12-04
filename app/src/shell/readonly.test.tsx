@@ -19,7 +19,7 @@ describe('salt okunur oturum', () => {
   it('yerel oturumda yönetim paneli "parola gerekir" diye işaretlenir ve parolayla giriş bağlantısı çıkar', async () => {
     installMock({ senaryo: 'yerel', gecikme: '0' });
     mount('/app/?period=2025-11');
-    const panel = await screen.findByRole('link', { name: 'Yönetim paneli, parola gerekir' }, T);
+    const panel = await screen.findByRole('link', { name: 'Kaynakları bağla ve ayarla, parola gerekir' }, T);
     expect(panel.getAttribute('href')).toBe('/panel/');
     expect(within(panel).getByText('parola gerekir')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Parolayla giriş' }).getAttribute('href')).toBe('/app/giris');
@@ -29,7 +29,7 @@ describe('salt okunur oturum', () => {
     installMock({ gecikme: '0' });
     mount('/app/?period=2025-11');
     await screen.findByRole('heading', { name: 'En çok dinlediklerin' }, T);
-    expect(screen.getByRole('link', { name: 'Yönetim paneli' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Kaynakları bağla ve ayarla, yönetim paneli' })).toBeTruthy();
     expect(screen.queryByText('parola gerekir')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Parolayla giriş' })).toBeNull();
   });

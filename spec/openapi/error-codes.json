@@ -26,7 +26,7 @@
   },
   "BAD_CURSOR": {
     "meaning": "Paket dizini/paketi imlecinde sayı olmayan ya da 0 olan değer (kimliği doğrulanmış çağıran; kapi-sync-io sahibi)",
-    "routes": "GET /v1/sync/bundles/index/{after}, /v1/sync/bundles/{first_seq}",
+    "routes": "GET /v1/sync/bundles/index/{after}, /v1/sync/bundles/{first_seq}, /v1/sync/bundles/from/{author}/index/{after}, /v1/sync/bundles/from/{author}/{first_seq}",
     "status": 400
   },
   "BAD_JSON": {
@@ -55,8 +55,8 @@
     "status": 401
   },
   "BUNDLE_UNKNOWN": {
-    "meaning": "Bu ilk sıra numarasıyla VDS'in kendi paketi yok (ya da sınırdan büyük; kapi-sync-io sahibi)",
-    "routes": "GET /v1/sync/bundles/{first_seq}",
+    "meaning": "Bu ilk sıra numarasıyla istenen yazarın paketi yok (ya da sınırdan büyük); K37: yazar bilinmiyor, iptal edilmiş ya da çağıranın kendisi (kapi-sync-io sahibi)",
+    "routes": "GET /v1/sync/bundles/{first_seq}, /v1/sync/bundles/from/{author}/{first_seq}, /v1/sync/bundles/from/{author}/index/{after}",
     "status": 404
   },
   "CAPSULE_INVALID": {
@@ -103,6 +103,21 @@
     "meaning": "Kontrol revizyonu yok",
     "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
     "status": 404
+  },
+  "COPY_ACTIVE": {
+    "meaning": "K37: okuma biçimi `full` iken indirilen kopya silinemez (işçi hemen yeniden indirirdi); önce `cache`e geçilir",
+    "routes": "DELETE /v1/vds/copy",
+    "status": 409
+  },
+  "COPY_FOLDER": {
+    "meaning": "K37: senkron klasörü ayarlıysa yabancı veri VDS kopyası değil grup klasöründendir; bu uç silmez",
+    "routes": "DELETE /v1/vds/copy",
+    "status": 409
+  },
+  "COPY_SERVER": {
+    "meaning": "K37: VDS'in kendisinde silinmez; orada tutulan veri kopya değil grubun verisidir",
+    "routes": "DELETE /v1/vds/copy",
+    "status": 409
   },
   "DEVICE_KEYRING_TIMEOUT": {
     "meaning": "Anahtar zinciri 20 sn içinde yanıt vermedi; yeniden denenebilir",
@@ -354,6 +369,11 @@
     "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
     "status": 404
   },
+  "NO_PANEL_GRANT": {
+    "meaning": "K36: bu bilgisayarda VDS paneli için kayıtlı tek tık girişi yok (tray düz /panel/ adresini açar)",
+    "routes": "POST /v1/vds/panel-login",
+    "status": 409
+  },
   "OP_CONFLICT": {
     "meaning": "İşlem çakışması (alıcı)",
     "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
@@ -479,9 +499,34 @@
     "routes": "/v1/sync/approve, /v1/sync/reject",
     "status": 409
   },
+  "PAIR_UPGRADE_REQUIRED": {
+    "meaning": "Karşı cihaz kuantum sonrası dayanıklı (hibrit) kapsülden önceki sürümde; eski davet/istek/kapsül okunmaz, iki tarafta da kapi güncellenmeli",
+    "routes": "/v1/sync/* eşleşme uçları",
+    "status": 400
+  },
+  "PANEL_GRANT_INVALID": {
+    "meaning": "K36: tek tık giriş sırrı geçersiz, iptal edilmiş ya da 90 gün kullanılmadığı için ölmüş (VDS yanıtı; masaüstü çekirdeği bunu 409 olarak iletir ve anahtar zinciri öğesini siler)",
+    "routes": "POST /v1/panel/grant-login (VDS); POST /v1/vds/panel-login (409, masaüstü çekirdeği)",
+    "status": 401
+  },
+  "PANEL_GRANT_KEYRING_UNAVAILABLE": {
+    "meaning": "K36: işletim sistemi anahtar zinciri kullanılamıyor; tek tık girişi dosyaya yedeklenmez",
+    "routes": "POST /v1/vds/panel-grant, POST /v1/vds/panel-login, DELETE /v1/vds/panel-grant",
+    "status": 409
+  },
+  "PANEL_GRANT_NO_VDS": {
+    "meaning": "K36: bu bilgisayar bir VDS'ye (HTTPS itme hedefi) bağlı değil",
+    "routes": "POST /v1/vds/panel-grant, POST /v1/vds/panel-login, DELETE /v1/vds/panel-grant",
+    "status": 409
+  },
+  "PANEL_GRANT_UNSUPPORTED": {
+    "meaning": "K36: VDS tek tık giriş uçlarını bilmiyor (eski sürüm)",
+    "routes": "POST /v1/vds/panel-grant, POST /v1/vds/panel-login",
+    "status": 409
+  },
   "PASSWORD_REQUIRED": {
-    "meaning": "Parolasız, salt okunur yerel masaüstü oturumu yönetim uçlarına giremez; parolayla giriş gerekir (7.3)",
-    "routes": "okuma uçları dışındaki tüm uçlar (oturum `kapi_app` çerezi, `GET /app/local-login` ile açılmış)",
+    "meaning": "Parolasız salt okunur yerel masaüstü oturumu VE tek tık (K36) VDS paneli oturumu yönetim uçlarına giremez; parolayla giriş gerekir (7.3, K36)",
+    "routes": "okuma uçları dışındaki tüm uçlar (yerel oturum `kapi_app` çerezi); tek tık oturumunda ayrıca izin listesi dışındaki her uç (token oluşturma, parola/kurtarma anahtarı, cihaz/senkron yönetimi, veri silme, dışa aktarma, tek tık girişlerinin yönetimi; docs/API-SOZLESMESI.md §5.15)",
     "status": 403
   },
   "PATH": {
@@ -750,6 +795,11 @@
     "routes": "tüm uçlar (başka kod yoksa); POST /v1/unlock",
     "status": 401
   },
+  "UPDATE_DISABLED": {
+    "meaning": "Otomatik güncelleme denetimi kapalı; \"Şimdi denetle\" çalışmaz (önce PUT /v1/update ile aç)",
+    "routes": "POST /v1/update/check",
+    "status": 409
+  },
   "UPGRADE_REQUIRED": {
     "meaning": "Alıcı daha yeni sürüm ister",
     "routes": "POST /v1/sync/packets, /v1/sync/control, /v1/sync/keys; GET /v1/sync/* (kapi-sync-io sahibi; gövde {detail, code[, expected_*]})",
@@ -769,6 +819,16 @@
     "meaning": "Sorgu bütçesi aşıldı (tek 422 kaynağı)",
     "routes": "GET /v1/timeline, /v1/stats/*, /public/timeline",
     "status": 422
+  },
+  "VAULT_KEYFILE_OLD": {
+    "meaning": "Kasa eski bir kapi sürümüyle oluşturulmuş (anahtar dosyası biçimi bu sürümünkinden farklı); bu sürüm açamıyor, parola doğru olabilir. Giriş sayacına yazılmaz",
+    "routes": "POST /v1/unlock, POST /v1/panel/login, POST /v1/setup/resume",
+    "status": 409
+  },
+  "VAULT_OPEN_FAILED": {
+    "meaning": "Kasa parola dışı bir nedenle açılamadı (veritabanı, kurulum, çalıştırıcı); parola sorunu değil. Giriş sayacına yazılmaz",
+    "routes": "POST /v1/unlock, POST /v1/panel/login, POST /v1/setup/resume",
+    "status": 503
   },
   "VDS_UNAVAILABLE": {
     "meaning": "K31 önbellek kipi: VDS yanıt vermedi ve bu istek için yerel kopya yok (kopya varsa 200 + X-Kapi-Stale)",

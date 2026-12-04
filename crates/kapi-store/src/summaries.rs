@@ -15,6 +15,7 @@
 //! the hidden rows are never aggregated, so no total, series bucket or ranking can leak them.
 use crate::device::validate_filter;
 use crate::ingest::{event_from_row, EVENT_COLUMNS};
+use crate::media_target;
 use crate::queries::ViewPolicy;
 use crate::stats::{
     Grain, Section, StatsQuery, WrappedPart, WRAPPED_BOOKS, WRAPPED_DAYS, WRAPPED_GENRES,
@@ -237,6 +238,14 @@ fn part_of_day(hour: i64) -> usize {
 
 /// Most distinct genres kept per section before the job stops (422, never a partial answer).
 const GENRE_BUDGET: usize = 1_000;
+/// K52: a section reports genres only from this many events with a known genre ...
+const GENRE_MIN_EVENTS: i64 = 5;
+/// ... and when at least this fraction of its events has one.
+const GENRE_MIN_COVERAGE: f64 = 0.1;
+
+fn round3(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
+}
 
 #[derive(Default)]
 struct GenreTally {
@@ -257,6 +266,9 @@ struct Extras {
     app_parts: [i64; 4],
     /// Listen and watch genres.
     genres: [GenreTally; 2],
+    /// Genres of the current page's media targets, read from the media cache (see
+    /// [`cached_genres`]); replaced for every page.
+    cached: HashMap<String, Vec<String>>,
 }
 
 impl Extras {
@@ -267,6 +279,7 @@ impl Extras {
             parts: [[0; 4]; 3],
             app_parts: [0; 4],
             genres: Default::default(),
+            cached: HashMap::new(),
         }
     }
 
@@ -288,13 +301,26 @@ impl Extras {
                 };
                 tally.events += 1;
                 let mut seen: Vec<String> = Vec::new();
-                let listed = event
+                // Genres the source stored on the event itself, else the ones the background
+                // media job cached for the event's target (TMDB genres, MusicBrainz genres).
+                let own: Vec<&str> = event
                     .meta
                     .get("genres")
                     .and_then(Value::as_array)
                     .into_iter()
                     .flatten()
-                    .filter_map(Value::as_str);
+                    .filter_map(Value::as_str)
+                    .collect();
+                let from_cache = if own.is_empty() {
+                    media_target::target_for(event)
+                        .and_then(|target| self.cached.get(&target.key()))
+                } else {
+                    None
+                };
+                let listed = own
+                    .iter()
+                    .copied()
+                    .chain(from_cache.into_iter().flatten().map(String::as_str));
                 // the same bounds as the public projection: ten names of 300 characters
                 for name in listed.take(10) {
                     let name = py_strip(name);
@@ -1149,6 +1175,49 @@ fn span_seconds(started: Utc, ended: Utc, lo: Utc, hi: Utc) -> i64 {
     last.div_euclid(1_000_000) - first.div_euclid(1_000_000)
 }
 
+/// K52: the genres the media job cached for the targets of `batch` (`media_cache.metadata_json`
+/// of a `ready` answer; the genres of an unfinished or missing answer are simply absent).
+fn cached_genres(c: &Conn<'_>, batch: &[(Event, String)]) -> Result<HashMap<String, Vec<String>>> {
+    let mut keys: Vec<String> = batch
+        .iter()
+        .filter_map(|(event, _)| media_target::target_for(event))
+        .map(|target| target.key())
+        .collect();
+    keys.sort();
+    keys.dedup();
+    let mut found = HashMap::new();
+    for chunk in keys.chunks(400) {
+        let marks = vec!["?"; chunk.len()].join(",");
+        let rows = c.all(
+            &format!(
+                "SELECT content_id, metadata_json FROM media_cache WHERE content_id IN ({marks})"
+            ),
+            rusqlite::params_from_iter(chunk.iter()),
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )?;
+        for (key, text) in rows {
+            let Ok(Value::Object(meta)) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            if meta.get("status").and_then(Value::as_str) != Some("ready") {
+                continue;
+            }
+            let names: Vec<String> = meta
+                .get("genres")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            if !names.is_empty() {
+                found.insert(key, names);
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// K33: the cached track length of every listen in `batch` that carries no duration of its own
 /// (never a duration the source reported; a track without a known length is simply absent).
 fn length_estimates(c: &Conn<'_>, batch: &[(Event, String)]) -> Result<HashMap<String, i64>> {
@@ -1555,6 +1624,14 @@ impl Steps {
                         .map(|(event, key)| (key.clone(), event.id.clone()));
                     let images = matches!(self.plan, Plan::Stats(_));
                     let lengths = length_estimates(c, &batch)?;
+                    if let Some(extras) = self
+                        .current
+                        .extras
+                        .as_mut()
+                        .filter(|e| e.part == WrappedPart::Genres)
+                    {
+                        extras.cached = cached_genres(c, &batch)?;
+                    }
                     for (event, _) in &batch {
                         if !policy.event_allowed(&self.view, event) {
                             continue;
@@ -2319,6 +2396,12 @@ impl Steps {
             }
             WrappedPart::Genres => {
                 let extras = self.current.extras.as_ref().ok_or(Error::Invalid)?;
+                // Enough known genres to say anything: at least `GENRE_MIN_EVENTS` events with
+                // genres that are at least `GENRE_MIN_COVERAGE` of the section's events.
+                let enough = |t: &GenreTally| {
+                    t.with_genres >= GENRE_MIN_EVENTS
+                        && t.with_genres as f64 >= GENRE_MIN_COVERAGE * t.events as f64
+                };
                 let tally = |slot: usize| {
                     let tally = &extras.genres[slot];
                     let mut rows: Vec<(&String, &(String, i64))> = tally.rows.iter().collect();
@@ -2327,17 +2410,29 @@ impl Steps {
                             .cmp(&Reverse(b.1 .1))
                             .then_with(|| a.0.cmp(b.0))
                     });
+                    let known = enough(tally);
+                    // `coverage`: the fraction of counted plays / watches with a known genre
+                    // (`null` when nothing was counted); a section below the threshold lists no
+                    // genres, so a handful of lucky matches never reads as a taste profile.
                     json!({
                         "events": tally.events,
                         "events_with_genres": tally.with_genres,
+                        "coverage": (tally.events > 0)
+                            .then(|| round3(tally.with_genres as f64 / tally.events as f64)),
+                        "available": known,
                         "top_genres": rows
                             .iter()
+                            .filter(|_| known)
                             .take(WRAPPED_GENRES)
-                            .map(|(_, (name, count))| json!({"name": name, "count": count}))
+                            .map(|(_, (name, count))| json!({
+                                "name": name,
+                                "count": count,
+                                "share": round3(*count as f64 / tally.with_genres.max(1) as f64),
+                            }))
                             .collect::<Vec<_>>(),
                     })
                 };
-                let available = extras.genres.iter().any(|t| t.with_genres > 0);
+                let available = extras.genres.iter().any(enough);
                 doc.insert("available".into(), json!(available));
                 doc.insert("music".into(), section(listen, tally(0)));
                 doc.insert("watch".into(), section(watch, tally(1)));

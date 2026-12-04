@@ -214,6 +214,39 @@ impl Config {
     }
 }
 
+/// Why an unlock/open attempt failed. Only `Password` may count against the rate limiter:
+/// the other two are reported without being a password oracle (the key file is read before
+/// any password work, and storage failures happen after the password was accepted).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenFail {
+    /// The password (or device key) did not open the key file.
+    Password,
+    /// The key file's `format_version` is not this build's (an older vault).
+    KeyfileFormat,
+    /// Anything else: rollback, database open, install, runner start.
+    Storage,
+}
+
+impl OpenFail {
+    /// The fixed HTTP answer for a non-password failure; `None` for `Password` (the caller
+    /// counts it against the limiter and answers 401).
+    pub(crate) fn fail(self) -> Option<Fail> {
+        match self {
+            Self::Password => None,
+            Self::KeyfileFormat => Some(crate::setup::failure(
+                409,
+                crate::codes::VAULT_KEYFILE_OLD,
+                "Kasa eski bir kapi sürümüyle oluşturulmuş; bu sürüm açamıyor. Parolan doğru olabilir.",
+            )),
+            Self::Storage => Some(crate::setup::failure(
+                503,
+                crate::codes::VAULT_OPEN_FAILED,
+                "Kasa açılamadı (parola sorunu değil). Kayıtlara bak.",
+            )),
+        }
+    }
+}
+
 /// The running sync worker of this unlock (see [`AppState::ensure_sync`]).
 struct SyncTask {
     handle: JoinHandle<()>,
@@ -284,6 +317,13 @@ pub struct AppState {
     pub local_codes: crate::webapp::LocalCodes,
     /// 7.3: token bucket of both local-login endpoints (burst 32, four per second).
     pub local_login_gate: Arc<Admission>,
+    /// K36 (VDS side): single-use codes of the one-click panel login, their redemption gate and
+    /// the failure limiter of wrong grant secrets / panel passwords at enrolment.
+    pub grant_codes: crate::panel_grant::GrantCodes,
+    pub grant_gate: Arc<Admission>,
+    pub grant_limiter: UnlockLimiter,
+    /// K36: when the membership sweep of the one-click sessions last ran (clock micros).
+    pub grant_sweep: std::sync::atomic::AtomicI64,
     pub policy_sends: PolicySends,
     pub limiter: UnlockLimiter,
     /// Failed scrobble-token authentications (separate from panel login).
@@ -368,6 +408,10 @@ impl AppState {
                 app_sessions: crate::webapp::AppSessions::new(cfg.clock.clone()),
                 local_codes: crate::webapp::LocalCodes::new(cfg.clock.clone()),
                 local_login_gate: Admission::new(32.0, 4.0, 4),
+                grant_codes: crate::panel_grant::GrantCodes::new(cfg.clock.clone()),
+                grant_gate: Admission::new(16.0, 2.0, 4),
+                grant_limiter: UnlockLimiter::default(),
+                grant_sweep: std::sync::atomic::AtomicI64::new(0),
                 identity: ServerIdentity::new(cfg.identity_port, cfg.runtime_dir.clone()),
                 cfg,
                 vault,
@@ -580,6 +624,17 @@ impl AppState {
             }
             if let Some(session) = self.sessions.get(cookie.as_deref(), true) {
                 self.check_csrf(ctx, &session)?;
+                // K36: a one-click session reaches only the allowlisted routes; everything
+                // else needs the password session (deny by default, see `grant_scope`)
+                if let Some(grant) = &session.grant {
+                    if !crate::panel_grant::session_alive(self, &live, grant) {
+                        self.sessions.remove(cookie.as_deref());
+                        return Err(Fail::unauthorized());
+                    }
+                    if !crate::grant_scope::allowed(&ctx.method, &ctx.path) {
+                        return Err(Fail::coded(403, crate::codes::PASSWORD_REQUIRED));
+                    }
+                }
                 info = Some(session.token_info());
             } else {
                 // 7.0.4: a view-bound `/app` session (read endpoints only, see webapp.rs)
@@ -880,6 +935,7 @@ impl AppState {
         self.sessions.clear();
         self.app_sessions.clear();
         self.local_codes.clear();
+        self.grant_codes.clear();
         // Generators and partial groups have no authorization after the lock.
         if let Some(live) = lock(&self.live).as_ref() {
             live.summaries.close();
@@ -1077,8 +1133,7 @@ impl AppState {
     }
 
     /// Caller holds `lifecycle`.
-    #[allow(clippy::result_unit_err)] // the failure is deliberately content-free
-    pub async fn unlock(self: &Arc<Self>, password: &str) -> Result<(), ()> {
+    pub async fn unlock(self: &Arc<Self>, password: &str) -> Result<(), OpenFail> {
         let password = password.to_owned();
         self.open(move |vault| vault.unlock(&password)).await?;
         self.startup_device_unlock_allowed
@@ -1087,10 +1142,9 @@ impl AppState {
     }
 
     /// Caller holds `lifecycle`. `device_unlock` is the injected keyring path (R7 wires the real one).
-    #[allow(clippy::result_unit_err)]
-    pub async fn unlock_with_device(self: &Arc<Self>) -> Result<(), ()> {
+    pub async fn unlock_with_device(self: &Arc<Self>) -> Result<(), OpenFail> {
         let Some(unlock) = self.cfg.device_unlock.clone() else {
-            return Err(());
+            return Err(OpenFail::Storage);
         };
         self.open(move |vault| unlock(vault)).await?;
         self.startup_device_unlock_allowed
@@ -1101,19 +1155,26 @@ impl AppState {
     async fn open(
         self: &Arc<Self>,
         unlock: impl FnOnce(&Vault) -> kapi_store::Result<()> + Send + 'static,
-    ) -> Result<(), ()> {
+    ) -> Result<(), OpenFail> {
         if !self.locked() {
             return Ok(());
         }
         let this = Arc::clone(self);
         let opened = tokio::task::spawn_blocking(move || this.open_storage(unlock)).await;
-        if !matches!(opened, Ok(Ok(()))) {
-            self.lock(false).await;
-            return Err(());
+        match opened {
+            Ok(Ok(())) => {}
+            other => {
+                self.lock(false).await;
+                return Err(match other {
+                    Ok(Err(kapi_store::Error::Unlock)) => OpenFail::Password,
+                    Ok(Err(kapi_store::Error::KeyfileFormat)) => OpenFail::KeyfileFormat,
+                    _ => OpenFail::Storage,
+                });
+            }
         }
         if self.start_runner().await.is_err() {
             self.lock(false).await;
-            return Err(());
+            return Err(OpenFail::Storage);
         }
         Ok(())
     }
@@ -1137,6 +1198,7 @@ impl AppState {
             self.sessions.clear();
             self.app_sessions.clear();
             self.local_codes.clear();
+            self.grant_codes.clear();
         }
         let poll = lock(&self.poll_task).take();
         if let Some(poll) = poll {
@@ -1194,7 +1256,15 @@ impl AppState {
         if !self.startup_device_unlock_allowed.load(Ordering::SeqCst) || !self.locked() {
             return true;
         }
-        self.unlock_with_device().await.is_ok()
+        match self.unlock_with_device().await {
+            Ok(()) => true,
+            Err(OpenFail::KeyfileFormat) => {
+                // Retrying cannot help: the key file stays in the old format.
+                eprintln!("kapi: kasa anahtar dosyası eski biçimde; bu sürüm açamıyor");
+                true
+            }
+            Err(_) => false,
+        }
     }
 
     pub async fn shutdown(self: &Arc<Self>) {

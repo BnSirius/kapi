@@ -288,6 +288,20 @@ async fn a_packet_is_applied_then_acknowledged_with_the_servers_signed_receipt()
     }
     assert!(applied >= 1);
     assert_eq!(lastfm(&rig.world), 1, "durably applied");
+    // K37: the HTTPS receiver keeps the exact applied bytes for the full-copy relay.
+    let relayed: Vec<Vec<u8>> = rig
+        .world
+        .live()
+        .db
+        .read(|c| {
+            c.all(
+                "SELECT packet FROM sync_relay WHERE author = ? ORDER BY first_seq",
+                [OWNER],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(relayed, rig.packets, "relayed byte for byte, once each");
 
     // The receipt is the server's, verifiable with its pinned key, and covers the packet.
     let ack = first_ack.unwrap();

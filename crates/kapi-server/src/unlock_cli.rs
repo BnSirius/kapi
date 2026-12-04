@@ -1,6 +1,6 @@
 //! `kapi unlock --data-dir D`: unlocks a running server through its owner-only Unix socket
 //! (`<data_dir>/kapi-unlock.sock`, V3), independent of the network login limiter. Works with
-//! `docker exec -it kapi kapi unlock --data-dir /data`. The password comes from the hidden
+//! `docker compose exec kapi kapi unlock --data-dir /data`. The password comes from the hidden
 //! prompt (a plain stdin line when stdin is not a terminal) and is never echoed.
 use crate::{CliError, Env, Outcome, GENERIC};
 use kapi_api::unlock_socket::socket_path;
@@ -34,6 +34,12 @@ pub(crate) fn unlock(data_dir: &Path, env: &mut Env) -> Outcome {
             Ok(())
         }
         "wrong" => Err(CliError::new("Parola yanlış.")),
+        "old" => Err(CliError::new(
+            "Kasa eski bir kapi sürümüyle oluşturulmuş; bu sürüm açamıyor. Parolan doğru olabilir.",
+        )),
+        "failed" => Err(CliError::new(
+            "Kasa açılamadı (parola sorunu değil). Kayıtlara bak.",
+        )),
         other => match other
             .strip_prefix("wait ")
             .and_then(|n| n.parse::<u64>().ok())

@@ -127,6 +127,12 @@ fn dispatch(c: &Conn<'_>, ctx: &Ctx<'_>, record: &Record) -> Result<OpResult> {
     match &record.body {
         Body::Redacted(_) => return Ok(OpResult::Redacted),
         Body::DeviceRename(rename) => return device_rename(c, ctx, record.seq, &rename.name),
+        Body::FollowSet(set) => {
+            // K35: per-title last-writer-wins inside the follows document; a full list drops
+            // the change instead of failing the packet.
+            kapi_store::follows::apply_remote(c, set, ctx.author)?;
+            return Ok(OpResult::Applied);
+        }
         Body::DeviceLeave(_) => {
             kapi_store::sync_leave::note_left(c, ctx.author, record.seq, ctx.now)?;
             return Ok(OpResult::Applied);
@@ -175,7 +181,9 @@ fn dispatch(c: &Conn<'_>, ctx: &Ctx<'_>, record: &Record) -> Result<OpResult> {
         }
         Body::HandoffChunk(b) => handoff_chunk(c, ctx, b),
         Body::SourceHandoff(b) => handoff(c, ctx, &sc, b),
-        Body::DeviceRename(_) | Body::DeviceLeave(_) | Body::Redacted(_) => Err(schema()),
+        Body::DeviceRename(_) | Body::DeviceLeave(_) | Body::FollowSet(_) | Body::Redacted(_) => {
+            Err(schema())
+        }
     }
 }
 

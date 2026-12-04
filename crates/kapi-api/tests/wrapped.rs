@@ -971,17 +971,37 @@ async fn genres_count_only_what_the_events_carry() {
             film("fg-2", "Film G2", "2025-08-02T20:00:00Z", json!(["drama"])),
             film("fg-3", "Film G3", "2025-08-03T20:00:00Z", json!([])),
             film("fg-4", "Film G4", "2024-08-03T20:00:00Z", json!(["Eski"])),
+            film("fg-5", "Film G5", "2025-08-04T20:00:00Z", json!(["Drama"])),
+            film("fg-6", "Film G6", "2025-08-05T20:00:00Z", json!(["Komedi"])),
+            film(
+                "fg-7",
+                "Film G7",
+                "2025-08-06T20:00:00Z",
+                json!(["Gerilim"]),
+            ),
+            film(
+                "fg-8",
+                "Film G8",
+                "2025-08-07T20:00:00Z",
+                json!(["Gerilim"]),
+            ),
         ],
     );
     let doc = wrapped(&world, &t.read, &part("genres", "2025")).await;
     assert_eq!(doc["available"], true);
-    assert_eq!(doc["watch"]["events"], 8);
-    assert_eq!(doc["watch"]["events_with_genres"], 2);
+    assert_eq!(doc["watch"]["events"], 12);
+    assert_eq!(doc["watch"]["events_with_genres"], 6);
+    assert_eq!(doc["watch"]["coverage"], 0.5);
     let rows = &doc["watch"]["top_genres"];
     // a genre counts once per event; the case-insensitive spelling is one genre
-    assert_eq!(names(rows), ["Drama", "Komedi"]);
-    assert_eq!(counts(rows), [2, 1]);
+    assert_eq!(names(rows), ["Drama", "Gerilim", "Komedi"]);
+    assert_eq!(counts(rows), [3, 2, 2]);
+    assert_eq!(rows[0]["share"], 0.5);
+    assert_eq!(doc["watch"]["available"], true);
+    // music has no known genre: no coverage claim, no list
     assert_eq!(doc["music"]["events_with_genres"], 0);
+    assert_eq!(doc["music"]["coverage"], 0.0);
+    assert_eq!(doc["music"]["available"], false);
 
     // a hidden title is no genre source
     let live = world.live();
@@ -999,8 +1019,84 @@ async fn genres_count_only_what_the_events_carry() {
             .unwrap()
     );
     let hidden = wrapped(&world, &token, &part("genres", "2025")).await;
-    assert_eq!(names(&hidden["watch"]["top_genres"]), ["drama"]);
-    assert_eq!(hidden["watch"]["events"], 7);
+    assert_eq!(
+        names(&hidden["watch"]["top_genres"]),
+        ["Drama", "Gerilim", "Komedi"]
+    );
+    assert_eq!(hidden["watch"]["events"], 11);
+}
+
+/// K52: genres come from the media cache the background job fills (TMDB genres of a film,
+/// MusicBrainz genres of an album), through the event's own content key.
+#[tokio::test(flavor = "multi_thread")]
+async fn genres_come_from_the_media_cache_and_report_their_coverage() {
+    let world = World::new();
+    world.unlock().await;
+    let token = world.tokens().read;
+    let film = |n: i64| {
+        ev(
+            &format!("c-film-{n}"),
+            "watch",
+            "trakt",
+            &format!("2025-05-{:02}T20:00:00Z", n + 1),
+            &format!("Film {n}"),
+            None,
+            None,
+            json!({"type": "movie", "tmdb_id": 100 + n}),
+        )
+    };
+    let track = |n: i64, artist: &str| {
+        listen(
+            &format!("c-track-{n}"),
+            &format!("2025-06-{:02}T10:00:00Z", n + 1),
+            &format!("Şarkı {n}"),
+            artist,
+        )
+    };
+    let mut events: Vec<Event> = (0..8).map(film).collect();
+    events.extend((0..6).map(|n| track(n, if n < 4 { "Sanatçı A" } else { "Sanatçı B" })));
+    seed(&world, &events);
+    // no cache yet: unavailable, nothing invented
+    let none = wrapped(&world, &token, &part("genres", "2025")).await;
+    assert_eq!(none["available"], false);
+    assert_eq!(none["watch"]["events"], 8);
+    assert_eq!(none["watch"]["coverage"], 0.0);
+    assert_eq!(none["watch"]["top_genres"], json!([]));
+
+    let live = world.live();
+    let put = |event: &Event, metadata: Value| {
+        let target = kapi_api::handlers2::target_for(event).unwrap();
+        kapi_store::media::put(&live.db, &target.key(), &metadata, None, 0.0).unwrap();
+    };
+    // five of eight films are cached (one answer is not ready: its genres do not count)
+    for n in 0..5 {
+        put(
+            &film(n),
+            json!({"status": "ready", "provider": "tmdb", "genres": if n % 2 == 0 { json!(["Drama", "Bilim Kurgu"]) } else { json!(["Drama"]) }}),
+        );
+    }
+    put(
+        &film(5),
+        json!({"status": "unavailable", "provider": "tmdb", "genres": ["Korku"]}),
+    );
+    // one album (four listens) cached, the other not asked yet
+    put(
+        &track(0, "Sanatçı A"),
+        json!({"status": "ready", "provider": "musicbrainz", "genres": ["rock"]}),
+    );
+    let doc = wrapped(&world, &token, &part("genres", "2025")).await;
+    assert_eq!(doc["available"], true);
+    assert_eq!(doc["watch"]["events"], 8);
+    assert_eq!(doc["watch"]["events_with_genres"], 5);
+    assert_eq!(doc["watch"]["coverage"], 0.625);
+    assert_eq!(names(&doc["watch"]["top_genres"]), ["Drama", "Bilim Kurgu"]);
+    assert_eq!(counts(&doc["watch"]["top_genres"]), [5, 3]);
+    assert_eq!(doc["watch"]["top_genres"][0]["share"], 1.0);
+    // music: 4 of 6 listens share the cached album, but five known listens are the bar
+    assert_eq!(doc["music"]["events_with_genres"], 4);
+    assert_eq!(doc["music"]["coverage"], 0.667);
+    assert_eq!(doc["music"]["available"], false);
+    assert_eq!(doc["music"]["top_genres"], json!([]));
 }
 
 #[tokio::test(flavor = "multi_thread")]

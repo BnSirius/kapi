@@ -25,6 +25,7 @@ use crate::sync_control::{
 };
 use crate::sync_outbox as outbox;
 use crate::{device, Conn, Database, Error, Result};
+use kapi_crypto::pq::MLKEM_PK_LEN;
 use kapi_crypto::{kx_public_key, random_bytes, Key, Secret, SecretBytes};
 use kapi_model::Utc;
 use kapi_sync::control::{
@@ -93,6 +94,7 @@ struct OwnerRow {
     device_id: Option<String>,
     sign_pk: Option<[u8; 32]>,
     kx_pk: Option<[u8; 32]>,
+    kx_pq_pk: Option<[u8; MLKEM_PK_LEN]>,
     device_name: Option<String>,
     owner_nonce: Option<[u8; 32]>,
     offer: Option<Vec<u8>>,
@@ -104,7 +106,8 @@ struct OwnerRow {
 }
 const OWNER_COLUMNS: &str = "pair_id, group_id, fields, code_hash, state, expires_at, \
     client_eph_pk, request_sha256, client_nonce, device_id, sign_pk, kx_pk, device_name, \
-    owner_nonce, offer, offer_sha256, history_epochs, admitted_revision, confirm_sha256, complete";
+    owner_nonce, offer, offer_sha256, history_epochs, admitted_revision, confirm_sha256, complete, \
+    kx_pq_pk";
 
 fn opt32(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Option<[u8; 32]>> {
     Ok(row
@@ -137,6 +140,9 @@ fn load_owner(c: &Conn<'_>, pair_id: &str) -> Result<Option<OwnerRow>> {
                 admitted_revision: r.get::<_, Option<i64>>(17)?.map(|v| v as u64),
                 confirm_sha256: r.get(18)?,
                 complete: r.get(19)?,
+                kx_pq_pk: r
+                    .get::<_, Option<Vec<u8>>>(20)?
+                    .and_then(|v| v.try_into().ok()),
             })
         },
     )
@@ -343,11 +349,13 @@ pub fn owner_open_request(db: &Database, request_text: &str, now: Utc) -> Result
         // v1: a device id is never reused and keys are never shared between devices.
         let taken = c
             .one(
-                "SELECT 1 FROM sync_devices WHERE device_id = ? OR sign_pk = ? OR kx_pk = ?",
+                "SELECT 1 FROM sync_devices WHERE device_id = ? OR sign_pk = ? OR kx_pk = ? \
+                 OR kx_pq_pk = ?",
                 params![
                     request.device_id,
                     request.sign_pk.as_slice(),
-                    request.kx_pk.as_slice()
+                    request.kx_pk.as_slice(),
+                    request.kx_pq_pk.as_slice()
                 ],
                 |_| Ok(()),
             )?
@@ -358,7 +366,7 @@ pub fn owner_open_request(db: &Database, request_text: &str, now: Utc) -> Result
         c.execute(
             "UPDATE sync_pair_owner SET state = 'requested', client_eph_pk = ?, request = ?, \
              request_sha256 = ?, client_nonce = ?, device_id = ?, sign_pk = ?, kx_pk = ?, \
-             device_name = ? WHERE pair_id = ?",
+             kx_pq_pk = ?, device_name = ? WHERE pair_id = ?",
             params![
                 envelope.client_ephemeral_pk.as_slice(),
                 bytes,
@@ -367,6 +375,7 @@ pub fn owner_open_request(db: &Database, request_text: &str, now: Utc) -> Result
                 request.device_id,
                 request.sign_pk.as_slice(),
                 request.kx_pk.as_slice(),
+                request.kx_pq_pk.as_slice(),
                 name,
                 row.pair_id
             ],
@@ -406,9 +415,10 @@ pub fn owner_approve(
         if let (Some(offer), "approved") = (&row.offer, row.state.as_str()) {
             return ok(armor(ArmorKind::Offer, offer));
         }
-        let (Some(client_pk), Some(kx_pk), Some(sign_pk), Some(request_sha)) = (
+        let (Some(client_pk), Some(kx_pk), Some(kx_pq_pk), Some(sign_pk), Some(request_sha)) = (
             row.client_eph_pk,
             row.kx_pk,
+            row.kx_pq_pk,
             row.sign_pk,
             row.request_sha256.clone(),
         ) else {
@@ -433,6 +443,7 @@ pub fn owner_approve(
             state.group_id(),
             &info.device_id,
             &kx_pk,
+            &kx_pq_pk,
             state.head_revision(),
             state.head_sha256(),
             state.key_epoch(),
@@ -448,6 +459,7 @@ pub fn owner_approve(
                 device_id: info.device_id.clone(),
                 sign_pk,
                 kx_pk,
+                kx_pq_pk,
                 role: Role::Desktop,
                 status: kapi_sync::control::Status::Active,
                 admitted_revision,
@@ -566,6 +578,7 @@ pub fn owner_finalize(db: &Database, confirm_text: &str, now: Utc) -> Result<Fin
         let (
             Some(sign_pk),
             Some(kx_pk),
+            Some(kx_pq_pk),
             Some(device_id),
             Some(client_nonce),
             Some(owner_nonce),
@@ -575,6 +588,7 @@ pub fn owner_finalize(db: &Database, confirm_text: &str, now: Utc) -> Result<Fin
         ) = (
             row.sign_pk,
             row.kx_pk,
+            row.kx_pq_pk,
             row.device_id.clone(),
             row.client_nonce,
             row.owner_nonce,
@@ -608,6 +622,7 @@ pub fn owner_finalize(db: &Database, confirm_text: &str, now: Utc) -> Result<Fin
                 device_id: device_id.clone(),
                 sign_pk,
                 kx_pk,
+                kx_pq_pk,
                 role: Role::Desktop,
             },
         };
@@ -859,9 +874,15 @@ pub fn join_begin(
             Ok(channel) => channel,
             Err(e) => return rej(e.code()),
         };
-        let request =
-            RequestBody::create(&device_id, &keys.sign_seed, keys.kx_pk(), &name, nonce32()?)
-                .map_err(|_| Error::Invalid)?;
+        let request = RequestBody::create(
+            &device_id,
+            &keys.sign_seed,
+            keys.kx_pk(),
+            keys.kx_pq_pk(),
+            &name,
+            nonce32()?,
+        )
+        .map_err(|_| Error::Invalid)?;
         let envelope = Envelope::seal(
             Phase::Request,
             &invite.fields.pair_id,
@@ -948,6 +969,7 @@ pub fn join_confirm(db: &Database, offer_text: &str, now: Utc) -> Result<String>
             && cert.device_id == device_id
             && cert.sign_pk == keys.sign_pk()
             && cert.kx_pk == keys.kx_pk()
+            && cert.kx_pq_pk == keys.kx_pq_pk()
             && cert.role == Role::Desktop
             && cert.status == kapi_sync::control::Status::Active
             && !offer.history_epochs.is_empty();
@@ -959,6 +981,7 @@ pub fn join_confirm(db: &Database, offer_text: &str, now: Utc) -> Result<String>
             &row.group_id,
             &device_id,
             &keys.kx_seed,
+            &keys.kx_pq,
             secs(now),
         ) {
             Ok(content)
@@ -1090,6 +1113,7 @@ pub fn join_finish(db: &Database, complete_text: &str, now: Utc) -> Result<Joine
             d.status == kapi_sync::control::Status::Active
                 && d.sign_pk == keys.sign_pk()
                 && d.kx_pk == keys.kx_pk()
+                && d.kx_pq_pk == keys.kx_pq_pk()
                 && Some(d.admitted_revision) == row.admitted_revision
         });
         let have_current = body.keys.iter().any(|(e, _)| *e == state.key_epoch());
@@ -1212,7 +1236,7 @@ pub fn revoke_device_with(
 }
 
 /// Owner: the armored capsule carrying `G[epoch]` for one **active** device (10 minute
-/// life, one device, owner-signed, X25519-wrapped; nothing for revoked or unknown devices).
+/// life, one device, owner-signed, hybrid X25519 + ML-KEM-768 wrapped; nothing for revoked or unknown devices).
 /// Issue it again whenever the device asks; it is idempotent for the receiver.
 pub fn owner_epoch_capsule(c: &Conn<'_>, device_id: &str, epoch: u64, now: Utc) -> Result<String> {
     let state = load_state(c)?.ok_or(Error::Invalid)?;
@@ -1233,6 +1257,7 @@ pub fn owner_epoch_capsule(c: &Conn<'_>, device_id: &str, epoch: u64, now: Utc) 
         state.group_id(),
         device_id,
         &target.kx_pk,
+        &target.kx_pq_pk,
         state.head_revision(),
         state.head_sha256(),
         epoch,
@@ -1314,6 +1339,7 @@ pub fn install_epoch_capsule(db: &Database, text: &str, now: Utc) -> Result<Epoc
             state.group_id(),
             &device_id,
             &keys.kx_seed,
+            &keys.kx_pq,
             secs(now),
         ) {
             Ok(content) => content,

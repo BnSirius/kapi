@@ -37,6 +37,8 @@ use std::sync::Arc;
 
 pub const BUNDLES_PREFIX: &str = "/v1/sync/bundles/";
 pub const INDEX_PREFIX: &str = "/v1/sync/bundles/index/";
+/// K37: `from/{author}/index/{after}` and `from/{author}/{first_seq}` serve a relayed member's packets.
+pub const FROM_PREFIX: &str = "/v1/sync/bundles/from/";
 /// Most entries one index answer lists.
 pub const MAX_INDEX: usize = 64;
 /// Largest index answer the client reads.
@@ -60,6 +62,70 @@ fn parse_number(text: &str) -> Option<u64> {
         .flatten()
 }
 
+/// A device id as it appears in a path: lowercase hex and dashes, at most 36 bytes.
+fn parse_author(text: &str) -> Option<&str> {
+    (!text.is_empty()
+        && text.len() <= 36
+        && text.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+        && !text.bytes().any(|b| b.is_ascii_uppercase()))
+    .then_some(text)
+}
+
+/// What a `bundles` path asks for.
+enum Ask<'a> {
+    Index { author: &'a str, after: u64 },
+    Packet { author: &'a str, first: u64 },
+}
+
+/// The VDS's own packets are asked with the original two paths; a relayed member's with the
+/// `from/{author}` forms. `server` is this VDS's device id.
+fn parse_ask<'a>(path: &'a str, server: &'a str) -> Option<Ask<'a>> {
+    if let Some(after) = path.strip_prefix(INDEX_PREFIX) {
+        return Some(Ask::Index {
+            author: server,
+            after: parse_number(after)?,
+        });
+    }
+    if let Some(rest) = path.strip_prefix(FROM_PREFIX) {
+        let mut parts = rest.split('/');
+        let author = parse_author(parts.next()?)?;
+        let ask = match (parts.next()?, parts.next(), parts.next()) {
+            ("index", Some(after), None) => Ask::Index {
+                author,
+                after: parse_number(after)?,
+            },
+            (first, None, None) => Ask::Packet {
+                author,
+                first: parse_number(first).filter(|n| *n >= 1)?,
+            },
+            _ => return None,
+        };
+        return Some(ask);
+    }
+    let first = path
+        .strip_prefix(BUNDLES_PREFIX)
+        .and_then(parse_number)
+        .filter(|n| *n >= 1)?;
+    Some(Ask::Packet {
+        author: server,
+        first,
+    })
+}
+
+/// Which table holds `author`'s packets for this caller, or `None` when nothing may be
+/// served: a caller never gets its own packets back, and a relayed author must be a known,
+/// active device.
+fn source_of(caller: &Caller, author: &str) -> Option<&'static str> {
+    if author == caller.me {
+        return Some("sync_packets");
+    }
+    if author == caller.id {
+        return None;
+    }
+    matches!(caller.trust.device(author), Some(d) if d.status == DeviceStatus::Active)
+        .then_some("sync_relay")
+}
+
 /// Answer one `bundles` GET for an authenticated caller (already checked: known, active,
 /// not a server, signature valid for exactly `path`).
 pub(crate) fn serve(
@@ -71,80 +137,88 @@ pub(crate) fn serve(
 ) -> std::result::Result<PullBody, Reject> {
     let store = || Reject::new(503, "SYNC_STORE");
     let now_us = now_s.saturating_mul(1_000_000);
-    if let Some(after) = path.strip_prefix(INDEX_PREFIX) {
-        let after = parse_number(after).ok_or_else(|| Reject::new(400, "BAD_CURSOR"))?;
-        let (items, through): (Vec<Value>, u64) = db
-            .read(|c| {
-                let items = c.all(
-                    "SELECT first_seq, last_seq, hash, length(packet) FROM sync_packets \
-                     WHERE author = ?1 AND last_seq > ?2 ORDER BY first_seq LIMIT ?3",
-                    rusqlite::params![caller.me, after as i64, MAX_INDEX as i64],
-                    |r| {
-                        Ok(json!({
-                            "first_seq": r.get::<_, i64>(0)?,
-                            "last_seq": r.get::<_, i64>(1)?,
-                            "hash": r.get::<_, String>(2)?,
-                            "bytes": r.get::<_, i64>(3)?,
-                        }))
-                    },
-                )?;
-                let through = c
-                    .one(
-                        "SELECT COALESCE(MAX(last_seq), 0) FROM sync_packets WHERE author = ?",
-                        [caller.me.as_str()],
-                        |r| r.get::<_, i64>(0),
-                    )?
-                    .unwrap_or(0);
-                Ok((items, through as u64))
+    let ask = parse_ask(path, &caller.me).ok_or_else(|| Reject::new(400, "BAD_CURSOR"))?;
+    let (Ask::Index { author, .. } | Ask::Packet { author, .. }) = &ask;
+    let author = *author;
+    let table = source_of(caller, author).ok_or_else(|| Reject::new(404, "BUNDLE_UNKNOWN"))?;
+    match ask {
+        Ask::Index { after, .. } => {
+            let (items, through): (Vec<Value>, u64) = db
+                .read(|c| {
+                    let items = c.all(
+                        &format!(
+                            "SELECT first_seq, last_seq, hash, length(packet) FROM {table} \
+                             WHERE author = ?1 AND last_seq > ?2 ORDER BY first_seq LIMIT ?3"
+                        ),
+                        rusqlite::params![author, after as i64, MAX_INDEX as i64],
+                        |r| {
+                            Ok(json!({
+                                "first_seq": r.get::<_, i64>(0)?,
+                                "last_seq": r.get::<_, i64>(1)?,
+                                "hash": r.get::<_, String>(2)?,
+                                "bytes": r.get::<_, i64>(3)?,
+                            }))
+                        },
+                    )?;
+                    let through = c
+                        .one(
+                            &format!(
+                                "SELECT COALESCE(MAX(last_seq), 0) FROM {table} WHERE author = ?"
+                            ),
+                            [author],
+                            |r| r.get::<_, i64>(0),
+                        )?
+                        .unwrap_or(0);
+                    Ok((items, through as u64))
+                })
+                .map_err(|_| store())?;
+            let body = json!({
+                "group_id": caller.trust.group_id(),
+                "author": author,
+                "through": through,
+                "items": items,
+            });
+            Ok(PullBody {
+                content_type: "application/json",
+                body: serde_json::to_vec(&body).map_err(|_| Reject::new(500, "SYNC_FAILED"))?,
             })
-            .map_err(|_| store())?;
-        let body = json!({
-            "group_id": caller.trust.group_id(),
-            "author": caller.me,
-            "through": through,
-            "items": items,
-        });
-        return Ok(PullBody {
-            content_type: "application/json",
-            body: serde_json::to_vec(&body).map_err(|_| Reject::new(500, "SYNC_FAILED"))?,
-        });
+        }
+        Ask::Packet { first, .. } => {
+            // Size first (cheap), so the byte budgets are charged before the blob is read.
+            let size: Option<i64> = db
+                .read(|c| {
+                    c.one(
+                        &format!(
+                            "SELECT length(packet) FROM {table} WHERE author = ?1 AND first_seq = ?2"
+                        ),
+                        rusqlite::params![author, first as i64],
+                        |r| r.get(0),
+                    )
+                })
+                .map_err(|_| store())?;
+            let size = size.ok_or_else(|| Reject::new(404, "BUNDLE_UNKNOWN"))? as usize;
+            if size == 0 || size > MAX_PACKET_BYTES {
+                return Err(Reject::new(404, "BUNDLE_UNKNOWN"));
+            }
+            gate.charge_global(now_us, size)?;
+            gate.charge_device(&caller.id, now_us, size)?;
+            let packet: Option<Vec<u8>> = db
+                .read(|c| {
+                    c.one(
+                        &format!("SELECT packet FROM {table} WHERE author = ?1 AND first_seq = ?2"),
+                        rusqlite::params![author, first as i64],
+                        |r| r.get(0),
+                    )
+                })
+                .map_err(|_| store())?;
+            packet
+                .map(|body| PullBody {
+                    content_type: PACKET_CONTENT_TYPE,
+                    body,
+                })
+                .ok_or_else(|| Reject::new(404, "BUNDLE_UNKNOWN"))
+        }
     }
-    let first = path
-        .strip_prefix(BUNDLES_PREFIX)
-        .and_then(parse_number)
-        .filter(|n| *n >= 1)
-        .ok_or_else(|| Reject::new(400, "BAD_CURSOR"))?;
-    // Size first (cheap), so the byte budgets are charged before the blob is read.
-    let size: Option<i64> = db
-        .read(|c| {
-            c.one(
-                "SELECT length(packet) FROM sync_packets WHERE author = ?1 AND first_seq = ?2",
-                rusqlite::params![caller.me, first as i64],
-                |r| r.get(0),
-            )
-        })
-        .map_err(|_| store())?;
-    let size = size.ok_or_else(|| Reject::new(404, "BUNDLE_UNKNOWN"))? as usize;
-    if size == 0 || size > MAX_PACKET_BYTES {
-        return Err(Reject::new(404, "BUNDLE_UNKNOWN"));
-    }
-    gate.charge_global(now_us, size)?;
-    gate.charge_device(&caller.id, now_us, size)?;
-    let packet: Option<Vec<u8>> = db
-        .read(|c| {
-            c.one(
-                "SELECT packet FROM sync_packets WHERE author = ?1 AND first_seq = ?2",
-                rusqlite::params![caller.me, first as i64],
-                |r| r.get(0),
-            )
-        })
-        .map_err(|_| store())?;
-    packet
-        .map(|body| PullBody {
-            content_type: PACKET_CONTENT_TYPE,
-            body,
-        })
-        .ok_or_else(|| Reject::new(404, "BUNDLE_UNKNOWN"))
 }
 
 // ---- computer side ----------------------------------------------------------------------
@@ -207,9 +281,137 @@ fn applied_of(db: &Database, author: &str) -> std::result::Result<u64, Error> {
     Ok(Importer::receipt(db, author)?.map_or(0, |r| r.applied_seq))
 }
 
-/// One download round: list what the VDS has beyond our position, fetch the next packets in
-/// order, verify the size and hash the index promised, and apply each through the importer.
-/// Stops at the first problem; whatever was applied stays (each packet is one transaction).
+fn note(error: &mut Option<(&'static str, Halt)>, code: &'static str, halt: Halt) {
+    error.get_or_insert((code, halt));
+}
+
+/// One listed packet the VDS promised.
+struct Entry {
+    first: u64,
+    last: u64,
+    hash: String,
+    size: usize,
+}
+
+/// One author's queue in a round: what the VDS lists beyond this device's position.
+struct Lane {
+    author: String,
+    applied: u64,
+    entries: std::collections::VecDeque<Entry>,
+    /// The index answer was full: more may follow in the next round.
+    full: bool,
+}
+impl Lane {
+    /// Request path of the packet that starts at `first` (the VDS's own packets keep the
+    /// original `bundles/{first}` form, relayed members' use `bundles/from/{author}/...`).
+    fn packet_path(&self, server: &str, first: u64) -> String {
+        if self.author == server {
+            format!("{BUNDLES_PREFIX}{first}")
+        } else {
+            format!("{FROM_PREFIX}{}/{first}", self.author)
+        }
+    }
+    fn index_path(&self, server: &str) -> String {
+        if self.author == server {
+            format!("{INDEX_PREFIX}{}", self.applied)
+        } else {
+            format!("{FROM_PREFIX}{}/index/{}", self.author, self.applied)
+        }
+    }
+}
+
+/// An error that ends one author's lane (`fatal` ends the whole round).
+struct LaneError {
+    code: &'static str,
+    halt: Halt,
+    fatal: bool,
+}
+impl LaneError {
+    fn lane(code: &'static str, halt: Halt) -> Self {
+        Self {
+            code,
+            halt,
+            fatal: false,
+        }
+    }
+    fn fatal(code: &'static str, halt: Halt) -> Self {
+        Self {
+            code,
+            halt,
+            fatal: true,
+        }
+    }
+}
+
+type Getter<'a> =
+    dyn Fn(&str, usize) -> std::result::Result<crate::https::PushReply, (&'static str, Halt)> + 'a;
+
+/// List `author`'s packets beyond `applied`. `vds_applied` is how far the VDS itself applied
+/// that author (from `heads`; `None` for the VDS's own packets): a list that ends before it
+/// means the relay could not keep those packets (`COPY_RELAY_GAP`, docs/ILK-ACILIS.md §12.6).
+fn fetch_lane(
+    get: &Getter<'_>,
+    group_id: &str,
+    server: &str,
+    author: &str,
+    applied: u64,
+    vds_applied: Option<u64>,
+) -> std::result::Result<Lane, LaneError> {
+    let mut lane = Lane {
+        author: author.to_owned(),
+        applied,
+        entries: std::collections::VecDeque::new(),
+        full: false,
+    };
+    let reply = match get(&lane.index_path(server), MAX_INDEX_BYTES) {
+        Ok(reply) => reply,
+        // The VDS no longer relays this author (revoked there): this lane only.
+        Err((code @ "PUSH_404", halt)) if author != server => {
+            return Err(LaneError::lane(code, halt))
+        }
+        Err((code, halt)) => return Err(LaneError::fatal(code, halt)),
+    };
+    let bad = || LaneError::lane("COPY_BAD_REPLY", Halt::Retry(None));
+    let index = serde_json::from_slice::<Value>(&reply.body).map_err(|_| bad())?;
+    if index["group_id"].as_str() != Some(group_id) || index["author"].as_str() != Some(author) {
+        return Err(bad());
+    }
+    let items = index["items"]
+        .as_array()
+        .filter(|a| a.len() <= MAX_INDEX)
+        .ok_or_else(bad)?;
+    for item in items {
+        let (Some(first), Some(last), Some(hash), Some(bytes)) = (
+            item["first_seq"].as_u64(),
+            item["last_seq"].as_u64(),
+            item["hash"].as_str().filter(|h| h.len() == 64),
+            item["bytes"].as_u64(),
+        ) else {
+            return Err(bad());
+        };
+        if first == 0 || last < first || bytes == 0 || bytes as usize > MAX_PACKET_BYTES {
+            return Err(bad());
+        }
+        lane.entries.push_back(Entry {
+            first,
+            last,
+            hash: hash.to_owned(),
+            size: bytes as usize,
+        });
+    }
+    lane.full = items.len() == MAX_INDEX;
+    if lane.entries.is_empty() && vds_applied.is_some_and(|v| v > applied) {
+        return Err(LaneError::lane("COPY_RELAY_GAP", Halt::Rejected));
+    }
+    Ok(lane)
+}
+
+/// One download round: list what the VDS has beyond our position for the VDS's own packets and
+/// for every other member it relays (K37), then take packets author by author in turn (one per
+/// author per pass) until the round limits are reached; verify the size and hash the index
+/// promised and apply each through the importer. A problem ends only that author's lane for
+/// the round (the first one is reported); a transport or authentication failure ends the round.
+/// Whatever was applied stays (each packet is one transaction).
 pub fn copy_round(
     db: &Database,
     clock: &Arc<dyn Clock>,
@@ -243,90 +445,146 @@ pub fn copy_round(
         Ok(reply)
     };
 
-    let mut applied = applied_of(db, server)?;
-    report.through = applied;
-    let reply = match get(&format!("{INDEX_PREFIX}{applied}"), MAX_INDEX_BYTES) {
-        Ok(reply) => reply,
-        Err((code, halt)) => return Ok(report.stop(code, halt)),
-    };
-    let Ok(index) = serde_json::from_slice::<Value>(&reply.body) else {
-        return Ok(report.stop("COPY_BAD_REPLY", Halt::Retry(None)));
-    };
-    if index["group_id"].as_str() != Some(group_id.as_str())
-        || index["author"].as_str() != Some(server)
+    // First error of the round (reported at the end); lanes that failed are dropped.
+    let mut first_error: Option<(&'static str, Halt)> = None;
+
+    // 1. The VDS's own packets (listed first, as before K37).
+    let server_applied = applied_of(db, server)?;
+    report.through = server_applied;
+    let mut lanes: Vec<Lane> = Vec::new();
+    match fetch_lane(&get, &group_id, server, server, server_applied, None) {
+        Ok(lane) => lanes.push(lane),
+        Err(e) if e.fatal => return Ok(report.stop(e.code, e.halt)),
+        Err(e) => note(&mut first_error, e.code, e.halt),
+    }
+    // 2. Relayed members: every other author the VDS applied that is still ahead of us.
     {
-        return Ok(report.stop("COPY_BAD_REPLY", Halt::Retry(None)));
-    }
-    let Some(items) = index["items"].as_array().filter(|a| a.len() <= MAX_INDEX) else {
-        return Ok(report.stop("COPY_BAD_REPLY", Halt::Retry(None)));
-    };
-    let mut entries = Vec::with_capacity(items.len());
-    for item in items {
-        let (Some(first), Some(last), Some(hash), Some(bytes)) = (
-            item["first_seq"].as_u64(),
-            item["last_seq"].as_u64(),
-            item["hash"].as_str().filter(|h| h.len() == 64),
-            item["bytes"].as_u64(),
-        ) else {
-            return Ok(report.stop("COPY_BAD_REPLY", Halt::Retry(None)));
-        };
-        if first == 0 || last < first || bytes == 0 || bytes as usize > MAX_PACKET_BYTES {
-            return Ok(report.stop("COPY_BAD_REPLY", Halt::Retry(None)));
-        }
-        entries.push((first, last, hash.to_owned(), bytes as usize));
-    }
-    if entries.is_empty() {
-        return Ok(report);
-    }
-    for (i, (first, last, hash, size)) in entries.iter().enumerate() {
-        if report.imported >= limits.max_packets || report.bytes + size > limits.max_bytes {
-            report.behind = true;
-            break;
-        }
-        // The list must continue exactly where this device stands: no gap, no replay.
-        if *first != applied + 1 {
-            return Ok(report.stop("COPY_GAP", Halt::Rejected));
-        }
-        let reply = match get(&format!("{BUNDLES_PREFIX}{first}"), MAX_PACKET_BYTES) {
+        let heads = match get(crate::pull::HEADS_PATH, crate::pull::MAX_HEADS_BYTES) {
             Ok(reply) => reply,
             Err((code, halt)) => return Ok(report.stop(code, halt)),
         };
-        if reply.body.len() != *size || packet_sha256(&reply.body) != *hash {
-            return Ok(report.stop("COPY_BAD_BUNDLE", Halt::Rejected));
-        }
-        report.bytes += size;
-        // Trust is read again per packet: a control document or key applied meanwhile counts.
-        let Some(fresh) = StoredTrust::load(db)? else {
-            return Err(Error::NotEnabled);
+        let Ok(heads) = serde_json::from_slice::<Value>(&heads.body) else {
+            return Ok(report.stop("COPY_BAD_REPLY", Halt::Retry(None)));
         };
-        match importer.accept(db, &fresh, &reply.body) {
-            Ok(Outcome::Applied(receipt)) => {
-                report.imported += 1;
-                applied = receipt.applied_seq;
-                report.through = applied;
-            }
-            Ok(Outcome::Duplicate(receipt)) => {
-                applied = receipt.applied_seq.max(*last);
-                report.through = applied;
-            }
-            Ok(Outcome::Gap { .. }) => return Ok(report.stop("COPY_GAP", Halt::Rejected)),
-            // Control revision or epoch key still on its way: the control/key pull of the same
-            // tick brings them; the packet is kept by the importer and retried.
-            Ok(Outcome::Waiting(wait)) => return Ok(report.stop(wait.code(), Halt::Retry(None))),
-            Err(Error::Store(_) | Error::Quota | Error::ImportInjected(_)) => {
-                return Ok(report.stop("COPY_STORE", Halt::Retry(None)))
-            }
-            Err(_) => return Ok(report.stop("COPY_REJECTED", Halt::Rejected)),
+        if heads["group_id"].as_str() != Some(group_id.as_str()) {
+            return Ok(report.stop("COPY_BAD_REPLY", Halt::Retry(None)));
         }
-        if applied < *last {
-            // Applied, but not up to the range the index named: the VDS lied or lags.
-            return Ok(report.stop("COPY_BAD_BUNDLE", Halt::Rejected));
-        }
-        if i + 1 == entries.len() && items.len() == MAX_INDEX {
-            report.behind = true;
+        let mut members: Vec<(String, u64)> = heads["peers"]
+            .as_object()
+            .map(|peers| {
+                peers
+                    .iter()
+                    .filter_map(|(author, seq)| Some((author.clone(), seq.as_u64()?)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        members.sort();
+        for (author, vds_applied) in members {
+            // Never ourselves, never the VDS twice, only devices this vault trusts as active.
+            if author == me
+                || author == server
+                || !matches!(trust.device(&author), Some(d) if d.status == DeviceStatus::Active)
+            {
+                continue;
+            }
+            let applied = applied_of(db, &author)?;
+            if vds_applied <= applied {
+                continue;
+            }
+            match fetch_lane(&get, &group_id, server, &author, applied, Some(vds_applied)) {
+                Ok(lane) => lanes.push(lane),
+                Err(e) if e.fatal => return Ok(report.stop(e.code, e.halt)),
+                Err(e) => note(&mut first_error, e.code, e.halt),
+            }
         }
     }
-    Ok(report)
+
+    // 3. Take packets in turns: one per author per pass, so no author starves the others.
+    let mut stopped = false;
+    'round: loop {
+        let mut progress = false;
+        for lane in lanes.iter_mut() {
+            let Some(entry) = lane.entries.front() else {
+                continue;
+            };
+            if report.imported >= limits.max_packets || report.bytes + entry.size > limits.max_bytes
+            {
+                report.behind = true;
+                break 'round;
+            }
+            progress = true;
+            let entry = lane.entries.pop_front().expect("front was Some");
+            // The list must continue exactly where this device stands: no gap, no replay.
+            if entry.first != lane.applied + 1 {
+                note(&mut first_error, "COPY_GAP", Halt::Rejected);
+                lane.entries.clear();
+                continue;
+            }
+            let path = lane.packet_path(server, entry.first);
+            let reply = match get(&path, MAX_PACKET_BYTES) {
+                Ok(reply) => reply,
+                Err((code, halt)) => {
+                    note(&mut first_error, code, halt);
+                    stopped = true;
+                    break 'round;
+                }
+            };
+            if reply.body.len() != entry.size || packet_sha256(&reply.body) != entry.hash {
+                note(&mut first_error, "COPY_BAD_BUNDLE", Halt::Rejected);
+                lane.entries.clear();
+                continue;
+            }
+            report.bytes += entry.size;
+            // Trust is read again per packet: a control document or key applied meanwhile counts.
+            let Some(fresh) = StoredTrust::load(db)? else {
+                return Err(Error::NotEnabled);
+            };
+            let lane_error = match importer.accept(db, &fresh, &reply.body) {
+                Ok(Outcome::Applied(receipt)) => {
+                    report.imported += 1;
+                    lane.applied = receipt.applied_seq;
+                    None
+                }
+                Ok(Outcome::Duplicate(receipt)) => {
+                    lane.applied = receipt.applied_seq.max(entry.last);
+                    None
+                }
+                Ok(Outcome::Gap { .. }) => Some(("COPY_GAP", Halt::Rejected)),
+                // Control revision or epoch key still on its way: the control/key pull of the
+                // same tick brings them; the packet is kept by the importer and retried.
+                Ok(Outcome::Waiting(wait)) => Some((wait.code(), Halt::Retry(None))),
+                Err(Error::Store(_) | Error::Quota | Error::ImportInjected(_)) => {
+                    note(&mut first_error, "COPY_STORE", Halt::Retry(None));
+                    stopped = true;
+                    break 'round;
+                }
+                Err(_) => Some(("COPY_REJECTED", Halt::Rejected)),
+            };
+            if lane.author == server {
+                report.through = lane.applied;
+            }
+            if let Some((code, halt)) = lane_error {
+                note(&mut first_error, code, halt);
+                lane.entries.clear();
+            } else if lane.applied < entry.last {
+                // Applied, but not up to the range the index named: the VDS lied or lags.
+                note(&mut first_error, "COPY_BAD_BUNDLE", Halt::Rejected);
+                lane.entries.clear();
+            }
+        }
+        if !progress {
+            break;
+        }
+    }
+    if !stopped {
+        // A full index answer fully taken means more may follow.
+        report.behind |= lanes.iter().any(|l| l.full && l.entries.is_empty());
+    }
+    report.behind |= lanes.iter().any(|l| !l.entries.is_empty());
+    Ok(match first_error {
+        Some((code, halt)) => report.stop(code, halt),
+        None => report,
+    })
 }
 
 // ---- status -----------------------------------------------------------------------------

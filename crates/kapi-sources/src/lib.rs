@@ -26,6 +26,7 @@ pub mod source;
 pub mod steam;
 pub mod superproductivity;
 pub mod sync_push;
+pub mod tls;
 pub mod trakt;
 
 pub use desktop_names::DesktopNames;

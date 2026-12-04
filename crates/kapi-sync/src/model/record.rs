@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::fmt;
 
 /// Every v1 record type. Anything else is `UpgradeRequired`.
-pub const RECORD_TYPES: [&str; 16] = [
+pub const RECORD_TYPES: [&str; 17] = [
     "event.put",
     "usage.replace",
     "snapshot.begin",
@@ -24,6 +24,7 @@ pub const RECORD_TYPES: [&str; 16] = [
     "source.handoff",
     "device.rename",
     "device.leave",
+    "follow.set",
     "redacted",
 ];
 
@@ -51,6 +52,7 @@ pub enum Body {
     SourceHandoff(SourceHandoff),
     DeviceRename(DeviceRename),
     DeviceLeave(DeviceLeave),
+    FollowSet(FollowSet),
     Redacted(Redacted),
 }
 
@@ -72,16 +74,17 @@ impl Body {
             Self::SourceHandoff(_) => "source.handoff",
             Self::DeviceRename(_) => "device.rename",
             Self::DeviceLeave(_) => "device.leave",
+            Self::FollowSet(_) => "follow.set",
             Self::Redacted(_) => "redacted",
         }
     }
 
-    /// `device.rename`, `device.leave` and `redacted` carry no source scope; every other type
+    /// `device.rename`, `device.leave`, `follow.set` and `redacted` carry no source scope; every other type
     /// must.
     pub fn is_sourceless(&self) -> bool {
         matches!(
             self,
-            Self::DeviceRename(_) | Self::DeviceLeave(_) | Self::Redacted(_)
+            Self::DeviceRename(_) | Self::DeviceLeave(_) | Self::FollowSet(_) | Self::Redacted(_)
         )
     }
 
@@ -102,6 +105,7 @@ impl Body {
             Self::SourceHandoff(b) => b.to_value(),
             Self::DeviceRename(b) => b.to_value(),
             Self::DeviceLeave(b) => b.to_value(),
+            Self::FollowSet(b) => b.to_value(),
             Self::Redacted(b) => b.to_value(),
         }
     }
@@ -127,6 +131,7 @@ impl Body {
             "source.handoff" => Self::SourceHandoff(SourceHandoff::from_value(value)?),
             "device.rename" => Self::DeviceRename(DeviceRename::from_value(value)?),
             "device.leave" => Self::DeviceLeave(DeviceLeave::from_value(value)?),
+            "follow.set" => Self::FollowSet(FollowSet::from_value(value)?),
             "redacted" => Self::Redacted(Redacted::from_value(value)?),
             _ => return Err(Error::UpgradeRequired),
         })

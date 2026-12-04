@@ -3,7 +3,7 @@
 //! connection from a process of the server's own uid (`SO_PEERCRED`) and unlocks the vault.
 //! It has its own slow limiter (one attempt per [`MIN_INTERVAL`]), so network failures from the
 //! internet can never lock the owner out of it. The CLI is `kapi unlock --data-dir D`
-//! (`docker exec -it kapi kapi unlock --data-dir /data`).
+//! (`docker compose exec kapi kapi unlock --data-dir /data`).
 //!
 //! Protocol: the client sends the password as one line; the server answers one line:
 //! `ok`, `wrong`, `wait <seconds>` (not even tried) or `error`.
@@ -122,6 +122,8 @@ async fn attempt(state: &Arc<AppState>, password: &str, last: &mut Option<Instan
     }
     match state.unlock(password).await {
         Ok(()) => "ok\n".to_owned(),
-        Err(()) => "wrong\n".to_owned(),
+        Err(crate::OpenFail::Password) => "wrong\n".to_owned(),
+        Err(crate::OpenFail::KeyfileFormat) => "old\n".to_owned(),
+        Err(crate::OpenFail::Storage) => "failed\n".to_owned(),
     }
 }

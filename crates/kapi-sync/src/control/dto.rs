@@ -9,18 +9,23 @@ use crate::model::field::Obj;
 use crate::model::{
     cutoff_to_value, parse_cutoff, PurgeScope, Target, VectorEntry, TRANSFERABLE_SOURCES,
 };
+use kapi_crypto::pq::MLKEM_PK_LEN;
 use kapi_crypto::Key;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-pub const CONTROL_VERSION: u64 = 1;
+/// Control document version. `2` (K48) adds the required per-device `kx_pq_pk`; `1`
+/// documents are not read (`UpgradeRequired`).
+pub const CONTROL_VERSION: u64 = 2;
 /// One control document is at most 256 KiB.
 pub const MAX_CONTROL_BYTES: usize = 256 << 10;
 /// At most 16 device entries (revoked ones stay as history) and 32 source entries.
 pub const MAX_DEVICES: usize = 16;
 pub const MAX_SOURCES: usize = 32;
+/// Unpadded base64url length of a 1184-byte ML-KEM-768 public key.
+const PQ_B64_LEN: usize = 1579;
 /// Domain separator in front of the signed bytes.
-pub const SIGN_DOMAIN: &[u8] = b"kapi-control-v1\0";
+pub const SIGN_DOMAIN: &[u8] = b"kapi-control-v2\0";
 /// Source names a control document may carry.
 pub const CONTROL_SOURCES: [&str; 10] = [
     "activitywatch",
@@ -85,6 +90,8 @@ pub struct Device {
     pub device_id: String,
     pub sign_pk: [u8; 32],
     pub kx_pk: [u8; 32],
+    /// ML-KEM-768 encapsulation key (1184 bytes) the epoch-key capsule is also wrapped to.
+    pub kx_pq_pk: [u8; MLKEM_PK_LEN],
     pub role: Role,
     pub status: Status,
     pub admitted_revision: u64,
@@ -144,12 +151,16 @@ pub struct MigrationAuthor {
     pub last_hash: String,
 }
 
+/// `Admit` carries a 1184-byte ML-KEM key; changes are few and short-lived, boxing it would
+/// only add indirection to every literal.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChangeBody {
     Admit {
         device_id: String,
         sign_pk: [u8; 32],
         kx_pk: [u8; 32],
+        kx_pq_pk: [u8; MLKEM_PK_LEN],
         role: Role,
     },
     Revoke {
@@ -213,6 +224,15 @@ fn key32(o: &mut Obj, key: &str) -> Result<[u8; 32]> {
     bytes.try_into().map_err(|_| Error::Schema)
 }
 
+fn key_pq(o: &mut Obj, key: &str) -> Result<[u8; MLKEM_PK_LEN]> {
+    let text = o.str(key, PQ_B64_LEN, PQ_B64_LEN)?;
+    let bytes = decode_b64url(text).ok_or(Error::Schema)?;
+    if encode_b64url(&bytes) != text {
+        return Err(Error::Schema);
+    }
+    bytes.try_into().map_err(|_| Error::Schema)
+}
+
 fn array(value: &Value) -> Result<&Vec<Value>> {
     value.as_array().ok_or(Error::Schema)
 }
@@ -249,6 +269,7 @@ impl Device {
             device_id: o.uuid("device_id", None)?,
             sign_pk: key32(&mut o, "sign_pk")?,
             kx_pk: key32(&mut o, "kx_pk")?,
+            kx_pq_pk: key_pq(&mut o, "kx_pq_pk")?,
             role: Role::parse(o.str("role", 1, 16)?)?,
             status: Status::parse(o.str("status", 1, 16)?)?,
             admitted_revision: o.counter("admitted_revision")?,
@@ -258,7 +279,8 @@ impl Device {
     }
     pub fn to_value(&self) -> Value {
         json!({"device_id": self.device_id, "sign_pk": encode_b64url(&self.sign_pk),
-            "kx_pk": encode_b64url(&self.kx_pk), "role": self.role.as_str(),
+            "kx_pk": encode_b64url(&self.kx_pk), "kx_pq_pk": encode_b64url(&self.kx_pq_pk),
+            "role": self.role.as_str(),
             "status": self.status.as_str(), "admitted_revision": self.admitted_revision})
     }
 }
@@ -406,6 +428,7 @@ impl Change {
                 device_id: o.uuid("device_id", None)?,
                 sign_pk: key32(&mut o, "sign_pk")?,
                 kx_pk: key32(&mut o, "kx_pk")?,
+                kx_pq_pk: key_pq(&mut o, "kx_pq_pk")?,
                 role: Role::parse(o.str("role", 1, 16)?)?,
             },
             "revoke" => ChangeBody::Revoke {
@@ -493,12 +516,14 @@ impl Change {
                 device_id,
                 sign_pk,
                 kx_pk,
+                kx_pq_pk,
                 role,
             } => {
                 put("type", json!("admit"));
                 put("device_id", json!(device_id));
                 put("sign_pk", json!(encode_b64url(sign_pk)));
                 put("kx_pk", json!(encode_b64url(kx_pk)));
+                put("kx_pq_pk", json!(encode_b64url(kx_pq_pk)));
                 put("role", json!(role.as_str()));
             }
             ChangeBody::Revoke { device_id } => {
@@ -678,7 +703,7 @@ impl ControlDoc {
         cj(&self.to_value())
     }
 
-    /// `b"kapi-control-v1\0" + CJ(document_without_signature)`.
+    /// `b"kapi-control-v2\0" + CJ(document_without_signature)`.
     pub fn signing_bytes(&self) -> Result<Vec<u8>> {
         let mut out = SIGN_DOMAIN.to_vec();
         out.extend(cj(&self.to_value_unsigned())?);

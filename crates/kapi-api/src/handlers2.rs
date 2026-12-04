@@ -46,14 +46,22 @@ pub async fn unlock(state: S<'_>, ctx: C) -> R {
     // Already unlocked: the password is still verified (same answers as when locked), so
     // `204` is never an unauthenticated "is the vault open" oracle.
     let opened = if state.locked() {
-        state.unlock(&password).await.is_ok()
+        state.unlock(&password).await
     } else {
         let vault = Arc::clone(&state.vault);
-        tokio::task::spawn_blocking(move || vault.verify_password(&password))
+        let good = tokio::task::spawn_blocking(move || vault.verify_password(&password))
             .await
-            .unwrap_or(false)
+            .unwrap_or(false);
+        if good {
+            Ok(())
+        } else {
+            Err(crate::OpenFail::Password)
+        }
     };
-    if !opened {
+    if let Err(reason) = opened {
+        if let Some(fail) = reason.fail() {
+            return Err(fail);
+        }
         state
             .limiter
             .failed(&ctx.peer, clock_seconds(&state.cfg.clock));
@@ -87,14 +95,22 @@ pub async fn panel_login(state: S<'_>, ctx: C) -> R {
         return Err(Fail::with(429, "retry-after", retry.to_string()));
     }
     let verified = if state.locked() {
-        state.unlock(&password).await.is_ok()
+        state.unlock(&password).await
     } else {
         let vault = Arc::clone(&state.vault);
-        tokio::task::spawn_blocking(move || vault.verify_password(&password))
+        let good = tokio::task::spawn_blocking(move || vault.verify_password(&password))
             .await
-            .unwrap_or(false)
+            .unwrap_or(false);
+        if good {
+            Ok(())
+        } else {
+            Err(crate::OpenFail::Password)
+        }
     };
-    if !verified {
+    if let Err(reason) = verified {
+        if let Some(fail) = reason.fail() {
+            return Err(fail);
+        }
         state
             .limiter
             .failed(&ctx.peer, clock_seconds(&state.cfg.clock));
@@ -227,6 +243,12 @@ fn runner_error(fail: SourceFail) -> Fail {
         SourceFail::Conflict => Fail::new(409),
         SourceFail::Timeout => Fail::new(504),
         SourceFail::Invalid => Fail::field_invalid(),
+        SourceFail::Field { detail, reason } => {
+            let mut fail = Fail::field_invalid();
+            fail.text = Some(detail);
+            fail.reason = Some(reason);
+            fail
+        }
         _ => Fail::new(400),
     }
 }
@@ -255,7 +277,11 @@ pub async fn put_source(state: S<'_>, ctx: C) -> R {
                 .set_settings(ctx.param(0), &settings)
                 .map(|()| Vec::new())
         }
-        .map_err(|_| Fail::field_invalid())?;
+        .map_err(|fail| match fail {
+            // Only a refused value says why; every other failure stays the plain FIELD_INVALID.
+            field @ SourceFail::Field { .. } => runner_error(field),
+            _ => Fail::field_invalid(),
+        })?;
         Ok((runner, closed))
     })
     .await?;
@@ -679,114 +705,7 @@ pub async fn cancel_job(state: S<'_>, ctx: C) -> R {
 
 // ---- media -----------------------------------------------------------------------------------------------------------
 
-/// Content-only identity of a media target.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Target {
-    pub provider: &'static str,
-    pub kind: String,
-    pub ids: Vec<i64>,
-    pub artist: String,
-    pub title: String,
-    pub album: String,
-}
-
-impl Target {
-    pub fn to_value(&self) -> Value {
-        json!({
-            "provider": self.provider, "kind": self.kind, "ids": self.ids,
-            "artist": self.artist, "title": self.title, "album": self.album,
-        })
-    }
-    /// Never trust an event's arbitrary content key: derive it from the content.
-    pub fn key(&self) -> String {
-        use sha2::{Digest, Sha256};
-        if self.kind == "track_length" {
-            // K33: the track length cache is keyed by the normalized artist and title alone.
-            return kapi_store::track_length::key(&self.artist, &self.title);
-        }
-        hex::encode(Sha256::digest(
-            json_text(&self.to_value()).unwrap_or_default().as_bytes(),
-        ))
-    }
-}
-
-fn integer(value: Option<&Value>, minimum: i64, maximum: i64) -> Option<i64> {
-    let number = value?.as_i64()?;
-    (minimum..=maximum).contains(&number).then_some(number)
-}
-
-fn text(value: Option<&Value>) -> Option<String> {
-    let text = value?.as_str()?;
-    (!kapi_model::py_strip(text).is_empty() && text.chars().count() <= 500)
-        .then(|| kapi_model::normalize(text))
-}
-
-pub fn target_for(event: &Event) -> Option<Target> {
-    use kapi_model::{EventType, Source};
-    let meta = &event.meta;
-    if event.source == Source::Trakt
-        && matches!(event.event_type, EventType::Watch | EventType::Rating)
-    {
-        let kind = meta.get("type").and_then(Value::as_str);
-        let blank = |kind: &str, ids: Vec<i64>| Target {
-            provider: "tmdb",
-            kind: kind.to_owned(),
-            ids,
-            artist: String::new(),
-            title: String::new(),
-            album: String::new(),
-        };
-        match kind {
-            Some(kind @ ("movie" | "show")) => {
-                return integer(meta.get("tmdb_id"), 1, 2_147_483_647)
-                    .map(|id| blank(kind, vec![id]));
-            }
-            Some(kind @ ("episode" | "season")) => {
-                let mut ids = vec![
-                    integer(meta.get("show_tmdb_id"), 1, 2_147_483_647)?,
-                    integer(meta.get("season"), 0, 10_000)?,
-                ];
-                if kind == "episode" {
-                    ids.push(integer(meta.get("episode"), 0, 100_000)?);
-                }
-                return Some(blank(kind, ids));
-            }
-            _ => {}
-        }
-    }
-    if matches!(
-        event.source,
-        Source::Lastfm | Source::Listenbrainz | Source::Scrobble | Source::Maloja | Source::Koito
-    ) && event.event_type == EventType::Listen
-    {
-        let album = match meta.get("album") {
-            Some(v)
-                if v.as_str().is_some_and(|s| !s.is_empty())
-                    || !v.is_null() && v.as_str().is_none() && is_truthy(v) =>
-            {
-                text(Some(v))?
-            }
-            _ => String::new(),
-        };
-        let artist_source = match meta.get("artist") {
-            Some(v) if is_truthy(v) => Some(v.clone()),
-            _ => event.subtitle.clone().map(Value::String),
-        };
-        return Some(Target {
-            provider: "musicbrainz",
-            kind: "album_cover".into(),
-            ids: Vec::new(),
-            artist: text(artist_source.as_ref())?,
-            title: if album.is_empty() {
-                text(Some(&Value::String(event.title.clone())))?
-            } else {
-                String::new()
-            },
-            album,
-        });
-    }
-    None
-}
+pub use kapi_store::media_target::{target_for, Target};
 
 /// K33: the track length lookup of a listen whose source reported no duration (`None` for any
 /// other event: a reported duration is never estimated, and nothing is asked without a name).
@@ -809,18 +728,6 @@ pub fn length_target_for(event: &Event) -> Option<Target> {
         title,
         album: String::new(),
     })
-}
-
-/// The reference truthiness of a JSON value.
-fn is_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(flag) => *flag,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
 }
 
 /// The reference `event_target`: the event the caller may see and its media target (all `404` on miss).

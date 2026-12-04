@@ -1,9 +1,12 @@
 import { L } from '../i18n.js';
 import { date } from '../format.js';
+import { ApiError } from '../api.js';
 import { el, errorBox, showDialog, button, actions } from './ui.js';
 import { ownershipControls } from './ownership.js';
+import { fieldReasonText } from './reasons.js';
 
 // ---- Tek kullanımlık geçmiş çekme (K17): backfill_on_first_enable + backfill_days -----------------
+// Yalnız kaynak açılırken pencerede sorulur (historyPrompt); ayar formlarında ayrıca sorulmaz (3 Aralık 2026).
 export const MUSIC_SOURCES = ['lastfm', 'listenbrainz', 'maloja', 'koito', 'scrobble'];
 const MUSIC_TITLES = { lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', maloja: 'Maloja', koito: 'Koito' };
 export const musicTitle = name => name === 'scrobble' ? L('kapi scrobble ucu', 'the kapi scrobble endpoint') : (MUSIC_TITLES[name] ?? name);
@@ -11,10 +14,11 @@ export const musicTitle = name => name === 'scrobble' ? L('kapi scrobble ucu', '
 export const HISTORY_RULES = {
   music: { all: true, previous: true, max: 36500 },
   trakt: { all: true, previous: false, max: 36500 },
-  activitywatch: { all: false, previous: false, max: 90 },
+  // ActivityWatch: yalnız “Bundan sonrası” ve “Hepsi” sorulur (en eski kayıt = en eski kova `created`); `days` sunucuda kalır.
+  activitywatch: { all: true, previous: false, days: false, max: 90 },
 };
-const historyModes = (rules, handover) => [rules.all && 'all', rules.previous && handover && 'previous_source', 'days', 'none'].filter(Boolean);
-const modeLabel = mode => ({ all: L('Hepsi', 'All'), previous_source: L('Önceki kaynağın son dinlemesinden devam', 'Continue from the previous source’s last listen'), days: L('Son N gün', 'Last N days'), none: L('Çekme', 'Don’t fetch') })[mode];
+const historyModes = (rules, handover) => [rules.all && 'all', rules.previous && handover && 'previous_source', rules.days !== false && 'days', 'none'].filter(Boolean);
+const modeLabel = (mode, rules = {}) => mode === 'none' && rules.days === false ? L('Bundan sonrası', 'From now on') : ({ all: L('Hepsi', 'All'), previous_source: L('Önceki kaynağın son dinlemesinden devam', 'Continue from the previous source’s last listen'), days: L('Son N gün', 'Last N days'), none: L('Çekme', 'Don’t fetch') })[mode];
 const handoverText = handover => L(`${musicTitle(handover.source)} son dinlemesi: ${date(handover.last_event_at)}. Sonrası çekilir.`, `Last listen on ${musicTitle(handover.source)}: ${date(handover.last_event_at)}. Everything after it is fetched.`);
 const validHandover = value => value && typeof value === 'object' && typeof value.source === 'string' ? value : null;
 export const backfillPending = reason => typeof reason === 'string' && reason.endsWith('_backfill_pending');
@@ -26,33 +30,6 @@ function historyBody(mode, daysInput, rules) {
   return { backfill_on_first_enable: 'days', backfill_days: count };
 }
 
-/** Ayar formundaki geçmiş seçimi: `body()` gönderilecek alanları verir, `update()` sunucu yanıtını yansıtır. */
-export function historyField(id, rules, { settings = {}, handover = null } = {}) {
-  const select = el('select', { id });
-  const days = el('input', { type: 'number', id: `${id}-days`, min: 1, max: rules.max, step: 1, inputmode: 'numeric', value: 30, 'aria-label': L('Gün sayısı', 'Number of days') });
-  const daysRow = el('div', { class: 'history-days' }, days, el('span', {}, L('gün', 'days')));
-  const sync = () => { daysRow.hidden = select.value !== 'days'; days.required = select.value === 'days'; };
-  select.addEventListener('change', sync);
-  let current = validHandover(handover);
-  // Seçenekler bir kez kurulur; "önceki kaynaktan devam" yalnız handover varken görünür.
-  const options = historyModes(rules, rules.previous ? { source: '' } : null).map(mode => el('option', { value: mode }, modeLabel(mode)));
-  select.append(...options);
-  function update(next = {}) {
-    if ('handover' in next) current = validHandover(next.handover);
-    const stored = next.settings ?? {};
-    const modes = historyModes(rules, current);
-    for (const option of options) { const off = !modes.includes(option.value); option.hidden = off; option.disabled = off; }
-    select.value = modes.includes(stored.backfill_on_first_enable) ? stored.backfill_on_first_enable : 'none';
-    if (stored.backfill_days > 0) days.value = stored.backfill_days;
-    sync();
-  }
-  update({ settings, handover });
-  const hint = L('Tek kullanımlık: kaynak açılırken bir kez uygulanır, sonra “Çekme”ye döner.', 'One-off: applied once when the source turns on, then returns to “Don’t fetch”.');
-  const node = el('div', { class: 'field' }, el('label', { for: id }, L('Eski geçmiş', 'Past history')), el('div', { class: 'history-select' }, select, daysRow), el('p', { class: 'hint', id: `${id}-hint` }, hint));
-  select.setAttribute('aria-describedby', `${id}-hint`);
-  return { node, select, days, update, body: () => historyBody(select.value, days, rules) };
-}
-
 /**
  * Kaynak açılırken sorulur: "Eski geçmiş çekilsin mi?". Seçilen alanları (ve geçişte
  * `replace_music_source`) döndürür; vazgeçilirse `null`.
@@ -60,7 +37,7 @@ export function historyField(id, rules, { settings = {}, handover = null } = {})
 export function historyPrompt({ name, title, rules, handover, replacing = null, collected = false, notify }) {
   handover = validHandover(handover);
   const modes = historyModes(rules, handover);
-  const fallback = rules.all ? 'all' : 'days';
+  const fallback = rules.days === false ? 'none' : rules.all ? 'all' : 'days';
   const initial = replacing && handover && modes.includes('previous_source') ? 'previous_source' : collected ? 'none' : fallback;
   return new Promise(resolve => {
     let result = null;
@@ -68,7 +45,7 @@ export function historyPrompt({ name, title, rules, handover, replacing = null, 
     const days = el('input', { type: 'number', min: 1, max: rules.max, step: 1, inputmode: 'numeric', value: rules.all ? 30 : rules.max, 'aria-label': L('Gün sayısı', 'Number of days') });
     const error = errorBox();
     const hints = {
-      all: rules.all ? L('Kaynağın verebildiği en eski kayda kadar. Büyük geçmiş arka planda birkaç turda biter.', 'Back to the oldest record the source can give. A large history finishes in the background over a few rounds.') : null,
+      all: rules.days === false ? L('ActivityWatch’ta ne kadar geçmiş varsa hepsi; saat saat arka planda birkaç turda biter. Canlı toplama durmaz.', 'Everything ActivityWatch has; it is collected hour by hour in the background over many rounds. Live collection keeps running.') : rules.all ? L('Kaynağın verebildiği en eski kayda kadar. Büyük geçmiş arka planda birkaç turda biter.', 'Back to the oldest record the source can give. A large history finishes in the background over a few rounds.') : null,
       previous_source: handover ? handoverText(handover) : null,
       none: L('Yalnız bundan sonraki kayıtlar gelir.', 'Only records from now on come in.'),
     };
@@ -79,7 +56,7 @@ export function historyPrompt({ name, title, rules, handover, replacing = null, 
       radios.push(radio);
       const hint = hints[mode] ? el('span', { class: 'hint' }, hints[mode]) : null;
       const extra = mode === 'days' ? el('span', { class: 'history-days' }, days, el('span', {}, L('gün', 'days'))) : null;
-      return el('label', { class: 'history-option', for: radio.id }, radio, el('span', { class: 'history-option-text' }, el('span', { class: 'history-option-label' }, modeLabel(mode)), hint, extra));
+      return el('label', { class: 'history-option', for: radio.id }, radio, el('span', { class: 'history-option-text' }, el('span', { class: 'history-option-label' }, modeLabel(mode, rules)), hint, extra));
     });
     days.addEventListener('focus', () => { const radio = radios.find(item => item.value === 'days'); if (radio) radio.checked = true; });
     const warning = replacing ? el('p', { class: 'history-warning', role: 'note' }, handover
@@ -111,14 +88,34 @@ const descendants = node => [node, ...Array.from(node.children ?? []).flatMap(de
 const attr = (node, name) => node.getAttribute?.(name) ?? node.attrs?.[name] ?? node.attributes?.[name];
 const tag = node => (node.tagName ?? node.tag ?? '').toLowerCase();
 
+/**
+ * Kart anahtarı açılırken oluşan hatanın kullanıcı metni. Öncelik: `userMessage`, sunucunun bilinen
+ * `reason` kodu (400), `ApiError` mesajı (api.js 401/403/429/503/409 ve sunucu `detail` metnini
+ * zaten düz Türkçeye çevirir). Ham/yabancı hata metni ve genel "geçersiz istek" gösterilmez.
+ */
+export function switchFailureText(error) {
+  if (typeof error?.userMessage === 'string') return error.userMessage;
+  const known = error?.status === 400 ? fieldReasonText(error.reason) : null;
+  if (known) return known;
+  const generic = L('Değişiklik doğrulanamadı. Ayarları kontrol edip yeniden dene.', 'The change couldn’t be verified. Check the settings and try again.');
+  if (!(error instanceof ApiError) || typeof error.message !== 'string' || !error.message) return generic;
+  if (error.status === 400 && !error.reason) return generic;
+  return error.message;
+}
+const filled = value => value === true || (typeof value === 'string' && value.trim() !== '');
+
 // Servis → kaynak rengi (görsel vurgu; davranışı etkilemez).
 const SOURCE_KIND = { lastfm: 'music', listenbrainz: 'music', maloja: 'music', koito: 'music', musicbrainz: 'music', caa: 'music', trakt: 'watch', tmdb: 'watch', steam: 'games', hardcover: 'books', activitywatch: 'usage', superproductivity: 'work' };
 
 // Keep existing source forms, but coordinate their requests with the card switch.
-export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, value = response => response?.settings?.enabled, persist, history } = {}) {
+// `required`: kaynağın açılması için kayıtlı ayarlarda dolu olması gereken alanlar:
+// `{ key, focus, message, reasons }` (`key`: ayar adı ya da `*_set` bayrağı, `focus`: odaklanacak
+// girdinin id'si, `reasons`: aynı eksiği bildiren sunucu `reason` kodları).
+export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, value = response => response?.settings?.enabled, persist, history, required = [] } = {}) {
+  let stored = null;
   let disposed = false, pending = 0, committed = false, input, body, toggle, state, node, disclosure;
   let asking = false, status = null, backfill, titleText = name;
-  let restore = [], ownership, transfer, note, locked = [], serverRole, reconnect, openCard = () => {};
+  let restore = [], ownership, transfer, note, locked = [], serverRole, reconnect, openCard = () => {}, askFor = () => {};
   const elsewhere = () => Boolean(serverRole) || ownership?.local === false;
   const alive = () => !disposed && !ctx.signal?.aborted;
   function render() {
@@ -176,6 +173,7 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
     try {
       const response = await ctx.api(url, options);
       if (url === path && response?.ownership) ownership = response.ownership;
+      if (url === path && response?.settings && typeof response.settings === 'object' && !Array.isArray(response.settings)) stored = response.settings;
       if (url === path && response?.server_role_disabled === true) serverRole = { synced: response.synced === true };
       if (!alive()) throw new DOMException(L('İstek iptal edildi', 'Request cancelled'), 'AbortError');
       if (url === path && typeof value(response) === 'boolean') committed = value(response);
@@ -234,10 +232,20 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
       disclosure.setAttribute('aria-expanded', String(open));
       node.setAttribute('data-open', String(open));
     };
-    openCard = () => {
+    openCard = focusId => {
       if (node.getAttribute('data-open') !== 'true') toggleOpen();
-      const target = descendants(body).find(item => ['input', 'select', 'textarea'].includes(tag(item)) && !item.disabled && attr(item, 'type') !== 'checkbox' && !item.hidden);
+      const all = descendants(body);
+      const target = (focusId && all.find(item => (item.id ?? attr(item, 'id')) === focusId && !item.disabled))
+        ?? all.find(item => ['input', 'select', 'textarea'].includes(tag(item)) && !item.disabled && attr(item, 'type') !== 'checkbox' && !item.hidden);
+      // Girdi "Gelişmiş" gibi kapalı bir bölümdeyse önce onu aç.
+      for (let up = target?.parentElement; up; up = up.parentElement) if (tag(up) === 'details') up.open = true;
       target?.focus?.();
+    };
+    // Eksik zorunlu ayar: hata yerine kartı aç, ilgili girdiye odaklan ve kısa bir yönlendirme yaz.
+    askFor = item => {
+      failure.textContent = item.message;
+      failure.hidden = false;
+      openCard(item.focus);
     };
     disclosure = el('button', { type: 'button', class: 'source-card-disclosure', 'aria-expanded': 'false', 'aria-controls': body.id, onClick: toggleOpen }, el('span', { class: 'source-card-name' }, title), el('span', { class: 'source-card-description' }, description), el('span', { class: 'source-card-chevron', 'aria-hidden': 'true' }, '⌄'));
     const failure = errorBox();
@@ -248,6 +256,9 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
       const desired = !committed;
       failure.hidden = true;
       let extra = {};
+      // Eksik zorunlu ayar, geçmiş sorusundan ÖNCE yakalanır (soru yalnız açılabilecek kaynak için sorulur).
+      const missing = desired && stored ? required.find(item => !filled(stored[item.key])) : null;
+      if (missing) { askFor(missing); return; }
       if (desired && history) {
         asking = true;
         render();
@@ -260,6 +271,7 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
         if (!extra || !alive()) return;
       }
       // Cover media's queued read+write as one operation, including time in queue.
+      let ask = null;
       busy(1);
       try {
         if (persist) await persist(desired, local.api);
@@ -268,10 +280,13 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
         if (alive()) ctx.refreshOverview?.();
       } catch (error) {
         if (alive() && error.name !== 'AbortError') {
-          failure.textContent = typeof error?.userMessage === 'string' ? error.userMessage : L('Değişiklik doğrulanamadı. Ayarları kontrol edip yeniden dene.', 'The change couldn’t be verified. Check the settings and try again.');
-          failure.hidden = false;
+          const entry = error?.status === 400 ? required.find(item => item.reasons?.includes(error.reason)) : null;
+          if (entry) ask = entry;
+          else { failure.textContent = switchFailureText(error); failure.hidden = false; }
         }
       } finally { busy(-1); }
+      // Girdiler `busy` bitmeden etkin olmaz: odaklanma en son yapılır.
+      if (ask && alive()) askFor(ask);
     } }, el('span', { class: 'source-switch-thumb', 'aria-hidden': 'true' })) : null;
     const control = input ? el('div', { class: 'source-card-control' }, state, toggle) : el('span', { class: 'source-card-dependency' }, dependency ?? L('Bağlı servis', 'Connected service'));
     node.className += ' source-card';

@@ -307,7 +307,8 @@ impl ControlState {
             let Some(new) = doc_devices.get(old.device_id.as_str()) else {
                 return Err(E::DeviceRemoved);
             };
-            if new.sign_pk != old.sign_pk || new.kx_pk != old.kx_pk {
+            if new.sign_pk != old.sign_pk || new.kx_pk != old.kx_pk || new.kx_pq_pk != old.kx_pq_pk
+            {
                 return Err(E::KeyChange);
             }
             if old.status == Status::Revoked && new.status == Status::Active {
@@ -382,6 +383,7 @@ impl ControlState {
                 device_id,
                 sign_pk,
                 kx_pk,
+                kx_pq_pk,
                 role,
             } = &c.body
             {
@@ -393,7 +395,7 @@ impl ControlState {
                 }
                 if s.devices
                     .values()
-                    .any(|d| d.sign_pk == *sign_pk || d.kx_pk == *kx_pk)
+                    .any(|d| d.sign_pk == *sign_pk || d.kx_pk == *kx_pk || d.kx_pq_pk == *kx_pq_pk)
                 {
                     return Err(E::DuplicateKey);
                 }
@@ -403,6 +405,7 @@ impl ControlState {
                         device_id: device_id.clone(),
                         sign_pk: *sign_pk,
                         kx_pk: *kx_pk,
+                        kx_pq_pk: *kx_pq_pk,
                         role: *role,
                         status: Status::Active,
                         admitted_revision: revision,

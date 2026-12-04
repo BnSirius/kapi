@@ -19,9 +19,15 @@ struct Node {
 
 impl Node {
     async fn new(device: &'static str) -> Self {
+        Self::build(device, false).await
+    }
+    async fn build(device: &'static str, receiver: bool) -> Self {
         let world = World::with(common::Options {
             configure: Some(Box::new(move |config| {
                 config.device_id_source = Some(Arc::new(move || Ok(device.to_owned())));
+                if receiver {
+                    config.sync_receiver = Some(kapi_sync_io::PushGate::default());
+                }
                 // stands in for `kapi_sources::sync_push::validate_target(_, false)` (the real
                 // rules have their own tests there and in kapi-server): https only, no userinfo
                 config.push_target_validator = Some(Arc::new(|text| {
@@ -112,6 +118,54 @@ fn is_content_free(reply: &Reply, sentinels: &[&str]) {
         );
         assert!(object["detail"].is_string());
     }
+}
+
+/// K47: the server role reports what its relay keeps and the disk state; other roles have no
+/// `relay` key. Nothing is deleted by asking.
+#[tokio::test(flavor = "multi_thread")]
+async fn status_reports_the_relay_size_on_the_server_role_only() {
+    let plain = Node::new(OWNER_DEVICE).await;
+    let reply = plain.call("GET", "/v1/sync/status", None).await;
+    assert_eq!(reply.status, 200);
+    assert!(reply.json().get("relay").is_none(), "{}", reply.json());
+
+    let node = Node::build(OWNER_DEVICE, true).await;
+    let relay = node.call("GET", "/v1/sync/status", None).await.json()["relay"].clone();
+    assert_eq!(
+        (relay["packets"].as_u64(), relay["bytes"].as_u64()),
+        (Some(0), Some(0))
+    );
+    assert!(relay["disk_total_bytes"].as_u64().unwrap() > 0);
+    assert!(
+        relay["disk_free_bytes"].as_u64().unwrap() <= relay["disk_total_bytes"].as_u64().unwrap()
+    );
+    assert!(relay["near_full"].is_boolean());
+
+    for (seq, size) in [(1, 1000), (2, 70_000)] {
+        node.world
+            .live()
+            .db
+            .execute(
+                &format!("INSERT INTO sync_relay (author, first_seq, last_seq, hash, packet, created_at) VALUES ('a', {seq}, {seq}, 'h{seq}', zeroblob({size}), '2026-12-04T00:00:00Z')"),
+                [],
+            )
+            .unwrap();
+    }
+    let relay = node.call("GET", "/v1/sync/status", None).await.json()["relay"].clone();
+    assert_eq!(
+        (relay["packets"].as_u64(), relay["bytes"].as_u64()),
+        (Some(2), Some(71_000))
+    );
+    let kept: i64 = node
+        .world
+        .live()
+        .db
+        .read(|c| {
+            c.one("SELECT COUNT(*) FROM sync_relay", [], |r| r.get(0))
+                .map(|o| o.unwrap())
+        })
+        .unwrap();
+    assert_eq!(kept, 2, "reading the size deletes nothing");
 }
 
 #[tokio::test(flavor = "multi_thread")]

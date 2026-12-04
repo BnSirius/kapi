@@ -25,6 +25,12 @@ pub enum SourceFail {
     Timeout,
     /// `SourceSuspended` → 409 `{"detail":"Toplama duraklatıldı"}`.
     Suspended,
+    /// A refused settings write with a fixed Turkish `detail` (never built from input) and a
+    /// machine `reason` (`^[a-z0-9_]{1,64}$`): `400 FIELD_INVALID` plus both fields.
+    Field {
+        detail: &'static str,
+        reason: &'static str,
+    },
     /// `SourceError(reason)` of the Trakt flow → 400 `{"detail": <code>}`.
     Reason(String),
 }

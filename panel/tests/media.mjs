@@ -561,8 +561,9 @@ test('the automatic-enrichment line shows the result distribution and the reject
     total_results: { ready: 30, ready_no_cover: 4, not_found: 3, unavailable: { unsafe_url: 2, upstream_error: 1 } },
     last_rejected_host: 'dn1.ca.archive.org' } } });
   const text = f.view.nodes[3].textContent;
-  assert.match(text, /Son tur: 2 kapaklı, 1 kapaksız, 1 bulunamadı, 2 alınamadı \(unsafe_url 2\)\./);
-  assert.match(text, /Toplam: 30 kapaklı, 4 kapaksız, 3 bulunamadı, 3 alınamadı \(unsafe_url 2, upstream_error 1\)\./);
+  assert.match(text, /Son tur: 2 kapaklı, 1 kapaksız, 1 bulunamadı, 2 alınamadı \(Sağlayıcının görsel adresi güvenlik denetiminden geçmedi\. ×2\)\./);
+  assert.doesNotMatch(text, /unsafe_url|upstream_error/);
+  assert.match(text, /Toplam: 30 kapaklı, 4 kapaksız, 3 bulunamadı, 3 alınamadı \(Sağlayıcının görsel adresi güvenlik denetiminden geçmedi\. ×2, Sağlayıcıya şu anda ulaşılamıyor\. ×1\)\./);
   assert.match(text, /Reddedilen host: dn1\.ca\.archive\.org/);
 });
 

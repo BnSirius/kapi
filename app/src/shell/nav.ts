@@ -1,4 +1,4 @@
-import { Compass, LayoutDashboard, ScrollText, type LucideIcon } from 'lucide-react';
+import { Compass, LayoutDashboard, ScrollText, Server, type LucideIcon } from 'lucide-react';
 import type { PeriodKind } from '../lib/period';
 import { SOURCES, type SourceKey } from '../lib/sources';
 import { L } from '../lib/i18n';
@@ -35,6 +35,7 @@ export const NAV: readonly NavItem[] = [
   src('work', 'Görevler ve projelerde çalışma süresi.', 'Time spent on tasks and projects.'),
   { path: '/kesif', get label() { return L('Keşif', 'Discover'); }, icon: Compass, period: false, get blurb() { return L('Devam et, takvim ve öneriler.', 'Continue watching, calendar and picks.'); } },
   { path: '/ozetler', get label() { return L('Yıl özeti', 'Year in review'); }, icon: ScrollText, period: true, kinds: ['year'], get blurb() { return L('Yılın hikâyesi ve Wrapped sunumu.', 'Your year’s story and Wrapped.'); } },
+  { path: '/vds', label: 'VDS', icon: Server, period: false, get blurb() { return L('Bu bilgisayarı VDS’ine bağla, veriyi nasıl göreceğini seç.', 'Connect this computer to your VDS and choose how you see your data.'); } },
 ];
 
 /** Mobil alt çubukta görünenler; kalanlar "Daha" menüsüne düşer. */

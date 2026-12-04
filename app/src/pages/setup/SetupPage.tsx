@@ -1,19 +1,21 @@
 // İlk açılış sihirbazı (`/app/kurulum`, yol haritası 7.4b, docs/ILK-ACILIS.md). Kabuğun dışında tam ekran; tembel parça.
 // Yalnız kurulum oturumuyla çalışır (`kind: "setup"`); oturumsuz ya da bitmiş kurulumda açıklayıcı bir ekran gösterir.
-import { useEffect } from 'react';
-import { getWizard } from '../../api/setup';
+import { Check } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { getSetupEnvironment, getVds, getWizard } from '../../api/setup';
 import { L } from '../../lib/i18n';
 import { describeSetupError } from './errors';
 import { SetupLayout } from './SetupLayout';
 import { sourceCatalog } from './sourceCatalog';
 import { Done } from './steps/Done';
 import { DeviceKey } from './steps/DeviceKey';
-import { Environment } from './steps/Environment';
+import { Environment, environmentIsReady } from './steps/Environment';
 import { Finish } from './steps/Finish';
 import { Password } from './steps/Password';
 import { Recovery } from './steps/Recovery';
 import { Resume } from './steps/Resume';
 import { Sources } from './steps/Sources';
+import { Vds } from './steps/Vds';
 import { Welcome } from './steps/Welcome';
 import { Frame, Notice, Spinner } from './ui';
 import { TRACK, trackOf, useSetupState, screenForWizard } from './useSetupState';
@@ -24,21 +26,33 @@ const TRACK_LABEL: Record<(typeof TRACK)[number], () => string> = {
   password: () => L('Kasa', 'Vault'),
   recovery: () => L('Kurtarma', 'Recovery'),
   device_key: () => L('Otomatik açılış', 'Auto-unlock'),
+  vds: () => L('VDS', 'VDS'),
   sources: () => L('Kaynaklar', 'Sources'),
   finish: () => L('Bitir', 'Finish'),
 };
 
-function Steps({ current }: { current: (typeof TRACK)[number] | null }) {
+/** Ortam adımı yalnız bir şey eksikse (ya da şu an oradaysak) göstergede yer alır. */
+function Steps({ current, showEnvironment, showVds }: { current: (typeof TRACK)[number] | null; showEnvironment: boolean; showVds: boolean }) {
   if (!current) return null;
-  const at = TRACK.indexOf(current);
+  const track = TRACK.filter((t) => (t !== 'environment' || showEnvironment) && (t !== 'vds' || showVds));
+  const at = track.indexOf(current);
+  const percent = Math.round((at / Math.max(1, track.length - 1)) * 100);
   return (
-    <ol className="k-setup-steps" aria-label={L('Kurulum adımları', 'Setup steps')}>
-      {TRACK.map((t, i) => (
-        <li key={t} data-state={i < at ? 'done' : i === at ? 'current' : 'todo'} aria-current={i === at ? 'step' : undefined}>
-          {TRACK_LABEL[t]()}
-        </li>
-      ))}
-    </ol>
+    <nav className="k-setup-progress" aria-label={L('İlerleme', 'Progress')}>
+      <p className="k-setup-progress__count">
+        <span>{L(`Adım ${at + 1} / ${track.length}`, `Step ${at + 1} of ${track.length}`)}</span>
+        <span className="k-setup-progress__now" aria-hidden="true">{TRACK_LABEL[current]()}</span>
+      </p>
+      <div className="k-setup-progress__bar" aria-hidden="true"><span data-pct={percent} ref={(el) => el?.style.setProperty('--pct', `${percent}%`)} /></div>
+      <ol className="k-setup-steps" aria-label={L('Kurulum adımları', 'Setup steps')}>
+        {track.map((t, i) => (
+          <li key={t} data-state={i < at ? 'done' : i === at ? 'current' : 'todo'}>
+            <span className="k-setup-steps__dot" aria-hidden="true">{i < at ? <Check size={13} strokeWidth={3} /> : i + 1}</span>
+            <span className="k-setup-steps__label" aria-current={i === at ? 'step' : undefined}>{TRACK_LABEL[t]()}</span>
+          </li>
+        ))}
+      </ol>
+    </nav>
   );
 }
 
@@ -77,13 +91,25 @@ export function SetupPage() {
       );
       break;
     case 'welcome':
-      body = <Welcome onNext={() => go('environment')} />;
+      body = (
+        <Welcome
+          onNext={async (vds) => {
+            // Hazır bir bilgisayarda "ortam" adımı atlanır; eksik varsa (ya da okunamadıysa) gösterilir.
+            try {
+              const env = await getSetupEnvironment();
+              patch({ vds, env, screen: environmentIsReady(env) ? 'password' : 'environment' });
+            } catch (e) {
+              if (!handleError(e)) patch({ vds, screen: 'environment' });
+            }
+          }}
+        />
+      );
       break;
     case 'environment':
-      body = <Environment onBack={() => go('welcome')} onNext={() => go('password')} />;
+      body = <Environment initial={state.env} onLoaded={(env) => patch({ env })} onBack={() => go('welcome')} onNext={() => go('password')} />;
       break;
     case 'password':
-      body = <Password onBack={() => go('environment')} onError={handleError} onCreated={(key) => patch({ screen: 'recovery', recoveryKey: key, renewed: false })} />;
+      body = <Password onBack={() => go(state.env && !environmentIsReady(state.env) ? 'environment' : 'welcome')} onError={handleError} onCreated={(key) => patch({ screen: 'recovery', recoveryKey: key, renewed: false })} />;
       break;
     case 'resume':
     case 'renew':
@@ -118,15 +144,20 @@ export function SetupPage() {
     case 'device_key':
       body = (
         <DeviceKey
+          keyringAvailable={state.env ? state.env.keyring.available : null}
           onError={handleError}
-          onEnrolled={() => { patch({ screen: 'sources', deviceKey: 'enrolled' }); remember({ step: 'sources' }); }}
-          onSkip={() => { patch({ screen: 'sources', deviceKey: 'skipped' }); remember({ step: 'sources', skipped: ['device_key'] }); }}
+          onEnrolled={() => { patch({ screen: state.vds ? 'vds' : 'sources', deviceKey: 'enrolled' }); remember({ step: 'sources' }); }}
+          onSkip={() => { patch({ screen: state.vds ? 'vds' : 'sources', deviceKey: 'skipped' }); remember({ step: 'sources', skipped: ['device_key'] }); }}
         />
       );
+      break;
+    case 'vds':
+      body = <VdsScreen onDone={() => go('sources')} onSkip={() => patch({ vds: false, screen: 'sources' })} />;
       break;
     case 'sources':
       body = (
         <Sources
+          localOnly={state.vds}
           onError={handleError}
           onNext={(keys) => {
             patch({ screen: 'finish', enabledSources: keys });
@@ -141,6 +172,7 @@ export function SetupPage() {
         <Finish
           deviceKey={state.deviceKey}
           enabledTitles={titles}
+          vds={state.vds}
           onError={handleError}
           onBack={() => go('sources')}
           onDeviceKey={() => go('device_key')}
@@ -150,10 +182,10 @@ export function SetupPage() {
       break;
     }
     case 'done':
-      body = <Done />;
+      body = <Done vds={state.vds} />;
       break;
   }
-  return <SetupLayout steps={<Steps current={trackOf(screen)} />}>{body}</SetupLayout>;
+  return <SetupLayout steps={<Steps current={trackOf(screen)} showEnvironment={screen === 'environment' || (!!state.env && !environmentIsReady(state.env))} showVds={state.vds} />}>{body}</SetupLayout>;
 }
 
 /** Sihirbaz çalışmıyor: kurulum bitmiş ya da çekirdek normal kipte. Normal uygulamaya yönlendirir. */
@@ -165,4 +197,16 @@ function Gone() {
       actions={<a className="k-btn k-setup-primary" href="/app/">{L('Uygulamaya git', 'Go to the app')}</a>}
     />
   );
+}
+
+/** Yarım kalan katılım varsa (`joining`) doğru adımdan sürer; durum `GET /v1/vds`'den okunur. */
+function VdsScreen({ onDone, onSkip }: { onDone: () => void; onSkip: () => void }) {
+  const [joining, setJoining] = useState<'requested' | 'confirmed' | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    getVds().then((v) => { if (live) setJoining(v.joining); }).catch(() => { if (live) setJoining(null); });
+    return () => { live = false; };
+  }, []);
+  if (joining === undefined) return <Spinner label={L('VDS durumu okunuyor…', 'Reading the VDS state…')} />;
+  return <Vds joining={joining} onDone={onDone} onSkip={onSkip} />;
 }
