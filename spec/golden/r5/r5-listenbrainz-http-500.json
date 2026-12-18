@@ -1,0 +1,160 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [
+        1
+      ],
+      "hata": {
+        "durum": "unreachable",
+        "dusuk": false,
+        "neden": "listenbrainz_unavailable",
+        "ulasilamaz": true
+      },
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum> (fixture@example.invalid)"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "api.listenbrainz.org",
+          "yanit": {
+            "durum": 500,
+            "govde_okundu": false,
+            "kapandi": true
+          },
+          "yol": "/1/user/Örnek kullanıcı/playing-now",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:listenbrainz",
+            "value_json": {
+              "backfill_days_on_first_enable": 0,
+              "enabled": true,
+              "poll_seconds": 30,
+              "user_agent": "kapi/1.0 (fixture@example.invalid)",
+              "username": "Örnek kullanıcı"
+            }
+          },
+          {
+            "key": "source:listenbrainz:state",
+            "value_json": {
+              "collect_since": "2026-11-14T12:30:00.000000Z",
+              "watermark": 1794659400
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": []
+    },
+    {
+      "bekleme": [
+        1
+      ],
+      "hata": {
+        "durum": "unreachable",
+        "dusuk": false,
+        "neden": "listenbrainz_unavailable",
+        "ulasilamaz": true
+      },
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum> (fixture@example.invalid)"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "api.listenbrainz.org",
+          "yanit": {
+            "durum": 500,
+            "govde_okundu": false,
+            "kapandi": true
+          },
+          "yol": "/1/user/Örnek kullanıcı/playing-now",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:05Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:listenbrainz",
+            "value_json": {
+              "backfill_days_on_first_enable": 0,
+              "enabled": true,
+              "poll_seconds": 30,
+              "user_agent": "kapi/1.0 (fixture@example.invalid)",
+              "username": "Örnek kullanıcı"
+            }
+          },
+          {
+            "key": "source:listenbrainz:state",
+            "value_json": {
+              "collect_since": "2026-11-14T12:30:00.000000Z",
+              "watermark": 1794659400
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 1,
+      "yayinlanan_durumlar": []
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "backfill_days_on_first_enable": 1,
+      "enabled": true,
+      "user_agent": "kapi/1.0 (fixture@example.invalid)",
+      "username": "Örnek kullanıcı"
+    },
+    "kaynak": "listenbrainz",
+    "rotalar": [
+      {
+        "eslesme": {},
+        "yanitlar": [
+          {
+            "basliklar": {},
+            "durum": 500,
+            "metin": "private-remote-error-sentinel"
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      },
+      {
+        "saniye": 5
+      }
+    ]
+  },
+  "id": "r5-listenbrainz-http-500"
+}

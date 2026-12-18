@@ -1,0 +1,146 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [],
+      "hata": {
+        "durum": "error",
+        "dusuk": false,
+        "neden": "hardcover_http_error",
+        "ulasilamaz": false
+      },
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "content-type": "application/json",
+            "user-agent": "kapi/<surum> (Hardcover source)"
+          },
+          "govde": {
+            "query": "query KapiMe {\n  me(limit: 1) { id user_books(limit: 1, order_by: {id: desc}) { id } }\n}",
+            "variables": {}
+          },
+          "sorgu": {},
+          "sunucu": "api.hardcover.app",
+          "yanit": {
+            "durum": 418,
+            "govde_okundu": false,
+            "kapandi": true
+          },
+          "yol": "/v1/graphql",
+          "yontem": "POST"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:hardcover",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 60
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": []
+    },
+    {
+      "bekleme": [
+        1
+      ],
+      "hata": {
+        "durum": "error",
+        "dusuk": false,
+        "neden": "hardcover_http_error",
+        "ulasilamaz": false
+      },
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "content-type": "application/json",
+            "user-agent": "kapi/<surum> (Hardcover source)"
+          },
+          "govde": {
+            "query": "query KapiMe {\n  me(limit: 1) { id user_books(limit: 1, order_by: {id: desc}) { id } }\n}",
+            "variables": {}
+          },
+          "sorgu": {},
+          "sunucu": "api.hardcover.app",
+          "yanit": {
+            "durum": 418,
+            "govde_okundu": false,
+            "kapandi": true
+          },
+          "yol": "/v1/graphql",
+          "yontem": "POST"
+        }
+      ],
+      "saat": "2026-11-15T12:30:05Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:hardcover",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 60
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 1,
+      "yayinlanan_durumlar": []
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "enabled": true,
+      "token": "synthetic-token"
+    },
+    "kaynak": "hardcover",
+    "rotalar": [
+      {
+        "eslesme": {},
+        "yanitlar": [
+          {
+            "basliklar": {},
+            "durum": 418,
+            "metin": "private-remote-error-sentinel"
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      },
+      {
+        "saniye": 5
+      }
+    ]
+  },
+  "id": "r5-hardcover-http-418"
+}

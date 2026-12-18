@@ -1,0 +1,50 @@
+# cargo-deny yapılandırması (CI: .github/workflows/ci.yml, "deps" işi).
+# Yerelde: cargo deny check   (danışma veritabanı için ağ gerekir)
+# Kırmızı olunca ne yapılır: docs/SURUM.md "Bağımlılık taraması".
+
+[graph]
+# Tüm hedefler (Linux/macOS/Windows) denetlenir; yalnız bir platforma özgü crate'ler de dağıtılır.
+all-features = true
+
+[advisories]
+# RustSec danışma veritabanı (CI'da çekilir). Bir danışmayı yok saymak için aşağıdaki
+# `ignore` listesine gerekçe + tarih ile ekle; sessiz muafiyet yok. Biçim:
+#   { id = "RUSTSEC-YYYY-NNNN", reason = "neden güvenli/ne zaman çözülecek (YYYY-AA-GG)" }
+version = 2
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Proje AGPL-3.0-or-later; izinli lisanslar bununla uyumlu izin verici (permissive) olanlardır.
+# Liste Cargo.lock'taki gerçek bağımlılıklardan çıkarıldı (cargo metadata); gereksiz lisans eklenmez.
+# "OR" ifadelerinde yeter ki seçeneklerden biri burada olsun (cargo-deny böyle değerlendirir).
+version = 2
+confidence-threshold = 0.93
+allow = [
+  "AGPL-3.0-or-later",   # çalışma alanının kendi crate'leri (kapi-*)
+  "MIT",
+  "Apache-2.0",
+  "BSD-2-Clause",        # arrayref
+  "BSD-3-Clause",        # curve25519-dalek, ed25519-dalek, subtle, matchit (MIT AND BSD-3-Clause)
+  "ISC",                 # ring (Apache-2.0 AND ISC), rustls-webpki, untrusted
+  "Unicode-3.0",         # icu_* ve unicode-ident (MIT OR Apache-2.0) AND Unicode-3.0
+  "Zlib",                # foldhash
+  "Unlicense",           # ksni (yalnız Unlicense; kamu malı, AGPL ile uyumlu)
+  "CDLA-Permissive-2.0", # webpki-roots (yalnız CA kök verisi; izin verici veri lisansı)
+  "blessing",            # sqlcipher-src: SQLite'ın kamu malı "blessing" metni (MIT AND BSD-3-Clause AND blessing AND WTFPL)
+  "WTFPL",               # sqlcipher-src (aynı ifade); kısıtsız izin verici, AGPL ile uyumlu
+]
+
+[bans]
+# Aynı crate'in birden çok sürümü yalnız uyarıdır; joker (*) sürüm gereksinimi hatadır.
+multiple-versions = "warn"
+wildcards = "deny"
+# Çalışma alanı içi `path = "../kapi-x"` bağımlılıkları sürümsüz yazılır; bunlar joker sayılmaz.
+allow-wildcard-paths = true
+
+[sources]
+# Yalnız crates.io. Bilinmeyen kayıt defteri (registry) ya da git kaynağı reddedilir.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

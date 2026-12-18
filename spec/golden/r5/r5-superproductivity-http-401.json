@@ -1,0 +1,156 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [],
+      "hata": {
+        "durum": "error",
+        "dusuk": false,
+        "neden": "superproductivity_auth_required",
+        "ulasilamaz": false
+      },
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "user-agent": "python-httpx/0.28.1"
+          },
+          "govde": null,
+          "sorgu": {
+            "includeDone": [
+              "true"
+            ],
+            "source": [
+              "all"
+            ]
+          },
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 401,
+            "govde_okundu": false,
+            "kapandi": true
+          },
+          "yol": "/tasks",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:superproductivity",
+            "value_json": {
+              "base_url": "http://127.0.0.1:3876",
+              "day_start_hour": 0,
+              "enabled": true,
+              "poll_seconds": 60,
+              "timezone": "UTC"
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": []
+    },
+    {
+      "bekleme": [],
+      "hata": {
+        "durum": "error",
+        "dusuk": false,
+        "neden": "superproductivity_auth_required",
+        "ulasilamaz": false
+      },
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "user-agent": "python-httpx/0.28.1"
+          },
+          "govde": null,
+          "sorgu": {
+            "includeDone": [
+              "true"
+            ],
+            "source": [
+              "all"
+            ]
+          },
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 401,
+            "govde_okundu": false,
+            "kapandi": true
+          },
+          "yol": "/tasks",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:05Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:superproductivity",
+            "value_json": {
+              "base_url": "http://127.0.0.1:3876",
+              "day_start_hour": 0,
+              "enabled": true,
+              "poll_seconds": 60,
+              "timezone": "UTC"
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 1,
+      "yayinlanan_durumlar": []
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "enabled": true,
+      "token": "synthetic-token"
+    },
+    "kaynak": "superproductivity",
+    "rotalar": [
+      {
+        "eslesme": {},
+        "yanitlar": [
+          {
+            "basliklar": {},
+            "durum": 401,
+            "metin": "private-remote-error-sentinel"
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      },
+      {
+        "saniye": 5
+      }
+    ]
+  },
+  "id": "r5-superproductivity-http-401"
+}

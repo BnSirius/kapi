@@ -1,0 +1,15 @@
+# Bağlamı küçük tutar; vendor/, panel/, app/dist ve spec/ derleme için gerekir (dışlanmaz).
+.git
+target
+.venv
+venv
+node_modules
+data
+local-data
+.kapi
+secrets
+.env
+.env.*
+*.db
+*.sqlite3*
+deploy/docker/.env

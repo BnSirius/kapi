@@ -1,0 +1,173 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [
+        1
+      ],
+      "hata": {
+        "durum": "error",
+        "dusuk": false,
+        "neden": "steam_access_denied",
+        "ulasilamaz": false
+      },
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "steamids": [
+              "76561198000000001"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 403,
+            "govde_okundu": false,
+            "kapandi": true
+          },
+          "yol": "/ISteamUser/GetPlayerSummaries/v2/",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:steam",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 300
+            }
+          },
+          {
+            "key": "source:steam:state",
+            "value_json": {
+              "library_cursor": 0,
+              "rebaseline": true
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": []
+    },
+    {
+      "bekleme": [
+        1
+      ],
+      "hata": {
+        "durum": "error",
+        "dusuk": false,
+        "neden": "steam_access_denied",
+        "ulasilamaz": false
+      },
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "format": [
+              "json"
+            ],
+            "key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "steamids": [
+              "76561198000000001"
+            ]
+          },
+          "sunucu": "api.steampowered.com",
+          "yanit": {
+            "durum": 403,
+            "govde_okundu": false,
+            "kapandi": true
+          },
+          "yol": "/ISteamUser/GetPlayerSummaries/v2/",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:05Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:steam",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 300
+            }
+          },
+          {
+            "key": "source:steam:state",
+            "value_json": {
+              "library_cursor": 0,
+              "rebaseline": true
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 1,
+      "yayinlanan_durumlar": []
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "api_key": "abcdef0123456789abcdef0123456789",
+      "enabled": true,
+      "steamid64": "76561198000000001"
+    },
+    "kaynak": "steam",
+    "rotalar": [
+      {
+        "eslesme": {},
+        "yanitlar": [
+          {
+            "basliklar": {},
+            "durum": 403,
+            "metin": "private-remote-error-sentinel"
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      },
+      {
+        "saniye": 5
+      }
+    ]
+  },
+  "id": "r5-steam-http-403"
+}

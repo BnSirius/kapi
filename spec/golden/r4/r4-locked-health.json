@@ -1,0 +1,38 @@
+{
+  "adapter": "http-testclient",
+  "beklenen": {
+    "adimlar": [
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 200,
+        "govde": {
+          "status": "ok"
+        }
+      }
+    ]
+  },
+  "faz": "R4",
+  "girdi": {
+    "adimlar": [
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "none",
+        "yol": "/health",
+        "yontem": "GET"
+      }
+    ],
+    "cihaz": "00000000-0000-4000-8000-000000000001",
+    "kurulum": {
+      "kilitli": true
+    },
+    "saat": "2026-11-15T12:30:00+00:00"
+  },
+  "id": "r4-locked-health"
+}

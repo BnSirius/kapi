@@ -1,0 +1,175 @@
+{
+  "adapter": "http-testclient",
+  "beklenen": {
+    "adimlar": [
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 401,
+        "govde": {
+          "detail": "kilit açılamadı"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 401,
+        "govde": {
+          "detail": "kilit açılamadı"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 401,
+        "govde": {
+          "detail": "kilit açılamadı"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 401,
+        "govde": {
+          "detail": "kilit açılamadı"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 401,
+        "govde": {
+          "detail": "kilit açılamadı"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "retry-after": "900",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 429,
+        "govde": {
+          "detail": "çok fazla deneme"
+        }
+      },
+      null,
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 204,
+        "govde": null
+      }
+    ]
+  },
+  "faz": "R4",
+  "girdi": {
+    "adimlar": [
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": {
+          "password": "sentinel-wrong-password-4d1e"
+        },
+        "yetki": "none",
+        "yol": "/v1/unlock",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": {
+          "password": "sentinel-wrong-password-4d1e"
+        },
+        "yetki": "none",
+        "yol": "/v1/unlock",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": {
+          "password": "sentinel-wrong-password-4d1e"
+        },
+        "yetki": "none",
+        "yol": "/v1/unlock",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": {
+          "password": "sentinel-wrong-password-4d1e"
+        },
+        "yetki": "none",
+        "yol": "/v1/unlock",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": {
+          "password": "sentinel-wrong-password-4d1e"
+        },
+        "yetki": "none",
+        "yol": "/v1/unlock",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": {
+          "password": "golden-synthetic-password"
+        },
+        "yetki": "none",
+        "yol": "/v1/unlock",
+        "yontem": "POST"
+      },
+      {
+        "islem": "saat_ileri",
+        "saniye": 900
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": {
+          "password": "golden-synthetic-password"
+        },
+        "yetki": "none",
+        "yol": "/v1/unlock",
+        "yontem": "POST"
+      }
+    ],
+    "cihaz": "00000000-0000-4000-8000-000000000001",
+    "kurulum": {
+      "kilitli": true
+    },
+    "saat": "2026-11-15T12:30:00+00:00"
+  },
+  "id": "r4-unlock-limiter"
+}

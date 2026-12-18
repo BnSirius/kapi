@@ -1,0 +1,350 @@
+{
+  "adapter": "http-testclient",
+  "beklenen": {
+    "adimlar": [
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 200,
+        "govde": {
+          "authenticated": false,
+          "locked": false
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 401,
+        "govde": {
+          "detail": "yetkisiz erişim"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "cerezler": [
+          "kapi_csrf=<deger>; Path=/; SameSite=strict",
+          "kapi_session=<deger>; HttpOnly; Path=/; SameSite=strict"
+        ],
+        "durum": 204,
+        "govde": null
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 200,
+        "govde": {
+          "authenticated": true,
+          "locked": false
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 403,
+        "govde": {
+          "detail": "erişim reddedildi"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 403,
+        "govde": {
+          "detail": "erişim reddedildi"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 403,
+        "govde": {
+          "detail": "erişim reddedildi"
+        }
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 204,
+        "govde": null
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "cerezler": [
+          "kapi_csrf=<deger>; expires=<tarih>; Max-Age=0; Path=/; SameSite=strict",
+          "kapi_session=<deger>; expires=<tarih>; HttpOnly; Max-Age=0; Path=/; SameSite=strict"
+        ],
+        "durum": 204,
+        "govde": null
+      },
+      {
+        "basliklar": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff"
+        },
+        "durum": 200,
+        "govde": {
+          "authenticated": false,
+          "locked": false
+        }
+      }
+    ]
+  },
+  "faz": "R4",
+  "girdi": {
+    "adimlar": [
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "none",
+        "yol": "/v1/panel/session",
+        "yontem": "GET"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": {
+          "password": "sentinel-wrong-password-4d1e"
+        },
+        "yetki": "none",
+        "yol": "/v1/panel/login",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": {
+          "password": "golden-synthetic-password"
+        },
+        "yetki": "none",
+        "yol": "/v1/panel/login",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "none",
+        "yol": "/v1/panel/session",
+        "yontem": "GET"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "none",
+        "yol": "/v1/lock",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {},
+        "csrf": "yanlis",
+        "islem": "istek",
+        "json": null,
+        "yetki": "none",
+        "yol": "/v1/lock",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {
+          "Origin": "http://evil.invalid"
+        },
+        "csrf": "dogru",
+        "islem": "istek",
+        "json": null,
+        "yetki": "none",
+        "yol": "/v1/lock",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {},
+        "csrf": "dogru",
+        "islem": "istek",
+        "json": {
+          "minutes": 1
+        },
+        "yetki": "none",
+        "yol": "/v1/pause",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {},
+        "csrf": "dogru",
+        "islem": "istek",
+        "json": null,
+        "yetki": "none",
+        "yol": "/v1/panel/logout",
+        "yontem": "POST"
+      },
+      {
+        "basliklar": {},
+        "islem": "istek",
+        "json": null,
+        "yetki": "none",
+        "yol": "/v1/panel/session",
+        "yontem": "GET"
+      }
+    ],
+    "cihaz": "00000000-0000-4000-8000-000000000001",
+    "kurulum": {
+      "jetonlar": {
+        "admin": {
+          "gorunum": "owner",
+          "kapsam": [
+            "admin"
+          ]
+        },
+        "control": {
+          "gorunum": "owner",
+          "kapsam": [
+            "control"
+          ]
+        },
+        "private": {
+          "gorunum": "ozel",
+          "kapsam": [
+            "read"
+          ]
+        },
+        "read": {
+          "gorunum": "owner",
+          "kapsam": [
+            "read"
+          ]
+        }
+      },
+      "kilitli": false,
+      "kullanim": [
+        {
+          "device_id": "00000000-0000-4000-8000-000000000001",
+          "hour": "2026-11-15T12:00:00Z",
+          "kind": "app",
+          "name": "Örnek Uygulama",
+          "seconds": 300,
+          "source": "activitywatch"
+        },
+        {
+          "device_id": "00000000-0000-4000-8000-000000000001",
+          "hour": "2026-11-15T12:00:00Z",
+          "kind": "domain",
+          "name": "example.invalid",
+          "seconds": 300,
+          "source": "activitywatch"
+        }
+      ],
+      "olaylar": [
+        {
+          "dedup_key": "lastfm:golden-1",
+          "device_id": "00000000-0000-4000-8000-000000000001",
+          "duration_s": 30,
+          "id": "event-000001",
+          "kind": "span",
+          "meta": {
+            "album": "Örnek Albüm",
+            "artist": "Örnek Grup"
+          },
+          "source": "lastfm",
+          "started_at": "2026-11-15T12:30:00Z",
+          "subtitle": "Örnek Grup",
+          "title": "Bakır Rüzgâr",
+          "type": "listen"
+        },
+        {
+          "dedup_key": "lastfm:golden-2",
+          "device_id": "00000000-0000-4000-8000-000000000001",
+          "duration_s": 30,
+          "id": "event-000002",
+          "kind": "span",
+          "meta": {
+            "artist": "Gizli Grup"
+          },
+          "source": "lastfm",
+          "started_at": "2026-11-15T12:30:00Z",
+          "subtitle": "Gizli Grup",
+          "title": "Gizli Parça",
+          "type": "listen"
+        },
+        {
+          "dedup_key": "trakt:3",
+          "device_id": "00000000-0000-4000-8000-000000000001",
+          "duration_s": 30,
+          "id": "event-000003",
+          "kind": "span",
+          "meta": {
+            "album": "Örnek Albüm",
+            "artist": "Örnek Grup"
+          },
+          "source": "trakt",
+          "started_at": "2026-11-15T12:30:00Z",
+          "subtitle": "Örnek Grup",
+          "title": "Film",
+          "type": "watch"
+        }
+      ],
+      "ozel_gorunum": {
+        "adi": "Golden reader",
+        "event_types": [
+          "listen"
+        ],
+        "kurallar": [
+          [
+            "artist",
+            "Gizli Grup"
+          ]
+        ],
+        "now_slots": [
+          "listening"
+        ],
+        "usage_kinds": [
+          "app"
+        ]
+      },
+      "simdi": {
+        "listening": {
+          "artist": "Örnek Grup",
+          "since": "2026-11-15T12:30:00+00:00",
+          "title": "Bakır Rüzgâr"
+        }
+      }
+    },
+    "saat": "2026-11-15T12:30:00+00:00"
+  },
+  "id": "r4-panel-session-csrf"
+}

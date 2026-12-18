@@ -1,0 +1,173 @@
+{
+  "adapter": "ingest-operations",
+  "beklenen": [
+    {
+      "hata": null,
+      "sonuc": true,
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [
+          {
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "field": "app",
+            "id": 1,
+            "value_key": "editör"
+          }
+        ],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 0,
+        "skipped": 1,
+        "updated": 0
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [
+          {
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "field": "app",
+            "id": 1,
+            "value_key": "editör"
+          }
+        ],
+        "usage_hours": []
+      }
+    }
+  ],
+  "faz": "R2",
+  "girdi": {
+    "clock": "2026-11-15T12:30:00+00:00",
+    "device_id": "00000000-0000-4000-8000-000000000001",
+    "operations": [
+      {
+        "field": "app",
+        "op": "never_store",
+        "value": "Editör"
+      },
+      {
+        "items": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "hour": "2026-11-15T12:00:00Z",
+            "kind": "app",
+            "name": "EDİTÖR",
+            "seconds": 300,
+            "source": "activitywatch"
+          }
+        ],
+        "op": "usage"
+      }
+    ]
+  },
+  "id": "r2-never-store-app"
+}

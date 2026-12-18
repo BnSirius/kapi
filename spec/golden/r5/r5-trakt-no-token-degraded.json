@@ -1,0 +1,201 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [],
+      "hata": null,
+      "istekler": [],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:trakt",
+            "value_json": {
+              "backfill_days_on_first_enable": 0,
+              "enabled": true,
+              "poll_seconds": 60
+            }
+          },
+          {
+            "key": "source:trakt:state",
+            "value_json": {
+              "collect_since": "2026-11-08T12:30:00.000000Z",
+              "since": "2026-11-08T12:30:00.000000Z"
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": null,
+          "name": "trakt",
+          "reason": "trakt_auth_required",
+          "state": "degraded",
+          "watchers": {}
+        }
+      ]
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "backfill_days_on_first_enable": 7,
+      "client_id": "fixture-client-id",
+      "client_secret": "fixture-client-secret",
+      "enabled": true
+    },
+    "kaynak": "trakt",
+    "rotalar": [
+      {
+        "eslesme": {
+          "path": "/users/me/watching"
+        },
+        "yanitlar": [
+          {
+            "durum": 204
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/sync/last_activities"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "episodes": {
+                "rated_at": "2026-11-15T12:30:00Z",
+                "watched_at": "2026-11-15T12:30:00Z",
+                "watchlisted_at": "2026-11-15T12:30:00Z"
+              },
+              "movies": {
+                "rated_at": "2026-11-15T12:30:00Z",
+                "watched_at": "2026-11-15T12:30:00Z",
+                "watchlisted_at": "2026-11-15T12:30:00Z"
+              },
+              "seasons": {
+                "rated_at": "2026-11-15T12:30:00Z",
+                "watched_at": "2026-11-15T12:30:00Z",
+                "watchlisted_at": "2026-11-15T12:30:00Z"
+              },
+              "shows": {
+                "rated_at": "2026-11-15T12:30:00Z",
+                "watched_at": "2026-11-15T12:30:00Z",
+                "watchlisted_at": "2026-11-15T12:30:00Z"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/sync/history"
+        },
+        "yanitlar": [
+          {
+            "basliklar": {
+              "X-Pagination-Page": "1",
+              "X-Pagination-Page-Count": "1"
+            },
+            "durum": 200,
+            "json": [
+              {
+                "id": 1,
+                "movie": {
+                  "ids": {
+                    "tmdb": 101,
+                    "trakt": 1
+                  },
+                  "runtime": 90,
+                  "title": "Film 1"
+                },
+                "type": "movie",
+                "watched_at": "2026-11-15T10:30:00Z"
+              },
+              {
+                "episode": {
+                  "ids": {
+                    "tmdb": 109,
+                    "trakt": 9
+                  },
+                  "number": 2,
+                  "runtime": 45,
+                  "season": 1,
+                  "title": "Bölüm"
+                },
+                "id": 9,
+                "show": {
+                  "ids": {
+                    "tmdb": 105,
+                    "trakt": 5
+                  },
+                  "title": "Dizi"
+                },
+                "type": "episode",
+                "watched_at": "2026-11-15T10:30:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/sync/watchlist"
+        },
+        "yanitlar": [
+          {
+            "basliklar": {
+              "X-Pagination-Page": "1",
+              "X-Pagination-Page-Count": "1"
+            },
+            "durum": 200,
+            "json": []
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/sync/ratings"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": []
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/shows/5/progress/watched"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "aired": 12,
+              "completed": 2,
+              "last_watched_at": "2026-11-15T12:30:00Z"
+            }
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      }
+    ]
+  },
+  "id": "r5-trakt-no-token-degraded"
+}

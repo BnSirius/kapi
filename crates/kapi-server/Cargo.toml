@@ -1,0 +1,34 @@
+[package]
+name = "kapi-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "kapi_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kapi"
+path = "src/main.rs"
+
+[dependencies]
+kapi-api = { path = "../kapi-api" }
+kapi-crypto = { path = "../kapi-crypto" }
+kapi-desktop = { path = "../kapi-desktop" }
+kapi-model = { path = "../kapi-model" }
+kapi-sources = { path = "../kapi-sources" }
+kapi-store = { path = "../kapi-store" }
+kapi-sync-io = { path = "../kapi-sync-io" }
+hex.workspace = true
+libc.workspace = true
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-webpki-roots-no-provider"] }
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util"] }
+url = "=2.5.9"
+
+[dev-dependencies]
+tempfile.workspace = true

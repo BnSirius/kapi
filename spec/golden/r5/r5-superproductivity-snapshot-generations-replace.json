@@ -1,0 +1,424 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "user-agent": "python-httpx/0.28.1"
+          },
+          "govde": null,
+          "sorgu": {
+            "includeDone": [
+              "true"
+            ],
+            "source": [
+              "all"
+            ]
+          },
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/tasks",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "user-agent": "python-httpx/0.28.1"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/projects",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "user-agent": "python-httpx/0.28.1"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/status",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:superproductivity",
+            "value_json": {
+              "base_url": "http://127.0.0.1:3876",
+              "day_start_hour": 0,
+              "enabled": true,
+              "poll_seconds": 60,
+              "timezone": "UTC"
+            }
+          }
+        ],
+        "source_snapshots": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "generation": "current",
+            "item_key": "child",
+            "kind": "task",
+            "payload_json": {
+              "due_day": null,
+              "is_current": true,
+              "is_done": false,
+              "is_parent": false,
+              "parent_id": "parent",
+              "parent_title": "parent",
+              "project_id": "unknown",
+              "project_title": null,
+              "task_id": "child",
+              "time_estimate_ms": 100,
+              "title": "child"
+            },
+            "source": "superproductivity"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "generation": "current",
+            "item_key": "child:2026-01-01",
+            "kind": "workday",
+            "payload_json": {
+              "day": "2026-01-01",
+              "day_start_hour": 0,
+              "parent_title": "parent",
+              "project_id": "unknown",
+              "project_title": null,
+              "spent_ms": 50,
+              "task_id": "child",
+              "timezone": "UTC",
+              "title": "child"
+            },
+            "source": "superproductivity"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "generation": "current",
+            "item_key": "parent",
+            "kind": "task",
+            "payload_json": {
+              "due_day": null,
+              "is_current": false,
+              "is_done": false,
+              "is_parent": true,
+              "parent_id": null,
+              "parent_title": null,
+              "project_id": "unknown",
+              "project_title": null,
+              "task_id": "parent",
+              "time_estimate_ms": null,
+              "title": "parent"
+            },
+            "source": "superproductivity"
+          }
+        ],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:30:00Z",
+          "name": "superproductivity",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    },
+    {
+      "bekleme": [],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "user-agent": "python-httpx/0.28.1"
+          },
+          "govde": null,
+          "sorgu": {
+            "includeDone": [
+              "true"
+            ],
+            "source": [
+              "all"
+            ]
+          },
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/tasks",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "user-agent": "python-httpx/0.28.1"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/projects",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer synthetic-token",
+            "user-agent": "python-httpx/0.28.1"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/status",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:05Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:superproductivity",
+            "value_json": {
+              "base_url": "http://127.0.0.1:3876",
+              "day_start_hour": 0,
+              "enabled": true,
+              "poll_seconds": 60,
+              "timezone": "UTC"
+            }
+          }
+        ],
+        "source_snapshots": [
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "generation": "current",
+            "item_key": "parent",
+            "kind": "task",
+            "payload_json": {
+              "due_day": null,
+              "is_current": false,
+              "is_done": false,
+              "is_parent": false,
+              "parent_id": null,
+              "parent_title": null,
+              "project_id": "unknown",
+              "project_title": null,
+              "task_id": "parent",
+              "time_estimate_ms": 100,
+              "title": "parent"
+            },
+            "source": "superproductivity"
+          },
+          {
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "generation": "current",
+            "item_key": "parent:2026-01-01",
+            "kind": "workday",
+            "payload_json": {
+              "day": "2026-01-01",
+              "day_start_hour": 0,
+              "parent_title": null,
+              "project_id": "unknown",
+              "project_title": null,
+              "spent_ms": 50,
+              "task_id": "parent",
+              "timezone": "UTC",
+              "title": "parent"
+            },
+            "source": "superproductivity"
+          }
+        ],
+        "usage_hours": []
+      },
+      "tur": 1,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:30:05Z",
+          "name": "superproductivity",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "enabled": true,
+      "token": "synthetic-token"
+    },
+    "kaynak": "superproductivity",
+    "rotalar": [
+      {
+        "eslesme": {
+          "path": "/tasks"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "data": [
+                {
+                  "dueDay": null,
+                  "id": "parent",
+                  "isDone": false,
+                  "notes": "private fixture",
+                  "parentId": null,
+                  "projectId": "unknown",
+                  "subTaskIds": [
+                    "child"
+                  ],
+                  "timeEstimate": 100,
+                  "timeSpent": 50,
+                  "timeSpentOnDay": {
+                    "2026-01-01": 50
+                  },
+                  "title": "parent"
+                },
+                {
+                  "dueDay": null,
+                  "id": "child",
+                  "isDone": false,
+                  "notes": "private fixture",
+                  "parentId": "parent",
+                  "projectId": "unknown",
+                  "subTaskIds": [],
+                  "timeEstimate": 100,
+                  "timeSpent": 50,
+                  "timeSpentOnDay": {
+                    "2026-01-01": 50
+                  },
+                  "title": "child"
+                }
+              ],
+              "ok": true
+            }
+          },
+          {
+            "durum": 200,
+            "json": {
+              "data": [
+                {
+                  "dueDay": null,
+                  "id": "parent",
+                  "isDone": false,
+                  "notes": "private fixture",
+                  "parentId": null,
+                  "projectId": "unknown",
+                  "subTaskIds": [],
+                  "timeEstimate": 100,
+                  "timeSpent": 50,
+                  "timeSpentOnDay": {
+                    "2026-01-01": 50
+                  },
+                  "title": "parent"
+                }
+              ],
+              "ok": true
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/projects"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "data": [],
+              "ok": true
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/status"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "data": {
+                "currentTaskId": "child"
+              },
+              "ok": true
+            }
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      },
+      {
+        "saniye": 5
+      }
+    ]
+  },
+  "id": "r5-superproductivity-snapshot-generations-replace"
+}

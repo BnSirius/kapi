@@ -1,0 +1,48 @@
+# AUR: kapi (source package, docs/PAKETLEME.md). Builds the core and the Tauri window program
+# from the tagged source; installs the same files as kapi-bin.
+#
+# The repository pins crates.io to an offline vendor/ directory (.cargo/config.toml); that does
+# not exist in a source tarball, so prepare() drops it and fetches from the registry instead.
+# After every release: bump pkgver, run `updpkgsums`, `makepkg --printsrcinfo > .SRCINFO`.
+pkgname=kapi
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Personal data archive: collects your own activity and media history on your machine'
+arch=('x86_64')
+url='https://github.com/BnSirius/kapi'
+license=('AGPL-3.0-or-later')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'libsecret')
+makedepends=('cargo' 'perl' 'make' 'gcc' 'pkgconf')
+optdepends=('gnome-keyring: Secret Service for the device key (or KWallet)')
+conflicts=('kapi-bin')
+install=kapi.install
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "kapi-${pkgver}"
+  rm -f .cargo/config.toml shell/tauri/.cargo/config.toml
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+  (cd shell/tauri && cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')")
+}
+
+build() {
+  cd "kapi-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --release --locked -p kapi-server --bin kapi
+  (cd shell/tauri && cargo build --release --locked)
+}
+
+package() {
+  cd "kapi-${pkgver}"
+  install -Dm755 target/release/kapi "${pkgdir}/usr/bin/kapi"
+  install -Dm755 shell/tauri/target/release/kapi-app "${pkgdir}/usr/lib/kapi/kapi-app"
+  install -Dm644 packaging/markers/aur "${pkgdir}/usr/lib/kapi/package-type"
+  install -Dm644 packaging/systemd/kapi.packaged.service "${pkgdir}/usr/lib/systemd/user/kapi.service"
+  install -Dm644 packaging/xdg/kapi-autostart.desktop "${pkgdir}/etc/xdg/autostart/kapi.desktop"
+  install -Dm644 packaging/xdg/kapi.desktop "${pkgdir}/usr/share/applications/kapi.desktop"
+  install -Dm644 packaging/icons/kapi.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/kapi.svg"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

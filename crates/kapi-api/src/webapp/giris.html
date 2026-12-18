@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>kapi — giriş</title>
+<link rel="stylesheet" href="/app/giris.css">
+</head>
+<body>
+<main>
+<h1>kapi</h1>
+<p>Bu uygulamaya bir görünüm tokeniyle girilir. Sahibiysen <a href="/panel/">panelden</a> parolayla giriş yapıp buraya dönebilirsin.</p>
+<form id="form" autocomplete="off">
+<label for="token">Görünüm tokeni</label>
+<input id="token" name="token" type="password" autocomplete="off" spellcheck="false" required>
+<button type="submit">Giriş</button>
+<p id="msg" role="alert"></p>
+</form>
+</main>
+<script src="/app/giris.js"></script>
+</body>
+</html>

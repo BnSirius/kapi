@@ -1,0 +1,341 @@
+{
+  "files": [
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/api.js",
+      "sha256": "356e2810d0f14ae5956fa4bf501f75844430c7bad5f05fbb529b31432f02b028",
+      "size": 6946,
+      "url": "/panel/assets/api.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/app.js",
+      "sha256": "51bbdb99c121d1fd7f73bec03029342bba9e979f3378b79a7f82096b5d6c69d2",
+      "size": 24806,
+      "url": "/panel/assets/app.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/format.js",
+      "sha256": "5f147de25a931e2dd9e9a30c9c48d49fb3be3363ea1b1b3e3e9d5eaef53a3a11",
+      "size": 2578,
+      "url": "/panel/assets/format.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/i18n.js",
+      "sha256": "17c152fbdaece5755d63b66776dd513d0e3baff0012588f7059c5de2f2ba306d",
+      "size": 1149,
+      "url": "/panel/assets/i18n.js"
+    },
+    {
+      "content_type": "image/svg+xml",
+      "path": "assets/icon.svg",
+      "sha256": "82a33aca640c7a44772fc93a20fa8e76f255399be1ebbe30c9be6e390a52a653",
+      "size": 283,
+      "url": "/panel/assets/icon.svg"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/palette.js",
+      "sha256": "bfe92cbb7e62c408ab3b9addb56990a0018560b6404d6e75400a0fde582f1b96",
+      "size": 5168,
+      "url": "/panel/assets/palette.js"
+    },
+    {
+      "content_type": "text/css; charset=utf-8",
+      "path": "assets/panel.css",
+      "sha256": "e25b752d98e4feaaa3cbae68c38e526428b34ab574a1560e96df6567b76f553d",
+      "size": 80691,
+      "url": "/panel/assets/panel.css"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/sse.js",
+      "sha256": "62ec54f9b36360b0edafdc1cc800c1699d4571e946baa431ee3dbe31ebf7b3fe",
+      "size": 1588,
+      "url": "/panel/assets/sse.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/theme.js",
+      "sha256": "361d04183791c2b6de9e8e517cc4c32eeffceec3519b500812de3e6bf603c9c1",
+      "size": 3945,
+      "url": "/panel/assets/theme.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/account.js",
+      "sha256": "2175d91964f29471d81461a7246f9dab9bd051ca54daf709e81efa625fc9d3a5",
+      "size": 9616,
+      "url": "/panel/assets/views/account.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/appearances.js",
+      "sha256": "48e43eeb31bbb2ac95010f7751c886d2bcdf42d874605022dfa618b2167a3783",
+      "size": 18743,
+      "url": "/panel/assets/views/appearances.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/connect-computer.js",
+      "sha256": "a6fbb070e69cfe68753f72aad403c338113fe26b8cc76edf1df750dd4df63e39",
+      "size": 13924,
+      "url": "/panel/assets/views/connect-computer.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/connection-test.js",
+      "sha256": "71aee00ae47e5f19704b26138e1f39d91637f4e2848732c59e5b5b0694b218b3",
+      "size": 634,
+      "url": "/panel/assets/views/connection-test.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/data-settings.js",
+      "sha256": "bfd088480af34803057d802d2c46d1ae19ad7918db8ed8ac1ba078742ae0c7b2",
+      "size": 15337,
+      "url": "/panel/assets/views/data-settings.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/data.js",
+      "sha256": "0143d4fae895bfdc55f65548a06aeeeee531dcc0e98abab75ae550a435f67065",
+      "size": 592,
+      "url": "/panel/assets/views/data.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/general.js",
+      "sha256": "6070804bf198975abec9e0b16cf3c84d3be6d5f9552f62535aee81821db9e6ea",
+      "size": 8850,
+      "url": "/panel/assets/views/general.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/hardcover.js",
+      "sha256": "cdf150155aa31f17751c793859a2be3870449d0caf166ae4b4d2b7d13db7aa55",
+      "size": 9567,
+      "url": "/panel/assets/views/hardcover.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/lastfm.js",
+      "sha256": "8f56c0555089b832c936b6c72a9a436defa7ca12c3d3a39440992abd58a23788",
+      "size": 8205,
+      "url": "/panel/assets/views/lastfm.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/listenbrainz.js",
+      "sha256": "ea33a4455641d069de95dab5c5f080eb77d2cf99d1f26ebc32b31e02c504480f",
+      "size": 9728,
+      "url": "/panel/assets/views/listenbrainz.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/login.js",
+      "sha256": "9d87244bbb88f942530354873d2a70b1e1472de1c02534c7f0c37a3bdf335ec0",
+      "size": 3520,
+      "url": "/panel/assets/views/login.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/media.js",
+      "sha256": "9f0f64e237551a2163a2e1ae4905fc4fd8eff114d4cf3e80b421b80dff1b3b98",
+      "size": 29312,
+      "url": "/panel/assets/views/media.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/onboarding.js",
+      "sha256": "9bc51e624100dd89e56b642898ac98b0cd38a429954fb25d279a82e4a92a9c73",
+      "size": 10934,
+      "url": "/panel/assets/views/onboarding.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/ownership.js",
+      "sha256": "6f92836d3d1bbbfc48d94ac2be00dd0fcaf6da043d2f6ce49147fa4b8004f730",
+      "size": 3580,
+      "url": "/panel/assets/views/ownership.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/panel-grants.js",
+      "sha256": "51f3b54eb13f11a8e25988d3f1e755773b619ebd4c26c5d42a6c7a6c8bad0058",
+      "size": 4607,
+      "url": "/panel/assets/views/panel-grants.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/privacy.js",
+      "sha256": "bff0e082d4debc4c04764e1947e95d312d112c74dbe781eefac9146934d4417b",
+      "size": 5310,
+      "url": "/panel/assets/views/privacy.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/reasons.js",
+      "sha256": "8a5a0bb6e22ead6e4129d05920d6a6912345832c1267f9fc71c26dedf3473ff1",
+      "size": 10824,
+      "url": "/panel/assets/views/reasons.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/selfhosted.js",
+      "sha256": "6c0dfe5b774a013bd564d1a1aaea46b3f91c32c7bb6a340bc2ecdf53c22e3047",
+      "size": 11621,
+      "url": "/panel/assets/views/selfhosted.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/setup-wizard.js",
+      "sha256": "4b6cf78d16bcd0b5f1a08f05f8355d5e8345c6e6e1a6cbcf2ebc90efc2e69dda",
+      "size": 17629,
+      "url": "/panel/assets/views/setup-wizard.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/setup.js",
+      "sha256": "4321470482a481d6edfdab59b4b92a9dad9ba7d7df5ad1e9f277f96fdd252c0c",
+      "size": 12143,
+      "url": "/panel/assets/views/setup.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/source-card.js",
+      "sha256": "dd179b862257a84d90a1f930a25ef522f347107b62e125702eca6b7bfc7606f4",
+      "size": 28053,
+      "url": "/panel/assets/views/source-card.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/sources.js",
+      "sha256": "8c10853a4f402eb09548c4b3ecaeb1f65f22a56590818780acd572471b95b2f2",
+      "size": 18002,
+      "url": "/panel/assets/views/sources.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/steam.js",
+      "sha256": "c655a50935c51f7c8901ef824ea5f74adb41c323481dd6633ca64d69bc65b8c9",
+      "size": 12452,
+      "url": "/panel/assets/views/steam.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/summaries.js",
+      "sha256": "609e6ffa0c0abbe1e59fecd8a9661a020985e7c094589628bf3dc733db9299d1",
+      "size": 12439,
+      "url": "/panel/assets/views/summaries.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/summary-jobs.js",
+      "sha256": "465cf71096d0e541fbfd162eb0f8de0bb18c3c0e48a1c14c50d11f51086acee3",
+      "size": 1949,
+      "url": "/panel/assets/views/summary-jobs.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/superproductivity.js",
+      "sha256": "acd21c7dd30f98db0bfce1eee08e60fb86d86ded6eef6b9d0588ce2655880dc6",
+      "size": 9376,
+      "url": "/panel/assets/views/superproductivity.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/sync-leave.js",
+      "sha256": "137c544c1b4392454c15789ac7b0416e77efa3fbe5ca6b5f694a95b9781a59c1",
+      "size": 15915,
+      "url": "/panel/assets/views/sync-leave.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/sync-text.js",
+      "sha256": "e8de718ced760c15286ac8cf9aac328dd29c8f4276ae93555d8d950bdc6c129e",
+      "size": 12210,
+      "url": "/panel/assets/views/sync-text.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/sync.js",
+      "sha256": "c24e68db3b4381b5d10f553b41f405a550a1a7580ea27351681af968a3a5a306",
+      "size": 51242,
+      "url": "/panel/assets/views/sync.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/today.js",
+      "sha256": "5a522db59b46cc9b3a1d8c13687901af028a3c212c05ad93f3d93c4302dc7182",
+      "size": 6297,
+      "url": "/panel/assets/views/today.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/tokens.js",
+      "sha256": "7e7f81270aeceff1b1b72162a39f79c7bf7ee8131f786dce0dc2d1c36a8a8e95",
+      "size": 11430,
+      "url": "/panel/assets/views/tokens.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/trakt.js",
+      "sha256": "92248e0dd766dcd44074483c327026205cdb1675c99dcf9b1db4f4fd0aa1f3fa",
+      "size": 14628,
+      "url": "/panel/assets/views/trakt.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/ui.js",
+      "sha256": "1024ea647c94aa95f3072f14ba49a96ee21e914618adec0242beb89453c18b45",
+      "size": 12309,
+      "url": "/panel/assets/views/ui.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/update.js",
+      "sha256": "3c547aca0159eda202888fbf6d599f44f0f3deaa4bb2a723105d041a53159915",
+      "size": 9355,
+      "url": "/panel/assets/views/update.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/view-policy.js",
+      "sha256": "2aca13f6f583c13e2244c397f952a7cf51fd4f6329569550c466aef951335159",
+      "size": 2012,
+      "url": "/panel/assets/views/view-policy.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/wizard-ui.js",
+      "sha256": "5891d76c388947f45de4bd94e98d41368a1155bff855c6cc5d4389affb15585e",
+      "size": 7128,
+      "url": "/panel/assets/views/wizard-ui.js"
+    },
+    {
+      "content_type": "image/svg+xml",
+      "path": "assets/wordmark-dark.svg",
+      "sha256": "1aaaa5d8a5f986c3eb8f8ff728e5fe9fcdb62106fbc1cfd4fe2db0bddeb419de",
+      "size": 3353,
+      "url": "/panel/assets/wordmark-dark.svg"
+    },
+    {
+      "content_type": "image/svg+xml",
+      "path": "assets/wordmark-light.svg",
+      "sha256": "538a9994c545ea284b0733a3d3bef632610bce2bffc31421f0ce0d56ef3fce8e",
+      "size": 3353,
+      "url": "/panel/assets/wordmark-light.svg"
+    },
+    {
+      "content_type": "text/html; charset=utf-8",
+      "path": "index.html",
+      "sha256": "50e1007296b3b15fd445cc06d9d7ad9746cab8d4ab1ba3767495d1b08a092fef",
+      "size": 7180,
+      "url": "/panel/"
+    }
+  ],
+  "root": "src/kapi/api/static/panel"
+}

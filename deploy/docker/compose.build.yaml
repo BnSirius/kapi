@@ -1,0 +1,10 @@
+# Yedek yol: kapi imajını GHCR'den çekmek yerine kaynaktan derler (depo klonu ve vendor/ gerekir).
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+# Taban imajlar için Dockerfile'daki FROM satırlarını da `@sha256:` ile sabitle (docs/DOCKER.md).
+services:
+  kapi:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    # kapi:local yerel derlemedir (özet sabitleme gerekmez); KAPI_IMAGE bu dosyada yok sayılır.
+    image: kapi:local

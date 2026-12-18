@@ -1,0 +1,31 @@
+{
+  "adapter": "normalize-text",
+  "beklenen": [
+    "i",
+    "i",
+    "i",
+    "i",
+    "i",
+    "inci",
+    "k",
+    "é",
+    "é",
+    "strasse"
+  ],
+  "faz": "R3",
+  "girdi": {
+    "texts": [
+      "I",
+      "İ",
+      "ı",
+      "i",
+      "i̇",
+      "  ＩＮＣＩ\t",
+      "K",
+      "é",
+      "É",
+      "Straße"
+    ]
+  },
+  "id": "r3-unicode-normalization"
+}

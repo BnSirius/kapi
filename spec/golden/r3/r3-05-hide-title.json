@@ -1,0 +1,277 @@
+{
+  "adapter": "view-projection",
+  "beklenen": {
+    "events": [
+      {
+        "dedup_key": "trakt:2",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "device_name": "İstasyon",
+        "duration_s": 30,
+        "id": "event-000002",
+        "kind": "span",
+        "meta": {
+          "episode_title": "Bölüm",
+          "show": "Dizi"
+        },
+        "source": "trakt",
+        "started_at": "2026-11-15T12:30:00Z",
+        "subtitle": "Dizi",
+        "title": "Film",
+        "type": "watch"
+      },
+      {
+        "dedup_key": "steam:3",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "device_name": "İstasyon",
+        "duration_s": 30,
+        "id": "event-000003",
+        "kind": "span",
+        "meta": {
+          "album": "Örnek Albüm",
+          "artist": "Örnek Grup"
+        },
+        "source": "steam",
+        "started_at": "2026-11-15T12:30:00Z",
+        "subtitle": "Örnek Grup",
+        "title": "Oyun",
+        "type": "game"
+      },
+      {
+        "dedup_key": "steam:4",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "device_name": "İstasyon",
+        "duration_s": null,
+        "id": "event-000004",
+        "kind": "instant",
+        "meta": {
+          "game": "Oyun"
+        },
+        "source": "steam",
+        "started_at": "2026-11-15T12:30:00Z",
+        "subtitle": "Örnek Grup",
+        "title": "Başarım",
+        "type": "achievement"
+      },
+      {
+        "dedup_key": "hardcover:5",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "device_name": "İstasyon",
+        "duration_s": null,
+        "id": "event-000005",
+        "kind": "instant",
+        "meta": {
+          "source_title": "Güncel kitap"
+        },
+        "source": "hardcover",
+        "started_at": "2026-11-15T12:30:00Z",
+        "subtitle": "Örnek Grup",
+        "title": "Eski kitap",
+        "type": "read"
+      }
+    ],
+    "now": {
+      "app": {
+        "name": "Editör",
+        "since": "2026-11-15T12:30:00Z"
+      },
+      "game": {
+        "name": "Oyun",
+        "since": "2026-11-15T12:30:00Z"
+      },
+      "listening": null,
+      "updated_at": "2026-11-15T12:30:00Z",
+      "watching": {
+        "episode": "Bölüm",
+        "episode_number": null,
+        "expires_at": null,
+        "season": null,
+        "show": "Dizi",
+        "since": "2026-11-15T12:30:00Z",
+        "started_at": null,
+        "title": "Film",
+        "type": null
+      }
+    },
+    "usage": [
+      {
+        "kind": "app",
+        "name": "Editör"
+      },
+      {
+        "kind": "domain",
+        "name": "example.invalid"
+      }
+    ]
+  },
+  "faz": "R3",
+  "girdi": {
+    "devices": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "İstasyon"
+      }
+    ],
+    "events": [
+      {
+        "dedup_key": "lastfm:golden-1",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "duration_s": 30,
+        "id": "event-000001",
+        "kind": "span",
+        "meta": {
+          "album": "Örnek Albüm",
+          "artist": "Örnek Grup"
+        },
+        "source": "lastfm",
+        "started_at": "2026-11-15T12:30:00Z",
+        "subtitle": "Örnek Grup",
+        "title": "Bakır Rüzgâr",
+        "type": "listen"
+      },
+      {
+        "dedup_key": "trakt:2",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "duration_s": 30,
+        "id": "event-000002",
+        "kind": "span",
+        "meta": {
+          "episode_title": "Bölüm",
+          "show": "Dizi"
+        },
+        "source": "trakt",
+        "started_at": "2026-11-15T12:30:00Z",
+        "subtitle": "Dizi",
+        "title": "Film",
+        "type": "watch"
+      },
+      {
+        "dedup_key": "steam:3",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "duration_s": 30,
+        "id": "event-000003",
+        "kind": "span",
+        "meta": {
+          "album": "Örnek Albüm",
+          "artist": "Örnek Grup"
+        },
+        "source": "steam",
+        "started_at": "2026-11-15T12:30:00Z",
+        "subtitle": "Örnek Grup",
+        "title": "Oyun",
+        "type": "game"
+      },
+      {
+        "dedup_key": "steam:4",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "duration_s": null,
+        "id": "event-000004",
+        "kind": "instant",
+        "meta": {
+          "game": "Oyun"
+        },
+        "source": "steam",
+        "started_at": "2026-11-15T12:30:00Z",
+        "subtitle": "Örnek Grup",
+        "title": "Başarım",
+        "type": "achievement"
+      },
+      {
+        "dedup_key": "hardcover:5",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "duration_s": null,
+        "id": "event-000005",
+        "kind": "instant",
+        "meta": {
+          "source_title": "Güncel kitap"
+        },
+        "source": "hardcover",
+        "started_at": "2026-11-15T12:30:00Z",
+        "subtitle": "Örnek Grup",
+        "title": "Eski kitap",
+        "type": "read"
+      },
+      {
+        "dedup_key": "lastfm:golden-6",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "duration_s": 30,
+        "id": "event-000006",
+        "kind": "span",
+        "meta": {
+          "app": "Editör",
+          "artist": "İNCİ",
+          "domain": "example.invalid"
+        },
+        "source": "lastfm",
+        "started_at": "2026-11-15T12:30:00Z",
+        "subtitle": "Örnek Grup",
+        "title": "Bakır Rüzgâr",
+        "type": "listen"
+      }
+    ],
+    "now": {
+      "app": {
+        "name": "Editör",
+        "since": "2026-11-15T12:30:00+00:00"
+      },
+      "game": {
+        "name": "Oyun",
+        "since": "2026-11-15T12:30:00+00:00"
+      },
+      "listening": {
+        "artist": "Örnek Grup",
+        "since": "2026-11-15T12:30:00+00:00",
+        "title": "Bakır Rüzgâr"
+      },
+      "updated_at": "2026-11-15T12:30:00+00:00",
+      "watching": {
+        "episode": "Bölüm",
+        "show": "Dizi",
+        "since": "2026-11-15T12:30:00+00:00",
+        "title": "Film"
+      }
+    },
+    "usage": [
+      {
+        "kind": "app",
+        "name": "Editör"
+      },
+      {
+        "kind": "domain",
+        "name": "example.invalid"
+      }
+    ],
+    "view": {
+      "builtin": false,
+      "enabled": true,
+      "event_types": [
+        "achievement",
+        "game",
+        "listen",
+        "rating",
+        "read",
+        "watch",
+        "work"
+      ],
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Golden",
+      "now_slots": [
+        "app",
+        "game",
+        "listening",
+        "watching"
+      ],
+      "rules": [
+        {
+          "field": "title",
+          "value": "bakir rüzgâr"
+        }
+      ],
+      "show_device_names": true,
+      "usage_kinds": [
+        "app",
+        "domain"
+      ]
+    }
+  },
+  "id": "r3-05-hide-title"
+}

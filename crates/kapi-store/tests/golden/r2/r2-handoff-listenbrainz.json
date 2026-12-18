@@ -1,0 +1,180 @@
+{
+  "adapter": "ownership-handoff",
+  "beklenen": {
+    "claim": {
+      "generation": 1,
+      "local": true,
+      "owner": "00000000-0000-4000-8000-000000000002",
+      "owner_label": "Bu cihazda toplanıyor"
+    },
+    "issuer": {
+      "devices": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "name": "Bu cihaz"
+        }
+      ],
+      "events": [],
+      "now_state": [],
+      "pause_intervals": [],
+      "settings": [
+        {
+          "key": "device_id",
+          "value_json": "00000000-0000-4000-8000-000000000001"
+        },
+        {
+          "key": "source:listenbrainz",
+          "value_json": {
+            "enabled": false
+          }
+        }
+      ],
+      "source_handoffs": [
+        {
+          "generation": 1,
+          "payload_json": {
+            "cursor": {},
+            "generation": 1,
+            "issuer": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz",
+            "target": "00000000-0000-4000-8000-000000000002",
+            "version": 1
+          },
+          "source": "listenbrainz"
+        }
+      ],
+      "source_owners": [
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000001",
+          "source": "activitywatch"
+        },
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000001",
+          "source": "hardcover"
+        },
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000001",
+          "source": "lastfm"
+        },
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000001",
+          "source": "steam"
+        },
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000001",
+          "source": "superproductivity"
+        },
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000001",
+          "source": "trakt"
+        },
+        {
+          "generation": 1,
+          "owner": null,
+          "source": "listenbrainz"
+        }
+      ],
+      "source_snapshots": [],
+      "store_rules": [],
+      "usage_hours": []
+    },
+    "record": {
+      "cursor": {},
+      "generation": 1,
+      "issuer": "00000000-0000-4000-8000-000000000001",
+      "source": "listenbrainz",
+      "target": "00000000-0000-4000-8000-000000000002",
+      "version": 1
+    },
+    "replay": {
+      "detail": "Eski veya çakışan devir",
+      "error": "OwnershipConflict"
+    },
+    "target": {
+      "devices": [
+        {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "Bu cihaz"
+        }
+      ],
+      "events": [],
+      "now_state": [],
+      "pause_intervals": [],
+      "settings": [
+        {
+          "key": "device_id",
+          "value_json": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "key": "source:listenbrainz",
+          "value_json": {
+            "enabled": false
+          }
+        },
+        {
+          "key": "source:listenbrainz:resume",
+          "value_json": {}
+        }
+      ],
+      "source_handoffs": [],
+      "source_owners": [
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000002",
+          "source": "activitywatch"
+        },
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000002",
+          "source": "hardcover"
+        },
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000002",
+          "source": "lastfm"
+        },
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000002",
+          "source": "steam"
+        },
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000002",
+          "source": "superproductivity"
+        },
+        {
+          "generation": 0,
+          "owner": "00000000-0000-4000-8000-000000000002",
+          "source": "trakt"
+        },
+        {
+          "generation": 1,
+          "owner": "00000000-0000-4000-8000-000000000002",
+          "source": "listenbrainz"
+        }
+      ],
+      "source_snapshots": [],
+      "store_rules": [],
+      "usage_hours": []
+    }
+  },
+  "faz": "R2",
+  "girdi": {
+    "issuer": "00000000-0000-4000-8000-000000000001",
+    "operations": [
+      "release",
+      "claim",
+      "claim-again"
+    ],
+    "source": "listenbrainz",
+    "target": "00000000-0000-4000-8000-000000000002"
+  },
+  "id": "r2-handoff-listenbrainz"
+}

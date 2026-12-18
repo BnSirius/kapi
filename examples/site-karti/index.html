@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kapi site kartı</title>
+  <!--
+    Örnek tüketici: docs/PUBLIC-JSON.md. Bağımlılık yok, derleme yok.
+    Taban URL aşağıdaki data-base özniteliğindedir:
+      - boş         : kart ile kapi AYNI origin'de (reverse proxy ile aynı site altında)
+      - https://... : başka origin'deki kapi; sunucuda bu sayfanın origin'i
+                      --public-cors-origin ile izinli olmalı
+    İsteğe bağlı CSP (başka origin için connect-src'ye kapi adresini ekle):
+      default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src blob:;
+      connect-src https://kapi.example.test; base-uri 'none'; form-action 'none'
+  -->
+  <style>
+    :root { color-scheme: light dark; --bg: #f6f7f8; --kart: #fff; --yazi: #15191c; --soluk: #5d6770; --cizgi: #dde1e5; --vurgu: #0f766e; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #101315; --kart: #181c1f; --yazi: #e8ecef; --soluk: #97a1aa; --cizgi: #2a3035; --vurgu: #2dd4bf; }
+    }
+    body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--yazi); font: 16px/1.4 system-ui, sans-serif; }
+    .kart { max-width: 420px; margin: 0 auto; padding: 16px; background: var(--kart); border: 1px solid var(--cizgi); border-radius: 12px; }
+    .durum { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; border: 1px dashed var(--cizgi); color: var(--soluk); font-size: 14px; }
+    .simdi, .satir { display: flex; gap: 12px; align-items: center; }
+    .simdi { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--cizgi); }
+    .kapak { flex: none; width: 48px; height: 48px; border-radius: 8px; background: var(--cizgi); overflow: hidden; }
+    .simdi .kapak { width: 64px; height: 64px; }
+    .kapak img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .metin { min-width: 0; }
+    .metin p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .etiket { color: var(--vurgu); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+    .baslik { font-weight: 600; }
+    .alt, .zaman { color: var(--soluk); font-size: 14px; }
+    .zaman { font-size: 12px; }
+    .bolum { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--soluk); }
+    .liste { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <section id="kapi-kart" class="kart" data-base="" aria-label="Şu an dinlenen ve son dinlenenler">
+    <noscript>Bu kart JavaScript ister.</noscript>
+  </section>
+  <script src="kart.js" defer></script>
+</body>
+</html>

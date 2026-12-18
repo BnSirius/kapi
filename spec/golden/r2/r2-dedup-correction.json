@@ -1,0 +1,744 @@
+{
+  "adapter": "ingest-operations",
+  "beklenen": [
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 1,
+        "skipped": 0,
+        "updated": 0
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [
+          {
+            "content_key": "bb6a224665c59cd5c915286b6b39a7d0c22c472ca59623153ec3f69db352076e",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 30,
+            "ended_at": "2026-11-15T12:30:30.000000Z",
+            "id": "event-000001",
+            "kind": "span",
+            "meta_json": {
+              "album": "Örnek Albüm",
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 0,
+        "skipped": 1,
+        "updated": 0
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [
+          {
+            "content_key": "bb6a224665c59cd5c915286b6b39a7d0c22c472ca59623153ec3f69db352076e",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 30,
+            "ended_at": "2026-11-15T12:30:30.000000Z",
+            "id": "event-000001",
+            "kind": "span",
+            "meta_json": {
+              "album": "Örnek Albüm",
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": null,
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [
+          {
+            "content_key": "bb6a224665c59cd5c915286b6b39a7d0c22c472ca59623153ec3f69db352076e",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 30,
+            "ended_at": "2026-11-15T12:30:30.000000Z",
+            "id": "event-000001",
+            "kind": "span",
+            "meta_json": {
+              "album": "Örnek Albüm",
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 0,
+        "skipped": 0,
+        "updated": 1
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [
+          {
+            "content_key": "bb6a224665c59cd5c915286b6b39a7d0c22c472ca59623153ec3f69db352076e",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 90,
+            "ended_at": "2026-11-15T12:31:30.000000Z",
+            "id": "event-000001",
+            "kind": "span",
+            "meta_json": {
+              "artist": "Örnek Grup",
+              "v": 2
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:05.000000Z"
+          }
+        ],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 0,
+        "skipped": 0,
+        "updated": 1
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [
+          {
+            "content_key": "bb6a224665c59cd5c915286b6b39a7d0c22c472ca59623153ec3f69db352076e",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 90,
+            "ended_at": "2026-11-15T12:31:30.000000Z",
+            "id": "event-000001",
+            "kind": "span",
+            "meta_json": {
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:05.000000Z"
+          }
+        ],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 0,
+        "skipped": 1,
+        "updated": 0
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [
+          {
+            "content_key": "bb6a224665c59cd5c915286b6b39a7d0c22c472ca59623153ec3f69db352076e",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 90,
+            "ended_at": "2026-11-15T12:31:30.000000Z",
+            "id": "event-000001",
+            "kind": "span",
+            "meta_json": {
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:05.000000Z"
+          }
+        ],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    },
+    {
+      "hata": null,
+      "sonuc": {
+        "inserted": 0,
+        "skipped": 1,
+        "updated": 0
+      },
+      "tablolar": {
+        "devices": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Bu cihaz"
+          }
+        ],
+        "events": [
+          {
+            "content_key": "bb6a224665c59cd5c915286b6b39a7d0c22c472ca59623153ec3f69db352076e",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 90,
+            "ended_at": "2026-11-15T12:31:30.000000Z",
+            "id": "event-000001",
+            "kind": "span",
+            "meta_json": {
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00.000000Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:05.000000Z"
+          }
+        ],
+        "now_state": [],
+        "pause_intervals": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          }
+        ],
+        "source_handoffs": [],
+        "source_owners": [
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "activitywatch"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "hardcover"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "lastfm"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "listenbrainz"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "steam"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "superproductivity"
+          },
+          {
+            "generation": 0,
+            "owner": "00000000-0000-4000-8000-000000000001",
+            "source": "trakt"
+          }
+        ],
+        "source_snapshots": [],
+        "store_rules": [],
+        "usage_hours": []
+      }
+    }
+  ],
+  "faz": "R2",
+  "girdi": {
+    "clock": "2026-11-15T12:30:00+00:00",
+    "device_id": "00000000-0000-4000-8000-000000000001",
+    "operations": [
+      {
+        "items": [
+          {
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 30,
+            "id": "event-000001",
+            "kind": "span",
+            "meta": {
+              "album": "Örnek Albüm",
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen"
+          }
+        ],
+        "op": "events"
+      },
+      {
+        "items": [
+          {
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 30,
+            "id": "ignored-duplicate-id",
+            "kind": "span",
+            "meta": {
+              "album": "Örnek Albüm",
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen"
+          }
+        ],
+        "op": "events"
+      },
+      {
+        "op": "clock",
+        "seconds": 5
+      },
+      {
+        "items": [
+          {
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 90,
+            "id": "event-000001",
+            "kind": "span",
+            "meta": {
+              "artist": "Örnek Grup",
+              "v": 2
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen"
+          }
+        ],
+        "op": "events"
+      },
+      {
+        "items": [
+          {
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 10,
+            "id": "event-000001",
+            "kind": "span",
+            "meta": {
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen"
+          }
+        ],
+        "op": "events"
+      },
+      {
+        "items": [
+          {
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 30,
+            "id": "event-000001",
+            "kind": "span",
+            "meta": {
+              "album": "Örnek Albüm",
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:30:00Z",
+            "subtitle": "Örnek Grup",
+            "title": "Conflicting title",
+            "type": "listen"
+          }
+        ],
+        "op": "events"
+      },
+      {
+        "items": [
+          {
+            "dedup_key": "lastfm:golden-1",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": 30,
+            "id": "event-000001",
+            "kind": "span",
+            "meta": {
+              "album": "Örnek Albüm",
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-17T12:30:00Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen"
+          }
+        ],
+        "op": "events"
+      }
+    ]
+  },
+  "id": "r2-dedup-correction"
+}

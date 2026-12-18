@@ -1,0 +1,32 @@
+name: Rust ortamı
+description: >
+  rust-toolchain.toml'daki sürümü kurar ve vendor/ dizinini Cargo.lock'tan yeniden üretir
+  (vendor/ depoda yok: .gitignore). Sonraki derlemeler --locked --offline çalışır.
+runs:
+  using: composite
+  steps:
+    - name: Toolchain (rust-toolchain.toml)
+      shell: bash
+      run: |
+        set -euo pipefail
+        channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+        [ -n "$channel" ] || { echo "rust-toolchain.toml'da channel yok" >&2; exit 1; }
+        rustup toolchain install "$channel" --profile minimal --component rustfmt --component clippy --no-self-update
+        rustup default "$channel"
+        rustc --version
+        cargo --version
+        echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+        echo "CARGO_BUILD_JOBS=$(nproc)" >> "$GITHUB_ENV"
+    - name: vendor/ dizinini Cargo.lock'tan üret
+      shell: bash
+      run: |
+        set -euo pipefail
+        # .cargo/config.toml crates.io'yu vendor/'a yönlendirir; vendor/ henüz yokken onu kenara al.
+        mv .cargo/config.toml "$RUNNER_TEMP/cargo-config.toml"
+        restore() { [ -f "$RUNNER_TEMP/cargo-config.toml" ] && mv "$RUNNER_TEMP/cargo-config.toml" .cargo/config.toml; }
+        trap restore EXIT
+        cargo vendor --locked vendor > /dev/null
+        restore
+        trap - EXIT
+        test -d vendor/rusqlite && test -d vendor/openssl-src
+        git diff --exit-code -- .cargo/config.toml

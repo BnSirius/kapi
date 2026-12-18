@@ -1,0 +1,107 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "authorization": "Bearer fixture-access-token",
+            "content-type": "application/json",
+            "trakt-api-key": "fixture-client-id",
+            "trakt-api-version": "2",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "api.trakt.tv",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": false,
+            "kapandi": true
+          },
+          "yol": "/users/me/watching",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:trakt",
+            "value_json": {
+              "backfill_days_on_first_enable": 0,
+              "enabled": true,
+              "poll_seconds": 60
+            }
+          },
+          {
+            "key": "source:trakt:state",
+            "value_json": {
+              "collect_since": "2026-11-08T12:30:00.000000Z",
+              "since": "2026-11-08T12:30:00.000000Z"
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": null,
+          "name": "trakt",
+          "reason": "trakt_unavailable",
+          "state": "unreachable",
+          "watchers": {}
+        }
+      ]
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "backfill_days_on_first_enable": 7,
+      "client_id": "fixture-client-id",
+      "client_secret": "fixture-client-secret",
+      "enabled": true
+    },
+    "kaynak": "trakt",
+    "rotalar": [
+      {
+        "eslesme": {},
+        "yanitlar": [
+          {
+            "basliklar": {
+              "Content-Encoding": "unknown"
+            },
+            "durum": 200,
+            "json": {}
+          }
+        ]
+      }
+    ],
+    "trakt_jeton": {
+      "access_token": "fixture-access-token",
+      "created_at": 1794745800,
+      "expires_in": 86400,
+      "refresh_token": "fixture-refresh-token"
+    },
+    "turlar": [
+      {
+        "saniye": 0
+      }
+    ]
+  },
+  "id": "r5-trakt-budget-encoding-unknown"
+}

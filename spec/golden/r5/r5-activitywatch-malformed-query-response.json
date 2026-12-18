@@ -1,0 +1,228 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [],
+      "hata": {
+        "durum": "error",
+        "dusuk": false,
+        "neden": "aw_invalid_response",
+        "ulasilamaz": false
+      },
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/api/0/info",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {},
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/api/0/buckets/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "content-type": "application/json",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": {
+            "query": [
+              "w = flood(query_bucket(\"unexpected-w\"));",
+              "a = flood(query_bucket(\"unexpected-a\"));",
+              "active = filter_keyvals(a, \"status\", [\"not-afk\"]);",
+              "apps = merge_events_by_keys(filter_period_intersect(w, active), [\"app\"]);",
+              "web = query_bucket(\"unexpected-b\");",
+              "focused = filter_keyvals(w, \"app\", [\"firefox\", \"Firefox\", \"firefox-esr\", \"librewolf\", \"LibreWolf\", \"zen\", \"zen-alpha\", \"floorp\"]);",
+              "web = filter_period_intersect(filter_period_intersect(web, focused), active);",
+              "domains = merge_events_by_keys(split_url_events(web), [\"$domain\"]);",
+              "RETURN = {\"apps\": sort_by_duration(apps), \"domains\": sort_by_duration(domains)};"
+            ],
+            "timeperiods": [
+              "2026-11-14T12:00:00.000000Z/2026-11-14T13:00:00.000000Z",
+              "2026-11-14T13:00:00.000000Z/2026-11-14T14:00:00.000000Z",
+              "2026-11-14T14:00:00.000000Z/2026-11-14T15:00:00.000000Z",
+              "2026-11-14T15:00:00.000000Z/2026-11-14T16:00:00.000000Z",
+              "2026-11-14T16:00:00.000000Z/2026-11-14T17:00:00.000000Z",
+              "2026-11-14T17:00:00.000000Z/2026-11-14T18:00:00.000000Z",
+              "2026-11-14T18:00:00.000000Z/2026-11-14T19:00:00.000000Z",
+              "2026-11-14T19:00:00.000000Z/2026-11-14T20:00:00.000000Z",
+              "2026-11-14T20:00:00.000000Z/2026-11-14T21:00:00.000000Z",
+              "2026-11-14T21:00:00.000000Z/2026-11-14T22:00:00.000000Z",
+              "2026-11-14T22:00:00.000000Z/2026-11-14T23:00:00.000000Z",
+              "2026-11-14T23:00:00.000000Z/2026-11-15T00:00:00.000000Z",
+              "2026-11-15T00:00:00.000000Z/2026-11-15T01:00:00.000000Z",
+              "2026-11-15T01:00:00.000000Z/2026-11-15T02:00:00.000000Z",
+              "2026-11-15T02:00:00.000000Z/2026-11-15T03:00:00.000000Z",
+              "2026-11-15T03:00:00.000000Z/2026-11-15T04:00:00.000000Z",
+              "2026-11-15T04:00:00.000000Z/2026-11-15T05:00:00.000000Z",
+              "2026-11-15T05:00:00.000000Z/2026-11-15T06:00:00.000000Z",
+              "2026-11-15T06:00:00.000000Z/2026-11-15T07:00:00.000000Z",
+              "2026-11-15T07:00:00.000000Z/2026-11-15T08:00:00.000000Z",
+              "2026-11-15T08:00:00.000000Z/2026-11-15T09:00:00.000000Z",
+              "2026-11-15T09:00:00.000000Z/2026-11-15T10:00:00.000000Z",
+              "2026-11-15T10:00:00.000000Z/2026-11-15T11:00:00.000000Z",
+              "2026-11-15T11:00:00.000000Z/2026-11-15T12:00:00.000000Z"
+            ]
+          },
+          "sorgu": {},
+          "sunucu": "127.0.0.1",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/api/0/query/",
+          "yontem": "POST"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:activitywatch",
+            "value_json": {
+              "backfill_days_on_first_enable": 0,
+              "base_url": "http://127.0.0.1:5600",
+              "browser_apps": [
+                "firefox",
+                "Firefox",
+                "firefox-esr",
+                "librewolf",
+                "LibreWolf",
+                "zen",
+                "zen-alpha",
+                "floorp"
+              ],
+              "enabled": true,
+              "hostname": null,
+              "hyprland_listener": false,
+              "poll_seconds": 5
+            }
+          },
+          {
+            "key": "source:activitywatch:state",
+            "value_json": {
+              "collect_since": "2026-11-14T12:00:00.000000Z",
+              "watermark": "2026-11-14T12:00:00.000000Z"
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": []
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "backfill_days_on_first_enable": 1,
+      "enabled": true,
+      "hyprland_listener": false
+    },
+    "kaynak": "activitywatch",
+    "rotalar": [
+      {
+        "eslesme": {
+          "path": "/api/0/info"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "hostname": "fake-host",
+              "version": "fake"
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/api/0/buckets/"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "aw-watcher-window-guess": {
+                "hostname": "fake-host",
+                "last_updated": "2026-11-15T12:30:00Z",
+                "type": "somethingelse"
+              },
+              "foreign": {
+                "hostname": "other-host",
+                "last_updated": "2026-11-15T12:30:00Z",
+                "type": "currentwindow"
+              },
+              "unexpected-a": {
+                "hostname": "fake-host",
+                "last_updated": "2026-11-15T12:30:00Z",
+                "type": "afkstatus"
+              },
+              "unexpected-b": {
+                "hostname": "fake-host",
+                "last_updated": "2026-11-15T12:30:00Z",
+                "type": "web.tab.current"
+              },
+              "unexpected-w": {
+                "hostname": "fake-host",
+                "last_updated": "2026-11-15T12:30:00Z",
+                "type": "currentwindow"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "yol_sonu": "/query/"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "metin": "synthetic-private-title-SENTINEL-ea6ahttps://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      }
+    ]
+  },
+  "id": "r5-activitywatch-malformed-query-response"
+}

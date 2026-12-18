@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "kapi",
+  "version": "0.1.0",
+  "identifier": "dev.kapi.shell",
+  "build": { "frontendDist": "dist" },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": { "csp": "default-src 'none'; style-src 'unsafe-inline'" }
+  },
+  "bundle": { "active": false }
+}

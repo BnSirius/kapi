@@ -1,0 +1,2 @@
+# Güvenlik düzeltmesi içeren sürümler (her satıra bir sürüm, # yorum). Etiketten önce yeni sürümü buraya ekle;
+# release iş akışı bu dosyaya bakıp latest.json içinde "security": true yazar (docs/PAKETLEME.md).

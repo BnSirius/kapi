@@ -1,0 +1,1 @@
+{"format_version": 2, "generation": 1, "mac": "LTktJSPxWYKwxUGAXdNQ4kM6DbyISI+7mRSXrsFi3UY=", "slots": {"password": {"ciphertext": "a0rD5fPl8TaUx538BYMMVWp0wqtI9oKKajsQjBL2iYjB6IHr51BRyyZQsBvOiUyr", "kdf": {"memlimit": 8192, "name": "argon2id", "opslimit": 1, "salt": "qs1TdYWB+kNOQFo1dJCwoQ=="}, "nonce": "JoKMRNnRG9tDAQKU0WDyYgwcAIAbirF0", "type": "password"}}}

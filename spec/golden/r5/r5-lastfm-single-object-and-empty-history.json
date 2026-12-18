@@ -1,0 +1,203 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [
+        1,
+        1
+      ],
+      "hata": null,
+      "istekler": [
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "api_key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "extended": [
+              "0"
+            ],
+            "format": [
+              "json"
+            ],
+            "limit": [
+              "200"
+            ],
+            "method": [
+              "user.getRecentTracks"
+            ],
+            "user": [
+              "fixture-user"
+            ]
+          },
+          "sunucu": "ws.audioscrobbler.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/2.0/",
+          "yontem": "GET"
+        },
+        {
+          "basliklar": {
+            "accept": "*/*",
+            "accept-encoding": "identity",
+            "user-agent": "kapi/<surum>"
+          },
+          "govde": null,
+          "sorgu": {
+            "api_key": [
+              "abcdef0123456789abcdef0123456789"
+            ],
+            "extended": [
+              "0"
+            ],
+            "format": [
+              "json"
+            ],
+            "from": [
+              "1794659399"
+            ],
+            "limit": [
+              "200"
+            ],
+            "method": [
+              "user.getRecentTracks"
+            ],
+            "page": [
+              "1"
+            ],
+            "to": [
+              "1794745801"
+            ],
+            "user": [
+              "fixture-user"
+            ]
+          },
+          "sunucu": "ws.audioscrobbler.com",
+          "yanit": {
+            "durum": 200,
+            "govde_okundu": true,
+            "kapandi": true
+          },
+          "yol": "/2.0/",
+          "yontem": "GET"
+        }
+      ],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [
+          {
+            "content_key": "bb6a224665c59cd5c915286b6b39a7d0c22c472ca59623153ec3f69db352076e",
+            "created_at": "2026-11-15T12:30:00.000000Z",
+            "dedup_key": "lastfm:45d8d7deee3eb137c5c0df475376c0403b824b00d588da09690f6104fa59ed17",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "duration_s": null,
+            "ended_at": null,
+            "id": "id:lastfm:45d8d7deee3eb137c5c0df475376c0403b824b00d588da09690f6104fa59ed17",
+            "kind": "instant",
+            "meta_json": {
+              "album": "Örnek Albüm",
+              "artist": "Örnek Grup"
+            },
+            "source": "lastfm",
+            "started_at": "2026-11-15T12:29:50.000000Z",
+            "subtitle": "Örnek Grup",
+            "title": "Bakır Rüzgâr",
+            "type": "listen",
+            "updated_at": "2026-11-15T12:30:00.000000Z"
+          }
+        ],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:lastfm",
+            "value_json": {
+              "backfill_days_on_first_enable": 0,
+              "enabled": true,
+              "poll_seconds": 30,
+              "username": "fixture-user"
+            }
+          },
+          {
+            "key": "source:lastfm:state",
+            "value_json": {
+              "collect_since": "2026-11-14T12:30:00.000000Z",
+              "watermark": 1794745800
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": [
+        {
+          "enabled": true,
+          "last_sync": "2026-11-15T12:30:00Z",
+          "name": "lastfm",
+          "reason": null,
+          "state": "ok",
+          "watchers": {}
+        }
+      ]
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "api_key": "abcdef0123456789abcdef0123456789",
+      "backfill_days_on_first_enable": 1,
+      "enabled": true,
+      "username": "fixture-user"
+    },
+    "kaynak": "lastfm",
+    "rotalar": [
+      {
+        "eslesme": {},
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "recenttracks": {
+                "@attr": {
+                  "page": "1",
+                  "totalPages": "1"
+                },
+                "track": {
+                  "album": {
+                    "#text": "Örnek Albüm"
+                  },
+                  "artist": {
+                    "#text": "Örnek Grup"
+                  },
+                  "date": {
+                    "#text": "discarded date",
+                    "uts": "1794745790"
+                  },
+                  "name": "Bakır Rüzgâr"
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      }
+    ]
+  },
+  "id": "r5-lastfm-single-object-and-empty-history"
+}

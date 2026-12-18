@@ -1,0 +1,61 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [],
+      "hata": {
+        "durum": "degraded",
+        "dusuk": true,
+        "neden": "hardcover_auth_required",
+        "ulasilamaz": false
+      },
+      "istekler": [],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "source:hardcover",
+            "value_json": {
+              "enabled": true,
+              "poll_seconds": 60
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": []
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "enabled": true
+    },
+    "kaynak": "hardcover",
+    "rotalar": [
+      {
+        "eslesme": {},
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {}
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "saniye": 0
+      }
+    ]
+  },
+  "id": "r5-hardcover-no-token"
+}

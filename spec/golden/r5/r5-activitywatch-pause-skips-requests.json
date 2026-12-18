@@ -1,0 +1,3298 @@
+{
+  "adapter": "source-round",
+  "beklenen": [
+    {
+      "bekleme": [],
+      "hata": null,
+      "istekler": [],
+      "saat": "2026-11-15T12:30:00Z",
+      "tablolar": {
+        "events": [],
+        "now_state": [],
+        "settings": [
+          {
+            "key": "device_id",
+            "value_json": "00000000-0000-4000-8000-000000000001"
+          },
+          {
+            "key": "privacy_pause",
+            "value_json": {
+              "until": null
+            }
+          },
+          {
+            "key": "source:activitywatch",
+            "value_json": {
+              "backfill_days_on_first_enable": 0,
+              "base_url": "http://127.0.0.1:5600",
+              "browser_apps": [
+                "firefox",
+                "Firefox",
+                "firefox-esr",
+                "librewolf",
+                "LibreWolf",
+                "zen",
+                "zen-alpha",
+                "floorp"
+              ],
+              "enabled": true,
+              "hostname": null,
+              "hyprland_listener": false,
+              "poll_seconds": 5
+            }
+          },
+          {
+            "key": "source:activitywatch:state",
+            "value_json": {
+              "collect_since": "2026-11-14T12:00:00.000000Z",
+              "watermark": "2026-11-14T12:00:00.000000Z"
+            }
+          }
+        ],
+        "source_snapshots": [],
+        "usage_hours": []
+      },
+      "tur": 0,
+      "yayinlanan_durumlar": []
+    }
+  ],
+  "faz": "R5",
+  "girdi": {
+    "ayarlar": {
+      "backfill_days_on_first_enable": 1,
+      "enabled": true,
+      "hyprland_listener": false
+    },
+    "kaynak": "activitywatch",
+    "rotalar": [
+      {
+        "eslesme": {
+          "path": "/api/0/info"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "hostname": "fake-host",
+              "version": "fake"
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "path": "/api/0/buckets/"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": {
+              "aw-watcher-window-guess": {
+                "hostname": "fake-host",
+                "last_updated": "2026-11-15T12:30:00Z",
+                "type": "somethingelse"
+              },
+              "foreign": {
+                "hostname": "other-host",
+                "last_updated": "2026-11-15T12:30:00Z",
+                "type": "currentwindow"
+              },
+              "unexpected-a": {
+                "hostname": "fake-host",
+                "last_updated": "2026-11-15T12:30:00Z",
+                "type": "afkstatus"
+              },
+              "unexpected-b": {
+                "hostname": "fake-host",
+                "last_updated": "2026-11-15T12:30:00Z",
+                "type": "web.tab.current"
+              },
+              "unexpected-w": {
+                "hostname": "fake-host",
+                "last_updated": "2026-11-15T12:30:00Z",
+                "type": "currentwindow"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "eslesme": {
+          "yol_sonu": "/query/"
+        },
+        "yanitlar": [
+          {
+            "durum": 200,
+            "json": [
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "durum": 200,
+            "json": [
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 12.9,
+                    "timestamp": "2026-11-15T12:29:47.100000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "durum": 200,
+            "json": [
+              {
+                "afk": [
+                  {
+                    "data": {
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "status": "not-afk",
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 1,
+                    "timestamp": "2026-11-15T12:29:59Z"
+                  }
+                ],
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 1,
+                    "timestamp": "2026-11-15T12:29:59Z"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "durum": 200,
+            "json": [
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 32,
+                    "timestamp": "2026-11-15T12:29:28Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              },
+              {
+                "apps": [
+                  {
+                    "data": {
+                      "app": "firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 32,
+                    "timestamp": "2026-11-15T12:29:28Z"
+                  },
+                  {
+                    "data": {
+                      "app": "Firefox",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 8.3,
+                    "timestamp": "2026-11-15T12:29:51.700000Z"
+                  },
+                  {
+                    "data": {
+                      "app": "steam_app_12345",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 180,
+                    "timestamp": "2026-11-15T12:27:00Z"
+                  },
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 9999,
+                    "timestamp": "2026-11-15T09:43:21Z"
+                  }
+                ],
+                "domains": [
+                  {
+                    "data": {
+                      "$domain": "music.youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 10.7,
+                    "timestamp": "2026-11-15T12:29:49.300000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "ders.example.com.tr",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 7,
+                    "timestamp": "2026-11-15T12:29:53Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "youtube.com",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 2.8,
+                    "timestamp": "2026-11-15T12:29:57.200000Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "127.0.0.1:5600",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  },
+                  {
+                    "data": {
+                      "$domain": "localhost",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 5,
+                    "timestamp": "2026-11-15T12:29:55Z"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "durum": 200,
+            "json": [
+              {
+                "afk": [
+                  {
+                    "data": {
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "status": "afk",
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 1,
+                    "timestamp": "2026-11-15T12:29:59Z"
+                  }
+                ],
+                "apps": [
+                  {
+                    "data": {
+                      "app": "editor",
+                      "extra": {
+                        "secret": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                      },
+                      "title": "synthetic-private-title-SENTINEL-ea6a",
+                      "url": "https://secret.example.invalid/synthetic-url-SENTINEL-0ae9?token=fake"
+                    },
+                    "duration": 1,
+                    "timestamp": "2026-11-15T12:29:59Z"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "turlar": [
+      {
+        "duraklat": true,
+        "saniye": 0
+      }
+    ]
+  },
+  "id": "r5-activitywatch-pause-skips-requests"
+}

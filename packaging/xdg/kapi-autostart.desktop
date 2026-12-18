@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=kapi
+Comment=kapi tepsi simgesini oturum açılışında başlat
+Exec=/usr/bin/kapi --background
+Icon=kapi
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
