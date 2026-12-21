@@ -1231,3 +1231,50 @@ async fn vds_status_reports_two_author_copy_progress_without_network_or_member_i
     assert_eq!(body["copy"]["complete"], false);
     assert_eq!(rig.reads(), 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cache_mode_forwards_local_timezone_only_to_tz_accepting_routes() {
+    let rig = rig().await;
+    rig.b
+        .live()
+        .db
+        .transaction(|c| c.put_setting_json("timezone", &json!("Europe/Istanbul")))
+        .unwrap();
+
+    let stats = rig
+        .get(&rig.read, "/v1/stats/summary?period=2026-W47")
+        .await;
+    assert_eq!(
+        stats.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&stats.body)
+    );
+    assert_eq!(stats.header("x-kapi-source").as_deref(), Some("vds"));
+    assert_eq!(stats.json()["period"]["timezone"], "Europe/Istanbul");
+
+    let expected_stats = "/v1/stats/summary?period=2026-W47&tz=Europe%2FIstanbul";
+    let cached = rig
+        .b
+        .live()
+        .db
+        .transaction(|c| vds_cache::get(c, expected_stats, 1))
+        .unwrap();
+    assert!(
+        cached.is_some(),
+        "answer must be cached under the tz-qualified target"
+    );
+
+    let timeline = rig.get(&rig.read, TIMELINE).await;
+    assert_eq!(timeline.status, 200);
+    assert_eq!(timeline.header("x-kapi-source").as_deref(), Some("vds"));
+
+    let paths = rig.link.paths.lock().unwrap();
+    assert_eq!(
+        paths.as_slice(),
+        [
+            kapi_sync_io::read_request_path(expected_stats),
+            kapi_sync_io::read_request_path("/v1/timeline?limit=10&type=listen"),
+        ]
+    );
+}

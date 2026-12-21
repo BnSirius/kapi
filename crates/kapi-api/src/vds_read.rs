@@ -101,14 +101,37 @@ fn encode(text: &str) -> String {
     out
 }
 
+/// Whether a `vds_readable` route accepts an explicit `?tz=` query parameter.
+fn accepts_tz(path: &str) -> bool {
+    path == "/v1/usage"
+        || path == "/v1/summary"
+        || path.starts_with("/v1/stats/")
+        || path.starts_with("/v1/wrapped/")
+}
+
 /// The canonical `target` of a request: its (already decoded) path plus its query pairs,
 /// stably sorted by name and percent-encoded. `None` when it cannot be named safely.
 pub fn target_of(ctx: &Ctx) -> Option<String> {
+    target_of_with_tz(ctx, None)
+}
+
+/// Like [`target_of`], additionally appending `tz=default_tz` when the route accepts `?tz=`
+/// and the caller did not pass one explicitly.
+fn target_of_with_tz(ctx: &Ctx, default_tz: Option<&str>) -> Option<String> {
     if !path_ok(&ctx.path) {
         return None;
     }
-    let mut pairs: Vec<&(String, String)> = ctx.query.0.iter().collect();
-    pairs.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut pairs: Vec<(&str, &str)> = ctx
+        .query
+        .0
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let extra_tz = default_tz.filter(|_| accepts_tz(&ctx.path) && ctx.query.get("tz").is_none());
+    if let Some(tz) = extra_tz {
+        pairs.push(("tz", tz));
+    }
+    pairs.sort_by(|a, b| a.0.cmp(b.0));
     let mut target = ctx.path.clone();
     for (index, (name, value)) in pairs.into_iter().enumerate() {
         target.push(if index == 0 { '?' } else { '&' });
@@ -323,16 +346,30 @@ async fn fallback(state: S<'_>, target: String) -> R {
 /// mode; `None` leaves the request to the ordinary (local) handler.
 pub(crate) async fn through(state: S<'_>, ctx: &Arc<Ctx>) -> Option<R> {
     state.cfg.sync.worker.push.as_ref()?;
-    let target = target_of(ctx)?;
-    let first = {
-        let (state, ctx, target) = (Arc::clone(state), Arc::clone(ctx), target.clone());
-        blocking(move || plan(&state, &ctx, &target).is_some())
-            .await
-            .ok()?
-    };
-    if !first {
+    if !path_ok(&ctx.path) {
         return None;
     }
+    let target = {
+        let (state, ctx) = (Arc::clone(state), Arc::clone(ctx));
+        blocking(move || {
+            let local_tz = if accepts_tz(&ctx.path) && ctx.query.get("tz").is_none() {
+                state.with_state(|| {
+                    state
+                        .live()
+                        .and_then(|live| {
+                            live.db.read(|c| c.setting_json("timezone")).ok().flatten()
+                        })
+                        .and_then(|v| v.as_str().map(str::to_owned))
+                })
+            } else {
+                None
+            };
+            let target = target_of_with_tz(&ctx, local_tz.as_deref())?;
+            plan(&state, &ctx, &target).is_some().then_some(target)
+        })
+        .await
+        .ok()?
+    }?;
     Some(read_through(state, ctx, target).await)
 }
 
@@ -482,5 +519,64 @@ mod tests {
             judge(Err(kapi_sync_io::PushFail::Network)),
             Verdict::Unavailable
         ));
+    }
+
+    fn ctx_for(path: &str, query: &str) -> Ctx {
+        Ctx {
+            method: "GET".into(),
+            path: path.into(),
+            query: Query::parse(query),
+            headers: axum::http::HeaderMap::new(),
+            body: bytes::Bytes::new(),
+            peer: "127.0.0.1".into(),
+            scheme: "http",
+            params: Vec::new(),
+            owner_read: false,
+            policy: None,
+        }
+    }
+
+    #[test]
+    fn target_of_with_tz_forwards_local_tz_only_where_accepted() {
+        let tz = Some("Europe/Istanbul");
+        assert_eq!(
+            target_of_with_tz(&ctx_for("/v1/stats/summary", "period=2026-W47"), tz).as_deref(),
+            Some("/v1/stats/summary?period=2026-W47&tz=Europe%2FIstanbul")
+        );
+        assert_eq!(
+            target_of_with_tz(&ctx_for("/v1/usage", ""), tz).as_deref(),
+            Some("/v1/usage?tz=Europe%2FIstanbul")
+        );
+        assert_eq!(
+            target_of_with_tz(&ctx_for("/v1/summary", "period=day"), tz).as_deref(),
+            Some("/v1/summary?period=day&tz=Europe%2FIstanbul")
+        );
+        assert_eq!(
+            target_of_with_tz(&ctx_for("/v1/wrapped/2026", ""), tz).as_deref(),
+            Some("/v1/wrapped/2026?tz=Europe%2FIstanbul")
+        );
+        // Explicit ?tz= always wins.
+        assert_eq!(
+            target_of_with_tz(&ctx_for("/v1/stats/summary", "period=2026-W47&tz=UTC"), tz)
+                .as_deref(),
+            Some("/v1/stats/summary?period=2026-W47&tz=UTC")
+        );
+        // Routes that do not accept ?tz= are left untouched.
+        for (path, query, expected) in [
+            ("/v1/timeline", "limit=10", "/v1/timeline?limit=10"),
+            ("/v1/summary/jobs/abc", "", "/v1/summary/jobs/abc"),
+            ("/v1/discover/continue", "", "/v1/discover/continue"),
+        ] {
+            assert_eq!(
+                target_of_with_tz(&ctx_for(path, query), tz).as_deref(),
+                Some(expected),
+                "{path}"
+            );
+        }
+        // Unset local tz leaves the target unchanged.
+        assert_eq!(
+            target_of_with_tz(&ctx_for("/v1/stats/summary", "period=2026-W47"), None).as_deref(),
+            Some("/v1/stats/summary?period=2026-W47")
+        );
     }
 }
