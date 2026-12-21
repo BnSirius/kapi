@@ -153,8 +153,11 @@ jobs:
           # kabuğun kendi çalışma alanı ve vendor/'u var; ağ erişimli ortamda üretilir
           cd shell/tauri
           mv .cargo/config.toml "$RUNNER_TEMP/shell-cargo-config.toml"
+          restore() { [ -f "$RUNNER_TEMP/shell-cargo-config.toml" ] && mv "$RUNNER_TEMP/shell-cargo-config.toml" .cargo/config.toml; }
+          trap restore EXIT
           cargo vendor --locked vendor > /dev/null
-          mv "$RUNNER_TEMP/shell-cargo-config.toml" .cargo/config.toml
+          restore
+          trap - EXIT
           cargo tauri build --config ../../packaging/tauri-bundle.conf.json --bundles deb,rpm,appimage
 
       - name: Dosyaları adlandır ve masaüstü arşivini yap
