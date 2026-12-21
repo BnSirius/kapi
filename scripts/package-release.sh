@@ -97,11 +97,11 @@ Kurulum:
   kapi serve --data-dir ~/.local/share/kapi
 
 kapi.service, systemd kullanıcı birimi örneğidir (@KAPI@, @DATA_DIR@, @PORT@ yer tutucularını doldur).
-Sunucu (VDS) kurulumu için Docker yolunu kullan: docs/DOCKER.md ve docs/SUNUCU-ROLU.md.
-Güncelleme: "kapi update check" yeni sürümü imzalı bildirimden denetler, "kapi update apply" bu arşiv türünü kendisi günceller
-(docs/PAKETLEME.md). Otomatik denetim GitHub'a IP adresi ve sürüm bilgisini gönderir; kapatmak için panelde
-Ayarlar ya da PUT /v1/update {"enabled": false}.
-Arşivi açmadan önce SHA256SUMS ile ve "gh attestation verify" ile doğrula: docs/SURUM.md.
+Sunucu (VDS) kurulumu için Docker yolunu kullan: docs/DOCKER.md.
+Güncelleme: "kapi update check" yeni sürümü imzalı bildirimden denetler, "kapi update apply" bu arşiv türünü kendisi günceller.
+Otomatik denetim GitHub'a IP adresi ve sürüm bilgisini gönderir; kapatmak için panelde Güncelleme sekmesini ya da
+PUT /v1/update {"enabled": false} ucunu kullan.
+Arşivi açmadan önce SHA256SUMS ile ve "gh attestation verify" ile doğrula.
 
 Lisans: AGPL-3.0-or-later (LICENSE). Kaynak: https://github.com/BnSirius/kapi
 TXT
