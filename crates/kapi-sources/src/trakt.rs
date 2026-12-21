@@ -1081,71 +1081,63 @@ impl Inner {
             call.token = Some(&r.token);
             call.generation = Some(r.generation);
             let reply = self.request(&r.env, call).await?;
-            if reply.status == 404 {
-                if let Some(pending) = state
-                    .get_mut("progress_pending")
-                    .and_then(Value::as_array_mut)
-                {
-                    pending.remove(0);
-                }
-                save_state(db, STATE_KEY, &Value::Object(state.clone()))?;
-                continue;
-            }
-            let raw = reply.json.ok_or_else(invalid)?;
-            let raw = object(Some(&raw))?;
-            // The progress endpoint has no title: use only previously ingested show names.
-            let row: Option<String> = kapi_store::queries::trakt_show_event_meta(db, ident)?;
-            let mut title: Option<String> = match row {
-                Some(meta) => {
-                    let meta: Value =
-                        serde_json::from_str(&meta).map_err(|_| PollError::Other("meta".into()))?;
-                    Some(
-                        meta.get("show")
-                            .and_then(Value::as_str)
-                            .ok_or_else(|| PollError::Other("show".into()))?
-                            .to_owned(),
-                    )
-                }
-                None => None,
-            };
-            if title.is_none() {
-                let snapshot: Option<String> = kapi_store::queries::source_snapshot_payload(
-                    db,
-                    "trakt",
-                    "watchlist",
-                    &format!("show:{ident}"),
-                )?;
-                if let Some(payload) = snapshot {
-                    let payload: Value = serde_json::from_str(&payload)
-                        .map_err(|_| PollError::Other("snapshot".into()))?;
-                    title = Some(
-                        payload
-                            .get("title")
-                            .and_then(Value::as_str)
-                            .ok_or_else(|| PollError::Other("title".into()))?
-                            .to_owned(),
-                    );
-                }
-            }
-            if let Some(title) = title.filter(|t| !t.is_empty()) {
-                let mut payload = json!({
-                    "title": title, "show": title, "trakt_id": ident,
-                    "aired": integer(raw.get("aired"), 0, i64::MAX)?,
-                    "completed": integer(raw.get("completed"), 0, i64::MAX)?,
-                });
-                if let Some(last) = raw.get("last_watched_at").filter(|v| !v.is_null()) {
-                    payload["last_watched_at"] = date(Some(last))?.timestamp().into();
-                }
-                let generation = r.env.now().timestamp();
-                self.guarded(&r.env, r.generation, || {
-                    Ok(r.ctx.ingest.put_snapshot(
+            if reply.status == 200 {
+                let raw = reply.json.ok_or_else(invalid)?;
+                let raw = object(Some(&raw))?;
+                // The progress endpoint has no title: use only previously ingested show names.
+                let row: Option<String> = kapi_store::queries::trakt_show_event_meta(db, ident)?;
+                let mut title: Option<String> = match row {
+                    Some(meta) => {
+                        let meta: Value = serde_json::from_str(&meta)
+                            .map_err(|_| PollError::Other("meta".into()))?;
+                        Some(
+                            meta.get("show")
+                                .and_then(Value::as_str)
+                                .ok_or_else(|| PollError::Other("show".into()))?
+                                .to_owned(),
+                        )
+                    }
+                    None => None,
+                };
+                if title.is_none() {
+                    let snapshot: Option<String> = kapi_store::queries::source_snapshot_payload(
+                        db,
                         "trakt",
-                        "progress",
-                        &ident.to_string(),
-                        &payload,
-                        &generation,
-                    )?)
-                })?;
+                        "watchlist",
+                        &format!("show:{ident}"),
+                    )?;
+                    if let Some(payload) = snapshot {
+                        let payload: Value = serde_json::from_str(&payload)
+                            .map_err(|_| PollError::Other("snapshot".into()))?;
+                        title = Some(
+                            payload
+                                .get("title")
+                                .and_then(Value::as_str)
+                                .ok_or_else(|| PollError::Other("title".into()))?
+                                .to_owned(),
+                        );
+                    }
+                }
+                if let Some(title) = title.filter(|t| !t.is_empty()) {
+                    let mut payload = json!({
+                        "title": title, "show": title, "trakt_id": ident,
+                        "aired": integer(raw.get("aired"), 0, i64::MAX)?,
+                        "completed": integer(raw.get("completed"), 0, i64::MAX)?,
+                    });
+                    if let Some(last) = raw.get("last_watched_at").filter(|v| !v.is_null()) {
+                        payload["last_watched_at"] = date(Some(last))?.timestamp().into();
+                    }
+                    let generation = r.env.now().timestamp();
+                    self.guarded(&r.env, r.generation, || {
+                        Ok(r.ctx.ingest.put_snapshot(
+                            "trakt",
+                            "progress",
+                            &ident.to_string(),
+                            &payload,
+                            &generation,
+                        )?)
+                    })?;
+                }
             }
             if let Some(pending) = state
                 .get_mut("progress_pending")
