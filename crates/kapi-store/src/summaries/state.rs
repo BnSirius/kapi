@@ -284,15 +284,17 @@ pub(super) fn add_event(
             Some("episode") => 1,
             _ => 2,
         };
-        for name in names(event) {
-            let slot = match name.kind {
-                SHOWS => 0,
-                MOVIES => 1,
-                _ => continue,
-            };
-            let identity = name.identity.as_ref().map(pair_key).transpose()?;
-            if let Some((_, key)) = group_key(name.text.as_deref(), identity)? {
-                state.watch_keys[slot].insert(key);
+        if counted {
+            for name in names(event) {
+                let slot = match name.kind {
+                    SHOWS => 0,
+                    MOVIES => 1,
+                    _ => continue,
+                };
+                let identity = name.identity.as_ref().map(pair_key).transpose()?;
+                if let Some((_, key)) = group_key(name.text.as_deref(), identity)? {
+                    state.watch_keys[slot].insert(key);
+                }
             }
         }
         state.watch_split[part].record(counted, estimated, duration);
@@ -388,4 +390,109 @@ pub(super) fn add_event(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kapi_model::EventKind;
+
+    fn watch_event(id: &str, started: i64, duration_s: i64, meta: Value) -> Event {
+        Event {
+            id: id.to_owned(),
+            kind: EventKind::Span,
+            event_type: EventType::Watch,
+            source: Source::Trakt,
+            device_id: "dev-1".to_owned(),
+            dedup_key: format!("dedup:{id}"),
+            title: format!("Title {id}"),
+            subtitle: None,
+            started_at: Utc::from_unix_seconds(started).unwrap(),
+            duration_s: Some(duration_s),
+            meta: meta.as_object().cloned().unwrap(),
+        }
+    }
+
+    #[test]
+    fn uncounted_watch_overlap_skips_watch_keys() {
+        let start = Utc::from_unix_seconds(1_000).unwrap();
+        let end = Utc::from_unix_seconds(2_000).unwrap();
+        let mut state = State::new(start, end, Grain::None, &Zone::utc());
+
+        let overlap_movie = watch_event("m-pre", 500, 800, json!({"type": "movie"}));
+        let overlap_ep = watch_event(
+            "e-pre",
+            600,
+            700,
+            json!({"type": "episode", "show": "Overlap Show"}),
+        );
+        add_event(
+            &mut state,
+            &overlap_movie,
+            overlap_movie.started_at.checked_add_seconds(800),
+            None,
+            overlap_movie.started_at,
+            None,
+            false,
+        )
+        .unwrap();
+        add_event(
+            &mut state,
+            &overlap_ep,
+            overlap_ep.started_at.checked_add_seconds(700),
+            None,
+            overlap_ep.started_at,
+            None,
+            false,
+        )
+        .unwrap();
+
+        let totals = state.totals_json(&[true; 7]);
+        assert_eq!(totals["watch"]["count"], 0);
+        assert_eq!(totals["watch"]["duration_s"], 600);
+        assert_eq!(totals["watch"]["shows_count"], 0);
+        assert_eq!(totals["watch"]["movies"]["count"], 0);
+        assert_eq!(totals["watch"]["movies"]["duration_s"], 300);
+        assert_eq!(totals["watch"]["movies"]["distinct_count"], 0);
+        assert_eq!(totals["watch"]["episodes"]["count"], 0);
+        assert_eq!(totals["watch"]["episodes"]["duration_s"], 300);
+        assert!(state.watch_keys[0].is_empty());
+        assert!(state.watch_keys[1].is_empty());
+
+        let counted_movie = watch_event("m-in", 1_100, 200, json!({"type": "movie"}));
+        let counted_ep = watch_event(
+            "e-in",
+            1_200,
+            200,
+            json!({"type": "episode", "show": "Counted Show"}),
+        );
+        add_event(
+            &mut state,
+            &counted_movie,
+            counted_movie.started_at.checked_add_seconds(200),
+            None,
+            counted_movie.started_at,
+            None,
+            false,
+        )
+        .unwrap();
+        add_event(
+            &mut state,
+            &counted_ep,
+            counted_ep.started_at.checked_add_seconds(200),
+            None,
+            counted_ep.started_at,
+            None,
+            false,
+        )
+        .unwrap();
+
+        let totals = state.totals_json(&[true; 7]);
+        assert_eq!(totals["watch"]["count"], 2);
+        assert_eq!(totals["watch"]["duration_s"], 1_000);
+        assert_eq!(totals["watch"]["shows_count"], 1);
+        assert_eq!(totals["watch"]["movies"]["distinct_count"], 1);
+        assert_eq!(state.watch_keys[0].len(), 1);
+        assert_eq!(state.watch_keys[1].len(), 1);
+    }
 }
