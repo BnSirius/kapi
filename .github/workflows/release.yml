@@ -302,6 +302,8 @@ jobs:
             exit 1
           fi
 
+      - uses: ./.github/actions/rust-setup
+
       - name: İmajı derle ve GHCR'ye it (linux/amd64, provenance + SBOM)
         env:
           VERSION: ${{ needs.build.outputs.version }}
