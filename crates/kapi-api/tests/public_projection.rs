@@ -78,7 +78,7 @@ fn fixtures() -> Vec<Event> {
         "Örnek Kitap",
     );
     read["meta"] = json!({
-        "status": "Read", "rating": 4, "rating_scale": 5, "hardcover_user_id": 9,
+        "status": "Read", "rating": 4.5, "rating_scale": 5, "hardcover_user_id": 9,
         "hardcover_book_id": 1, "source_title": "Ham Başlık", "timestamp_basis": "calendar_date_utc_anchor",
     });
     let mut achievement = base(
@@ -211,7 +211,7 @@ async fn public_timeline_is_an_allow_listed_projection_and_v1_is_unchanged() {
     );
     assert_eq!(
         by_id(items, "pj-read")["meta"],
-        json!({"status": "Read", "rating": 4, "rating_scale": 5})
+        json!({"status": "Read", "rating": 4.5, "rating_scale": 5})
     );
     assert_eq!(
         by_id(items, "pj-steam")["meta"],

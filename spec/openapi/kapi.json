@@ -2577,7 +2577,7 @@
                 "type": "array"
               },
               "rating": {
-                "type": "integer"
+                "type": "number"
               },
               "rating_scale": {
                 "type": "integer"
