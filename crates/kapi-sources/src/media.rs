@@ -753,11 +753,7 @@ impl Network<'_> {
         if probe {
             return self.probe_body(response).await;
         }
-        if response
-            .headers
-            .get("content-encoding")
-            .is_some_and(|e| !e.trim().eq_ignore_ascii_case("identity"))
-        {
+        if !crate::http::is_identity_encoding(&response.headers) {
             return fail("response_limit");
         }
         let limit = if image { DOWNLOAD_BYTES } else { JSON_BYTES };
@@ -807,11 +803,7 @@ impl Network<'_> {
     /// Read at most [`PROBE_BYTES`] of a cover body and drop the rest (the caller closes the
     /// connection); a server that ignores `Range` and answers 200 costs no more than this.
     async fn probe_body(&mut self, response: &mut crate::http::Response) -> Res<Step> {
-        if response
-            .headers
-            .get("content-encoding")
-            .is_some_and(|e| !e.trim().eq_ignore_ascii_case("identity"))
-        {
+        if !crate::http::is_identity_encoding(&response.headers) {
             return fail("response_limit");
         }
         let remaining = self.remaining();

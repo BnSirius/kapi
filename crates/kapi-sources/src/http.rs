@@ -156,10 +156,16 @@ pub(crate) fn py_int(text: &str) -> Option<i128> {
     Some(if negative { -value } else { value })
 }
 
+/// True when `Content-Encoding` is absent or `identity` (trimmed, ASCII case-insensitive).
+pub fn is_identity_encoding(headers: &Headers) -> bool {
+    !headers
+        .get("content-encoding")
+        .is_some_and(|e| !e.trim().eq_ignore_ascii_case("identity"))
+}
+
 /// Read a body honoring the F09 budget.
 pub async fn read_bounded(response: &mut Response, limit: usize) -> Result<Vec<u8>, ReadError> {
-    let encoding = response.headers.get("content-encoding");
-    if encoding.is_some_and(|e| !e.trim().eq_ignore_ascii_case("identity")) {
+    if !is_identity_encoding(&response.headers) {
         return Err(ReadError::Rejected);
     }
     if let Some(length) = response.headers.get("content-length") {
