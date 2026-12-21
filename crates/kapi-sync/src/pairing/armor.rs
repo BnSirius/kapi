@@ -50,13 +50,16 @@ pub fn armor(kind: ArmorKind, payload: &[u8]) -> String {
     )
 }
 
-/// Strict inverse of [`armor`]; only leading/trailing whitespace is tolerated.
+/// Strict inverse of [`armor`]; whitespace anywhere (a copied line that wrapped) is ignored.
 pub fn unarmor(text: &str, kind: ArmorKind) -> Result<Vec<u8>> {
-    let text = text.trim();
-    if text.len() > MAX_ARMOR_CHARS {
+    if text.len() > MAX_ARMOR_CHARS * 2 {
         return Err(PairError::Limit);
     }
-    let rest = text
+    let cleaned: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    if cleaned.len() > MAX_ARMOR_CHARS {
+        return Err(PairError::Limit);
+    }
+    let rest = cleaned
         .strip_prefix("kapi-pair1.")
         .and_then(|r| r.strip_prefix(kind.as_str()))
         .and_then(|r| r.strip_prefix('.'))
@@ -70,4 +73,24 @@ pub fn unarmor(text: &str, kind: ArmorKind) -> Result<Vec<u8>> {
         return Err(PairError::Checksum);
     }
     Ok(payload)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unarmor_ignores_embedded_wrapping_whitespace() {
+        let payload = b"synthetic pairing payload for line-wrap check";
+        let single = armor(ArmorKind::Offer, payload);
+        let (a, rest) = single.split_at(11);
+        let (b, rest) = rest.split_at(20);
+        let (c, d) = rest.split_at(rest.len() - 3);
+        let wrapped = format!("  {a}\n{b}\r\n{c} {d}\t");
+        assert_eq!(unarmor(&wrapped, ArmorKind::Offer).unwrap(), payload);
+        assert_eq!(
+            unarmor(&wrapped, ArmorKind::Offer).unwrap(),
+            unarmor(&single, ArmorKind::Offer).unwrap()
+        );
+    }
 }
