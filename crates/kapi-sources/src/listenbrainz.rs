@@ -130,11 +130,10 @@ fn parse(data: &Value, live: bool) -> Check<Vec<(Track, Option<i64>)>> {
         let track = (
             text(meta.get("artist_name"), false)?,
             text(meta.get("track_name"), false)?,
-            Some(text(
-                Some(meta.get("release_name").unwrap_or(&json!(""))),
-                true,
-            )?)
-            .filter(|a| !a.is_empty()),
+            match meta.get("release_name") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(text(Some(value), true)?).filter(|a| !a.is_empty()),
+            },
         );
         if live {
             if entry.contains_key("listened_at") {
@@ -746,5 +745,35 @@ mod tests {
             assert_eq!(reset_in(&h(bad)), 60.0, "{bad}");
         }
         assert_eq!(reset_in(&Headers::new()), 60.0);
+    }
+
+    #[test]
+    fn null_or_absent_release_name_becomes_none() {
+        let make = |release: Option<Value>| {
+            let mut meta = json!({
+                "artist_name": "Fixture Artist",
+                "track_name": "Fixture Track",
+            });
+            if let Some(value) = release {
+                meta["release_name"] = value;
+            }
+            json!({
+                "payload": {
+                    "count": 1,
+                    "listens": [{
+                        "listened_at": 1700000000,
+                        "track_metadata": meta,
+                    }]
+                }
+            })
+        };
+        for release in [None, Some(Value::Null), Some(json!(""))] {
+            let parsed = parse(&make(release), false).unwrap();
+            assert_eq!(parsed.len(), 1);
+            assert_eq!(parsed[0].0 .2, None);
+        }
+        let parsed = parse(&make(Some(json!("Fixture Album"))), false).unwrap();
+        assert_eq!(parsed[0].0 .2.as_deref(), Some("Fixture Album"));
+        assert!(parse(&make(Some(json!(123))), false).is_err());
     }
 }

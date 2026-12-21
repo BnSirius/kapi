@@ -807,10 +807,17 @@ impl Steam {
             if !seen.insert(api_name.clone()) || achieved > 1 {
                 return Err(Fail::Bad);
             }
-            text(
-                Some(item.get("name").unwrap_or(&Value::from(api_name))),
-                500,
-            )?;
+            match item.get("name") {
+                None | Some(Value::Null) => {
+                    text(Some(&Value::from(api_name.as_str())), 500)?;
+                }
+                Some(Value::String(s)) if py_strip(s).is_empty() => {
+                    text(Some(&Value::from(api_name.as_str())), 500)?;
+                }
+                Some(other) => {
+                    text(Some(other), 500)?;
+                }
+            }
             let unlocked = int_u32(Some(item.get("unlocktime").unwrap_or(&json!(0))))?;
             if unlocked as i64 > now.micros().div_euclid(1_000_000) {
                 return Err(Fail::Bad);
@@ -944,7 +951,11 @@ impl Steam {
             }
             let api_name = item["apiname"].as_str().ok_or(Fail::Bad)?;
             let digest = sha_hex(api_name);
-            let title = item.get("name").and_then(Value::as_str).unwrap_or(api_name);
+            let title = item
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|s| !py_strip(s).is_empty())
+                .unwrap_or(api_name);
             let at = Utc::from_unix_seconds(unlocked as i64).ok_or(Fail::Bad)?;
             batch.push(Event::from_value(&json!({
                 "kind": "instant", "type": "achievement", "source": "steam",
@@ -1225,5 +1236,43 @@ impl Source for Steam {
     }
     fn close<'a>(&'a self, ctx: &'a SourceContext) -> BoxFuture<'a, ()> {
         Box::pin(async move { Steam::clear_now(self, &ctx.ingest) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn achievement_entries_fall_back_on_missing_null_or_blank_name() {
+        let now = Utc::from_unix_seconds(1_700_000_000).unwrap();
+        let make = |name: Option<Value>| {
+            let mut item =
+                json!({"apiname": "ACH_ONE", "achieved": 1, "unlocktime": 1_699_999_000});
+            if let Some(value) = name {
+                item["name"] = value;
+            }
+            json!({
+                "playerstats": {
+                    "success": true,
+                    "achievements": [item],
+                }
+            })
+        };
+        for name in [
+            None,
+            Some(Value::Null),
+            Some(json!("")),
+            Some(json!("   ")),
+            Some(json!("First Win")),
+        ] {
+            let body = make(name);
+            let entries = Steam::achievement_entries(&body, 440, now, "acct");
+            assert!(matches!(entries, Ok(items) if items.len() == 1));
+        }
+        assert!(matches!(
+            Steam::achievement_entries(&make(Some(json!(123))), 440, now, "acct"),
+            Err(Fail::Bad)
+        ));
     }
 }

@@ -138,8 +138,10 @@ fn parse_page(value: &Value) -> Result<PageFull, Parse> {
         let entry = entry.as_object().need()?;
         let artist = text(entry.get("artist").need()?, false)?;
         let title = text(entry.get("name").need()?, false)?;
-        let album =
-            Some(text(entry.get("album").unwrap_or(&json!("")), true)?).filter(|a| !a.is_empty());
+        let album = match entry.get("album") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(text(value, true)?).filter(|a| !a.is_empty()),
+        };
         let track = (artist, title, album);
         if nowplaying(entry)? {
             if live.is_some() {
@@ -642,5 +644,47 @@ impl Source for LastFm {
                 Err(PollError::Other(m)) => Err(RunnerError::value(&m)),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page_with_album(album: Option<Value>) -> Value {
+        let mut track = json!({
+            "artist": {"#text": "Fixture Artist"},
+            "name": "Fixture Track",
+            "date": {"uts": "1700000000"},
+        });
+        if let Some(value) = album {
+            track["album"] = value;
+        }
+        json!({
+            "recenttracks": {
+                "@attr": {"page": "1", "totalPages": "1"},
+                "track": [track],
+            }
+        })
+    }
+
+    #[test]
+    fn null_or_absent_album_becomes_none() {
+        for album in [
+            None,
+            Some(Value::Null),
+            Some(json!("")),
+            Some(json!({"#text": ""})),
+        ] {
+            let parsed = parse_page(&page_with_album(album)).unwrap();
+            assert_eq!(parsed.page.tracks.len(), 1);
+            assert_eq!(parsed.page.tracks[0].0 .2, None);
+        }
+        let parsed = parse_page(&page_with_album(Some(json!({"#text": "Album"})))).unwrap();
+        assert_eq!(parsed.page.tracks[0].0 .2.as_deref(), Some("Album"));
+        assert!(matches!(
+            parse_page(&page_with_album(Some(json!(123)))),
+            Err(Parse::Invalid)
+        ));
     }
 }
