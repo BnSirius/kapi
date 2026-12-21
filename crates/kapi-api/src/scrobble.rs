@@ -424,9 +424,16 @@ fn parse_listen(entry: &Value, index: usize, kind: Kind, now: i64) -> Result<Lis
     let duration = match meta.get("additional_info") {
         None | Some(Value::Null) => None,
         Some(Value::Object(info)) => {
-            let ms = info.get("duration_ms").and_then(Value::as_i64);
-            let secs = info.get("duration").and_then(Value::as_i64);
-            ms.map(|m| m / 1000).or(secs).filter(|d| *d > 0)
+            let as_i64 = |v: &Value| {
+                v.as_i64().or_else(|| {
+                    v.as_f64()
+                        .filter(|f| f.is_finite() && *f >= 0.0 && *f < i64::MAX as f64)
+                        .map(|f| f.trunc() as i64)
+                })
+            };
+            let ms = info.get("duration_ms").and_then(as_i64).map(|m| m / 1000);
+            let secs = info.get("duration").and_then(as_i64);
+            ms.filter(|d| *d > 0).or(secs).filter(|d| *d > 0)
         }
         Some(_) => {
             return Err(invalid(format!(
@@ -824,6 +831,29 @@ mod tests {
         assert_ne!(a, dedup_key(1_700_000_001, "Artist", "Track").unwrap());
         assert_ne!(a, dedup_key(1_700_000_000, "Artist", "Track 2").unwrap());
         assert!(a.starts_with("scrobble:") && a.len() == "scrobble:".len() + 64);
+    }
+
+    #[test]
+    fn duration_falls_back_and_accepts_floats() {
+        let cases = [
+            (json!({"duration_ms": 0, "duration": 210}), Some(210)),
+            (json!({"duration_ms": 500, "duration": 180}), Some(180)),
+            (json!({"duration_ms": 215_000, "duration": 180}), Some(215)),
+            (json!({"duration": 185.7}), Some(185)),
+            (json!({"duration_ms": 0, "duration": 0}), None),
+        ];
+        for (info, expected) in cases {
+            let (_, listens) = parse_submission(
+                &body(single(json!({"track_metadata": {
+                    "artist_name": "Artist",
+                    "track_name": "Track",
+                    "additional_info": info,
+                }}))),
+                NOW,
+            )
+            .unwrap();
+            assert_eq!(listens[0].duration, expected, "{info}");
+        }
     }
 
     #[test]
