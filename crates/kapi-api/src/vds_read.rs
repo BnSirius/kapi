@@ -119,9 +119,10 @@ fn target_of_with_tz(ctx: &Ctx, default_tz: Option<&str>) -> Option<String> {
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    let extra_tz = default_tz.filter(|_| ctx.query.get("tz").is_none());
-    if let Some(tz) = extra_tz {
-        pairs.push(("tz", tz));
+    if ctx.query.get("tz").is_none() {
+        if let Some(tz) = default_tz {
+            pairs.push(("tz", tz));
+        }
     }
     pairs.sort_by(|a, b| a.0.cmp(b.0));
     let mut target = ctx.path.clone();

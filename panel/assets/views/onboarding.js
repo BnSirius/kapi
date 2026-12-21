@@ -36,7 +36,7 @@ export function onboardingView({ ctx, doc, onFinish }) {
   const advance = async (errorNode, skip, trigger) => {
     if (busy || !alive()) return;
     busy = true;
-    if (trigger) trigger.disabled = true;
+    trigger.disabled = true;
     try {
       await saveStep(NEXT[step], skip);
       if (!alive()) return;
@@ -45,7 +45,7 @@ export function onboardingView({ ctx, doc, onFinish }) {
       if (failure.name !== 'AbortError' && errorNode?.isConnected !== false) showError(errorNode, failure);
     } finally {
       busy = false;
-      if (trigger && trigger.isConnected !== false) trigger.disabled = false;
+      trigger.disabled = false;
     }
   };
 
