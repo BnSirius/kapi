@@ -14,7 +14,7 @@ const GROUPS = [
   { source: 'usage', label: L('Bilgisayar kullanımı', 'Computer usage'), items: [['usage_kinds', 'app', L('Uygulama süreleri', 'App time')], ['usage_kinds', 'domain', L('Site süreleri', 'Website time')], ['now_slots', 'app', L('Şu an açık uygulama', 'Current app')]] },
 ];
 const LISTS = { event_types: eventTypes, now_slots: nowSlots, usage_kinds: usageKinds };
-const PUBLIC_ENDPOINTS = [L('/public/now · Anlık durum', '/public/now · Current status'), '/public/timeline · Olaylar (start, end, type, limit, cursor)', L('/public/usage · Kullanım (start, end, kind, group, limit)', '/public/usage · Usage (start, end, kind, group, limit)')];
+const PUBLIC_ENDPOINTS = [L('/public/now · Anlık durum', '/public/now · Current status'), L('/public/timeline · Olaylar (start, end, type, limit, cursor)', '/public/timeline · Events (start, end, type, limit, cursor)'), L('/public/usage · Kullanım (start, end, kind, group, limit)', '/public/usage · Usage (start, end, kind, group, limit)')];
 
 const blocked = (view, value) => view?.id === 'public' && value === 'achievement';
 
@@ -56,7 +56,7 @@ export async function appearancesView(ctx) {
       const item = el('button', { type: 'button', class: 'view-item', onClick: () => { if (!busy && alive()) { edit(view, true); reveal(); } } },
         el('span', { class: 'view-item-name' }, view.name),
         el('span', { class: 'view-item-summary' }, viewSummary(view)),
-        el('span', { class: 'badges' }, state, view.builtin ? el('span', { class: 'badge' }, L('Yerleşik', 'Built-in')) : null, view.rules.length ? el('span', { class: 'badge' }, `${view.rules.length} gizleme`) : null));
+        el('span', { class: 'badges' }, state, view.builtin ? el('span', { class: 'badge' }, L('Yerleşik', 'Built-in')) : null, view.rules.length ? el('span', { class: 'badge' }, L(`${view.rules.length} gizleme`, `${view.rules.length} hidden`)) : null));
       item.setAttribute('aria-label', L(`${text(view.name)} görünümünü düzenle`, `Edit view ${text(view.name)}`));
       item.setAttribute('aria-pressed', String(selected === view.id));
       item.disabled = busy;

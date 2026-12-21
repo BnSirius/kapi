@@ -47,7 +47,7 @@ export function isRemoteHost(hostname = globalThis.location?.hostname) {
 }
 
 export function heading(title, description, number) {
-  return el('div', { class: 'page-heading' }, el('p', { class: 'eyebrow' }, `${number} / kontrol paneli`), el('h1', { tabindex: '-1' }, title), el('p', { class: 'lede' }, rich(description)));
+  return el('div', { class: 'page-heading' }, el('p', { class: 'eyebrow' }, L(`${number} / kontrol paneli`, `${number} / control panel`)), el('h1', { tabindex: '-1' }, title), el('p', { class: 'lede' }, rich(description)));
 }
 
 export function field(id, label, input, hint) {

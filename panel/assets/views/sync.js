@@ -221,7 +221,7 @@ export async function syncView(ctx) {
 
     const server = isServer();
     const technical = (...lead) => more(L('Teknik ayrıntılar', 'Technical details'), ...lead, el('div', { class: 'status-fingerprint' }, fingerprintBlock(L('Grup parmak izi', 'Group fingerprint'), s.fingerprint)), pairs([
-        [L('Bu cihaz', 'This device'), server ? text(self?.name, L('Bu sunucu', 'This server')) : `${text(self?.name, 'Bu cihaz')} · ${text(s.device_id)}`],
+        [L('Bu cihaz', 'This device'), server ? text(self?.name, L('Bu sunucu', 'This server')) : `${text(self?.name, L('Bu cihaz', 'This device'))} · ${text(s.device_id)}`],
         [L('Son tarama', 'Last scan'), scanText(s.worker)],
         [L('Kontrol revizyonu / anahtar dönemi', 'Control revision / key epoch'), `${text(s.control_revision)} / ${text(s.key_epoch)}`],
         [L('Kuyruk', 'Queue'), L(`${text(queue.records)} kayıt · ${text(queue.bytes)} bayt · son sıra ${text(queue.head)}`, `${text(queue.records)} records · ${text(queue.bytes)} bytes · last seq ${text(queue.head)}`)],
