@@ -99,21 +99,16 @@ export function leaveRequestsCard(h, status) {
     const announced = item.state === 'announced';
     const handoffs = (item.pending_handoffs || []).map(entry => el('li', {}, `${sourceLabel(entry.source)} → ${nameOf(status, entry.to_device_id, server)}${entry.grantable ? '' : L(' (henüz verilemez)', ' (can’t be granted yet)')}`));
     // Kurtarma yolu: otomatik tur takılırsa aynı POST elle çağrılır (sonuç aynı fonksiyon).
-    const now = button(L('Şimdi tamamla', 'Complete now'), () => {
-      if (now.disabled || !h.alive()) return;
-      now.disabled = true;
-      error.hidden = true;
-      return guard(async () => {
-        const result = await h.post('/v1/sync/leave-approve', { device_id: item.device_id });
-        if (!h.alive()) return;
-        await h.refresh(true);
-        if (result?.revoked) { h.showRevocation(result.revoked); h.notify(L(`“${name}” gruptan çıkarıldı.`, `“${name}” was removed from the group.`)); }
-        else if (result?.already_done) h.notify(L(`“${name}” zaten otomatik tamamlandı.`, `“${name}” was already completed automatically.`));
-        else if ((result?.granted || []).length) h.notify(L(`${result.granted.length} kaynak devri verildi.`, `${result.granted.length} source handovers granted.`));
-        else h.notify(L('Henüz yapılacak bir şey yok; ayrılma duyurusu gelince kapi tamamlar.', 'Nothing to do yet; kapi completes it when the departure notice arrives.'));
-      }).catch(e => { if (e?.name === 'AbortError') return; error.textContent = e.message; error.hidden = false; })
-        .finally(() => { now.disabled = false; });
-    });
+    const now = button(L('Şimdi tamamla', 'Complete now'), () => run(now, error, async () => {
+      if (!h.alive()) return;
+      const result = await h.post('/v1/sync/leave-approve', { device_id: item.device_id });
+      if (!h.alive()) return;
+      await h.refresh(true);
+      if (result?.revoked) { h.showRevocation(result.revoked); h.notify(L(`“${name}” gruptan çıkarıldı.`, `“${name}” was removed from the group.`)); }
+      else if (result?.already_done) h.notify(L(`“${name}” zaten otomatik tamamlandı.`, `“${name}” was already completed automatically.`));
+      else if ((result?.granted || []).length) h.notify(L(`${result.granted.length} kaynak devri verildi.`, `${result.granted.length} source handovers granted.`));
+      else h.notify(L('Henüz yapılacak bir şey yok; ayrılma duyurusu gelince kapi tamamlar.', 'Nothing to do yet; kapi completes it when the departure notice arrives.'));
+    }));
     return el('li', { class: 'token-row' }, el('div', { class: 'token-main' },
       el('h3', {}, name),
       el('div', { class: 'badges' }, el('span', { class: 'badge' }, announced ? L('Ayrılma duyurdu: otomatik tamamlanıyor', 'Announced departure: completing automatically') : L('Devirler otomatik onaylanıyor', 'Handovers are approved automatically'))),
