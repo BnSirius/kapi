@@ -25,6 +25,7 @@ const MAX_LIST: usize = 10;
 enum Shape {
     Text,
     Int,
+    Number,
     Bool,
     TextList,
 }
@@ -55,7 +56,7 @@ fn allowed(kind: &str) -> &'static [(&'static str, Shape)] {
             ("genres", TextList),
             ("rating", Int),
         ],
-        "read" => &[("status", Text), ("rating", Int), ("rating_scale", Int)],
+        "read" => &[("status", Text), ("rating", Number), ("rating_scale", Int)],
         "game" => &[("game", Text), ("appid", Int), ("estimated", Bool)],
         _ => &[],
     }
@@ -67,6 +68,9 @@ fn plain(value: &Value, shape: Shape) -> Option<Value> {
             Some(value.clone())
         }
         (Shape::Int, Value::Number(n)) if n.is_i64() => Some(value.clone()),
+        (Shape::Number, Value::Number(n)) if n.as_f64().is_some_and(f64::is_finite) => {
+            Some(value.clone())
+        }
         (Shape::Bool, Value::Bool(_)) => Some(value.clone()),
         (Shape::TextList, Value::Array(items))
             if items.len() <= MAX_LIST
@@ -184,5 +188,35 @@ mod tests {
             json!({"status": "ready", "provider": "tmdb", "kind": "movie",
                    "genres": ["Drama"], "image": {"url": "/public/media/events/e/image"}})
         );
+    }
+
+    #[test]
+    fn read_preserves_fractional_rating() {
+        let shown = project_event(&json!({
+            "type": "read",
+            "meta": {"status": "read", "rating": 4.5, "rating_scale": 5}
+        }));
+        assert_eq!(
+            shown["meta"],
+            json!({"status": "read", "rating": 4.5, "rating_scale": 5})
+        );
+        let int_rating = project_event(&json!({
+            "type": "read",
+            "meta": {"status": "read", "rating": 4, "rating_scale": 5}
+        }));
+        assert_eq!(
+            int_rating["meta"],
+            json!({"status": "read", "rating": 4, "rating_scale": 5})
+        );
+        let bad = project_event(&json!({
+            "type": "read",
+            "meta": {"status": "read", "rating": "4.5", "rating_scale": 5.5}
+        }));
+        assert_eq!(bad["meta"], json!({"status": "read"}));
+        let trakt_rating = project_event(&json!({
+            "type": "rating",
+            "meta": {"rating": 7.5}
+        }));
+        assert_eq!(trakt_rating["meta"], json!({}));
     }
 }
