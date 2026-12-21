@@ -132,7 +132,7 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     delete("/v1/rules", DeleteRule, AUTH_ADMIN)
         .json(16_384)
         .policy_mutation(),
-    get("/v1/usage", Usage, AUTH_READ).vds_readable(),
+    get("/v1/usage", Usage, AUTH_READ).vds_readable_tz(),
     get("/public/usage", PublicUsage, PUBLIC).admit(Admission::PublicUsage),
     get("/v1/panel/overview", Overview, AUTH_READ).host_always(),
     get("/v1/device", GetDevice, AUTH_OWNER_SETUP),
@@ -179,31 +179,31 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     get("/v1/image/events/{}", ImageProxy, AUTH_READ_APP).media_slot(),
     // poster of a title that recommendations/similar showed this token (RAM memory; no URL, no file name)
     get("/v1/image/discover/{}/{}", DiscoverImage, AUTH_READ_APP).media_slot(),
-    get("/v1/summary", Summary, AUTH_READ_APP).vds_readable(),
+    get("/v1/summary", Summary, AUTH_READ_APP).vds_readable_tz(),
     get("/v1/summary/jobs/{}", SummaryJob, AUTH_READ_APP).vds_readable(),
     delete("/v1/summary/jobs/{}", SummaryCancel, AUTH_READ_APP),
     // 7.0.1 statistics (docs/ISTATISTIK-API.md); jobs are polled at /v1/summary/jobs/{}
-    get("/v1/stats/summary", StatsSummary, AUTH_READ_APP).vds_readable(),
-    get("/v1/stats/detail/{}", StatsDetail, AUTH_READ_APP).vds_readable(),
-    get("/v1/stats/series", StatsSeries, AUTH_READ_APP).vds_readable(),
-    get("/v1/stats/top", StatsTop, AUTH_READ_APP).vds_readable(),
+    get("/v1/stats/summary", StatsSummary, AUTH_READ_APP).vds_readable_tz(),
+    get("/v1/stats/detail/{}", StatsDetail, AUTH_READ_APP).vds_readable_tz(),
+    get("/v1/stats/series", StatsSeries, AUTH_READ_APP).vds_readable_tz(),
+    get("/v1/stats/top", StatsTop, AUTH_READ_APP).vds_readable_tz(),
     // 8.3 yearly highlights (docs/WRAPPED.md); polled like a stats job
-    get("/v1/wrapped/{}", Wrapped, AUTH_READ_APP).vds_readable(),
+    get("/v1/wrapped/{}", Wrapped, AUTH_READ_APP).vds_readable_tz(),
     // K19 separate extra documents of the same year (docs/WRAPPED.md)
     get(
         "/v1/wrapped/{}/monthly-top",
         WrappedMonthlyTop,
         AUTH_READ_APP,
     )
-    .vds_readable(),
-    get("/v1/wrapped/{}/day-parts", WrappedDayParts, AUTH_READ_APP).vds_readable(),
+    .vds_readable_tz(),
+    get("/v1/wrapped/{}/day-parts", WrappedDayParts, AUTH_READ_APP).vds_readable_tz(),
     get(
         "/v1/wrapped/{}/busiest-days",
         WrappedBusiestDays,
         AUTH_READ_APP,
     )
-    .vds_readable(),
-    get("/v1/wrapped/{}/genres", WrappedGenres, AUTH_READ_APP).vds_readable(),
+    .vds_readable_tz(),
+    get("/v1/wrapped/{}/genres", WrappedGenres, AUTH_READ_APP).vds_readable_tz(),
     // 7.0.2 discovery (docs/KESIF-API.md); no public route
     get("/v1/discover/continue", DiscoverContinue, AUTH_READ_APP).vds_readable(),
     get("/v1/discover/calendar", DiscoverCalendar, AUTH_READ_APP).vds_readable(),

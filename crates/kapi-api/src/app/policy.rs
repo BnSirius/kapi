@@ -395,6 +395,26 @@ pub(crate) enum Admission {
     ScrobbleSubmit,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VdsRead {
+    /// Not readable through the VDS.
+    No,
+    /// Readable through the VDS without forwarding the local timezone.
+    Plain,
+    /// Readable through the VDS; forwards the local `timezone` setting as `?tz=` when absent.
+    WithTz,
+}
+
+impl VdsRead {
+    pub const fn is_readable(self) -> bool {
+        !matches!(self, Self::No)
+    }
+
+    pub const fn accepts_tz(self) -> bool {
+        matches!(self, Self::WithTz)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RoutePolicy {
     pub method: &'static str,
@@ -407,7 +427,7 @@ pub(crate) struct RoutePolicy {
     pub open_while_locked: bool,
     pub admission: Admission,
     pub policy_mutation: bool,
-    pub vds_readable: bool,
+    pub vds_read: VdsRead,
     pub media_slot: bool,
     pub stage: StageGate,
 }
@@ -454,7 +474,7 @@ const fn row(method: &'static str, pattern: &'static str, route: Route, auth: Au
         open_while_locked: false,
         admission: Admission::None,
         policy_mutation: false,
-        vds_readable: false,
+        vds_read: VdsRead::No,
         media_slot: false,
         stage: StageGate::Normal,
     }
@@ -534,7 +554,11 @@ impl RoutePolicy {
         self
     }
     pub(super) const fn vds_readable(mut self) -> Self {
-        self.vds_readable = true;
+        self.vds_read = VdsRead::Plain;
+        self
+    }
+    pub(super) const fn vds_readable_tz(mut self) -> Self {
+        self.vds_read = VdsRead::WithTz;
         self
     }
     pub(super) const fn media_slot(mut self) -> Self {

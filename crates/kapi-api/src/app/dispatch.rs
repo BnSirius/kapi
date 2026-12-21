@@ -84,7 +84,7 @@ async fn sync_read(state: S<'_>, ctx: Arc<Ctx>) -> R {
         return denied("READ_TARGET", 400);
     };
     let (inner_route, params) = match match_route("GET", &path) {
-        MatchedPolicy::Handler(row, params) if row.vds_readable => (row, params),
+        MatchedPolicy::Handler(row, params) if row.vds_read.is_readable() => (row, params),
         _ => return denied("READ_FORBIDDEN", 403),
     };
     let inner = Arc::new(Ctx {
@@ -131,8 +131,13 @@ pub(super) async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, row: &'static RoutePol
     // handler reads its body or touches the session); login/logout/pages pass untouched
     grant_gate(state, &ctx, row.grant)?;
     // K31 cache mode: an owner's allowlisted read goes through the VDS (and its encrypted copy)
-    if ctx.method == "GET" && ctx.path.starts_with("/v1/") && row.vds_readable && !ctx.owner_read {
-        if let Some(answer) = crate::vds_read::through(state, &ctx).await {
+    if ctx.method == "GET"
+        && ctx.path.starts_with("/v1/")
+        && row.vds_read.is_readable()
+        && !ctx.owner_read
+    {
+        if let Some(answer) = crate::vds_read::through(state, &ctx, row.vds_read.accepts_tz()).await
+        {
             return answer;
         }
     }

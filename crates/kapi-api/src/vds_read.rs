@@ -101,22 +101,14 @@ fn encode(text: &str) -> String {
     out
 }
 
-/// Whether a `vds_readable` route accepts an explicit `?tz=` query parameter.
-fn accepts_tz(path: &str) -> bool {
-    path == "/v1/usage"
-        || path == "/v1/summary"
-        || path.starts_with("/v1/stats/")
-        || path.starts_with("/v1/wrapped/")
-}
-
 /// The canonical `target` of a request: its (already decoded) path plus its query pairs,
 /// stably sorted by name and percent-encoded. `None` when it cannot be named safely.
 pub fn target_of(ctx: &Ctx) -> Option<String> {
     target_of_with_tz(ctx, None)
 }
 
-/// Like [`target_of`], additionally appending `tz=default_tz` when the route accepts `?tz=`
-/// and the caller did not pass one explicitly.
+/// Like [`target_of`], additionally appending `tz=default_tz` when provided and the caller did
+/// not pass `?tz=` explicitly.
 fn target_of_with_tz(ctx: &Ctx, default_tz: Option<&str>) -> Option<String> {
     if !path_ok(&ctx.path) {
         return None;
@@ -127,7 +119,7 @@ fn target_of_with_tz(ctx: &Ctx, default_tz: Option<&str>) -> Option<String> {
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    let extra_tz = default_tz.filter(|_| accepts_tz(&ctx.path) && ctx.query.get("tz").is_none());
+    let extra_tz = default_tz.filter(|_| ctx.query.get("tz").is_none());
     if let Some(tz) = extra_tz {
         pairs.push(("tz", tz));
     }
@@ -222,10 +214,19 @@ struct Plan {
     transport: Arc<dyn PushTransport>,
 }
 
+enum PlanTarget<'a> {
+    /// Resolve canonical target (optionally reading local `timezone` in the same DB snapshot).
+    Resolve { with_tz: bool },
+    /// Target is already resolved; sign it right before sending I/O.
+    Fixed(&'a str),
+}
+
 /// Everything needed to ask the VDS, when this request qualifies (blocking, takes the vault
-/// mutex): an owner-view caller with `read`, an HTTPS push target and read mode `cache`.
-fn plan(state: &Arc<AppState>, ctx: &Ctx, target: &str) -> Option<Plan> {
+/// mutex once): an owner-view caller with `read`, an HTTPS push target and read mode `cache`.
+fn plan_inner(state: &Arc<AppState>, ctx: &Ctx, req: PlanTarget<'_>) -> Option<(String, Plan)> {
     let transport = Arc::clone(&state.cfg.sync.worker.push.as_ref()?.0);
+    let want_tz =
+        matches!(req, PlanTarget::Resolve { with_tz: true }) && ctx.query.get("tz").is_none();
     state.with_state(|| {
         let live = crate::owner_gate::OwnerGate::require(
             state,
@@ -236,7 +237,7 @@ fn plan(state: &Arc<AppState>, ctx: &Ctx, target: &str) -> Option<Plan> {
         )
         .ok()?
         .live;
-        let (push, mode, keys, me, pending) = live
+        let (push, mode, keys, me, pending, tz) = live
             .db
             .read(|c| {
                 Ok((
@@ -245,9 +246,20 @@ fn plan(state: &Arc<AppState>, ctx: &Ctx, target: &str) -> Option<Plan> {
                     kapi_store::sync_control::device_keys(c)?,
                     kapi_store::device::device_id_in(c)?,
                     kapi_store::follows::has_pending(c)?,
+                    if want_tz {
+                        c.setting_json("timezone")?
+                    } else {
+                        None
+                    },
                 ))
             })
             .ok()?;
+        let target = match req {
+            PlanTarget::Resolve { .. } => {
+                target_of_with_tz(ctx, tz.as_ref().and_then(Value::as_str))?
+            }
+            PlanTarget::Fixed(t) => t.to_owned(),
+        };
         // K35: a follow change of this computer that the VDS has not acknowledged yet is not in
         // the VDS's answer; the watch-list read is served locally until it is.
         if pending && target.split('?').next() == Some(vds_cache::FOLLOWS_PATH) {
@@ -260,14 +272,21 @@ fn plan(state: &Arc<AppState>, ctx: &Ctx, target: &str) -> Option<Plan> {
         let keys = keys?;
         let group = StoredTrust::load(&live.db).ok()??.group_id();
         let ts = state.clock().micros().div_euclid(1_000_000);
-        let auth = sign_read_request(&keys.sign_seed, &group, &me, target, ts).ok()?;
-        Some(Plan {
-            gen: live.gen,
-            url: push.url,
-            auth,
-            transport,
-        })
+        let auth = sign_read_request(&keys.sign_seed, &group, &me, &target, ts).ok()?;
+        Some((
+            target,
+            Plan {
+                gen: live.gen,
+                url: push.url,
+                auth,
+                transport,
+            },
+        ))
     })
+}
+
+fn plan(state: &Arc<AppState>, ctx: &Ctx, target: &str) -> Option<Plan> {
+    plan_inner(state, ctx, PlanTarget::Fixed(target)).map(|(_, planned)| planned)
 }
 
 /// What the VDS said.
@@ -344,7 +363,7 @@ async fn fallback(state: S<'_>, target: String) -> R {
 
 /// Answers an allowlisted owner-view `GET` through the VDS when this computer is in cache
 /// mode; `None` leaves the request to the ordinary (local) handler.
-pub(crate) async fn through(state: S<'_>, ctx: &Arc<Ctx>) -> Option<R> {
+pub(crate) async fn through(state: S<'_>, ctx: &Arc<Ctx>, with_tz: bool) -> Option<R> {
     state.cfg.sync.worker.push.as_ref()?;
     if !path_ok(&ctx.path) {
         return None;
@@ -352,20 +371,7 @@ pub(crate) async fn through(state: S<'_>, ctx: &Arc<Ctx>) -> Option<R> {
     let target = {
         let (state, ctx) = (Arc::clone(state), Arc::clone(ctx));
         blocking(move || {
-            let local_tz = if accepts_tz(&ctx.path) && ctx.query.get("tz").is_none() {
-                state.with_state(|| {
-                    state
-                        .live()
-                        .and_then(|live| {
-                            live.db.read(|c| c.setting_json("timezone")).ok().flatten()
-                        })
-                        .and_then(|v| v.as_str().map(str::to_owned))
-                })
-            } else {
-                None
-            };
-            let target = target_of_with_tz(&ctx, local_tz.as_deref())?;
-            plan(&state, &ctx, &target).is_some().then_some(target)
+            plan_inner(&state, &ctx, PlanTarget::Resolve { with_tz }).map(|(target, _)| target)
         })
         .await
         .ok()?
@@ -561,22 +567,23 @@ mod tests {
                 .as_deref(),
             Some("/v1/stats/summary?period=2026-W47&tz=UTC")
         );
-        // Routes that do not accept ?tz= are left untouched.
+        // Without a default tz (e.g., route policy is VdsRead::Plain or local tz is unset),
+        // the target is left untouched.
         for (path, query, expected) in [
+            (
+                "/v1/stats/summary",
+                "period=2026-W47",
+                "/v1/stats/summary?period=2026-W47",
+            ),
             ("/v1/timeline", "limit=10", "/v1/timeline?limit=10"),
             ("/v1/summary/jobs/abc", "", "/v1/summary/jobs/abc"),
             ("/v1/discover/continue", "", "/v1/discover/continue"),
         ] {
             assert_eq!(
-                target_of_with_tz(&ctx_for(path, query), tz).as_deref(),
+                target_of_with_tz(&ctx_for(path, query), None).as_deref(),
                 Some(expected),
                 "{path}"
             );
         }
-        // Unset local tz leaves the target unchanged.
-        assert_eq!(
-            target_of_with_tz(&ctx_for("/v1/stats/summary", "period=2026-W47"), None).as_deref(),
-            Some("/v1/stats/summary?period=2026-W47")
-        );
     }
 }

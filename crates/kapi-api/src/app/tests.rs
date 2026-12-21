@@ -1,12 +1,14 @@
 use super::policy::{Admission, Auth, HostCheck, Route, Route::*, Scope, PUBLIC};
-use super::table::{match_route, policy, route, route_body_limit, Matched, MatchedPolicy, TABLE};
+use super::table::{
+    match_route, policy, route, route_body_limit, route_policy, Matched, MatchedPolicy, TABLE,
+};
 use crate::first_run::{self, StageGate};
 use crate::grant_scope::Class as Grant;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// K31 cache mode: whether `route` may be read through the VDS (`TABLE` policy).
 fn readable(route: Route) -> bool {
-    policy(route).vds_readable
+    policy(route).vds_read.is_readable()
 }
 
 fn concrete_path(pattern: &str) -> String {
@@ -88,7 +90,7 @@ fn table_policy_invariants_hold() {
                     row.method,
                     row.pattern
                 );
-                if row.vds_readable {
+                if row.vds_read.is_readable() {
                     assert_eq!(row.method, "GET");
                     assert!(row.pattern.starts_with("/v1/"));
                     assert!(matches!(scope, Scope::Read | Scope::ReadOrControl));
@@ -207,18 +209,18 @@ fn unmatched_paths_and_method_mismatches_keep_least_privilege_defaults() {
         first_run::Access::Allow
     );
 
-    // `sync_read` inner target only admits GET routes marked `vds_readable`.
+    // `sync_read` inner target only admits GET routes marked `vds_read.is_readable()`.
     assert!(matches!(
         match_route("GET", "/v1/timeline"),
-        MatchedPolicy::Handler(row, _) if row.vds_readable
+        MatchedPolicy::Handler(row, _) if row.vds_read.is_readable()
     ));
     assert!(!matches!(
         match_route("GET", "/v1/tokens"),
-        MatchedPolicy::Handler(row, _) if row.vds_readable
+        MatchedPolicy::Handler(row, _) if row.vds_read.is_readable()
     ));
     assert!(!matches!(
         match_route("POST", "/v1/views"),
-        MatchedPolicy::Handler(row, _) if row.vds_readable
+        MatchedPolicy::Handler(row, _) if row.vds_read.is_readable()
     ));
     // `ScrobbleSubmit` preauth receives its `RoutePolicy` row directly from `matched.row()`.
     let scrobble_match = match_route("POST", "/apis/listenbrainz/1/submit-listens");
@@ -475,4 +477,42 @@ fn app_session_gate_sets_are_pinned() {
     assert_eq!(read, expected_read, "AppAccess::Read");
     assert_eq!(local, expected_local, "AppAccess::LocalOnly");
     assert_eq!(setup, expected_setup, "setup_session");
+}
+
+#[test]
+fn vds_read_tz_eligibility_matches_route_policy() {
+    for path in [
+        "/v1/usage",
+        "/v1/summary",
+        "/v1/stats/summary",
+        "/v1/stats/detail/x",
+        "/v1/stats/series",
+        "/v1/stats/top",
+        "/v1/wrapped/2026",
+        "/v1/wrapped/2026/monthly-top",
+        "/v1/wrapped/2026/day-parts",
+        "/v1/wrapped/2026/busiest-days",
+        "/v1/wrapped/2026/genres",
+    ] {
+        let row = route_policy("GET", path).unwrap_or_else(|| panic!("missing GET {path}"));
+        assert!(row.vds_read.is_readable(), "{path} should be readable");
+        assert!(row.vds_read.accepts_tz(), "{path} should accept tz");
+    }
+    for path in [
+        "/v1/timeline",
+        "/v1/summary/jobs/abc",
+        "/v1/discover/continue",
+        "/v1/discover/calendar",
+        "/v1/discover/follows",
+        "/v1/titles/movie/42",
+        "/v1/productivity",
+        "/v1/productivity/worklog",
+    ] {
+        let row = route_policy("GET", path).unwrap_or_else(|| panic!("missing GET {path}"));
+        assert!(row.vds_read.is_readable(), "{path} should be readable");
+        assert!(!row.vds_read.accepts_tz(), "{path} should not accept tz");
+    }
+    let tokens = route_policy("GET", "/v1/tokens").expect("missing GET /v1/tokens");
+    assert!(!tokens.vds_read.is_readable());
+    assert!(!tokens.vds_read.accepts_tz());
 }
