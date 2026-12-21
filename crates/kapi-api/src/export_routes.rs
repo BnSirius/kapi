@@ -85,7 +85,7 @@ fn instant(ctx: &Ctx, name: &str) -> Result<Option<Utc>, Fail> {
 
 /// Strict query validation: an unknown value is `400` with its own code, never a default.
 pub(crate) fn parse(ctx: &Ctx) -> Result<Params, Fail> {
-    crate::stats_routes::only(ctx, &["format", "kind", "start", "end"])?;
+    ctx.query.only(&["format", "kind", "start", "end"])?;
     let format = match value(ctx, "format")? {
         None => Format::Ndjson,
         Some(text) => {

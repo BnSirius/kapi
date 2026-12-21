@@ -12,7 +12,7 @@
 //! Authorization precedes the year and parameter checks (401/403 before 400).
 use crate::handlers::S;
 use crate::http::{Ctx, Fail, R};
-use crate::stats_routes::{authorized, only};
+use crate::stats_routes::authorized;
 use crate::summary_routes::{summary_exec, Op};
 use kapi_model::Utc;
 use kapi_store::stats::{Period, StatsQuery, WrappedPart};
@@ -38,7 +38,7 @@ async fn serve(state: S<'_>, ctx: C, part: Option<WrappedPart>) -> R {
         return Err(Fail::new(400));
     }
     let period = Period::parse(text, &zone).map_err(|_| Fail::new(400))?;
-    only(&ctx, &["tz"])?;
+    ctx.query.only(&["tz"])?;
     // the answer says how far the data runs; a whole minute keeps equal requests on one job
     let through = (now < period.end)
         .then(|| Utc::from_micros(now.micros() - now.micros().rem_euclid(MINUTE)))

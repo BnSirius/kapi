@@ -161,6 +161,18 @@ impl Query {
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.as_str())
     }
+    /// Query names a route understands; anything else is a 400 (typos must not pass silently).
+    pub fn only(&self, allowed: &[&str]) -> Result<(), crate::http::Fail> {
+        if self
+            .0
+            .iter()
+            .all(|(name, _)| allowed.contains(&name.as_str()))
+        {
+            Ok(())
+        } else {
+            Err(crate::http::Fail::query_invalid())
+        }
+    }
 }
 
 /// First `Cookie` header, standard cookie-parser rules (last duplicate name wins).

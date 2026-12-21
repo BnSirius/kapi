@@ -35,20 +35,6 @@ pub(crate) async fn authorized(state: S<'_>, ctx: &C) -> Result<Zone, Fail> {
     .await
 }
 
-/// Query names a route understands; anything else is a 400 (typos must not pass silently).
-pub(crate) fn only(ctx: &Ctx, allowed: &[&str]) -> Result<(), Fail> {
-    if ctx
-        .query
-        .0
-        .iter()
-        .all(|(name, _)| allowed.contains(&name.as_str()))
-    {
-        Ok(())
-    } else {
-        Err(Fail::query_invalid())
-    }
-}
-
 fn limit(ctx: &Ctx, default: i64) -> Result<i64, Fail> {
     ctx.query.get("limit").map_or(Ok(default), |text| {
         ascii_int(text).ok_or_else(Fail::query_invalid)
@@ -75,7 +61,8 @@ async fn run(state: S<'_>, ctx: C, query: StatsQuery) -> R {
 /// `GET /v1/stats/summary?period=2026-W47[&limit=10][&device_id=][&compare=true]`
 pub async fn summary(state: S<'_>, ctx: C) -> R {
     let zone = authorized(state, &ctx).await?;
-    only(&ctx, &["period", "limit", "device_id", "compare", "tz"])?;
+    ctx.query
+        .only(&["period", "limit", "device_id", "compare", "tz"])?;
     let period = invalid(Period::parse(
         ctx.query.get("period").ok_or_else(Fail::query_invalid)?,
         &zone,
@@ -94,7 +81,8 @@ pub async fn summary(state: S<'_>, ctx: C) -> R {
 /// `GET /v1/stats/detail/{music|watch|games|books|usage|work}?period=…`
 pub async fn detail(state: S<'_>, ctx: C) -> R {
     let zone = authorized(state, &ctx).await?;
-    only(&ctx, &["period", "limit", "device_id", "compare", "tz"])?;
+    ctx.query
+        .only(&["period", "limit", "device_id", "compare", "tz"])?;
     let section = Section::parse_detail(ctx.param(0)).ok_or_else(|| Fail::new(404))?;
     let period = invalid(Period::parse(
         ctx.query.get("period").ok_or_else(Fail::query_invalid)?,
@@ -129,10 +117,8 @@ fn range(ctx: &Ctx, zone: &Zone, allow_all: bool) -> Result<Period, Fail> {
 /// `GET /v1/stats/series?(period=… | start=…&end=…)[&bucket=hour|day|week|month][&device_id=]`
 pub async fn series(state: S<'_>, ctx: C) -> R {
     let zone = authorized(state, &ctx).await?;
-    only(
-        &ctx,
-        &["period", "start", "end", "bucket", "device_id", "tz"],
-    )?;
+    ctx.query
+        .only(&["period", "start", "end", "bucket", "device_id", "tz"])?;
     let period = range(&ctx, &zone, false)?;
     let grain = match ctx.query.get("bucket") {
         None => period.kind.grain(),
@@ -152,10 +138,8 @@ pub async fn series(state: S<'_>, ctx: C) -> R {
 /// `GET /v1/stats/top?kind=artists&(period=… | period=all | start=…&end=…)[&limit=10][&device_id=]`
 pub async fn top(state: S<'_>, ctx: C) -> R {
     let zone = authorized(state, &ctx).await?;
-    only(
-        &ctx,
-        &["kind", "period", "start", "end", "limit", "device_id", "tz"],
-    )?;
+    ctx.query
+        .only(&["kind", "period", "start", "end", "limit", "device_id", "tz"])?;
     let kind = ctx
         .query
         .get("kind")

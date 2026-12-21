@@ -127,10 +127,6 @@ pub(crate) async fn summary_exec(state: S<'_>, ctx: C, op: Op) -> R {
 
 const ALLOWED_QUERY: &[&str] = &["year", "month", "limit", "device_id", "tz"];
 
-fn check_query(ctx: &Ctx) -> Result<(), Fail> {
-    crate::stats_routes::only(ctx, ALLOWED_QUERY)
-}
-
 pub async fn get_summary(state: S<'_>, ctx: C) -> R {
     // Validation: `year` is a required query parameter → 400 before auth.
     let year = ctx
@@ -152,7 +148,7 @@ pub async fn get_summary(state: S<'_>, ctx: C) -> R {
         })
     })
     .await?;
-    check_query(&ctx)?;
+    ctx.query.only(ALLOWED_QUERY)?;
     let params = SummaryParams {
         year: parse(Some(&year))?.unwrap_or_default(),
         month: parse(ctx.query.get("month"))?,
@@ -177,31 +173,18 @@ pub async fn cancel_job(state: S<'_>, ctx: C) -> R {
 mod tests {
     use super::*;
     use crate::util::Query;
-    use axum::http::HeaderMap;
-    use bytes::Bytes;
-
-    fn ctx(query: &str) -> Ctx {
-        Ctx {
-            method: "GET".into(),
-            path: "/v1/summary".into(),
-            query: Query::parse(query),
-            headers: HeaderMap::new(),
-            body: Bytes::new(),
-            peer: "127.0.0.1".into(),
-            scheme: "http",
-            params: Vec::new(),
-            owner_read: false,
-            policy: None,
-        }
-    }
 
     #[test]
     fn unknown_query_parameters_are_rejected() {
         for bad in ["year=2026&mont=5", "year=2026&view=owner"] {
-            let fail = check_query(&ctx(bad)).expect_err(bad);
+            let fail = Query::parse(bad).only(ALLOWED_QUERY).expect_err(bad);
             assert_eq!(fail.status, 400, "{bad}");
             assert_eq!(fail.code, Some(crate::codes::QUERY_INVALID), "{bad}");
         }
-        assert!(check_query(&ctx("year=2026&month=5&limit=10&device_id=dev-1&tz=UTC")).is_ok());
+        assert!(
+            Query::parse("year=2026&month=5&limit=10&device_id=dev-1&tz=UTC")
+                .only(ALLOWED_QUERY)
+                .is_ok()
+        );
     }
 }
