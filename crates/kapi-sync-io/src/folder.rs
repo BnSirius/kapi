@@ -1161,12 +1161,14 @@ impl FolderSync {
         let db_last = rows.last().map_or(0, |r| r.last_seq);
         if !rows.is_empty() {
             let count = rows.len().min(self.config.own_checks);
+            let mut checked = 0usize;
             for step in 0..count {
                 let row = &rows[(self.own_cursor + step) % rows.len()];
                 if *bytes_left < MAX_PACKET_BYTES as u64 {
                     report.truncated = true;
                     break;
                 }
+                checked += 1;
                 let header = Header::from_value(&parse_strict(&row.header, 16 * 1024)?)?;
                 let path = PacketPath::from_header(&header)?;
                 let month = cstr(&format!("{:04}-{:02}", path.year, path.month))?;
@@ -1232,7 +1234,7 @@ impl FolderSync {
                     Err(error) => return Err(error),
                 }
             }
-            self.own_cursor = (self.own_cursor + count) % rows.len();
+            self.own_cursor = (self.own_cursor + checked) % rows.len();
         }
         self.scan_own_head(db_last, keys, report, entries, bytes_left)
     }
@@ -1356,4 +1358,122 @@ fn merge(total: &mut ScanReport, r: ScanReport) {
     total.tmp_removed += r.tmp_removed;
     total.own_remote_head = r.own_remote_head;
     total.truncated = r.truncated;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::SystemClock;
+    use crate::exporter::{ExportConfig, Exporter, Keys};
+    use kapi_store::sync_outbox::NewRecord;
+    use kapi_store::{KdfParams, Vault};
+    use kapi_sync::packet::packet_key;
+
+    const GROUP: &str = "5e1d2c3b-4a59-4687-8f76-0123456789ab";
+    const DEV: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const GROUP_KEY: [u8; 32] = [0x22; 32];
+
+    #[test]
+    fn republish_own_advances_cursor_only_by_checked_packets() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, _) = Vault::create(
+            dir.path().join("data"),
+            "synthetic-password-1",
+            KdfParams {
+                opslimit: 1,
+                memlimit: 8192,
+            },
+        )
+        .unwrap();
+        let db = Database::open_with(vault.clone(), vault.data_dir().join("kapi.db"), &|| {
+            Ok(DEV.to_owned())
+        })
+        .unwrap();
+        db.transaction(|c| {
+            outbox::init_group(c, GROUP, "fp-1", kapi_model::Utc::now())?;
+            c.execute("UPDATE sync_group SET control_revision = 1", [])?;
+            for n in 1u32..=3 {
+                let op = format!("00000000-0000-4000-8000-{n:012}");
+                outbox::append(
+                    c,
+                    &NewRecord {
+                        op_id: &op,
+                        record_type: "device.rename",
+                        version: 1,
+                        source: None,
+                        payload: format!("{{\"name\":\"Cihaz {n}\"}}").as_bytes(),
+                        at: SystemClock.now(),
+                    },
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let seed = Key::from_slice(&[0x11; 32]).unwrap();
+        let pkt_key = packet_key(&Key::from_slice(&GROUP_KEY).unwrap()).unwrap();
+        Exporter::new(
+            Arc::new(SystemClock),
+            ExportConfig {
+                max_records: 1,
+                required_receivers_json: "[]".to_owned(),
+                ..ExportConfig::default()
+            },
+        )
+        .produce_all(
+            &db,
+            &Keys {
+                packet_key: &pkt_key,
+                signing_seed: &seed,
+            },
+            true,
+        )
+        .unwrap();
+
+        let root = dir.path().join("sync");
+        std::fs::create_dir(&root).unwrap();
+        let mut fs = FolderSync::open_with(
+            &root,
+            DEV,
+            Arc::new(SystemClock),
+            FolderConfig {
+                own_checks: 3,
+                ..FolderConfig::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(fs.publish_pending(&db).unwrap().len(), 3);
+
+        // Allow exactly one packet check before the byte budget drops below MAX_PACKET_BYTES.
+        let mut report = ScanReport::default();
+        let mut entries = 100usize;
+        let mut bytes_left = MAX_PACKET_BYTES as u64;
+        fs.republish_own(
+            &db,
+            &DeviceKeys {
+                signing_seed: &seed,
+            },
+            &mut report,
+            &mut entries,
+            &mut bytes_left,
+        )
+        .unwrap();
+        assert!(report.truncated);
+        assert_eq!(fs.own_cursor, 1);
+
+        // With insufficient budget from the start, the cursor must not advance.
+        let mut report = ScanReport::default();
+        let mut bytes_left = MAX_PACKET_BYTES as u64 - 1;
+        fs.republish_own(
+            &db,
+            &DeviceKeys {
+                signing_seed: &seed,
+            },
+            &mut report,
+            &mut entries,
+            &mut bytes_left,
+        )
+        .unwrap();
+        assert!(report.truncated);
+        assert_eq!(fs.own_cursor, 1);
+    }
 }
