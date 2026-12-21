@@ -83,7 +83,7 @@ function failureFor(response, payload, login) {
     401: login ? L('Parola yanlış', 'Wrong password') : L('Oturum sona erdi. Yeniden giriş yap.', 'Your session has ended. Sign in again.'),
     403: payload?.code === 'PASSWORD_REQUIRED' ? passwordRequiredText() : L('İşlem doğrulanamadı. Sayfayı yenileyip yeniden dene.', 'The action couldn’t be verified. Refresh the page and try again.'),
     429: L('Çok fazla deneme. Biraz bekleyip yeniden dene.', 'Too many attempts. Wait a moment and try again.'),
-    503: setup ? L('kapi’nin ilk kurulumu bekleniyor.', 'kapi is waiting for its first-time setup.') : 'kapi kilitli',
+    503: setup ? L('kapi’nin ilk kurulumu bekleniyor.', 'kapi is waiting for its first-time setup.') : L('kapi kilitli', 'kapi is locked'),
   };
   const vaultText = vaultOpenText(payload?.code);
   const detail = typeof payload?.detail === 'string' ? payload.detail.slice(0, 300) : null;

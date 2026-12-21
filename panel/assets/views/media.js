@@ -266,7 +266,7 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
       events.set(item.id, item);
       const title = typeof item.title === 'string' ? item.title : L('Adsız etkinlik', 'Untitled activity');
       const subtitle = typeof item.subtitle === 'string' ? ` · ${item.subtitle}` : '';
-      selection.append(el('option', { value: item.id }, `${item.type === 'listen' ? 'Dinleme' : 'İzleme'} · ${title}${subtitle}`));
+      selection.append(el('option', { value: item.id }, `${item.type === 'listen' ? L('Dinleme', 'Listening') : L('İzleme', 'Watching')} · ${title}${subtitle}`));
     }
     selection.value = '';
     result.textContent = events.size ? L('Bir olay seçip “Seçili olayı zenginleştir” düğmesine bas. Bu işlem içerik bilgisini sağlayıcıya gönderir.', 'Choose an event and press “Enrich selected event”. This sends the content details to the provider.') : isTmdb ? L('Son kayıtlarda Trakt film/dizi izlemesi yok.', 'No Trakt movie/show watches in recent records.') : L('Son kayıtlarda Last.fm veya ListenBrainz dinlemesi yok.', 'No Last.fm or ListenBrainz listens in recent records.');

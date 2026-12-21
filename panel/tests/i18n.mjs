@@ -23,3 +23,14 @@ test('the legacy app key is honoured when the shared key is missing', async () =
   const { lang } = await import(`../assets/i18n.js?legacy=${Date.now()}`);
   assert.equal(lang, 'en');
 });
+
+test('locked 503 error uses English text when English is active', async () => {
+  const { api } = await import('../assets/api.js');
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ code: 'LOCKED' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+  try {
+    await assert.rejects(api('/v1/status'), { message: 'kapi is locked' });
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});

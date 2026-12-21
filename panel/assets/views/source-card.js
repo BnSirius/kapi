@@ -309,7 +309,7 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
     const failure = errorBox();
     failure.className += ' source-card-error';
     state = el('span', { class: 'source-card-state', 'aria-live': 'polite' });
-    toggle = input ? el('button', { type: 'button', class: 'source-switch', role: 'switch', 'aria-label': `${title} etkin`, onClick: async () => {
+    toggle = input ? el('button', { type: 'button', class: 'source-switch', role: 'switch', 'aria-label': L(`${title} etkin`, `${title} enabled`), onClick: async () => {
       if (!alive() || pending || toggle.disabled) return;
       const desired = !committed;
       failure.hidden = true;
