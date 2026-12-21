@@ -244,12 +244,25 @@ pub fn format_recovery_key(key: &Key) -> Secret<String> {
     Secret::new(std::mem::take(&mut *output))
 }
 /// The reference `str.isspace` also treats U+001C..U+001F as whitespace; Rust does not.
+/// Common Unicode dash variants and zero-width format characters from copy-paste are also stripped.
 pub fn parse_recovery_key(value: &str) -> Result<Key> {
     let cleaned = Zeroizing::new(
         value
             .chars()
             .flat_map(char::to_uppercase)
-            .filter(|c| *c != '-' && !c.is_whitespace() && !('\x1c'..='\x1f').contains(c))
+            .filter(|&c| {
+                !c.is_whitespace()
+                    && !matches!(
+                        c,
+                        '-' | '\x1c'..='\x1f'
+                            | '\u{2010}'..='\u{2015}'
+                            | '\u{2212}'
+                            | '\u{200B}'
+                            | '\u{200C}'
+                            | '\u{200D}'
+                            | '\u{FEFF}'
+                    )
+            })
             .map(|c| match c {
                 'O' => '0',
                 'I' | 'L' => '1',
@@ -410,3 +423,35 @@ pub fn validate_sign_pk(public: &[u8; 32]) -> Result<()> {
 
 pub mod ids;
 pub mod pq;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_recovery_key_strips_unicode_dashes_and_zero_width_chars() {
+        let key = Key::from_slice(&[0x5Au8; 32]).unwrap();
+        let formatted = format_recovery_key(&key);
+        let dashes = [
+            '\u{2010}', '\u{2011}', '\u{2012}', '\u{2013}', '\u{2014}', '\u{2015}', '\u{2212}',
+        ];
+        let mut dash_idx = 0;
+        let mut mangled = String::from("\u{FEFF}");
+        for (i, ch) in formatted.chars().enumerate() {
+            match i {
+                5 => mangled.push('\u{200B}'),
+                15 => mangled.push('\u{200C}'),
+                25 => mangled.push('\u{200D}'),
+                _ => {}
+            }
+            if ch == '-' {
+                mangled.push(dashes[dash_idx % dashes.len()]);
+                dash_idx += 1;
+            } else {
+                mangled.push(ch);
+            }
+        }
+        let parsed = parse_recovery_key(&mangled).unwrap();
+        assert_eq!(parsed.bytes(), key.bytes());
+    }
+}
