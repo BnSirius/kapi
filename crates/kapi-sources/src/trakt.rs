@@ -1077,9 +1077,20 @@ impl Inner {
             let ident = integer(Some(&first), 1, i64::MAX)?;
             let path = format!("/shows/{ident}/progress/watched");
             let mut call = Call::get(&path);
+            call.allowed = &[200, 404];
             call.token = Some(&r.token);
             call.generation = Some(r.generation);
             let reply = self.request(&r.env, call).await?;
+            if reply.status == 404 {
+                if let Some(pending) = state
+                    .get_mut("progress_pending")
+                    .and_then(Value::as_array_mut)
+                {
+                    pending.remove(0);
+                }
+                save_state(db, STATE_KEY, &Value::Object(state.clone()))?;
+                continue;
+            }
             let raw = reply.json.ok_or_else(invalid)?;
             let raw = object(Some(&raw))?;
             // The progress endpoint has no title: use only previously ingested show names.
@@ -1478,5 +1489,100 @@ impl Source for Trakt {
                 _ => Err(err("Geçersiz yetkilendirme işlemi")),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{Body, Response, TransportError};
+
+    struct MemBody(Option<Vec<u8>>);
+    impl Body for MemBody {
+        fn next_chunk(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, TransportError>> {
+            let chunk = self.0.take();
+            Box::pin(async move { Ok(chunk) })
+        }
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    struct ProgressTransport {
+        seen: Arc<Mutex<Vec<String>>>,
+    }
+    impl Transport for ProgressTransport {
+        fn send(&self, request: Request) -> BoxFuture<'_, Result<Response, TransportError>> {
+            let path = request.url.path().to_owned();
+            lock(&self.seen).push(path.clone());
+            let (status, body) = if path == "/shows/101/progress/watched" {
+                (404, b"{}".to_vec())
+            } else {
+                (200, br#"{"aired":10,"completed":3}"#.to_vec())
+            };
+            Box::pin(async move {
+                Ok(Response {
+                    status,
+                    headers: Headers::from_pairs([("content-type", "application/json")]),
+                    body: Box::new(MemBody(Some(body))),
+                })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn progress_404_removes_show_and_continues() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, _) = kapi_store::Vault::create(
+            dir.path(),
+            "synthetic-test-password-123",
+            kapi_store::KdfParams {
+                opslimit: 1,
+                memlimit: 8192,
+            },
+        )
+        .unwrap();
+        let db = Arc::new(kapi_store::Database::open(vault, dir.path().join("db.sqlite")).unwrap());
+        db.set_secret(SECRET_ID, "fixture-client-id").unwrap();
+        let ingest = Arc::new(Ingest::new(db.clone()));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let transport: Arc<dyn Transport> = Arc::new(ProgressTransport { seen: seen.clone() });
+        let clock = Arc::new(|| Utc::from_unix_seconds(1_700_000_000).unwrap());
+        let ctx = SourceContext {
+            db: db.clone(),
+            ingest,
+            settings: Settings::default(),
+            clock,
+            transport,
+            publish: Arc::new(|_| {}),
+            active: Arc::new(AtomicBool::new(true)),
+            sleep: Arc::new(|_| Box::pin(async {})),
+        };
+        let trakt = Trakt::new();
+        let generation = trakt.inner.gen();
+        let round = Round {
+            env: Env::of(&ctx),
+            ctx: &ctx,
+            token: "fixture-token".into(),
+            generation,
+        };
+        let mut state = json!({"progress_pending": [101, 202]})
+            .as_object()
+            .cloned()
+            .unwrap();
+        save_state(&db, STATE_KEY, &Value::Object(state.clone())).unwrap();
+        assert!(trakt.inner.progress(&round, &mut state).await.is_ok());
+        assert_eq!(state["progress_pending"], json!([]));
+        assert_eq!(
+            load_state(&db, STATE_KEY).unwrap().unwrap()["progress_pending"],
+            json!([])
+        );
+        assert_eq!(
+            *lock(&seen),
+            vec![
+                "/shows/101/progress/watched".to_owned(),
+                "/shows/202/progress/watched".to_owned(),
+            ]
+        );
     }
 }
