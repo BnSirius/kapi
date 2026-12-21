@@ -39,6 +39,37 @@ use std::sync::Arc;
 pub use kapi_api::MIN_PASSWORD;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const GENERIC: &str = "İşlem tamamlanamadı. Komutu ve kasa bilgilerini kontrol et.";
+const HELP: &str = "\
+kapi — yerel, şifreli kişisel veri kasası
+
+Kullanım:
+  kapi <komut> [seçenekler]
+  kapi --version
+  kapi --help | -h
+
+Komutlar:
+  init --data-dir D                  Yeni şifreli kasa oluştur
+  serve [seçenekler]                 Sunucuyu başlat (--data-dir, --host, --port, --role,
+                                     --panel-dir, --config, --allowed-host, --trusted-proxy,
+                                     --public-cors-origin, --max-connections, --setup,
+                                     --setup-app, --unlock-with-device, --no-tray,
+                                     --exit-on-stdin-eof, --demo, --seed)
+  token create|list|revoke           Erişim belirteçlerini yönet (--data-dir, --name, --scope)
+  device enroll|revoke|status        Cihaz anahtarı kilidini yönet (--data-dir)
+  autostart enable|disable|status    systemd kullanıcı servisini yönet (--data-dir, --port)
+  sync <alt-komut>                   Cihazlar arası eşitlemeyi yönet (--data-dir,
+                                     status|enable|disable|invite|join|join-confirm|
+                                     join-finish|approve|reject|finalize|revoke|capsule|
+                                     capsule-install|push-target|push-clear|
+                                     migrate-to-server|leave|leave-approve|history-grant)
+  password --data-dir D              Kasa parolasını değiştir
+  recovery-key rotate --data-dir D   Kurtarma anahtarını yenile
+  unlock --data-dir D                Kurtarma anahtarıyla kasayı aç ve parolayı sıfırla
+  setup-code --data-dir D            İlk kurulum kodunu üret
+  export --data-dir D                Kasa verisini dışa aktar (--format, --kind, --start,
+                                     --end, --out)
+  update check|apply                 Güncellemeleri denetle veya uygula (--data-dir, --config)
+";
 
 fn vault_missing(data_dir: &Path) -> CliError {
     let dir = data_dir.display();
@@ -489,6 +520,10 @@ fn launchable_app(extras: &Extras) -> Option<PathBuf> {
 pub fn run_with_extras(args: &[String], env: &mut Env, desktop: &Desktop, extras: &Extras) -> i32 {
     if args.first().map(String::as_str) == Some("--version") && args.len() == 1 {
         let _ = writeln!(env.out, "kapi {VERSION}");
+        return 0;
+    }
+    if matches!(args.first().map(String::as_str), Some("--help" | "-h")) && args.len() == 1 {
+        let _ = write!(env.out, "{HELP}");
         return 0;
     }
     if args.is_empty() || args == ["--background"] {

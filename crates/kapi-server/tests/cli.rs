@@ -221,6 +221,23 @@ fn failures_are_fixed_messages_with_exit_code_two() {
     assert!(!kapi_server::is_loopback("0.0.0.0") && !kapi_server::is_loopback("example.invalid"));
 }
 
+#[test]
+fn help_and_short_help_print_usage_and_exit_0() {
+    for flag in ["--help", "-h"] {
+        let (code, out, err) = cli(&[flag], &[]);
+        assert_eq!(code, 0, "{flag}");
+        assert!(err.is_empty(), "{flag}: {err}");
+        assert!(
+            out.contains("serve") && out.contains("init"),
+            "{flag}: {out}"
+        );
+        assert!(
+            out.contains("--version") && out.contains("--help"),
+            "{flag}: {out}"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn serve_answers_over_a_real_loopback_socket_and_stops_cleanly() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

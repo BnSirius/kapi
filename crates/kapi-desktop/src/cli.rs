@@ -15,6 +15,24 @@ use std::path::{Path, PathBuf};
 pub const SNI_BACKEND: bool = true;
 
 const DATA_DIR_ERROR: &str = "Veri dizini mutlak yol olmalı ve denetim karakteri içermemeli.";
+const HELP: &str = "\
+kapi-tray — kapi sistem tepsisi
+
+Kullanım:
+  kapi-tray [--host H] [--port P] [--parent-pid N] [--data-dir D]
+  kapi-tray status [--host H] [--port P] [--data-dir D]
+  kapi-tray autostart enable|disable|status [--host H] [--port P]
+  kapi-tray --version
+  kapi-tray --help | -h
+
+Seçenekler:
+  --host H          Sunucu adresi (varsayılan: 127.0.0.1)
+  --port P          Sunucu portu (varsayılan: 8765)
+  --parent-pid N    Bağlı üst süreç kimliği
+  --data-dir D      Kasa veri dizini (mutlak yol)
+  --version         Sürüm bilgisini göster
+  --help, -h        Bu yardım metnini göster
+";
 
 /// Everything the commands read from the environment, injectable for tests.
 pub struct Context {
@@ -95,6 +113,14 @@ pub fn main(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
+    if arguments.len() == 1 && arguments[0] == "--version" {
+        let _ = writeln!(out, "kapi-tray {}", env!("CARGO_PKG_VERSION"));
+        return 0;
+    }
+    if arguments.len() == 1 && matches!(arguments[0].as_str(), "--help" | "-h") {
+        let _ = write!(out, "{HELP}");
+        return 0;
+    }
     let args = match parse(arguments) {
         Ok(args) => args,
         Err(message) => {
@@ -365,5 +391,29 @@ mod tests {
         assert_eq!(run(&h, &[]).0, 0);
         // A parent that is not ours: exit 0 before touching the lock.
         assert_eq!(run(&h, &["--parent-pid", "999999999"]).0, 0);
+    }
+
+    #[test]
+    fn help_and_version_print_expected_output_and_exit_0() {
+        let h = home();
+        let (code, out, err) = run(&h, &["--version"]);
+        assert_eq!(code, 0);
+        assert_eq!(out, format!("kapi-tray {}\n", env!("CARGO_PKG_VERSION")));
+        assert!(err.is_empty());
+
+        for flag in ["--help", "-h"] {
+            let (code, out, err) = run(&h, &[flag]);
+            assert_eq!(code, 0, "{flag}");
+            assert!(err.is_empty(), "{flag}: {err}");
+            assert!(
+                out.contains("--host")
+                    && out.contains("--port")
+                    && out.contains("--parent-pid")
+                    && out.contains("--data-dir")
+                    && out.contains("status")
+                    && out.contains("autostart"),
+                "{flag}: {out}"
+            );
+        }
     }
 }
