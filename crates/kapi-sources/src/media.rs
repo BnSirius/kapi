@@ -756,7 +756,7 @@ impl Network<'_> {
         if response
             .headers
             .get("content-encoding")
-            .is_some_and(|e| e != "identity")
+            .is_some_and(|e| !e.trim().eq_ignore_ascii_case("identity"))
         {
             return fail("response_limit");
         }
@@ -1851,4 +1851,79 @@ pub struct Fetched {
     metadata: Value,
     image: Option<Sanitized>,
     retry_at: f64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{Body, Response, TransportError};
+
+    struct NoopTransport;
+    impl Transport for NoopTransport {
+        fn send(&self, _: Request) -> BoxFuture<'_, Result<Response, TransportError>> {
+            Box::pin(async { Err(TransportError("unused")) })
+        }
+    }
+
+    struct MemBody(Option<Vec<u8>>);
+    impl Body for MemBody {
+        fn next_chunk(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, TransportError>> {
+            let chunk = self.0.take();
+            Box::pin(async move { Ok(chunk) })
+        }
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[tokio::test]
+    async fn handle_accepts_case_insensitive_trimmed_identity_encoding() {
+        let service = MediaService::new(Arc::new(NoopTransport));
+        let mut net = service
+            .network_with("kapi/test".into(), None, None)
+            .unwrap();
+        for encoding in ["identity", "Identity", " identity "] {
+            let mut response = Response {
+                status: 200,
+                headers: Headers::from_pairs([
+                    ("content-encoding", encoding),
+                    ("content-type", "application/json"),
+                ]),
+                body: Box::new(MemBody(Some(br#"{"ok":true}"#.to_vec()))),
+            };
+            let step = net
+                .handle(
+                    &mut response,
+                    false,
+                    false,
+                    "api.themoviedb.org",
+                    "api.themoviedb.org",
+                    "https://api.themoviedb.org/3/authentication",
+                )
+                .await;
+            assert!(
+                matches!(step, Ok(Step::Done(Some(Got::Json(ref map)))) if map.get("ok") == Some(&Value::Bool(true))),
+                "{encoding:?}"
+            );
+        }
+        let mut encoded = Response {
+            status: 200,
+            headers: Headers::from_pairs([
+                ("content-encoding", "gzip"),
+                ("content-type", "application/json"),
+            ]),
+            body: Box::new(MemBody(Some(br#"{"ok":true}"#.to_vec()))),
+        };
+        let step = net
+            .handle(
+                &mut encoded,
+                false,
+                false,
+                "api.themoviedb.org",
+                "api.themoviedb.org",
+                "https://api.themoviedb.org/3/authentication",
+            )
+            .await;
+        assert!(matches!(step, Err(MediaError("response_limit"))));
+    }
 }
