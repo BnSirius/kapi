@@ -89,6 +89,7 @@ Gereksinim: glibc 2.35 veya yenisi (Ubuntu 22.04+, Debian 12+, Fedora 36+ ve ben
 SQLCipher ve OpenSSL ikiliye gömülüdür; ek kütüphane gerekmez.
 
 Kurulum:
+  mkdir -p ~/.local/bin
   install -m 0755 kapi kapi-tray ~/.local/bin/
   install -m 0644 kapi.package-type ~/.local/bin/    # kurulum türü işareti: "kapi update apply" bunu arar
   kapi --version
