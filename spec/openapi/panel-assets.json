@@ -150,8 +150,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/onboarding.js",
-      "sha256": "9bc51e624100dd89e56b642898ac98b0cd38a429954fb25d279a82e4a92a9c73",
-      "size": 10934,
+      "sha256": "b21b9f3b29fb5a51ec97a113511444c4668d18d03296ac9d76408486a170d929",
+      "size": 11299,
       "url": "/panel/assets/views/onboarding.js"
     },
     {
@@ -248,8 +248,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sync-leave.js",
-      "sha256": "137c544c1b4392454c15789ac7b0416e77efa3fbe5ca6b5f694a95b9781a59c1",
-      "size": 15915,
+      "sha256": "3f0776ab016e39132bf40fbb40d79de38fee17c8e29134f6de5f5630ef66a52c",
+      "size": 16008,
       "url": "/panel/assets/views/sync-leave.js"
     },
     {

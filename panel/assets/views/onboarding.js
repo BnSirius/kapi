@@ -20,7 +20,7 @@ export const onboardingPending = doc => Boolean(doc && typeof doc.step === 'stri
 export function onboardingView({ ctx, doc, onFinish }) {
   let skipped = Array.isArray(doc?.skipped) ? [...doc.skipped] : [];
   let step = Object.hasOwn(ONBOARDING_INDEX, doc?.step) ? doc.step : 'connect';
-  let child = null, disposed = false;
+  let child = null, disposed = false, busy = false;
   const alive = () => !disposed && !ctx.signal?.aborted;
   const shell = wizardShell({ steps: SERVER_STEPS, onClose: () => close() });
   const dropChild = () => { child?.dispose?.(); child = null; };
@@ -33,26 +33,35 @@ export function onboardingView({ ctx, doc, onFinish }) {
   };
 
   /** Adımı kaydedip bir sonrakine geçer; hata olursa adımda kalır ve metni gösterir. */
-  const advance = async (errorNode, skip) => {
+  const advance = async (errorNode, skip, trigger) => {
+    if (busy || !alive()) return;
+    busy = true;
+    if (trigger) trigger.disabled = true;
     try {
       await saveStep(NEXT[step], skip);
       if (!alive()) return;
       show(NEXT[step]);
     } catch (failure) {
       if (failure.name !== 'AbortError' && errorNode?.isConnected !== false) showError(errorNode, failure);
+    } finally {
+      busy = false;
+      if (trigger && trigger.isConnected !== false) trigger.disabled = false;
     }
   };
 
   async function close() {
+    if (busy || !alive()) return;
+    busy = true;
     try { await saveStep('done', null); } catch { /* kapatma yine de sürer */ }
+    finally { busy = false; }
     if (alive()) onFinish();
   }
 
   // ---- 5. bilgisayarı bağla ---------------------------------------------------------------------------
   function connectStep() {
     const error = errorBox();
-    const next = el('button', { type: 'button', class: 'primary', disabled: true, onClick: () => advance(error) }, L('Devam', 'Continue'));
-    const skip = button(L('Şimdilik atla', 'Skip for now'), () => advance(error, 'connect'), 'quiet');
+    const next = el('button', { type: 'button', class: 'primary', disabled: true, onClick: () => advance(error, null, next) }, L('Devam', 'Continue'));
+    const skip = button(L('Şimdilik atla', 'Skip for now'), () => advance(error, 'connect', skip), 'quiet');
     child = connectComputer({ api: ctx.api, signal: ctx.signal, onConnected: () => { next.disabled = false; } });
     child.ready.then(() => { if (alive() && child && (child.phase === 'connected' || child.devices.length > 0)) next.disabled = false; });
     return stepFrame({ icon: 'monitor', title: L('Bilgisayarını bağla', 'Connect your computer'), lead: L('Verin bilgisayarında toplanır ve bu sunucuya gönderilir. Bağlamak için tek bir kod yeter; parmak izlerini karşılaştırıp onaylarsın.', 'Your data is collected on your computer and sent to this server. A single code is enough to connect; you compare fingerprints and approve.') },
@@ -69,8 +78,8 @@ export function onboardingView({ ctx, doc, onFinish }) {
       child = view;
       embed.replaceChildren(view.node);
     }).catch(failure => { if (failure.name !== 'AbortError' && alive()) { embed.replaceChildren(); showError(error, failure); error.hidden = false; embed.append(error); } });
-    const next = el('button', { type: 'button', class: 'primary', onClick: () => advance(error) }, L('Devam', 'Continue'));
-    const skip = button(L('Şimdilik atla', 'Skip for now'), () => advance(error, 'sources'), 'quiet');
+    const next = el('button', { type: 'button', class: 'primary', onClick: () => advance(error, null, next) }, L('Devam', 'Continue'));
+    const skip = button(L('Şimdilik atla', 'Skip for now'), () => advance(error, 'sources', skip), 'quiet');
     return stepFrame({ icon: 'cloud', title: L('Bulut kaynaklarını aç', 'Turn on cloud sources'), lead: L('Sunucu bu kaynakları kendisi çeker; bilgisayarının açık olması gerekmez. İstediğini şimdi aç, gerisini sonra Kaynaklar sayfasından ayarlarsın.', 'The server fetches these sources by itself; your computer doesn’t need to be on. Turn on what you want now and set up the rest later on the Sources page.') },
       embed, error, el('div', { class: 'wz-actions' }, skip, next));
   }
@@ -101,8 +110,8 @@ export function onboardingView({ ctx, doc, onFinish }) {
       ].filter(Boolean));
     }
     refresh().catch(failure => { if (failure.name !== 'AbortError' && alive()) { info.replaceChildren(); showError(error, failure); } });
-    const next = el('button', { type: 'button', class: 'primary', onClick: () => advance(error) }, L('Devam', 'Continue'));
-    const skip = button(L('Şimdilik atla', 'Skip for now'), () => advance(error, 'activitywatch'), 'quiet');
+    const next = el('button', { type: 'button', class: 'primary', onClick: () => advance(error, null, next) }, L('Devam', 'Continue'));
+    const skip = button(L('Şimdilik atla', 'Skip for now'), () => advance(error, 'activitywatch', skip), 'quiet');
     return stepFrame({ icon: 'pulse', title: L('ActivityWatch iznini ver', 'Grant ActivityWatch permission'), lead: L('Bilgisayarlarının ActivityWatch verisinin sunucuya ve diğer cihazlara akması için tek seferlik bir izin.', 'A one-time permission so your computers’ ActivityWatch data can flow to the server and to your other devices.') },
       info, error, el('div', { class: 'wz-actions' }, grant, skip, next));
   }

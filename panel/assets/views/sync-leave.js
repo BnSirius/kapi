@@ -100,7 +100,8 @@ export function leaveRequestsCard(h, status) {
     const handoffs = (item.pending_handoffs || []).map(entry => el('li', {}, `${sourceLabel(entry.source)} → ${nameOf(status, entry.to_device_id, server)}${entry.grantable ? '' : L(' (henüz verilemez)', ' (can’t be granted yet)')}`));
     // Kurtarma yolu: otomatik tur takılırsa aynı POST elle çağrılır (sonuç aynı fonksiyon).
     const now = button(L('Şimdi tamamla', 'Complete now'), () => {
-      if (!h.alive()) return;
+      if (now.disabled || !h.alive()) return;
+      now.disabled = true;
       error.hidden = true;
       return guard(async () => {
         const result = await h.post('/v1/sync/leave-approve', { device_id: item.device_id });
@@ -110,7 +111,8 @@ export function leaveRequestsCard(h, status) {
         else if (result?.already_done) h.notify(L(`“${name}” zaten otomatik tamamlandı.`, `“${name}” was already completed automatically.`));
         else if ((result?.granted || []).length) h.notify(L(`${result.granted.length} kaynak devri verildi.`, `${result.granted.length} source handovers granted.`));
         else h.notify(L('Henüz yapılacak bir şey yok; ayrılma duyurusu gelince kapi tamamlar.', 'Nothing to do yet; kapi completes it when the departure notice arrives.'));
-      }).catch(e => { if (e?.name === 'AbortError') return; error.textContent = e.message; error.hidden = false; });
+      }).catch(e => { if (e?.name === 'AbortError') return; error.textContent = e.message; error.hidden = false; })
+        .finally(() => { now.disabled = false; });
     });
     return el('li', { class: 'token-row' }, el('div', { class: 'token-main' },
       el('h3', {}, name),
