@@ -805,15 +805,22 @@ impl SyncWorker {
     /// (1/2/4/8/16/32/60 s, +-20 %); a refusal (`401/403/409/426`...) is retried only every
     /// quarter of an hour so a revoked device does not hammer the server.
     fn push(&mut self, target: &PushTarget, report: &mut TickReport) -> Result<()> {
-        if !self.https.push.is_due(self.clock.now()) {
-            return Ok(());
-        }
+        let push_due = self.https.push.is_due(self.clock.now());
         let Some(transport) = self.config.push.as_ref().map(|h| Arc::clone(&h.0)) else {
-            return Err(Error::BadPacket("no transport"));
+            return if push_due {
+                Err(Error::BadPacket("no transport"))
+            } else {
+                Ok(())
+            };
         };
         let db = Arc::clone(&self.db);
-        // Stay current without the folder: control chain, key capsule, owner's capsule uploads.
         let importer = Importer::new(Arc::clone(&self.clock));
+        if !push_due {
+            // Copy tracks its own backoff; a failing push must not starve it.
+            self.copy(&db, &importer, &*transport, target, report);
+            return Ok(());
+        }
+        // Stay current without the folder: control chain, key capsule, owner's capsule uploads.
         let pulled = crate::pull::pull_round(&db, &self.clock, &importer, &*transport, target)?;
         report.controls_pulled = pulled.controls;
         report.capsule_installed = pulled.capsule_installed;
@@ -1410,5 +1417,64 @@ mod tests {
         clock.advance(Duration::from_secs(1));
         let f3 = worker.tick();
         assert!(f3.scanned, "{f3:?}");
+    }
+
+    #[test]
+    fn push_backoff_does_not_starve_copy_schedule() {
+        let clock = Arc::new(FakeClock::new(t0()));
+        let (_dir, db) = open_owner_db("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", clock.now());
+        let target = PushTarget {
+            url: "https://sync.example.test".into(),
+            server_device_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".into(),
+        };
+        db.transaction(|c| {
+            sync_state::set_push_target(c, &target)?;
+            kapi_store::vds_read_mode::set(c, kapi_store::vds_read_mode::ReadMode::Full)
+        })
+        .unwrap();
+
+        let transport = Arc::new(StubTransport::new(503));
+        let mut worker = SyncWorker::new(
+            Arc::clone(&db),
+            clock.clone(),
+            WorkerConfig {
+                export_wait: Duration::ZERO,
+                ..WorkerConfig::default()
+            },
+        );
+        worker.config.push = Some(PushHandle(transport.clone()));
+
+        // Put push into long rejected backoff (900s) while copy remains due.
+        worker
+            .https
+            .push
+            .record(clock.now(), true, Halt::Rejected, None);
+        assert!(!worker.https.push.is_due(clock.now()));
+        assert!(worker.https.copy.is_due(clock.now()));
+
+        // Copy still runs on its own schedule even though push is in backoff.
+        let r1 = worker.tick();
+        assert_eq!(r1.error, None);
+        assert_eq!(r1.copy_error, Some("PUSH_5XX"));
+        assert_eq!(transport.posts.load(Ordering::SeqCst), 0);
+        assert_eq!(transport.gets.load(Ordering::SeqCst), 1);
+
+        // Immediate retry is gated by copy's own backoff.
+        let r2 = worker.tick();
+        assert_eq!(r2.error, None);
+        assert_eq!(r2.copy_error, None);
+        assert_eq!(transport.posts.load(Ordering::SeqCst), 0);
+        assert_eq!(transport.gets.load(Ordering::SeqCst), 1);
+
+        // Advance past copy's ~1s retry delay while push is still in 900s backoff.
+        clock.advance(Duration::from_secs(2));
+        assert!(!worker.https.push.is_due(clock.now()));
+        assert!(worker.https.copy.is_due(clock.now()));
+
+        let r3 = worker.tick();
+        assert_eq!(r3.error, None);
+        assert_eq!(r3.copy_error, Some("PUSH_5XX"));
+        assert_eq!(transport.posts.load(Ordering::SeqCst), 0);
+        assert_eq!(transport.gets.load(Ordering::SeqCst), 2);
     }
 }
