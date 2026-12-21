@@ -85,6 +85,7 @@ fn instant(ctx: &Ctx, name: &str) -> Result<Option<Utc>, Fail> {
 
 /// Strict query validation: an unknown value is `400` with its own code, never a default.
 pub(crate) fn parse(ctx: &Ctx) -> Result<Params, Fail> {
+    crate::stats_routes::only(ctx, &["format", "kind", "start", "end"])?;
     let format = match value(ctx, "format")? {
         None => Format::Ndjson,
         Some(text) => {
@@ -301,5 +302,21 @@ mod tests {
         );
         let long = "x".repeat(65);
         assert!(parse(&ctx(&format!("kind={long}"))).is_err());
+    }
+
+    #[test]
+    fn unknown_query_parameters_are_rejected() {
+        for bad in ["formt=csv", "format=csv&kind=event&extra=1"] {
+            let fail = parse(&ctx(bad)).err().expect(bad);
+            assert_eq!(fail.status, 400, "{bad}");
+            assert_eq!(fail.code, Some(crate::codes::QUERY_INVALID), "{bad}");
+        }
+        for ok in [
+            "",
+            "format=csv&kind=event",
+            "format=ndjson&kind=event&start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z",
+        ] {
+            assert!(parse(&ctx(ok)).is_ok(), "{ok}");
+        }
     }
 }
