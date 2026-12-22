@@ -5,10 +5,11 @@
 use crate::{open, CliError, Env, Outcome, Parsed, GENERIC};
 use kapi_model::Utc;
 use kapi_store::export::{Export, Format, Kind, Options};
-use std::fs::OpenOptions;
-use std::io::Write;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 fn instant(text: Option<&str>, flag: &str) -> Result<Option<Utc>, CliError> {
     text.map(|t| {
@@ -19,6 +20,49 @@ fn instant(text: Option<&str>, flag: &str) -> Result<Option<Utc>, CliError> {
         })
     })
     .transpose()
+}
+
+fn write_atomic(path: &Path, write: impl FnOnce(&mut dyn Write) -> Outcome) -> Outcome {
+    let open_failed = || CliError::new("Çıktı dosyası açılamadı (sembolik bağ ya da yazma izni?).");
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        _ => return Err(open_failed()),
+    }
+
+    let parent = path.parent().ok_or_else(open_failed)?;
+    let (temporary, mut file) = loop {
+        static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+        let temporary = parent.join(format!(".kapi-export-{}-{id}.tmp", std::process::id()));
+        if temporary == path {
+            continue;
+        }
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)
+        {
+            Ok(file) => break (temporary, file),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return Err(open_failed()),
+        }
+    };
+
+    let outcome = (|| {
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|_| CliError::new("Çıktı dosyasının izinleri ayarlanamadı."))?;
+        write(&mut file)?;
+        file.flush()
+            .and_then(|()| file.sync_all())
+            .map_err(|_| CliError::new("Dışa aktarma yazılamadı."))?;
+        fs::rename(&temporary, path).map_err(|_| open_failed())
+    })();
+    if outcome.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    outcome
 }
 
 pub(crate) fn run(parsed: &Parsed, data_dir: &Path, env: &mut Env) -> Outcome {
@@ -59,49 +103,24 @@ pub(crate) fn run(parsed: &Parsed, data_dir: &Path, env: &mut Env) -> Outcome {
     let mut export = Export::new(&opened.db, options).map_err(|_| CliError::new(GENERIC))?;
     let total: i64 = export.counts().iter().map(|(_, n)| n).sum();
 
-    let mut file = match &parsed.out {
-        None => None,
-        Some(path) => {
-            let file = OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW)
-                .open(path)
-                .map_err(|_| {
-                    CliError::new("Çıktı dosyası açılamadı (sembolik bağ ya da yazma izni?).")
-                })?;
-            // an existing file keeps its old mode on open: tighten it before any data is written
-            file.set_permissions(std::fs::Permissions::from_mode(0o600))
-                .map_err(|_| CliError::new("Çıktı dosyasının izinleri ayarlanamadı."))?;
-            Some(file)
-        }
-    };
-    let outcome = (|| -> Result<(), CliError> {
+    let mut write_export = |out: &mut dyn Write| -> Outcome {
         let failed = |_| CliError::new("Dışa aktarma yazılamadı.");
         while let Some(chunk) = export
             .next_chunk(&opened.db)
             .map_err(|_| CliError::new(GENERIC))?
         {
-            match file.as_mut() {
-                Some(file) => file.write_all(&chunk).map_err(failed)?,
-                None => env.out.write_all(&chunk).map_err(failed)?,
-            }
+            out.write_all(&chunk).map_err(failed)?;
         }
-        match file.as_mut() {
-            Some(file) => file.flush(),
-            None => env.out.flush(),
+        Ok(())
+    };
+    match &parsed.out {
+        Some(path) => write_atomic(path, write_export)?,
+        None => {
+            write_export(env.out.as_mut())?;
+            env.out
+                .flush()
+                .map_err(|_| CliError::new("Dışa aktarma yazılamadı."))?;
         }
-        .map_err(failed)
-    })();
-    if outcome.is_err() {
-        if let Some(path) = &parsed.out {
-            // never leave a silently truncated export behind
-            drop(file);
-            let _ = std::fs::remove_file(path);
-        }
-        return outcome;
     }
     let summary = format!("{total} kayıt dışa aktarıldı (sırlar hariç).");
     match &parsed.out {
@@ -114,4 +133,46 @@ pub(crate) fn run(parsed: &Parsed, data_dir: &Path, env: &mut Env) -> Outcome {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_failure_leaves_existing_export_intact() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("export.ndjson");
+        fs::write(&path, b"old export").unwrap();
+
+        let result = write_atomic(&path, |out| {
+            out.write_all(b"partial export").unwrap();
+            Err(CliError::new("simulated write error"))
+        });
+
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"old export");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn successful_export_replaces_existing_file_with_private_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("export.ndjson");
+        fs::write(&path, b"old export").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+
+        assert!(write_atomic(&path, |out| {
+            out.write_all(b"new export")
+                .map_err(|_| CliError::new("write failed"))
+        })
+        .is_ok());
+
+        assert_eq!(fs::read(&path).unwrap(), b"new export");
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 }
