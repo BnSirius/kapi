@@ -158,7 +158,9 @@ jobs:
           cargo vendor --locked vendor > /dev/null
           restore
           trap - EXIT
-          cargo tauri build --config ../../packaging/tauri-bundle.conf.json --bundles deb,rpm,appimage
+          # Tauri 2 ek yapılandırmaları sırayla birleştirir; sonuncusu paket sürümünü belirler.
+          cargo tauri build --config ../../packaging/tauri-bundle.conf.json \
+            --config "{\"version\":\"$VERSION\"}" --bundles deb,rpm,appimage
 
       - name: Dosyaları adlandır ve masaüstü arşivini yap
         env:
@@ -261,10 +263,26 @@ jobs:
             --min-version-file packaging/min-version.txt --valid-days 180 --out dist/latest.json
           python3 scripts/update-key.py sign dist/latest.json --out dist/latest.json.sig
 
+      - name: Provenance için paket sağlama toplamlarını üret
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          BUNDLE_RESULT: ${{ needs.bundle.result }}
+        run: |
+          set -euo pipefail
+          cd dist
+          artifacts=("kapi-${VERSION}-x86_64-linux.tar.gz")
+          if [ "$BUNDLE_RESULT" = success ]; then
+            artifacts+=("kapi-${VERSION}-x86_64-desktop.tar.gz"
+              "kapi-${VERSION}-amd64.deb" "kapi-${VERSION}-x86_64.rpm"
+              "kapi-${VERSION}-x86_64.AppImage")
+          fi
+          # Attestation girdisi dist/ dışında kalır; release dosyalarına eklenmez.
+          sha256sum -- "${artifacts[@]}" > "$RUNNER_TEMP/SHA256SUMS-attest"
+
       - name: Build provenance (attestation)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-checksums: dist/SHA256SUMS
+          subject-checksums: ${{ runner.temp }}/SHA256SUMS-attest
 
       - name: GitHub Release
         env:
