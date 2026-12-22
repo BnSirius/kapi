@@ -156,7 +156,7 @@ görünümünü kullanır (`read_view`).
 
 Varsayılan: **CORS yok** (`OPTIONS` bugünkü gibi `405`; hiçbir yanıtta `Access-Control-*` ya da
 `Vary: Origin` yok). Sunucuya allowlist verilirse (`--public-cors-origin`, `KAPI_PUBLIC_CORS_ORIGINS`,
-`public_cors_origins`; PUBLIC-JSON.md):
+`public_cors_origins`):
 
 * Yalnız `/public/*` yolları etkilenir; `/v1/*`, `/app`, `/panel`, `/health` ve diğerleri
   başlık almaz. Origin tam eşleşir (`scheme://host[:port]`, yol yok); `*` ve `null` verilemez.
@@ -718,7 +718,7 @@ listesinde hiç yoksa her `/app` ucu gibi `400`.
 ### 5.13 İlk kurulum (6.9; Rust'a özgü)
 
 `GET /v1/setup` ve `POST /v1/setup` yalnız `kapi serve --setup` (sunucu rolü, kasa yok) kipinde vardır; başka her durumda,
-her yöntemle ve her başlıkla `404 NOT_FOUND`. Ayrıntı, deneme sınırları ve gerekçeler: SUNUCU-ROLU.md.
+her yöntemle ve her başlıkla `404 NOT_FOUND`. Sunucuda ilk kurulum adımları [Docker rehberinde](DOCKER.md#1-kodu-al-ve-kasayı-panelde-oluştur-bir-kez).
 
 * **Kurulum kipinde** panel dosyaları, `GET /health` ve bu iki uç dışında her istek `503 {"detail": "Kurulum gerekli; panelden ilk
   kurulumu tamamla.", "code": "SETUP_REQUIRED"}` alır (`/public/*` dahil; `LOCKED` değil).
@@ -808,7 +808,7 @@ değişkeni/yapılandırma dosyası karşılığı yoktur) çalışırken vardı
   kasa parolayla açıkken (yönetim oturumu: `POST /v1/panel/login` çerezi ya da admin token, owner görünümü) cihaz anahtarını anahtar zincirine kaydeder. `409 DEVICE_KEYRING_UNAVAILABLE`, `504 DEVICE_KEYRING_TIMEOUT`;
   parolasız yerel oturum (7.3) ve diğer görünümler `403`; masaüstü bağlayıcısı olmayan çekirdekte (sunucu rolü) iki uç da `404`.
 
-* **Güncelleme denetimi (7.5a, K28, docs/PAKETLEME.md).** `GET /v1/update` (admin + owner, ağa çıkmaz) →
+* **Güncelleme denetimi (7.5a, K28).** `GET /v1/update` (admin + owner, ağa çıkmaz) →
   `{"enabled", "current", "checked_at", "latest", "update_available", "security", "released", "notes_url", "package", "hint": {"command", "apply_supported"}, "error"}`.
   `checked_at`, son denetimin unix saniyesidir (`null`: hiç denetlenmedi); `latest`/`released`/`notes_url` imzası doğrulanmış son bildirimden gelir;
   `package` ∈ `aur|deb|rpm|appimage|tarball|docker|unknown` (paketin kurduğu `package-type` işaretinden); `hint.command` gösterilecek komuttur (paket yöneticisi asla çalıştırılmaz),
@@ -1173,11 +1173,7 @@ bağlı kimlik** ister; aksi `403` (token `view != owner`).
 
 ## 12. Kaynaklar
 
-Belgeler: ACTIVITYWATCH.md, LASTFM.md, LISTENBRAINZ.md, MALOJA.md, KOITO.md,
-TRAKT.md, STEAM.md, HARDCOVER.md,
-SUPER-PRODUCTIVITY.md.
-
-* Kaynak adı: runner'da yoksa (runner `null` dahil) `404`. Demo modunda runner yoktur → `GET /v1/sources` `[]`.
+* Kaynak adı: runner'da yoksa (runner `null` dahil) `404`. Runner bağlı değilse `GET /v1/sources` `[]`.
 * **`GET /v1/sources`** → `[{"name","ownership?","enabled":bool,"status":SourceStatus}]` (ada göre).
 * **`GET /v1/sources/{ad}`** → `{"settings":{…},"status":SourceStatus,"ownership?":{…}}`. `settings`
   yalnız yapılandırmadır: anahtarı `secret|token|password|api_key|client_id|authorization|credential`
@@ -1261,7 +1257,7 @@ SUPER-PRODUCTIVITY.md.
 
 ### 12.1 Kendi sunucun: Maloja ve Koito (S.1, S.2)
 
-Belgeler: MALOJA.md, KOITO.md. Kod: `crates/kapi-sources/src/selfhosted.rs`. İki kaynak da
+Kod: `crates/kapi-sources/src/selfhosted.rs`. İki kaynak da
 müzik kaynağıdır (tek müzik kaynağı kuralı), salt okunurdur ve `ownership` kalıbına uyar (diğer bulut kaynakları gibi
 devredilebilir; başka cihazdaysa `PUT`/`test` `400`).
 
@@ -1342,7 +1338,7 @@ Türkçe); geçersiz komut hatası `Geçersiz komut`. Parola **yalnız** gizli i
 |---|---|---|
 | `kapi --version` | | `kapi <sürüm>` |
 | `kapi init --data-dir D` | | `D` doluysa hata; parola ≥12 karakter; kasa oluşturur; **kurtarma anahtarını bir kez** yazdırır |
-| `kapi serve --data-dir D [--host 127.0.0.1] [--port 8765] [--demo] [--seed 42] [--unlock-with-device] [--no-tray] [--role server] [--allowed-host AD] [--trusted-proxy IP/CIDR] [--max-connections N] [--config kapi.toml]` | port 1–65535; `--demo` + `--unlock-with-device` yasak; `--role server` + `--unlock-with-device` yasak (K4, çıkış 2); `--max-connections` aşımı: `503` + `Retry-After: 5` + `Connection: close` (K2); loopback dışı host'ta uyarı | uvicorn çalıştırır; `--demo` runner'sız, `demo-admin` token'ını **bir kez** stdout'a yazar |
+| `kapi serve --data-dir D [--host 127.0.0.1] [--port 8765] [--unlock-with-device] [--no-tray] [--role server] [--allowed-host AD] [--trusted-proxy IP/CIDR] [--max-connections N] [--config kapi.toml]` | port 1–65535; `--role server` + `--unlock-with-device` yasak (K4, çıkış 2); `--max-connections` aşımı: `503` + `Retry-After: 5` + `Connection: close` (K2); loopback dışı host'ta uyarı | Rust sunucusu Tokio TCP dinleyicisini açar. `--demo` kipi henüz yoktur. |
 | `kapi device {enroll\|revoke\|status} --data-dir D` | parola istemi | Secret Service'e cihaz anahtarı kaydı/iptali/durum |
 | `kapi autostart {enable\|disable\|status} --data-dir D [--port 8765]` | | `~/.config/systemd/user/kapi.service` yazar, `systemctl --user` çağırır |
 | `kapi token create --data-dir D --name N --scope S…` | `S` ∈ admin/read/control/scrobble.write (tekrarlanabilir; scrobble.write yalnız tek başına) | token'ı **bir kez** yazdırır (`owner` görünümü) |
@@ -1372,10 +1368,10 @@ Systemd birimi: `ExecStart="<kapi>" serve --data-dir "<D>" --port <P>
 | Hyprland | `$HYPRLAND_INSTANCE_SIGNATURE`, `$XDG_RUNTIME_DIR` (dinleyici; API değil) | activitywatch |
 | Grafik oturumu (tray) | `$WAYLAND_DISPLAY` veya `$DISPLAY` | desktop/tray |
 | Parola | ≥12 karakter (`init`); KDF parametreleri `DEFAULT_KDF_PARAMS` | cli, vault |
-| Demo | rastgele token; `--seed` (42); demo dizini yalnız sahip dosyalar+işaret dosyası | demo |
-| Paket sürümü | `importlib.metadata.version("kapi")` (yoksa `0.0.0`); şu an `0.0.1` | `__init__` |
+| Demo | Rust sunucusunda `--demo` kipi henüz yoktur | cli |
+| Paket sürümü | `Cargo.toml` sürümü (`kapi --version`) | cli |
 
-Ortam değişkeni ile **API davranışını** değiştiren bir ayar yoktur (`KAPI_*` yok). Telemetri kapalı.
+`KAPI_*` ortam değişkenleri yalnız sunucu yapılandırmasını (`kapi serve`, bkz. `docs/DOCKER.md`) taşır; API sözleşmesini değiştirmez. Telemetri kapalı.
 
 ## 15. Rust uygulayıcısı için davranış tuzakları
 
@@ -1468,7 +1464,7 @@ Sentetik gözlemler her bölümde sözü edilen durum/başlık sonuçlarının m
 
 - **G3:** Rust sunucusu `/openapi.json` sunmaz (`404`). Kasıtlı davranış farkı; altın testlerde istisna olarak işaretlenir.
 - **G1, G2, G4–G10, G13, G15–G17:** öneriler aynen kabul. R4'te ilk sürümün davranışı birebir korunur; G7 sayı ayrıştırıcısı açıkça ASCII `[+]?\d+`, G17 normalize tek yerde ve birim testli.
-- **G11 (6.5 güncellemesi):** varsayılan aynı (başlıklar yok sayılır); `--trusted-proxy IP` ile yalnız o TCP eşinden gelen `X-Forwarded-For/Proto` okunur: sağdan ilk güvenilmeyen girdi istemci adresi (sınırlayıcı anahtarı), `https` ise çerezler `Secure` + `Strict-Transport-Security`; `Origin` etkin şema+`Host` ile eşleşmeli. Ayrıntı: `docs/SUNUCU-ROLU.md`.
+- **G11 (6.5 güncellemesi):** varsayılan aynı (başlıklar yok sayılır); `--trusted-proxy IP` ile yalnız o TCP eşinden gelen `X-Forwarded-For/Proto` okunur: sağdan ilk güvenilmeyen girdi istemci adresi (sınırlayıcı anahtarı), `https` ise çerezler `Secure` + `Strict-Transport-Security`; `Origin` etkin şema+`Host` ile eşleşmeli. [Docker yapılandırması](DOCKER.md#yapılandırma-kapitoml-ya-da-ortam).
 - **G11, G12:** R4'te davranış aynı; güvenilen proxy (`X-Forwarded-Proto/Host`, varsayılan kapalı) ve `--allowed-host` Adım 6 (VDS) kapsamında tasarlanır.
 - **G14:** kimlik dosyası adı bind portundan türetilir; test için ayrı parametre.
 
@@ -1495,7 +1491,7 @@ P.1 sırasında kodla belge arasında bulunan farklar. Burada yazılanlar **kodu
    bağlıdır ve yok sayılır. Eksikse `400 SYNC_INPUT`.
 3. `scrobble` kaynağının ayarı `enabled` ve `username` dışında `poll_seconds` (15–3600) da kabul eder ve yanıtta
    döndürür. Alma ucu itme ile çalıştığından alanın toplama üzerinde etkisi yoktur.
-4. Sunucu rolü (`--role server`, SUNUCU-ROLU.md):
+4. Sunucu rolü (`--role server`):
    - Yerel toplayıcıların (ActivityWatch, Super Productivity) durumu `reason: "server_role"` olabilir.
    - `GET /v1/sources` ve `GET /v1/sources/{ad}` yanıtlarında `server_role_disabled` ve `synced` alanları vardır.
    - Bu kaynaklar için `PUT`, `test`, `DELETE …/data`, `release` ve `claim` `409 SERVER_ROLE_LOCAL_SOURCE` döner.

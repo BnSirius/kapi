@@ -1,6 +1,6 @@
-# Senkron kullanım rehberi (klasör taşıyıcısı)
+# Senkron kullanım rehberi
 
-Bu sürümde kapi cihazları yalnız ortak bir **klasör** üzerinden eşitler (sunucuya HTTPS ile göndermek için bkz. SENKRON-HTTPS.md).
+kapi cihazları ortak bir **klasör** üzerinden eşitler. Eşleşmiş cihazlar ayrıca bir sunucu hedefine **HTTPS ile paket gönderebilir**.
 Klasörü kendin eşitlersin: Syncthing, Nextcloud/Dropbox istemcisi, USB vb. kapi klasöre yalnız şifreli
 paketler, imzalı kontrol belgeleri ve makbuzlar yazar; içerik düz metin olarak çıkmaz.
 
@@ -31,6 +31,14 @@ Altı kopyala-yapıştır adımı. Mesajlar tek satırdır; fingerprint'leri iki
 
 Terminal bir satırda ~4 KiB'tan uzun yapıştırmayı kesebilir (uzun kontrol zinciri): mesajı dosyaya kaydedip
 `--input DOSYA` ver. Her iki cihazda da `kapi serve` çalışırken veri klasör üzerinden akar.
+
+## HTTPS ile sunucuya gönderme
+
+Sunucu ve gönderen cihaz aynı senkron grubunda olmalı. Gönderen cihazda hedefi panelin
+Senkron sayfasından veya `kapi sync push-target https://SUNUCU --data-dir D` ile ayarla.
+Grupta birden çok etkin sunucu varsa hedef cihaz kimliğini de belirt.
+Bu taşıyıcı cihazdan sunucuya gönderim içindir. Sunucu kilitliyken `503` verir ve gönderen sonraki turlarda yeniden dener.
+Sunucu kurulumu için [Docker rehberine](DOCKER.md#3-senkron) bak.
 
 ## İptal
 

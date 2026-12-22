@@ -1,10 +1,10 @@
 # Docker kurulumu (adım 6.2)
 
 VDS'de kapi'yi Docker ile çalıştırmak için dosyalar `deploy/docker/` altındadır: `Dockerfile`,
-`compose.yaml`, `compose.build.yaml` (kaynaktan derleme geçersiz kılması), `Caddyfile`, `env.ornek`. Rol ve güvenlik davranışı SUNUCU-ROLU.md
-belgesindedir; burada yalnız paketleme ve işletme vardır. Varsayılan kurulum yolu, sürüm etiketinde GHCR'ye
+`compose.yaml`, `compose.build.yaml` (kaynaktan derleme geçersiz kılması), `Caddyfile`, `env.ornek`. Sunucu rolünün API davranışı
+[API sözleşmesinde](API-SOZLESMESI.md#rust-dönemi-ekleri-p1) anlatılır. Varsayılan kurulum yolu, sürüm etiketinde GHCR'ye
 itilen **hazır imajı** çeker (VDS'e yalnız üç dosya konur, aşağıda "Kurulum"); kaynaktan derleme yedek yoldur
-(`compose.build.yaml`). GitHub sürümlerindeki hazır Linux ikilisi (SURUM.md) bu imajın yerine geçmez, Docker'sız kurulum içindir.
+(`compose.build.yaml`). GitHub sürümlerindeki hazır Linux ikilisi Docker'sız kurulum içindir.
 
 > **Durum:** Dosyalar yazıldı, kaynak tarafı (yapılandırma, CIDR) izole ortamda test edildi.
 > Geliştirme ortamında imaj derlenmediği ve Docker çalıştırılmadığı için `docker build` ve
@@ -44,7 +44,7 @@ internet ──80/443──> Caddy (otomatik HTTPS) ──iç ağ kapi-ic (inter
 - Kaynak tavanları: kapi `pids_limit: 256`, `mem_limit: 1g`; Caddy `pids_limit: 128`,
   `mem_limit: 256m`. Büyük kasa/özet işlerinde bellek yetmezse `mem_limit`'i artır.
 - Gövde sınırı: Caddy 5 MB'ta keser; kapi uç başına kendi sınırını uygular (en büyüğü 4 MiB senkron
-  paketi, bkz. SENKRON-HTTPS.md).
+  paketi, bkz. [API sözleşmesi](API-SOZLESMESI.md#rust-dönemi-ekleri-p1)).
 - İmaj: derleme aşaması `--locked --offline` ve `vendor/` ile ağsız derler; SQLCipher ve OpenSSL
   ikiliye statik gömülür (çalışma imajında ek kütüphane yok). Çalışma imajı `debian:bookworm-slim`,
   kullanıcı `10001` (root değil), `read_only` kök dosya sistemi, `cap_drop: ALL`.
@@ -76,8 +76,8 @@ internet ──80/443──> Caddy (otomatik HTTPS) ──iç ağ kapi-ic (inter
   listeyi tamamen belirler.
 - `public_cors_origins` (varsayılan boş = CORS yok): başka bir sitenin tarayıcıdan **yalnız**
   tokensız `/public/*` uçlarını okuyabilmesi için tam `scheme://host[:port]` originleri. Yol, `*`,
-  `null` ve şemasız değer başlangıçta açık hatayla reddedilir. Ayrıntı, güvenlik gerekçesi ve
-  kurulum yolları: PUBLIC-JSON.md. compose bunu `KAPI_PUBLIC_CORS_ORIGINS`
+  `null` ve şemasız değer başlangıçta açık hatayla reddedilir. Ayrıntılar [API sözleşmesinin CORS bölümünde](API-SOZLESMESI.md#24-cors-yalnız-public-68).
+  Compose bunu `KAPI_PUBLIC_CORS_ORIGINS`
   olarak `.env`'den alır.
 - Dosya kendiliğinden aranmaz; `--config` ya da `KAPI_CONFIG` ile açıkça verilir. Örnek:
 
@@ -182,7 +182,7 @@ sayılır). Sonraki komutlarda (`ps`, `logs`, `restart`) iki `-f` bayrağını y
 GHCR imajı henüz yayımlanmadan önce yerel makinede ya da VDS'te sıfırdan Rust derlemek istemezsen, GitHub Actions'ta
 `.github/workflows/release.yml` iş akışını **`workflow_dispatch`** ile (girdisiz) elle çalıştırabilirsin. Bu koşu
 `publish` ve `docker` (GHCR) işlerini çalıştırmaz, yalnız `build` işiyle `kapi-linux-x86_64` artifact'ını üretir
-(`kapi-<sürüm>-x86_64-linux.tar.gz` ve `SHA256SUMS`; sürüm `X.Y.Z-dev.<commit>`, 30 gün saklanır; bkz. `SURUM.md`).
+(`kapi-<sürüm>-x86_64-linux.tar.gz` ve `SHA256SUMS`; sürüm `X.Y.Z-dev.<commit>`, 30 gün saklanır).
 İkili `ubuntu-22.04` (glibc 2.35) tabanlıdır ve `debian:bookworm-slim` (Debian 12) ile uyumludur.
 
 Repoda ayrı bir ince `Dockerfile` dosyası yoktur. Artifact'ı indirip doğruladıktan sonra `deploy/docker/Dockerfile`'ın
@@ -225,7 +225,7 @@ Kod yalnız bu süreç için geçerlidir ve diske yazılmaz; `docker compose res
 Yanlış kod 5. denemeden sonra bekletir, toplam 20 yanlışta geçersiz olur (kurulumu yeniden başlatarak sürdür).
 Kod ve parola yalnız HTTPS ile kabul edilir (Caddy üzerinden `https://` adresi); düz http ile uzak erişimde
 `SETUP_INSECURE_TRANSPORT` alırsın. Kurulumdan sonra `/v1/setup` hiç yoktur (`404`); istersen `.env`'den `KAPI_SETUP`
-satırını silebilirsin (kasa varken zaten etkisizdir). Ayrıntı: SUNUCU-ROLU.md.
+satırını silebilirsin (kasa varken zaten etkisizdir). Uçların davranışı [API sözleşmesinde](API-SOZLESMESI.md#513-i̇lk-kurulum-69-rusta-özgü).
 
 **Yedek yol: `kapi init`.** SSH ile, betikten ya da paneli kurulum için hiç açmadan kurmak istersen, ilk `up`'tan önce
 
@@ -280,13 +280,13 @@ saymaz/etkilemez. Soket kapanışta silinir. `docker compose exec` kapi kapsayı
   (`--unlock-with-device` sunucu rolünde reddedilir).
 - **Kilitliyken ne olmaz.** Last.fm, ListenBrainz, Trakt, Steam, Hardcover, Maloja ve Koito yoklaması çalışmaz; scrobble alma ucu
   `503` verir (istemcin kendi kuyruğunda tutuyorsa sonra yeniden dener; tutmuyorsa o dinleme kaybolur); senkron işçisi durur
-  (sunucuya push eden cihazlar `503` alır; yeniden deneme davranışı için SENKRON-HTTPS.md); `/public/*` `404` döner.
+  (sunucuya push eden cihazlar `503` alır ve sonraki turlarda yeniden dener); `/public/*` `404` döner.
 - **Kaçırılan veri aralığı.** Kaynaklar kilit açılınca **kaldığı yerden** devam eder: imleçler (Last.fm/Trakt/Maloja/Koito/
   ListenBrainz geçmişi) şifreli kasada durur ve ilk turda kilitli kalınan aralık, kaynağın geçmiş ucundan çekilir
   (Last.fm tamamlanan aralığın son 5 dakikasını yeniden sorgular; her tur sınırlıdır, uzun bir kesinti birkaç turda kapanır). Kaynağın geriye dönük vermediği şey kurtarılamaz:
   **anlık durumlar** (şimdi çalan şarkı, şimdi oynanan oyun, anlık izleme) ve kapi'ye doğrudan itilen, istemcide kuyruklanmayan
   scrobble'lar.
-  Steam gibi sayaç tabanlı kaynakların kesinti sonrası davranışı için STEAM.md.
+  Steam'de sayaç farkı görülebilir, ancak kesinti sırasında hangi saatte oynandığı geri getirilemez.
   Bu davranış kaynak belgelerinden ve `kapi-sources` kodundan okundu; gerçek bir kesintiyle canlı denenmedi.
 - **İzleme önerisi.** `/health` yalnız süreç canlılığını söyler. Kilit durumu anonim `GET /v1/panel/session` ile dışarıdan
   okunur (kimlik gerektirmez, Host denetimine tabidir): kilitliyken `{"authenticated":false,"locked":true}` döner.
@@ -303,8 +303,8 @@ saymaz/etkilemez. Soket kapanışta silinir. `docker compose exec` kapi kapsayı
 ### 3. Senkron
 
 Sunucu kasası gruba normal eşleştirmeyle katılır, cihazlar `kapi sync push-target
-https://KAPI_DOMAIN` ile hedef ayarlar: SENKRON-HTTPS.md,
-[SENKRON-KULLANIM.md](SENKRON-KULLANIM.md). Kasa kilitliyken alıcı `503` verir, bu yüzden
+https://KAPI_DOMAIN` ile hedef ayarlar. Ayrıntılar [senkron kullanım rehberinde](SENKRON-KULLANIM.md#https-ile-sunucuya-gönderme).
+Kasa kilitliyken alıcı `503` verir, bu yüzden
 yeniden başlatmadan sonra önce kilidi aç.
 
 ## Güncelleme
@@ -375,7 +375,7 @@ docker compose start kapi
   yalnız güvenilen kullanıcıyla kullan.
 - **Alan adı** `KAPI_ALLOWED_HOSTS` ile sınırlıdır; doğrudan IP ile erişim `400` verir.
 - Caddy, HTTP-01 ACME ve HTTP->HTTPS yönlendirmesi için 80 portunu kullanır; 80 doluysa yukarıdaki `compose.override.yaml` (`ports: !override`) ile yalnız 443 + TLS-ALPN-01 kullanılabilir.
-- Sunucu rolünde ActivityWatch ve Super Productivity yoktur (bkz. SUNUCU-ROLU.md).
+- Sunucu rolünde yerel ActivityWatch ve Super Productivity toplayıcıları çalışmaz.
 - **Saat dilimi.** Kasa saat dilimi (`PUT /v1/settings`) imajdaki `/usr/share/zoneinfo`'dan okunur; çalışma imajı `tzdata` kurar. Dilim veritabanı yoksa UTC dışı ad `400 TIMEZONE_INVALID` verir (sessizce UTC'ye düşülmez).
 - Sabit iç adres (`172.28.0.0/24`) başka bir Docker ağıyla çakışırsa `compose.yaml`'daki `subnet`,
   `ip_range`, Caddy `ipv4_address` ve `KAPI_TRUSTED_PROXIES` birlikte değiştirilir.
