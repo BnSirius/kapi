@@ -260,7 +260,11 @@ impl Autostart {
             && self.packaged_unit_exists()
             && self.packaged.as_ref().is_some_and(|p| {
                 data_dir == p.data_dir
-                    || data_dir.canonicalize().ok() == p.data_dir.canonicalize().ok()
+                    || data_dir.canonicalize().is_ok_and(|actual| {
+                        p.data_dir
+                            .canonicalize()
+                            .is_ok_and(|expected| actual == expected)
+                    })
             })
     }
 
@@ -506,9 +510,15 @@ Terminal=false\nX-GNOME-Autostart-enabled=true\n",
         write_entry(config_home, data_home, host, port, executable, true).map(Some)
     }
 
-    pub fn disable(config_home: &Path, data_home: &Path) {
-        let _ = std::fs::remove_file(entry_path(config_home));
-        let _ = std::fs::remove_file(icon_path(data_home));
+    pub fn disable(config_home: &Path, data_home: &Path) -> std::io::Result<()> {
+        for path in [entry_path(config_home), icon_path(data_home)] {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(())
     }
 
     pub fn is_enabled(config_home: &Path) -> bool {
@@ -567,7 +577,7 @@ mod tests {
         assert!(!xdg::desktop_entry("127.0.0.1", 8765, exe)
             .unwrap()
             .contains("--background"));
-        xdg::disable(config.path(), data.path());
+        xdg::disable(config.path(), data.path()).unwrap();
         std::fs::create_dir_all(system.path().join("autostart")).unwrap();
         std::fs::write(
             system.path().join("autostart/kapi.desktop"),
@@ -607,7 +617,7 @@ mod tests {
                 .unwrap();
         assert_eq!(written, Some(xdg::entry_path(config.path())));
         assert!(xdg::is_enabled(config.path()));
-        xdg::disable(config.path(), data.path());
+        xdg::disable(config.path(), data.path()).unwrap();
         std::fs::create_dir_all(system.path().join("autostart")).unwrap();
         std::fs::write(
             system.path().join("autostart").join(xdg::ENTRY),
@@ -668,6 +678,20 @@ mod tests {
             .enable(other.path(), 8765, exe.path(), false)
             .unwrap();
         assert!(service.unit_path().is_file());
+    }
+
+    #[test]
+    fn packaged_unit_matches_only_its_own_missing_data_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("default");
+        let other = root.path().join("custom");
+        fs::write(root.path().join(UNIT_NAME), "[Unit]\n").unwrap();
+        let (runner, _) = fake(0);
+        let service = Autostart::new(root.path(), runner)
+            .with_packaged_units(vec![root.path().to_path_buf()], data.clone());
+
+        assert!(!service.packaged_unit_serves(&other, 8765));
+        assert!(service.packaged_unit_serves(&data, 8765));
     }
 
     #[test]
@@ -846,9 +870,21 @@ mod tests {
         )
         .unwrap();
         assert!(!xdg::is_enabled(config.path()));
-        xdg::disable(config.path(), data.path());
-        xdg::disable(config.path(), data.path());
+        xdg::disable(config.path(), data.path()).unwrap();
+        xdg::disable(config.path(), data.path()).unwrap();
         assert!(!path.exists() && !xdg::icon_path(data.path()).exists());
+    }
+
+    #[test]
+    fn xdg_disable_reports_removal_errors_for_entries_and_icons() {
+        let config = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        for path in [xdg::entry_path(config.path()), xdg::icon_path(data.path())] {
+            fs::create_dir_all(&path).unwrap();
+            assert!(xdg::disable(config.path(), data.path()).is_err());
+            fs::remove_dir(&path).unwrap();
+        }
+        xdg::disable(config.path(), data.path()).unwrap();
     }
 
     #[test]

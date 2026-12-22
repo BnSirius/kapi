@@ -254,11 +254,16 @@ fn autostart(
                 1
             }
         },
-        "disable" => {
-            xdg::disable(config, data);
-            let _ = writeln!(out, "Tray için XDG otomatik başlangıç kapatıldı.");
-            0
-        }
+        "disable" => match xdg::disable(config, data) {
+            Ok(()) => {
+                let _ = writeln!(out, "Tray için XDG otomatik başlangıç kapatıldı.");
+                0
+            }
+            Err(_) => {
+                let _ = writeln!(err, "İşlem tamamlanamadı. Dosya erişimini kontrol et.");
+                1
+            }
+        },
         _ => {
             let _ = writeln!(
                 out,
@@ -347,6 +352,20 @@ mod tests {
             1,
             "only the icon theme dir"
         );
+    }
+
+    #[test]
+    fn autostart_disable_succeeds_for_missing_entry_and_reports_removal_failure() {
+        let h = home();
+        let entry = xdg::entry_path(h.context.config_home.as_deref().unwrap());
+        let args = ["autostart", "disable"];
+        assert_eq!(run(&h, &args).0, 0);
+
+        std::fs::create_dir_all(&entry).unwrap();
+        let (code, out, err) = run(&h, &args);
+        assert_eq!(code, 1);
+        assert!(out.is_empty());
+        assert_eq!(err, "İşlem tamamlanamadı. Dosya erişimini kontrol et.\n");
     }
 
     #[test]
