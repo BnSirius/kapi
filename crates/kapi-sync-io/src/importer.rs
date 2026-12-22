@@ -368,13 +368,24 @@ impl Importer {
     /// Verify and (when it is next in sequence) apply one packet; then retry waiting
     /// packets. See the module documentation for the order and the outcomes.
     pub fn accept(&self, db: &Database, trust: &StoredTrust, bytes: &[u8]) -> Result<Outcome> {
+        self.accept_counted(db, trust, bytes)
+            .map(|(outcome, _)| outcome)
+    }
+
+    /// Also report how many packets were applied, including those released from the queue.
+    pub(crate) fn accept_counted(
+        &self,
+        db: &Database,
+        trust: &StoredTrust,
+        bytes: &[u8],
+    ) -> Result<(Outcome, usize)> {
         let outcome = self.process(db, trust, bytes)?;
         if let Outcome::Applied(first) = outcome {
-            self.drain_pending(db, trust)?;
+            let drained = self.drain_pending(db, trust)?;
             let peer = db.read(|c| ledger::peer_state(c, &first.author))?;
-            return Ok(Outcome::Applied(receipt(&first.author, &peer)));
+            return Ok((Outcome::Applied(receipt(&first.author, &peer)), 1 + drained));
         }
-        Ok(outcome)
+        Ok((outcome, 0))
     }
 
     /// Retry every waiting packet (after a control update, a key, an upgrade or an

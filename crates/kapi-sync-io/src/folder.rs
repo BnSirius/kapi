@@ -599,7 +599,7 @@ impl FolderSync {
             cursor.store(db)?;
         }
 
-        self.importer.drain_pending(db, trust)?;
+        report.applied = self.importer.drain_pending(db, trust)?;
         self.import(db, trust, &cands, &mut report, &mut bytes_left)?;
         self.read_receipts(db, trust, &receipt_from, &mut report)?;
         self.write_receipts(db, trust, keys, &mut report)?;
@@ -903,11 +903,12 @@ impl FolderSync {
         if self.parked.len() > CACHE_LIMIT {
             self.parked.clear();
         }
+        let mut applied_from_files = 0;
         'authors: for (author, list) in cands {
             let mut list = list.clone();
             list.sort_by_key(|c| (c.path.first_seq, c.path.last_seq));
             for cand in list {
-                if report.applied >= self.config.max_applies {
+                if applied_from_files >= self.config.max_applies {
                     break 'authors;
                 }
                 let applied = Importer::receipt(db, author)?.map_or(0, |r| r.applied_seq);
@@ -952,20 +953,21 @@ impl FolderSync {
                     }
                 }
                 match self.offer(db, trust, &cand, &data) {
-                    Ok(Outcome::Applied(_)) => {
-                        report.applied += 1;
+                    Ok((Outcome::Applied(_), applied)) => {
+                        applied_from_files += 1;
+                        report.applied += applied;
                         self.parked.remove(&rel);
                         self.failures.remove(&rel);
                     }
-                    Ok(Outcome::Duplicate(_)) => {
+                    Ok((Outcome::Duplicate(_), _)) => {
                         report.duplicates += 1;
                         self.failures.remove(&rel);
                     }
-                    Ok(Outcome::Gap { .. }) => {
+                    Ok((Outcome::Gap { .. }, _)) => {
                         report.parked += 1;
                         self.parked.insert(rel, Parked { sig, seen: 0 });
                     }
-                    Ok(Outcome::Waiting(wait)) => {
+                    Ok((Outcome::Waiting(wait), _)) => {
                         report.waiting.push((rel.clone(), wait));
                         self.parked.insert(rel, Parked { sig, seen: 0 });
                     }
@@ -1013,12 +1015,12 @@ impl FolderSync {
         trust: &StoredTrust,
         cand: &Cand,
         data: &[u8],
-    ) -> Result<Outcome> {
+    ) -> Result<(Outcome, usize)> {
         let frame = Frame::parse(data)?;
         if !cand.path.matches(frame.header()) {
             return Err(Error::BadPacket("name does not match header"));
         }
-        self.importer.accept(db, trust, data)
+        self.importer.accept_counted(db, trust, data)
     }
 
     // ---- receipts --------------------------------------------------------------------------

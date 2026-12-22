@@ -331,6 +331,28 @@ fn a_and_b_offline_files_arrive_in_any_order_and_s_imports_each_exactly_once() {
 }
 
 #[test]
+fn a_scan_counts_the_packet_it_applies_and_the_packet_it_drains() {
+    let mut a = Peer::new(A, &[A, S]);
+    a.append(1, 2);
+    a.produce("[]");
+    a.scan();
+    let files = packet_files(&a.root, A);
+    let mut s = Peer::new(S, &[A, S]);
+
+    copy(&a.root, &s.root, &files[1]);
+    let first = s.scan();
+    assert_eq!((first.applied, first.parked), (0, 1));
+    assert_eq!(s.count("sync_pending"), 1);
+
+    copy(&a.root, &s.root, &files[0]);
+    let second = s.scan();
+    assert_eq!(second.applied, 2);
+    assert_eq!(s.applied(A), 2);
+    assert_eq!(s.count("sync_pending"), 0);
+    assert_eq!(s.scan().applied, 0);
+}
+
+#[test]
 fn junk_is_ignored_without_side_effects_and_the_canonical_file_is_applied_later() {
     let mut a = Peer::new(A, &[A, S]);
     a.append(1, 3);
