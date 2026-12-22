@@ -590,7 +590,8 @@ impl Steam {
             state.insert("rebaseline".into(), true.into());
         }
         let rebaseline = state.get("rebaseline").and_then(Value::as_bool) == Some(true);
-        let count: i64 = ctx.db.count_settings_glob(&format!("{GAME_PREFIX}*"))?;
+        // games() limits the validated owned snapshot. Keep baselines for absent AppIDs:
+        // a valid-looking empty or partial response need not mean those games are gone.
         // Steam does not paginate this endpoint. Only retain a bounded selection of
         // references, not a second full library. Resume in AppID order next round.
         let cursor = state
@@ -607,20 +608,6 @@ impl Steam {
             .collect();
         if selected.is_empty() {
             selected = ordered.iter().copied().take(MAX_LIBRARY_BATCH).collect();
-        }
-        let mut added = 0;
-        for g in &selected {
-            if load(&ctx.db, &game_key(g.appid))?.is_none()
-                && !ctx.ingest.matches_store_rule(&[
-                    ("game", vec![g.name.clone()]),
-                    ("title", vec![g.name.clone()]),
-                ])?
-            {
-                added += 1;
-            }
-        }
-        if count + added > MAX_GAMES {
-            return Err(SourceError::degraded("steam_library_limit").into());
         }
         let identity = kapi_store::device::device_id(&ctx.db)?;
         for item in &selected {

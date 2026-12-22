@@ -7,7 +7,7 @@ use kapi_sources::error::RunnerError;
 use kapi_sources::hardcover::Hardcover;
 use kapi_sources::runner::run_round;
 use kapi_sources::source::Sleeper;
-use kapi_sources::steam::Steam;
+use kapi_sources::steam::{Steam, GAME_PREFIX, STATE_KEY};
 use kapi_sources::trakt::Trakt;
 use kapi_sources::{Source, SourceContext, SourceRunner};
 use serde_json::{json, Value};
@@ -311,6 +311,42 @@ fn steam_events(r: &Rig, title: &str) -> i64 {
             .unwrap())
         })
         .unwrap()
+}
+
+#[tokio::test]
+async fn steam_tracks_a_new_game_when_historical_baselines_fill_the_limit() {
+    let source = Arc::new(Steam::new());
+    let r = rig("steam", source.clone(), steam_settings(), steam_net());
+    let key = |id| format!("{GAME_PREFIX}{id:010}");
+    let observed_at = at().checked_add_seconds(-300).unwrap().timestamp();
+    let absent_game = json!({
+        "appid": 11, "name": "Eski Oyun", "total": 50, "observed_at": observed_at,
+    });
+    r.s.db
+        .transaction(|c| {
+            for id in 11..=10_010 {
+                let mut baseline = absent_game.clone();
+                baseline["appid"] = id.into();
+                c.put_setting_json(&key(id), &baseline)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+
+    run_round(source.as_ref(), &ctx(&r, "steam")).await.unwrap();
+    r.s.db
+        .read(|c| {
+            assert_eq!(c.setting_json(&key(10))?.unwrap()["total"], 150);
+            assert_eq!(c.setting_json(&key(11))?, Some(absent_game));
+            assert_eq!(c.setting_json(STATE_KEY)?.unwrap()["library_cursor"], 20);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(steam_events(&r, "Gizli Oyun"), 0);
+
+    r.s.set_time(at().checked_add_seconds(300).unwrap());
+    run_round(source.as_ref(), &ctx(&r, "steam")).await.unwrap();
+    assert_eq!(steam_events(&r, "Gizli Oyun"), 1);
 }
 
 #[tokio::test]
