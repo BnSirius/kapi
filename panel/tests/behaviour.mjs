@@ -1297,6 +1297,47 @@ test('token create errors unlock retry without changing scope or view', async t 
   assert.equal(byId(node, 'created-token').value, 'fixture-plaintext');
 });
 
+for (const clipboard of ['absent', 'rejected']) test(`panel copy boxes and tokens keep selected text when clipboard is ${clipboard}`, async t => {
+  const f = await policyFixture(t, 'tokens');
+  setGlobal(t, 'navigator', clipboard === 'absent' ? {} : { clipboard: { writeText: async () => { throw new Error('fixture'); } } });
+  const { messageBox } = await import('../assets/views/sync-text.js');
+  const { copyBox } = await import('../assets/views/wizard-ui.js');
+  const message = messageBox('Mesaj');
+  message.show('fixture-message');
+  const wizard = copyBox('fixture-command', 'Komut');
+  f.body.append(message.node, wizard.node);
+  byId(f.view.node, 'token-name').value = 'Widget';
+  byId(f.view.node, 'token-view').value = 'custom';
+  await sendForm(f.view.node, 'token-name');
+
+  let selectedCode;
+  document.createRange = () => ({ selectNodeContents(node) { this.node = node; } });
+  document.getSelection = () => ({
+    removeAllRanges: () => { selectedCode = null; },
+    addRange: range => { selectedCode = range.node.textContent; },
+  });
+  const cases = [
+    [message.node, findButton(message.node, 'Kopyala'), descendants(message.node).find(node => node.tag === 'textarea'), 'fixture-message'],
+    [wizard.node, wizard.copy, wizard.code, 'fixture-command'],
+    [f.view.node, findButton(f.view.node, 'Token’ı kopyala'), byId(f.view.node, 'created-token'), 'fixture-plaintext'],
+  ];
+  for (const [node, copy, field, value] of cases) {
+    const selected = () => field === wizard.code ? selectedCode : field.value.slice(field.selectionStart, field.selectionEnd);
+    const attempts = [];
+    for (const succeeds of [true, false]) {
+      document.execCommand = command => {
+        attempts.push([command, document.activeElement, selected()]);
+        return succeeds;
+      };
+      await copy.handlers.click();
+      assert.equal(document.activeElement, field);
+      assert.equal(selected(), value);
+      assert.match(node.textContent, succeeds ? /Panoya kopyalandı/ : /Seçili .* elle kopyala/);
+    }
+    assert.deepEqual(attempts, [['copy', field, value], ['copy', field, value]]);
+  }
+});
+
 for (const operation of ['create', 'refresh', 'revoke', 'copy']) test(`tokens ignore pending ${operation} after dispose and erase plaintext`, async t => {
   const f = await policyFixture(t, 'tokens');
   const node = f.view.node;

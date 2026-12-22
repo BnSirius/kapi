@@ -1,6 +1,7 @@
 import { L } from '../i18n.js';
 import { viewList } from './view-policy.js';
 import { date } from '../format.js';
+import { copyText } from './sync-text.js';
 import { el, text, heading, card, button, actions, field, check, empty, errorBox, showError, confirmAction, more } from './ui.js';
 
 const scopeNames = { read: L('read · Okuma', 'read · Read'), control: L('Kontrol', 'Control'), admin: L('admin · Yönetim', 'admin · Manage'), 'scrobble.write': L('scrobble.write · Scrobble gönderme', 'scrobble.write · Send scrobbles') };
@@ -20,17 +21,14 @@ export async function tokensView(ctx) {
   const copy = button(L('Token’ı kopyala', 'Copy token'), async () => {
     if (!alive()) return;
     const value = plaintext.value;
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('unavailable');
-      await navigator.clipboard.writeText(value);
-      if (!alive()) return;
-      copyStatus.textContent = L('Panoya kopyalandı. Güvenli bir yerde sakla.', 'Copied to the clipboard. Keep it somewhere safe.');
-    } catch {
-      if (!alive()) return;
+    const isCurrent = () => alive() && !secretBox.hidden && plaintext.value === value;
+    const copied = await copyText(value, () => {
       plaintext.focus();
       plaintext.select();
-      copyStatus.textContent = L('Otomatik kopyalama kullanılamıyor. Seçili token’ı elle kopyala.', 'Automatic copy isn’t available. Copy the selected token by hand.');
-    }
+    }, isCurrent);
+    if (!isCurrent()) return;
+    copyStatus.textContent = copied ? L('Panoya kopyalandı. Güvenli bir yerde sakla.', 'Copied to the clipboard. Keep it somewhere safe.')
+      : L('Otomatik kopyalama kullanılamıyor. Seçili token’ı elle kopyala.', 'Automatic copy isn’t available. Copy the selected token by hand.');
   });
   const secretBox = el('section', { class: 'token-secret', hidden: true, 'aria-labelledby': 'token-secret-title' }, el('h2', { id: 'token-secret-title' }, L('Token’ın hazır', 'Your token is ready')), el('p', { id: 'token-warning' }, L('Bu değer yalnız bir kez gösterilir. Şimdi güvenli bir yere kopyala. Bu ekranı kapattığında tekrar göremezsin.', 'This value is shown only once. Copy it somewhere safe now. You can’t see it again after closing this screen.')), el('label', { for: 'created-token' }, L('Yeni token', 'New token')), plaintext, actions(copy, button(L('Token’ı gizle', 'Hide token'), wipe)), copyStatus);
   const reload = async () => {

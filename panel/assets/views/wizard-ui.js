@@ -1,5 +1,6 @@
 import { L } from '../i18n.js';
 import { el } from './ui.js';
+import { copyText } from './sync-text.js';
 
 /**
  * VDS (sunucu rolü) panel sihirbazının ortak görünümü: solda adım şeridi + ilerleme çubuğu, sağda adım çerçevesi,
@@ -106,13 +107,17 @@ export function copyBox(value, label) {
   const status = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const code = el('code', { class: 'wz-command', tabindex: '0', 'aria-label': label }, value);
   const copy = el('button', { type: 'button', class: 'secondary', onClick: async () => {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('unavailable');
-      await navigator.clipboard.writeText(value);
-      status.textContent = L('Panoya kopyalandı.', 'Copied to the clipboard.');
-    } catch {
-      status.textContent = L('Otomatik kopyalama kullanılamıyor. Komutu elle seç ve kopyala.', 'Automatic copy isn’t available. Select and copy the command by hand.');
-    }
+    const copied = await copyText(value, () => {
+      code.focus();
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const selection = document.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }, () => code.isConnected);
+    if (!code.isConnected) return;
+    status.textContent = copied ? L('Panoya kopyalandı.', 'Copied to the clipboard.')
+      : L('Otomatik kopyalama kullanılamıyor. Seçili komutu elle kopyala.', 'Automatic copy isn’t available. Copy the selected command by hand.');
   } }, L('Kopyala', 'Copy'));
   return { node: el('div', { class: 'wz-copybox' }, el('div', { class: 'wz-copybox__row' }, code, copy), status), code, copy, status };
 }

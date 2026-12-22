@@ -82,20 +82,36 @@ export function fingerprintBlock(label, hex) {
   return el('div', { class: 'fingerprint-block' }, el('p', { class: 'eyebrow' }, label), el('p', { class: 'fingerprint', 'aria-label': label }, groupFingerprint(hex)));
 }
 
+/** Leave the selected text available for manual copy if both clipboard methods fail. */
+export async function copyText(value, select, isCurrent = () => true) {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    if (!isCurrent()) return false;
+    try {
+      select();
+      return document.execCommand('copy');
+    } catch {
+      return false;
+    }
+  }
+}
+
 /** A read-only box with a copy button for one pairing message. `wipe()` empties it. */
 export function messageBox(label, hint) {
   const area = el('textarea', { readOnly: true, rows: 4, spellcheck: 'false', autocomplete: 'off', class: 'message-box', 'aria-label': label });
   const status = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const copy = button(L('Kopyala', 'Copy'), async () => {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('unavailable');
-      await navigator.clipboard.writeText(area.value);
-      status.textContent = L('Panoya kopyalandı.', 'Copied to the clipboard.');
-    } catch {
+    const value = area.value;
+    const isCurrent = () => !node.hidden && area.value === value;
+    const copied = await copyText(value, () => {
       area.focus();
       area.select();
-      status.textContent = L('Otomatik kopyalama kullanılamıyor. Seçili metni elle kopyala.', 'Automatic copy isn’t available. Copy the selected text by hand.');
-    }
+    }, isCurrent);
+    if (!isCurrent()) return;
+    status.textContent = copied ? L('Panoya kopyalandı.', 'Copied to the clipboard.')
+      : L('Otomatik kopyalama kullanılamıyor. Seçili metni elle kopyala.', 'Automatic copy isn’t available. Copy the selected text by hand.');
   });
   const node = el('div', { class: 'message', hidden: true }, el('p', { class: 'eyebrow' }, label), hint ? el('p', { class: 'hint' }, hint) : null, area, el('div', { class: 'actions' }, copy), status);
   return {
