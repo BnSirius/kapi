@@ -101,6 +101,7 @@ enum Joined {
         body: Value,
         link: Link,
         request: String,
+        request_sha256: String,
     },
 }
 
@@ -167,18 +168,14 @@ fn join_local(state: S, ctx: &Ctx) -> Result<Joined, Fail> {
                 })
                 .unwrap_or_else(|_| "Yeni cihaz".to_owned()),
         };
+        let path = folder.as_deref().map(sh::prepare_folder).transpose()?;
         let started =
             pairing::join_begin(&live.db, &invite, &typed, &name, at).map_err(sh::sync_fail)?;
-        let path = match folder {
-            Some(folder) => {
-                let path = sh::prepare_folder(&folder)?;
-                live.db
-                    .transaction(|c| sync_state::set_folder(c, &path))
-                    .map_err(sh::sync_fail)?;
-                Some(path)
-            }
-            None => None,
-        };
+        if let Some(path) = &path {
+            live.db
+                .transaction(|c| sync_state::set_folder(c, path))
+                .map_err(sh::sync_fail)?;
+        }
         // a manual join forgets the address of an earlier automatic one
         live.db
             .transaction(|c| pairing::join_set_url(c, auto.as_ref().map(|link| link.url.as_str())))
@@ -198,6 +195,7 @@ fn join_local(state: S, ctx: &Ctx) -> Result<Joined, Fail> {
                     body: out,
                     link,
                     request: started.request,
+                    request_sha256: started.request_sha256,
                 })
             }
         }
@@ -213,6 +211,7 @@ pub async fn join(state: S<'_>, ctx: C) -> R {
             body,
             link,
             request,
+            request_sha256,
         } => {
             let sent = link
                 .call(
@@ -230,11 +229,11 @@ pub async fn join(state: S<'_>, ctx: C) -> R {
                 Ok(reply) => unexpected(&reply),
                 Err(fail) => fail,
             };
-            // the request never arrived: leave no half-started join behind
-            blocking(state, &ctx, |state, ctx| {
+            // A retry may have replaced this request while the relay call was in flight.
+            blocking(state, &ctx, move |state, ctx| {
                 state.with_state(|| {
                     let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
-                    pairing::join_abort(&live.db).map_err(sh::sync_fail)
+                    pairing::join_abort(&live.db, &request_sha256).map_err(sh::sync_fail)
                 })
             })
             .await?;

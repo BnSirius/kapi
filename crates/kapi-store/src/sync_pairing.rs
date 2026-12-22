@@ -914,6 +914,7 @@ fn join_row_live(c: &Conn<'_>, now: Utc) -> Step<JoinRow> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JoinStarted {
     pub request: String,
+    pub request_sha256: String,
     pub owner_fingerprint: String,
     pub sign_fingerprint: String,
     pub kx_fingerprint: String,
@@ -985,6 +986,7 @@ pub fn join_begin(
         )
         .map_err(|e| Error::Value(e.code().to_owned()))?;
         let request_bytes = envelope.to_bytes().map_err(|_| Error::Invalid)?;
+        let request_sha256 = envelope.sha256().map_err(|_| Error::Invalid)?;
         c.execute("DELETE FROM sync_pair_join", [])?;
         c.execute(
             "INSERT INTO sync_pair_join (id, pair_id, group_id, owner_pk, fields, code_hash, state, \
@@ -1000,13 +1002,14 @@ pub fn join_begin(
                 secs(now) + INVITE_TTL_S as i64,
                 client_pk.as_slice(),
                 request_bytes,
-                envelope.sha256().map_err(|_| Error::Invalid)?,
+                request_sha256,
                 request.client_nonce.as_slice()
             ],
         )?;
         put_key(c, JOIN_EPH, eph.bytes(), now)?;
         ok(JoinStarted {
             request: armor(ArmorKind::Request, &request_bytes),
+            request_sha256,
             owner_fingerprint: fingerprint,
             sign_fingerprint: sha256_hex(&keys.sign_pk()),
             kx_fingerprint: sha256_hex(&keys.kx_pk()),
@@ -1256,6 +1259,7 @@ pub fn join_request_again(c: &Conn<'_>, now: Utc) -> Result<Option<JoinStarted>>
     };
     Ok(Some(JoinStarted {
         request: armor(ArmorKind::Request, &bytes),
+        request_sha256: row.request_sha256,
         owner_fingerprint: sha256_hex(&row.owner_pk),
         sign_fingerprint: sha256_hex(&keys.sign_pk()),
         kx_fingerprint: sha256_hex(&keys.kx_pk()),
@@ -1292,12 +1296,14 @@ pub fn join_auto(c: &Conn<'_>) -> Result<Option<(String, String, String)>> {
     Ok(url.map(|url| (row.pair_id, row.state, url)))
 }
 
-/// An automatic join that never reached the owner (the VDS did not take the request): forget
-/// it, as if `join_begin` had not been called. Only a `requested` join is dropped.
-pub fn join_abort(db: &Database) -> Result<()> {
+/// Forget the failed automatic attempt if its request is still the pending join.
+pub fn join_abort(db: &Database, request_sha256: &str) -> Result<()> {
     run(db, |c| {
-        if load_join(c)?.is_some_and(|row| row.state == "requested") {
-            c.execute("DELETE FROM sync_pair_join WHERE id = 1", [])?;
+        let deleted = c.execute(
+            "DELETE FROM sync_pair_join WHERE id = 1 AND state = 'requested' AND request_sha256 = ?",
+            [request_sha256],
+        )?;
+        if deleted != 0 {
             delete_key(c, JOIN_EPH)?;
             c.put_setting_json(JOIN_URL_KEY, &serde_json::Value::Null)?;
         }

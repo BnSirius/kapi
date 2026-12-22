@@ -4,10 +4,12 @@
 mod common;
 use common::{InProcessTransport, PanelClient, Reply, World, PASSWORD};
 use kapi_api::App;
-use kapi_sync_io::{PushLimits, PushTransport};
+use kapi_sync_io::{PushFail, PushLimits, PushReply, PushRequest, PushTransport};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::oneshot;
 
 const VDS_DEVICE: &str = "00000000-0000-4000-8000-0000000000a1";
 const PC_DEVICE: &str = "00000000-0000-4000-8000-0000000000b2";
@@ -369,6 +371,94 @@ async fn an_unreachable_vds_changes_nothing_and_a_reject_ends_the_join() {
         (after.status, after.json()["code"].clone()),
         (404, json!("NOT_FOUND"))
     );
+}
+
+struct DelayedFailure {
+    relay: InProcessTransport,
+    first: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
+}
+
+impl PushTransport for DelayedFailure {
+    fn send(&self, request: PushRequest<'_>) -> Result<PushReply, PushFail> {
+        let first = self.first.lock().unwrap().take();
+        if let Some((entered, release)) = first {
+            entered.send(()).unwrap();
+            release.blocking_recv().unwrap();
+            return Err(PushFail::Network);
+        }
+        self.relay.send(request)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_transport_failure_preserves_the_new_pending_join() {
+    let vds = Node::build(VDS_DEVICE, true, |_| {}).await;
+    vds.enable().await;
+    let (entered, first_entered) = oneshot::channel();
+    let (release_first, release) = oneshot::channel();
+    let transport = Arc::new(DelayedFailure {
+        relay: InProcessTransport::relay(vds.world.app.clone(), tokio::runtime::Handle::current()),
+        first: Mutex::new(Some((entered, release))),
+    });
+    let pc = Node::build(PC_DEVICE, false, move |config| {
+        config.sync.worker.push = Some(kapi_sync_io::worker::PushHandle(transport));
+    })
+    .await;
+    let invite = vds.ok("/v1/sync/invite", json!({"url": ORIGIN})).await;
+    let connect = &invite["connect"];
+
+    let first = pc.post("/v1/sync/join", json!({"connect": connect}));
+    let second = async {
+        tokio::time::timeout(Duration::from_secs(10), first_entered)
+            .await
+            .unwrap()
+            .unwrap();
+        let before = pc.status().await;
+        assert_eq!(before["join"]["state"], "requested");
+        let started = pc.ok("/v1/sync/join", json!({"connect": connect})).await;
+        assert_ne!(started["request"], before["join"]["request"]);
+        release_first.send(()).unwrap();
+        started
+    };
+    let (failed, started) = tokio::join!(first, second);
+    assert_eq!(failed.status, 503);
+    assert_eq!(failed.json()["code"], "VDS_UNAVAILABLE");
+    let pending = pc.status().await;
+    assert_eq!(pending["join"]["state"], "requested");
+    assert_eq!(pending["join"]["request"], started["request"]);
+    let step = pc.empty_post("/v1/sync/join-step").await;
+    assert_eq!(step.status, 200);
+    assert_eq!(step.json()["state"], "waiting");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invalid_folder_preserves_the_previous_pending_join() {
+    let rig = rig().await;
+    let connect = rig.connect_code().await;
+    rig.pc
+        .ok(
+            "/v1/sync/join",
+            json!({"connect": connect, "folder": rig.pc.folder.path()}),
+        )
+        .await;
+    let before = rig.pc.status().await;
+    assert_eq!(before["join"]["state"], "requested");
+
+    let failed = rig
+        .pc
+        .post(
+            "/v1/sync/join",
+            json!({"connect": connect, "folder": "relative-folder"}),
+        )
+        .await;
+    assert_eq!(failed.status, 400);
+    assert_eq!(failed.json()["code"], "SYNC_FOLDER");
+    let after = rig.pc.status().await;
+    assert_eq!(after["join"], before["join"]);
+    assert_eq!(after["folder"], before["folder"]);
+    let step = rig.pc.empty_post("/v1/sync/join-step").await;
+    assert_eq!(step.status, 200);
+    assert_eq!(step.json()["state"], "waiting");
 }
 
 #[tokio::test(flavor = "multi_thread")]
