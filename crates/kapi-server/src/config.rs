@@ -370,14 +370,15 @@ impl Reader {
     }
 }
 
-/// `KAPI_*` variables. `KAPI_CONFIG` is the file path and handled by [`config_path`].
+/// Server settings from `KAPI_*` variables. [`config_path`] handles `KAPI_CONFIG`;
+/// the updater and desktop helpers read `KAPI_LIBEXEC_DIR` separately.
 pub(crate) fn from_env(vars: &[(String, String)]) -> Result<Settings, String> {
     let mut settings = Settings::default();
     for (name, value) in vars {
         let Some(rest) = name.strip_prefix("KAPI_") else {
             continue;
         };
-        if rest == "CONFIG" {
+        if matches!(rest, "CONFIG" | "LIBEXEC_DIR") {
             continue;
         }
         let key = rest.to_ascii_lowercase();
@@ -549,6 +550,17 @@ data_dir = "/data"
         assert!(from_env(&vars(&[("KAPI_PORT", "abc")])).is_err());
         assert!(from_env(&vars(&[("KAPI_PUBLIC_CORS_ORIGINS", "*")])).is_err());
         assert!(from_env(&vars(&[("KAPI_PUBLIC_CORS_ORIGINS", "https://a.test/x")])).is_err());
+    }
+
+    #[test]
+    fn env_leaves_libexec_dir_to_its_consumers() {
+        let mut env = vars(&[
+            ("KAPI_LIBEXEC_DIR", "/opt/kapi/libexec"),
+            ("KAPI_PORT", "9000"),
+        ]);
+        assert_eq!(from_env(&env).unwrap().port.as_deref(), Some("9000"));
+        env.push(("KAPI_UNKNOWN".into(), "x".into()));
+        assert!(from_env(&env).unwrap_err().contains("bilinmeyen bir ayar"));
     }
 
     #[test]
