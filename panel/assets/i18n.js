@@ -18,9 +18,13 @@ export const L = (tr, en) => (lang === 'en' ? en : tr);
 export const locale = () => (lang === 'en' ? 'en-US' : 'tr-TR');
 
 export function setLang(value) {
-  if (value !== 'tr' && value !== 'en' || value === lang) return;
-  try { globalThis.localStorage?.setItem(KEY, value); } catch { /* yok say */ }
-  globalThis.location?.reload();
+  if ((value !== 'tr' && value !== 'en') || value === lang) return false;
+  try {
+    globalThis.localStorage.setItem(KEY, value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 if (globalThis.document?.documentElement) globalThis.document.documentElement.lang = lang;

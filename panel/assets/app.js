@@ -70,6 +70,12 @@ function localizeShell() {
   document.title = 'kapi · Personal control panel';
 }
 
+function changeLanguage(value) {
+  if (value === lang) return;
+  if (setLang(value)) location.reload();
+  else notify(L('Dil tercihi kaydedilemedi.', 'Couldn’t save the language preference.'), true);
+}
+
 /** Üst çubukta TR / EN seçici (tema grubunun yanında). Seçim uygulamayla ortak; sayfa yeni dilde yeniden yüklenir. */
 function setupLanguage() {
   const tools = document.querySelector('.topbar-tools');
@@ -77,7 +83,7 @@ function setupLanguage() {
   if (!tools || tools.querySelector('.lang-switch')) return;
   const group = el('div', { class: 'theme-switch lang-switch', role: 'group', 'aria-label': L('Dil', 'Language') },
     ...[['tr', 'Türkçe'], ['en', 'English']].map(([value, name]) => el('button', {
-      type: 'button', lang: value, 'aria-pressed': String(value === lang), 'aria-label': name, title: name, onClick: () => setLang(value),
+      type: 'button', lang: value, 'aria-pressed': String(value === lang), 'aria-label': name, title: name, onClick: () => changeLanguage(value),
     }, value.toUpperCase())));
   tools.insertBefore(group, theme ?? tools.firstChild);
 }
@@ -130,26 +136,57 @@ function setupAccent() {
   const label = L('Aksan rengi', 'Accent colour');
   const nameOf = item => L(item.name[0], item.name[1]);
   const current = () => accent.list.find(item => item.id === accent.get()) ?? accent.list[0];
-  const toggle = el('button', { type: 'button', class: 'accent-btn', title: label, 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'accent-menu' }, el('span', { class: 'accent-dot', 'aria-hidden': 'true' }));
+  const toggle = el('button', { type: 'button', class: 'accent-btn', title: label, 'aria-expanded': 'false', 'aria-controls': 'accent-menu' }, el('span', { class: 'accent-dot', 'aria-hidden': 'true' }));
   const name = el('p', { class: 'accent-name', 'aria-live': 'polite' });
-  const swatches = accent.list.map(item => {
+  const swatches = accent.list.map((item, index) => {
     const swatch = el('button', { type: 'button', role: 'radio', class: 'accent-sw', title: nameOf(item), 'aria-label': nameOf(item), onClick: () => accent.set(item.id) });
+    swatch.addEventListener('keydown', event => {
+      const last = swatches.length - 1;
+      const next = {
+        ArrowRight: index === last ? 0 : index + 1,
+        ArrowDown: index === last ? 0 : index + 1,
+        ArrowLeft: index === 0 ? last : index - 1,
+        ArrowUp: index === 0 ? last : index - 1,
+        Home: 0,
+        End: last,
+      };
+      if (!Object.hasOwn(next, event.key)) return;
+      event.preventDefault();
+      const [choice, target] = swatches[next[event.key]];
+      accent.set(choice.id);
+      target.focus();
+    });
     for (const [key, value] of [['--sw-d', item.dark], ['--sw-l', item.light], ['--sw-di', item.darkInk], ['--sw-li', item.lightInk]]) swatch.style.setProperty(key, value);
     return [item, swatch];
   });
   const menu = el('div', { id: 'accent-menu', class: 'accent-menu', hidden: true }, el('p', { class: 'accent-title' }, label), el('div', { class: 'accent-grid', role: 'radiogroup', 'aria-label': label }, swatches.map(([, swatch]) => swatch)), name);
+  const control = el('div', { class: 'accent-control' }, toggle, menu);
   const sync = () => {
-    toggle.setAttribute('aria-label', `${label}: ${nameOf(current())}`);
-    name.textContent = nameOf(current());
-    for (const [item, swatch] of swatches) swatch.setAttribute('aria-checked', String(item.id === accent.get()));
+    const checked = current();
+    toggle.setAttribute('aria-label', `${label}: ${nameOf(checked)}`);
+    name.textContent = nameOf(checked);
+    for (const [item, swatch] of swatches) {
+      swatch.setAttribute('aria-checked', String(item === checked));
+      swatch.tabIndex = item === checked ? 0 : -1;
+    }
   };
-  const setOpen = open => { menu.hidden = !open; toggle.setAttribute('aria-expanded', String(open)); };
+  const setOpen = open => {
+    menu.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) swatches.find(([item]) => item === current())?.[1].focus();
+  };
   toggle.addEventListener('click', () => setOpen(menu.hidden));
   document.addEventListener('pointerdown', event => { if (!menu.hidden && !control.contains(event.target)) setOpen(false); });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden) { setOpen(false); toggle.focus(); } });
+  control.addEventListener('focusout', event => { if (!menu.hidden && !control.contains(event.relatedTarget)) setOpen(false); });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || menu.hidden) return;
+    event.preventDefault();
+    const inside = control.contains(document.activeElement);
+    setOpen(false);
+    if (inside) toggle.focus();
+  });
   accent.subscribe(sync);
   sync();
-  const control = el('div', { class: 'accent-control' }, toggle, menu);
   tools.insertBefore(control, theme ?? null);
 }
 
@@ -458,8 +495,8 @@ const palette = setupPalette({
     { group: L('Görünüm', 'Appearance'), label: L('Açık tema', 'Light theme'), keywords: 'tema light', run: () => document.querySelector('[data-theme-choice="light"]')?.click() },
     { group: L('Görünüm', 'Appearance'), label: L('Koyu tema', 'Dark theme'), keywords: 'tema dark', run: () => document.querySelector('[data-theme-choice="dark"]')?.click() },
     ...(globalThis.kapiAccent?.list ?? []).map(item => ({ group: L('Aksan rengi', 'Accent colour'), label: L(item.name[0], item.name[1]), keywords: `aksan renk accent colour color ${item.id}`, run: () => globalThis.kapiAccent.set(item.id) })),
-    { group: L('Dil', 'Language'), label: 'Türkçe', keywords: 'dil language turkish tr', run: () => setLang('tr') },
-    { group: L('Dil', 'Language'), label: 'English', keywords: 'dil language ingilizce en', run: () => setLang('en') },
+    { group: L('Dil', 'Language'), label: 'Türkçe', keywords: 'dil language turkish tr', run: () => changeLanguage('tr') },
+    { group: L('Dil', 'Language'), label: 'English', keywords: 'dil language ingilizce en', run: () => changeLanguage('en') },
     { group: L('Eylem', 'Action'), label: L('kapi’yi kilitle', 'Lock kapi'), keywords: 'lock kasa', run: async () => { try { await api('/v1/lock', { method: 'POST' }); showLogin(true); } catch (error) { notify(error.message, true); } } },
     { group: L('Eylem', 'Action'), label: L('Oturumu kapat', 'Sign out'), keywords: L('çıkış logout', 'çıkış logout sign out'), run: () => logout.click() },
   ],
