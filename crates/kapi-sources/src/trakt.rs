@@ -26,6 +26,8 @@ use url::Url;
 
 pub const STATE_KEY: &str = "source:trakt:state";
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+const PAGE_LIMIT: usize = 100;
+const MAX_PAGES: i128 = 100_000;
 const PAGES_PER_ROUND: usize = 2;
 const ROUND_TIMEOUT: Duration = Duration::from_secs(30);
 const SECRET_ID: &str = "trakt:client_id";
@@ -946,7 +948,7 @@ impl Inner {
             call.generation = Some(r.generation);
             call.params = vec![
                 ("page", page.to_string()),
-                ("limit", "100".into()),
+                ("limit", PAGE_LIMIT.to_string()),
                 ("extended", "full".into()),
             ];
             if kind == "history" {
@@ -955,24 +957,27 @@ impl Inner {
             }
             let reply = self.request(&r.env, call).await?;
             let items = match reply.json {
-                Some(Value::Array(items)) if items.len() <= 100 => items,
+                Some(Value::Array(items)) if items.len() <= PAGE_LIMIT => items,
                 _ => return Err(invalid().into()),
             };
-            let pages = {
-                let count = reply
-                    .headers
-                    .get("x-pagination-page-count")
-                    .unwrap_or_else(|| "1".into());
-                let count = py_int(&count)
-                    .filter(|n| (0..=100_000).contains(n))
-                    .ok_or_else(invalid)?;
-                if let Some(current) = reply.headers.get("x-pagination-page") {
-                    if py_int(&current) != Some(i128::from(page)) {
-                        return Err(invalid().into());
-                    }
+            if let Some(current) = reply.headers.get("x-pagination-page") {
+                if py_int(&current) != Some(i128::from(page)) {
+                    return Err(invalid().into());
                 }
-                count
+            }
+            let last_page = match reply.headers.get("x-pagination-page-count") {
+                Some(count) => {
+                    let count = py_int(&count)
+                        .filter(|n| (0..=MAX_PAGES).contains(n))
+                        .ok_or_else(invalid)?;
+                    i128::from(page) >= count
+                }
+                // A full page without a count leaves the end of the scan unknown.
+                None => items.len() < PAGE_LIMIT,
             };
+            if !last_page && i128::from(page) >= MAX_PAGES {
+                return Err(invalid().into());
+            }
             for item in &items {
                 let mut accepted = false;
                 let mut event = None;
@@ -1023,8 +1028,7 @@ impl Inner {
                     Self::queue_show(state, item)?;
                 }
             }
-            let page_now = page;
-            if page_now >= pages as i64 {
+            if last_page {
                 if kind == "history" {
                     let known = kapi_store::queries::trakt_known_show_ids(db, 10_000)?;
                     let pending = state
@@ -1488,6 +1492,7 @@ impl Source for Trakt {
 mod tests {
     use super::*;
     use crate::http::{Body, Response, TransportError};
+    use std::path::Path;
 
     struct MemBody(Option<Vec<u8>>);
     impl Body for MemBody {
@@ -1522,11 +1527,9 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn progress_404_removes_show_and_continues() {
-        let dir = tempfile::tempdir().unwrap();
+    fn context(dir: &Path, transport: Arc<dyn Transport>) -> SourceContext {
         let (vault, _) = kapi_store::Vault::create(
-            dir.path(),
+            dir,
             "synthetic-test-password-123",
             kapi_store::KdfParams {
                 opslimit: 1,
@@ -1534,14 +1537,12 @@ mod tests {
             },
         )
         .unwrap();
-        let db = Arc::new(kapi_store::Database::open(vault, dir.path().join("db.sqlite")).unwrap());
+        let db = Arc::new(Database::open(vault, dir.join("db.sqlite")).unwrap());
         db.set_secret(SECRET_ID, "fixture-client-id").unwrap();
         let ingest = Arc::new(Ingest::new(db.clone()));
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let transport: Arc<dyn Transport> = Arc::new(ProgressTransport { seen: seen.clone() });
         let clock = Arc::new(|| Utc::from_unix_seconds(1_700_000_000).unwrap());
-        let ctx = SourceContext {
-            db: db.clone(),
+        SourceContext {
+            db,
             ingest,
             settings: Settings::default(),
             clock,
@@ -1549,7 +1550,18 @@ mod tests {
             publish: Arc::new(|_| {}),
             active: Arc::new(AtomicBool::new(true)),
             sleep: Arc::new(|_| Box::pin(async {})),
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn progress_404_removes_show_and_continues() {
+        let dir = tempfile::tempdir().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let ctx = context(
+            dir.path(),
+            Arc::new(ProgressTransport { seen: seen.clone() }),
+        );
+        let db = &ctx.db;
         let trakt = Trakt::new();
         let generation = trakt.inner.gen();
         let round = Round {
@@ -1562,11 +1574,11 @@ mod tests {
             .as_object()
             .cloned()
             .unwrap();
-        save_state(&db, STATE_KEY, &Value::Object(state.clone())).unwrap();
+        save_state(db, STATE_KEY, &Value::Object(state.clone())).unwrap();
         assert!(trakt.inner.progress(&round, &mut state).await.is_ok());
         assert_eq!(state["progress_pending"], json!([]));
         assert_eq!(
-            load_state(&db, STATE_KEY).unwrap().unwrap()["progress_pending"],
+            load_state(db, STATE_KEY).unwrap().unwrap()["progress_pending"],
             json!([])
         );
         assert_eq!(
@@ -1576,5 +1588,98 @@ mod tests {
                 "/shows/202/progress/watched".to_owned(),
             ]
         );
+    }
+
+    struct HeaderlessPages;
+
+    impl Transport for HeaderlessPages {
+        fn send(&self, request: Request) -> BoxFuture<'_, Result<Response, TransportError>> {
+            assert!(matches!(
+                request.url.path(),
+                "/sync/history" | "/sync/watchlist"
+            ));
+            let params: std::collections::HashMap<_, _> = request.url.query_pairs().collect();
+            assert_eq!(params["limit"], "100");
+            let ids = match params["page"].as_ref() {
+                "1" => 1..=100,
+                "2" => 101..=200,
+                "3" => 201..=201,
+                page => panic!("unexpected page {page}"),
+            };
+            let items: Vec<_> = ids
+                .map(|id| {
+                    json!({
+                        "id": id,
+                        "type": "movie",
+                        "watched_at": "2023-11-14T10:00:00Z",
+                        "listed_at": "2023-11-14T10:00:00Z",
+                        "movie": {"title": "Fixture", "ids": {"trakt": id}},
+                    })
+                })
+                .collect();
+            Box::pin(async move {
+                Ok(Response {
+                    status: 200,
+                    headers: Headers::from_pairs([("content-type", "application/json")]),
+                    body: Box::new(MemBody(Some(serde_json::to_vec(&items).unwrap()))),
+                })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn full_headerless_pages_preserve_snapshots_and_history_cursor_until_short_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = context(dir.path(), Arc::new(HeaderlessPages));
+        let trakt = Trakt::new();
+        let round = Round {
+            env: Env::of(&ctx),
+            ctx: &ctx,
+            token: "fixture-token".into(),
+            generation: trakt.inner.gen(),
+        };
+        let prior_snapshot = json!({"title": "Prior fixture", "type": "movie", "trakt_id": 201});
+        assert!(ctx
+            .ingest
+            .put_snapshot("trakt", "watchlist", "movie:201", &prior_snapshot, "prior")
+            .unwrap());
+        let snapshot = || {
+            kapi_store::queries::source_snapshot_payload(&ctx.db, "trakt", "watchlist", "movie:201")
+                .unwrap()
+                .map(|payload| serde_json::from_str::<Value>(&payload).unwrap())
+                .unwrap()
+        };
+        let since = "2023-11-01T00:00:00Z";
+        let mut state = Map::from_iter([("since".into(), since.into())]);
+        let activity = json!({"movies:watched_at": "2023-11-14T10:00:00Z"});
+        for kind in ["watchlist", "history"] {
+            assert!(trakt
+                .inner
+                .pages(&round, &mut state, kind, activity.clone())
+                .await
+                .is_ok());
+        }
+        assert_eq!(snapshot(), prior_snapshot);
+        let mut state = state_map(&ctx.db).unwrap();
+        assert_eq!(state["watchlist_job"]["page"], 3);
+        assert_eq!(state["history_job"]["page"], 3);
+        assert_eq!(state["since"], since);
+        assert!(!state.contains_key("watchlist_activity"));
+        assert!(!state.contains_key("history_activity"));
+
+        for kind in ["watchlist", "history"] {
+            assert!(trakt
+                .inner
+                .pages(&round, &mut state, kind, activity.clone())
+                .await
+                .is_ok());
+        }
+        let state = state_map(&ctx.db).unwrap();
+        assert_eq!(snapshot()["title"], "Fixture");
+        assert_eq!(state["watchlist_activity"], activity);
+        assert_eq!(state["history_activity"], activity);
+        assert!(!state.contains_key("watchlist_job"));
+        assert!(!state.contains_key("history_job"));
+        assert_eq!(state["since"], "2023-11-13T22:13:20.000000Z");
     }
 }
