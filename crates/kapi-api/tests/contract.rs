@@ -626,6 +626,18 @@ async fn representative_responses_satisfy_their_schemas() {
     let frame: Value = serde_json::from_str(data).expect("hello data is JSON");
     let operations = operations(&contract.doc);
     let stream = operations[&("GET".to_owned(), "/v1/stream".to_owned())];
+    let limited = stream["responses"].get("429").expect("stream 429 response");
+    let limited = match limited.get("$ref").and_then(Value::as_str) {
+        Some(reference) => {
+            resolve(&contract.doc, reference).expect("stream 429 response reference")
+        }
+        None => limited,
+    };
+    assert!(limited["headers"].as_object().is_none_or(|headers| {
+        !headers
+            .keys()
+            .any(|name| name.eq_ignore_ascii_case("retry-after"))
+    }));
     let schema = &stream["responses"]["200"]["x-kapi-sse-events"]["hello"];
     let mut errors = Vec::new();
     validate(&contract.doc, schema, &frame, "$", &mut errors);

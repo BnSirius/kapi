@@ -14793,7 +14793,14 @@
             "$ref": "#/components/responses/Error403"
           },
           "429": {
-            "$ref": "#/components/responses/Error429"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Kimlik başına 4 eşzamanlı akış sınırına ulaşıldı."
           },
           "503": {
             "$ref": "#/components/responses/Error503"
