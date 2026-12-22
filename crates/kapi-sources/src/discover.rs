@@ -15,6 +15,7 @@
 //! Answers are small on purpose: id, title, year, up to three genre names, an excerpt of the
 //! overview and the TMDB `poster_path` as a *reference* (`/<alnum>.jpg|png`), never a CDN URL.
 use crate::http::{exchange, Method, ReadError, Request, Transport};
+use kapi_model::Utc;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -258,13 +259,16 @@ impl Discovery {
         Ok(())
     }
 
-    fn cool_down(&self, retry_after: Option<String>) -> DiscoverError {
+    fn cool_down(&self, retry_after: Option<&str>, wall_now: Utc) -> DiscoverError {
         let seconds = retry_after
-            .and_then(|v| {
-                let v = v.trim().to_owned();
-                (!v.is_empty() && v.len() < 8 && v.bytes().all(|b| b.is_ascii_digit()))
-                    .then(|| v.parse::<f64>().ok())
-                    .flatten()
+            .map(str::trim)
+            .and_then(|value| {
+                if value.len() < 8 && value.bytes().all(|b| b.is_ascii_digit()) {
+                    value.parse::<f64>().ok()
+                } else {
+                    crate::superproductivity::http_date(value)
+                        .map(|at| (at.micros_since(wall_now) as f64 / 1_000_000.0).ceil())
+                }
             })
             .unwrap_or(60.0)
             .clamp(60.0, 3600.0);
@@ -309,7 +313,9 @@ impl Discovery {
         match done.status {
             200 => {}
             404 => return Err(DiscoverError::NotFound),
-            429 | 503 => return Err(self.cool_down(done.headers.get("retry-after"))),
+            429 | 503 => {
+                return Err(self.cool_down(done.headers.get("retry-after").as_deref(), Utc::now()))
+            }
             _ => return Err(DiscoverError::Upstream),
         }
         let mime = done
@@ -613,4 +619,36 @@ fn movie(raw: &Value, id: i64) -> Result<Value, DiscoverError> {
         "runtime_min": bounded_int(map.get("runtime"), 0, 10_080),
         "imdb_id": imdb_id(map.get("imdb_id")),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{BoxFuture, Response, TransportError};
+
+    struct NoTransport;
+
+    impl Transport for NoTransport {
+        fn send(&self, _: Request) -> BoxFuture<'_, Result<Response, TransportError>> {
+            panic!("cooldown must not make an HTTP request")
+        }
+    }
+
+    #[test]
+    fn retry_after_cooldown_accepts_http_date_and_seconds() {
+        let wall_now = Utc::parse("2026-11-15T12:00:00.500000Z").unwrap();
+        for (header, retry_after_s) in [
+            ("Sun, 15 Nov 2026 12:02:00 GMT", 120),
+            (" 180 ", 180),
+            ("malformed", 60),
+            ("Sun, 15 Nov 2026 11:00:00 GMT", 60),
+            ("Sun, 15 Nov 2026 14:00:00 GMT", 3600),
+        ] {
+            let discovery =
+                Discovery::with_clock(Arc::new(NoTransport), Limits::default(), Arc::new(|| 10.0));
+            let expected = DiscoverError::Budget { retry_after_s };
+            assert_eq!(discovery.cool_down(Some(header), wall_now), expected);
+            assert_eq!(discovery.admit(), Err(expected));
+        }
+    }
 }
