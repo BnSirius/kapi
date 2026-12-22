@@ -8,8 +8,10 @@ use common::*;
 use kapi_api::bridge::{kview, Policy};
 use kapi_model::{Event, UsageHour, Utc, Zone};
 use kapi_store::ingest::Ingest;
+use kapi_store::stats::{Period, Section, StatsQuery};
 use kapi_store::summaries::{summary, SummaryQuery};
 use kapi_store::summary_jobs::{JobClock, JobError, Limits, SummaryJobs};
+use kapi_store::track_length;
 use kapi_store::views::{View, ViewStore};
 use kapi_store::{Database, Error, Vault};
 use serde_json::{json, Value};
@@ -155,6 +157,45 @@ fn jobs_with(store: &Store, limits: Limits) -> SummaryJobs {
 }
 
 // ---- store level ---------------------------------------------------------------------------------
+
+#[test]
+fn an_estimated_listen_contributes_time_to_the_next_day_without_another_play() {
+    let s = store();
+    let listen = event(
+        "midnight",
+        "lastfm:midnight",
+        "2025-12-31T23:59:00Z",
+        "Parça",
+        json!({"artist": "Sanatçı"}),
+        None,
+    );
+    let key = track_length::event_key(&listen).unwrap();
+    track_length::put(&s.db, &key, Some(180), "musicbrainz", 0.0, 1.0).unwrap();
+    s.ingest.submit_events(&[listen]).unwrap();
+    let view = owner(&s);
+    let jobs = jobs_with(&s, Limits::default());
+    let now = Utc::parse("2026-01-02T00:00:00Z").unwrap();
+
+    for (day, hour, count, seconds) in [("2025-12-31", 23, 1, 60), ("2026-01-01", 0, 0, 120)] {
+        let period = Period::parse(day, &Zone::utc()).unwrap();
+        let query = StatsQuery::for_period(Section::Summary, period, false, 10, None, now);
+        let id = jobs
+            .start_stats("reader", &view, policy(&view), &query)
+            .unwrap();
+        let result = finish(&jobs, &id).unwrap();
+        assert_eq!(
+            result["totals"]["listen"],
+            json!({
+                "count": count, "duration_s": seconds,
+                "duration_known_count": 1, "estimated_count": count,
+            }),
+            "{day}"
+        );
+        let bucket = &result["series"][hour];
+        assert_eq!(bucket["counts"]["listen"], count, "{day}");
+        assert_eq!(bucket["seconds"]["listen"], seconds, "{day}");
+    }
+}
 
 #[test]
 fn jobs_equal_the_synchronous_summary_including_names_spans_work_and_restricted_previous() {

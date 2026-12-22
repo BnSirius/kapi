@@ -64,7 +64,7 @@ impl State {
         let mut buckets = Vec::new();
         let mut cursor = start;
         while grain != Grain::None && cursor < end {
-            let next = grain.next(cursor, zone);
+            let next = grain.next(cursor, zone).min(end);
             buckets.push(Bucket {
                 first: cursor,
                 last: next,

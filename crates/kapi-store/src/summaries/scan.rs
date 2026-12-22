@@ -4,7 +4,7 @@ use super::CHUNK;
 use crate::ingest::{event_from_row, EVENT_COLUMNS};
 use crate::track_length;
 use crate::{Conn, Result};
-use kapi_model::Event;
+use kapi_model::{Event, Utc};
 use rusqlite::types::Value as Sql;
 use rusqlite::{params, params_from_iter};
 use std::collections::HashMap;
@@ -45,7 +45,7 @@ pub(super) fn length_estimates(
 }
 
 impl Steps {
-    /// Three disjoint indexed ranges; never decode unrelated history. Each keyset follows
+    /// Four disjoint indexed ranges; never decode unrelated history. Each keyset follows
     /// its index. The Hardcover expression index finds corrected dates even when the
     /// retained timeline anchor is outside both periods.
     pub(super) fn event_batch(
@@ -91,19 +91,41 @@ impl Steps {
                     text(lo.timestamp()),
                 ],
             ),
-            _ => (
+            2 => (
                 finished,
                 "events_book_finished",
                 format!(
-                    "source = 'hardcover' AND type = 'read' AND {finished} >= ? AND {finished} < ?"
+                    "source = 'hardcover' AND type = 'read' AND {finished} >= ? AND {finished} <= ?"
                 ),
                 vec![
                     text(resume.clone().unwrap_or_else(|| self.zone.date_text(lo))),
-                    text(self.zone.date_text(hi)),
+                    // Include the final local day when the cutoff is partway through it.
+                    text(
+                        self.zone
+                            .date_text(hi.checked_add_micros(-1).unwrap_or(Utc::MIN)),
+                    ),
+                ],
+            ),
+            // A cached estimate can only reach the period from this bounded listen range.
+            // Use the type/time index separately from spans with a stored end.
+            _ => (
+                "started_at",
+                "events_type_time",
+                "type = 'listen' AND started_at >= ? AND started_at < ? AND ended_at IS NULL"
+                    .into(),
+                vec![
+                    text(resume.unwrap_or_else(|| {
+                        lo.checked_add_seconds(-track_length::MAX_LENGTH_S)
+                            .unwrap_or(Utc::MIN)
+                            .timestamp()
+                    })),
+                    text(lo.timestamp()),
                 ],
             ),
         };
-        let type_clause = if single {
+        let type_clause = if range == 3 {
+            String::new()
+        } else if single {
             values.push(text(self.types[kind].clone()));
             " AND type = ?".to_owned()
         } else {

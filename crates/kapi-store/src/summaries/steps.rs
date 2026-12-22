@@ -61,7 +61,7 @@ pub struct Steps {
     pub(super) current: State,
     /// The comparison period, when asked for.
     previous: Option<State>,
-    /// `[lo, hi)`: the span the three event ranges and the usage/work scans cover.
+    /// `[lo, hi)`: the span the event and usage/work scans cover.
     pub(super) lo: Utc,
     pub(super) hi: Utc,
     pub(super) cur_span: (Utc, Utc),
@@ -164,7 +164,14 @@ impl Steps {
         for &kind in &ranks {
             wanted[kind] = true;
         }
-        let cur_span = (query.period.start, query.period.end);
+        let start = query.period.start;
+        let end = match section {
+            Section::Wrapped(Some(through)) | Section::WrappedPart(_, Some(through)) => {
+                through.clamp(start, query.period.end)
+            }
+            _ => query.period.end,
+        };
+        let cur_span = (start, end);
         let prev_span = query.previous.as_ref().map(|p| (p.start, p.end));
         let mut current = State::new(cur_span.0, cur_span.1, query.grain, &query.period.zone);
         if let Section::WrappedPart(part, _) = section {
@@ -224,7 +231,10 @@ impl Steps {
         loop {
             match &self.stage {
                 Stage::Events { range, kind, after } => {
-                    if self.types.is_empty() {
+                    if self.lo >= self.hi
+                        || self.types.is_empty()
+                        || (*range == 3 && !self.types.iter().any(|t| t == "listen"))
+                    {
                         self.stage = self.after_events();
                         continue;
                     }
@@ -283,7 +293,7 @@ impl Steps {
                             kind: kind + 1,
                             after: None,
                         }
-                    } else if range < 2 {
+                    } else if range < 3 {
                         Stage::Events {
                             range: range + 1,
                             kind: 0,
@@ -354,6 +364,11 @@ impl Steps {
                             if !state.contains(at) {
                                 continue;
                             }
+                            let elapsed = state.end.micros_since(at).div_euclid(1_000_000).max(0);
+                            let seconds = (*seconds).min(elapsed);
+                            if seconds <= 0 {
+                                continue;
+                            }
                             state.usage[slot] += seconds;
                             let monthly = state.monthly;
                             let mut month = None;
@@ -368,7 +383,7 @@ impl Steps {
                                 }
                             }
                             if let (0, Some(extras)) = (slot, state.extras.as_mut()) {
-                                extras.app_usage(at, *seconds);
+                                extras.app_usage(at, seconds);
                             }
                             let ranking = if slot == 0 { APPS } else { DOMAINS };
                             if index == 0 && self.wanted[ranking] {
@@ -378,7 +393,7 @@ impl Steps {
                                     name: Some(name),
                                     identity: None,
                                     count: 1,
-                                    seconds: Some(*seconds),
+                                    seconds: Some(seconds),
                                     estimated: 0,
                                     id: None,
                                     image: None,
@@ -394,7 +409,7 @@ impl Steps {
                                     name: Some(&label),
                                     identity: Some(json_text(&Value::String(device.clone()))?),
                                     count: 1,
-                                    seconds: Some(*seconds),
+                                    seconds: Some(seconds),
                                     estimated: 0,
                                     id: Some(device),
                                     image: None,
@@ -533,7 +548,10 @@ impl Steps {
 
     /// The stage after the events of the period: wrapped looks back at the earlier listens.
     fn after_events(&self) -> Stage {
-        if self.wrapped().is_some() && self.types.iter().any(|t| t == "listen") {
+        if self.cur_span.0 < self.cur_span.1
+            && self.wrapped().is_some()
+            && self.types.iter().any(|t| t == "listen")
+        {
             Stage::History { after: None }
         } else {
             Stage::Usage {

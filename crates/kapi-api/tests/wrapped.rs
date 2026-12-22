@@ -401,11 +401,55 @@ async fn years_are_validated_after_authorization_and_the_running_year_is_partial
     assert_eq!(now["year"], 2026);
     assert_eq!(now["partial"], true);
     assert_eq!(now["through"], "2026-11-15T12:30:00Z");
-    // the harness seed holds two listens on that day: they are part of the year so far
-    assert_eq!(now["music"]["total"]["count"], 2);
+    // The harness seeds two listens exactly at the exclusive cutoff.
+    assert_eq!(now["music"]["total"]["count"], 0);
     world.advance(60);
     let later = wrapped(&world, &t.read, "/v1/wrapped/2026").await;
     assert_eq!(later["through"], "2026-11-15T12:31:00Z");
+    assert_eq!(later["music"]["total"]["count"], 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn partial_wrapped_excludes_future_events_and_clips_spans_at_through() {
+    let world = World::new();
+    world.unlock().await;
+    let t = world.tokens();
+    seed(
+        &world,
+        &[
+            ev(
+                "crosses-through",
+                "listen",
+                "lastfm",
+                "2026-11-15T12:29:00Z",
+                "Önce",
+                Some("Sanatçı"),
+                Some(180),
+                json!({"artist": "Sanatçı"}),
+            ),
+            listen("future", "2026-11-15T12:31:00Z", "Sonra", "Başka Sanatçı"),
+        ],
+    );
+    world
+        .live()
+        .ingest
+        .upsert_usage(&[usage("2026-11-15T12:00:00Z", "app", "Editor", 3600)])
+        .unwrap();
+
+    let doc = wrapped(&world, &t.read, "/v1/wrapped/2026").await;
+    assert_eq!(doc["through"], "2026-11-15T12:30:00Z");
+    assert_eq!(doc["music"]["total"]["count"], 1);
+    assert_eq!(doc["music"]["total"]["duration_s"], 60);
+    assert_eq!(names(&doc["music"]["top_tracks"]), ["Önce · Sanatçı"]);
+    assert_eq!(doc["usage"]["app_seconds"], 1800);
+    assert_eq!(doc["usage"]["top_apps"][0]["seconds"], 1800);
+
+    let monthly = wrapped(&world, &t.read, "/v1/wrapped/2026/monthly-top").await;
+    let tracks = &monthly["music"]["months"][10]["top_tracks"];
+    assert_eq!(names(tracks), ["Önce · Sanatçı"]);
+    assert_eq!(tracks[0]["seconds"], 60);
+    let parts = wrapped(&world, &t.read, "/v1/wrapped/2026/day-parts").await;
+    assert_eq!(parts["usage"]["total"], 1800);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1245,6 +1289,9 @@ async fn the_extra_documents_check_authorization_year_and_parameters_like_the_ma
         assert_eq!(now["partial"], true, "{name}");
         assert_eq!(now["through"], "2026-11-15T12:30:00Z", "{name}");
     }
+    let busy = wrapped(&world, &t.read, &part("busiest-days", "2026")).await;
+    assert!(days(&busy["music"]).is_empty());
+    world.advance(60);
     let busy = wrapped(&world, &t.read, &part("busiest-days", "2026")).await;
     assert_eq!(days(&busy["music"]).iter().map(|d| d.1).sum::<i64>(), 2);
 }
