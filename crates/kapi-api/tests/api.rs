@@ -78,6 +78,28 @@ async fn locked_vault_is_503_before_auth_validation_and_routing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn timeline_rejects_unknown_query_parameters() {
+    let (world, tokens) = unlocked().await;
+    let read = [("Authorization", tokens.read.as_str())];
+    let invalid = world
+        .send("GET", "/v1/timeline?tyep=listen", &read, None)
+        .await;
+    assert_eq!(invalid.status, 400);
+    assert_eq!(invalid.json()["code"], "QUERY_INVALID");
+
+    let valid = world
+        .send(
+            "GET",
+            "/v1/timeline?start=2026-11-15T00:00:00Z&end=2026-11-16T00:00:00Z&type=listen&limit=1",
+            &read,
+            None,
+        )
+        .await;
+    assert_eq!(valid.status, 200);
+    assert_eq!(valid.json()["items"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn scopes_and_credentials() {
     let (world, t) = unlocked().await;
     let get = |auth: Option<&str>, path: &'static str| {

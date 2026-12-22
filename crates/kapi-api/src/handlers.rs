@@ -279,6 +279,10 @@ fn parse_time(text: &str) -> Result<Utc, Fail> {
 pub fn timeline(state: S, ctx: &Ctx) -> R {
     state.with_state(|| {
         let (live, _, store_view) = state.read_view(ctx)?;
+        if !ctx.is_public() {
+            ctx.query
+                .only(&["start", "end", "type", "limit", "cursor"])?;
+        }
         let view = kview(&store_view)?;
         let start = ctx.query.get("start").map(parse_time).transpose()?;
         let end = ctx.query.get("end").map(parse_time).transpose()?;
