@@ -169,7 +169,7 @@ test('sekme gizliyken yoklama durur; görünür olunca hemen yenilenir', async (
   assert.equal(hidden.calls.length, 0);
 });
 
-test('kapak: yalnız image/jpeg ve makul boyut; 404 oturum boyunca bir kez; ayrılan kimlikler revoke', async () => {
+test('kapak: yalnız image/jpeg ve makul boyut; ayrılan kimlikler revoke', async () => {
   let items = [ITEM('e1', 'A'), ITEM('e2', 'B'), ITEM('e3', 'C')];
   const h = harness({
     '/public/now': reply(200, { ...NOW, listening: null }),
@@ -183,10 +183,28 @@ test('kapak: yalnız image/jpeg ve makul boyut; 404 oturum boyunca bir kez; ayr�
   assert.deepEqual(h.covers, [['e1', 'blob:5']]);
   const imageCalls = () => h.calls.filter(c => c.url.endsWith('/image')).length;
   assert.equal(imageCalls(), 3);
-  items = [ITEM('e2', 'B')];
+  items = [];
   await h.live()[0].fn();
   assert.equal(imageCalls(), 3, 'bilinen kimlik yeniden istenmez');
   assert.deepEqual(h.revoked, ['blob:5'], 'listeden çıkan kapak serbest bırakılır');
+});
+
+test('kapak: 503 sonraki turda denenir, 404 ve 410 yeniden istenmez', async () => {
+  let attempts = 0;
+  const h = harness({
+    '/public/now': reply(200, NOW),
+    '/public/timeline': reply(200, { items: [ITEM('e1', 'Bakır Rüzgâr'), ITEM('e2', 'B'), ITEM('e3', 'C')] }),
+    '/public/media/events/e1/image': () => ++attempts === 1 ? reply(503, null) : reply(200, jpeg(5)),
+    '/public/media/events/e2/image': reply(404, null),
+    '/public/media/events/e3/image': reply(410, null),
+  });
+  h.kart.start();
+  await settle();
+  assert.deepEqual(h.covers, []);
+  await h.live()[0].fn();
+  assert.deepEqual(h.covers, [['e1', 'blob:5']]);
+  const images = h.calls.filter(call => call.url.endsWith('/image')).map(call => call.url.split('/').at(-2));
+  assert.deepEqual(images, ['e1', 'e2', 'e3', 'e1']);
 });
 
 test('kimlik bir yol parçası olarak kodlanır', async () => {

@@ -222,10 +222,11 @@
         }
         if (current !== round) return;
         if (reply.status === 429) return; // bütçe doldu: bu turu bırak, kapak istemeyi sonraya bırak
-        if (reply.status === 404 || !reply.ok) {
+        if (reply.status === 404 || reply.status === 410) {
           covers.set(id, null); // bu olayın kapağı yok; oturum boyunca tekrar sorma
           continue;
         }
+        if (!reply.ok) continue; // geçici hata: sonraki tur yeniden dene
         var blob;
         try {
           blob = await reply.blob();
@@ -233,10 +234,7 @@
           return;
         }
         if (current !== round) return;
-        if (blob.type !== 'image/jpeg' || blob.size === 0 || blob.size > o.maxImageBytes) {
-          covers.set(id, null);
-          continue;
-        }
+        if (blob.type !== 'image/jpeg' || blob.size === 0 || blob.size > o.maxImageBytes) continue;
         var href = objectUrl.create(blob);
         covers.set(id, href);
         view.setCover(id, href);
