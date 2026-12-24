@@ -12,13 +12,17 @@ use kapi_model::{
 use rusqlite::{params, Row};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 pub const RULE_FIELDS: [&str; 6] = ["artist", "title", "show", "app", "domain", "game"];
 const HOUR_MICROS: i64 = 3_600_000_000;
+const UPSERT_USAGE: &str = "INSERT INTO usage_hours (hour, kind, name_key, device_id, name, \
+    seconds, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) \
+    ON CONFLICT(hour, kind, name_key, device_id) DO UPDATE SET name = excluded.name, \
+    seconds = excluded.seconds, updated_at = excluded.updated_at";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct IngestResult {
@@ -420,7 +424,7 @@ impl Ingest {
             let current = self.now();
             let at = current.timestamp();
             let sync = Emitter::open(c, current)?;
-            let mut slices = std::collections::BTreeSet::new();
+            let mut slices = BTreeSet::new();
             if self.paused(c, current)? {
                 result.skipped = rows.len() as u64;
                 cleared = Self::clear_now(c)?;
@@ -449,11 +453,7 @@ impl Ingest {
                     continue;
                 }
                 c.execute(
-                    "INSERT INTO usage_hours (hour, kind, name_key, device_id, name, seconds, \
-                     updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) \
-                     ON CONFLICT(hour, kind, name_key, device_id) DO UPDATE SET \
-                     name = excluded.name, seconds = excluded.seconds, \
-                     updated_at = excluded.updated_at",
+                    UPSERT_USAGE,
                     params![hour, kind, name_key, device, row.name, row.seconds, at],
                 )?;
                 if stored.is_none() {
@@ -465,6 +465,104 @@ impl Ingest {
                 changed.push(json!([hour, kind, name_key, device]));
             }
             if let Some(sync) = &sync {
+                sync.usage_slices(c, &slices)?;
+            }
+            Ok(())
+        })?;
+        self.notify("now", cleared.into_iter().map(Value::String).collect());
+        self.notify("usage", changed);
+        Ok(result)
+    }
+
+    /// Replace the complete hour for one device and the supplied usage kinds.
+    /// An empty replacement deletes the existing rows for those kinds.
+    pub fn replace_usage_hour(
+        &self,
+        hour: Utc,
+        device_id: &str,
+        kinds: &[&str],
+        rows: &[UsageHour],
+    ) -> Result<IngestResult> {
+        let mut result = IngestResult::default();
+        let (mut changed, mut cleared) = (Vec::new(), Vec::new());
+        self.tx(|c| {
+            let current = self.now();
+            if self.paused(c, current)? {
+                result.skipped = rows.len() as u64;
+                cleared = Self::clear_now(c)?;
+                return Ok(());
+            }
+            if Self::usage_hour_paused_in(c, hour)? {
+                result.skipped = rows.len() as u64;
+                return Ok(());
+            }
+            let rules = Self::store_rules(c)?;
+            let mut target = BTreeMap::new();
+            for &kind in kinds {
+                if !matches!(kind, "app" | "domain") {
+                    return Err(Error::Invalid);
+                }
+                target.insert(kind, BTreeMap::new());
+            }
+            for row in rows {
+                let kind = row.kind.as_str();
+                let Some(slice) = target.get_mut(kind) else {
+                    result.skipped += 1;
+                    continue;
+                };
+                if row.hour != hour
+                    || row.device_id != device_id
+                    || matches_rules(&rules, &[(kind, vec![row.name.clone()])])
+                {
+                    result.skipped += 1;
+                    continue;
+                }
+                slice.insert(normalize(&row.name), row);
+            }
+
+            let hour = hour.timestamp();
+            let at = current.timestamp();
+            let mut slices = BTreeSet::new();
+            for (kind, wanted) in target {
+                let before = changed.len();
+                let mut stored: BTreeMap<String, (String, i64)> = c
+                    .all(
+                        "SELECT name_key, name, seconds FROM usage_hours \
+                         WHERE hour = ? AND kind = ? AND device_id = ?",
+                        params![hour, kind, device_id],
+                        |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))),
+                    )?
+                    .into_iter()
+                    .collect();
+                for (name_key, row) in wanted {
+                    match stored.remove(&name_key) {
+                        Some((name, seconds)) if name == row.name && seconds == row.seconds => {
+                            result.skipped += 1;
+                            continue;
+                        }
+                        Some(_) => result.updated += 1,
+                        None => result.inserted += 1,
+                    }
+                    c.execute(
+                        UPSERT_USAGE,
+                        params![hour, kind, name_key, device_id, row.name, row.seconds, at],
+                    )?;
+                    changed.push(json!([hour, kind, name_key, device_id]));
+                }
+                for name_key in stored.into_keys() {
+                    c.execute(
+                        "DELETE FROM usage_hours WHERE hour = ? AND kind = ? \
+                         AND name_key = ? AND device_id = ?",
+                        params![hour, kind, name_key, device_id],
+                    )?;
+                    result.updated += 1;
+                    changed.push(json!([hour, kind, name_key, device_id]));
+                }
+                if changed.len() != before {
+                    slices.insert((hour.clone(), kind.to_owned(), device_id.to_owned()));
+                }
+            }
+            if let Some(sync) = Emitter::open(c, current)? {
                 sync.usage_slices(c, &slices)?;
             }
             Ok(())

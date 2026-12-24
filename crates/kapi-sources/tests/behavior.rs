@@ -10,9 +10,12 @@ use kapi_sources::activitywatch::ActivityWatch;
 use kapi_sources::runner::run_round;
 use kapi_sources::source::{Sleeper, SourceStatus};
 use kapi_sources::{
-    default_sources, DesktopNames, RunnerError, Source, SourceContext, SourceRunner, State,
-    Transport,
+    default_sources, DesktopNames, PollError, RunnerError, Source, SourceContext, SourceRunner,
+    State, Transport,
 };
+use kapi_store::queries::ViewPolicy;
+use kapi_store::summaries::{summary, SummaryQuery};
+use kapi_store::views::{View, ViewStore};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -871,6 +874,241 @@ fn app_name(store: &Storage) -> Option<String> {
                 .unwrap()
                 .to_owned()
         })
+}
+
+fn aw_hourly_response(apps: &[(&str, i64)], domains: &[(&str, i64)]) -> Value {
+    let apps: Vec<_> = apps
+        .iter()
+        .map(|(name, seconds)| json!({"data": {"app": name}, "duration": seconds}))
+        .collect();
+    let domains: Vec<_> = domains
+        .iter()
+        .map(|(name, seconds)| json!({"data": {"$domain": name}, "duration": seconds}))
+        .collect();
+    json!({"durum": 200, "json": [{"apps": apps, "domains": domains}]})
+}
+
+fn aw_rescan_fixture(
+    hourly_responses: Vec<Value>,
+    bucket_has_web: &[bool],
+) -> (Storage, ActivityWatch, SourceContext) {
+    let store = storage(DEVICE);
+    let hour_start = kapi_model::Utc::from_civil(2026, 11, 15, 12, 0, 0, 0).unwrap();
+    store.set_time(hour_start);
+    let directory = store._directory.path();
+    let names = DesktopNames::new(Some(vec![directory.join("applications")]), None);
+    let source = ActivityWatch::with_options(names, Some(directory.join("aw.sock")));
+    let poll_time = hour_start.checked_add_seconds(1_200).unwrap();
+    let bucket_responses: Vec<_> = bucket_has_web
+        .iter()
+        .map(|&has_web| {
+            let bucket = |kind| {
+                json!({
+                    "hostname": "fixture-host",
+                    "type": kind,
+                    "last_updated": poll_time.timestamp()
+                })
+            };
+            let mut buckets = json!({
+                "window": bucket("currentwindow"),
+                "afk": bucket("afkstatus"),
+            });
+            if has_web {
+                buckets["web"] = bucket("web.tab.current");
+            }
+            json!({"durum": 200, "json": buckets})
+        })
+        .collect();
+    let script = Script::new(&json!([
+        {"eslesme": {"path": "/api/0/info"},
+         "yanitlar": [{"durum": 200, "json": {"hostname": "fixture-host"}}]},
+        {"eslesme": {"path": "/api/0/buckets/"}, "yanitlar": bucket_responses},
+        {"eslesme": {"path": "/api/0/query/", "govde_icerir": "sort_by_duration"},
+         "yanitlar": hourly_responses},
+        {"eslesme": {"path": "/api/0/query/", "govde_icerir": "limit_events"},
+         "yanitlar": [{"durum": 200, "json": [{"apps": [], "afk": []}]}]},
+    ]));
+    let runner = runner(&store, script.clone());
+    runner
+        .set_settings(
+            "activitywatch",
+            &json!({"enabled": true, "backfill_on_first_enable": "none", "hyprland_listener": false}),
+        )
+        .unwrap();
+    // Enabling without backfill starts collection at the configuration time.
+    store.set_time(poll_time);
+    let ctx = context(&store, &runner, "activitywatch", script);
+    (store, source, ctx)
+}
+
+fn aw_usage_rows(store: &Storage) -> Vec<(String, String, i64)> {
+    store
+        .db
+        .read(|c| {
+            c.all(
+                "SELECT kind, name, seconds FROM usage_hours ORDER BY kind, name_key",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+        })
+        .unwrap()
+}
+
+fn aw_usage_summary(store: &Storage) -> Value {
+    struct UsageOnly;
+    impl ViewPolicy for UsageOnly {
+        fn event_allowed(&self, _: &View, _: &kapi_model::Event) -> bool {
+            false
+        }
+
+        fn usage_allowed(&self, _: &View, _: &str, _: &str) -> bool {
+            true
+        }
+
+        fn productivity_allowed(&self, _: &View, _: &Value) -> bool {
+            false
+        }
+    }
+
+    let query = SummaryQuery {
+        year: 2026,
+        month: Some(11),
+        limit: 10,
+        device_id: None,
+        zone: kapi_model::Zone::utc(),
+    };
+    let view = ViewStore::new(&store.db).resolve("owner").unwrap();
+    summary(&store.db, &query, &view, &UsageOnly).unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn activitywatch_rescan_removes_apps_and_updates_the_summary() {
+    let (store, source, ctx) = aw_rescan_fixture(
+        vec![
+            aw_hourly_response(
+                &[("AppA", 600), ("AppB", 300)],
+                &[("fixture.example.com", 60)],
+            ),
+            aw_hourly_response(&[("AppA", 900)], &[]),
+        ],
+        &[true],
+    );
+    source.poll(&ctx).await.unwrap();
+    let before = aw_usage_summary(&store);
+    assert_eq!(before["rankings"]["apps"][1]["name"], "AppB");
+    assert_eq!(before["usage"]["domain"], 60);
+
+    source.poll(&ctx).await.unwrap();
+    assert_eq!(aw_usage_rows(&store), [("app".into(), "AppA".into(), 900)]);
+    let after = aw_usage_summary(&store);
+    assert_eq!(after["usage"], json!({"app": 900, "domain": 0}));
+    let apps = after["rankings"]["apps"].as_array().unwrap();
+    assert_eq!(apps.len(), 1);
+    assert_eq!(apps[0]["name"], "AppA");
+    assert_eq!(apps[0]["seconds"], 900);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn activitywatch_identical_third_scan_preserves_summary_revision() {
+    let (store, source, ctx) = aw_rescan_fixture(
+        vec![
+            aw_hourly_response(&[("AppA", 600), ("AppB", 300)], &[]),
+            aw_hourly_response(&[("AppA", 900)], &[]),
+        ],
+        &[true],
+    );
+    source.poll(&ctx).await.unwrap();
+    source.poll(&ctx).await.unwrap();
+    let revision_sql = "SELECT revision FROM summary_revision WHERE id = 1";
+    let revision = count(&store, revision_sql);
+    assert_eq!(aw_usage_summary(&store)["usage"]["app"], 900);
+
+    source.poll(&ctx).await.unwrap();
+    assert_eq!(aw_usage_summary(&store)["usage"]["app"], 900);
+    assert_eq!(count(&store, revision_sql), revision);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn activitywatch_failed_rescan_preserves_previous_usage() {
+    let (store, source, ctx) = aw_rescan_fixture(
+        vec![
+            aw_hourly_response(&[("AppA", 600)], &[("fixture.example.com", 60)]),
+            json!({"durum": 500}),
+        ],
+        &[true],
+    );
+    source.poll(&ctx).await.unwrap();
+    let rows = aw_usage_rows(&store);
+    let summary = aw_usage_summary(&store);
+    assert_eq!(summary["usage"], json!({"app": 600, "domain": 60}));
+
+    assert!(matches!(
+        source.poll(&ctx).await,
+        Err(PollError::Source(error)) if error.reason == "aw_http_error"
+    ));
+    assert_eq!(aw_usage_rows(&store), rows);
+    assert_eq!(aw_usage_summary(&store), summary);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn activitywatch_rescan_without_web_bucket_preserves_domains() {
+    let (store, source, ctx) = aw_rescan_fixture(
+        vec![
+            aw_hourly_response(&[("AppA", 600)], &[("fixture.example.com", 60)]),
+            aw_hourly_response(&[("AppA", 900)], &[]),
+        ],
+        &[true, false],
+    );
+    source.poll(&ctx).await.unwrap();
+    source.poll(&ctx).await.unwrap();
+
+    assert_eq!(
+        aw_usage_rows(&store),
+        [
+            ("app".into(), "AppA".into(), 900),
+            ("domain".into(), "example.com".into(), 60),
+        ]
+    );
+    assert_eq!(
+        aw_usage_summary(&store)["usage"],
+        json!({"app": 900, "domain": 60})
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn activitywatch_partial_hour_reenable_preserves_earlier_apps() {
+    let (store, source, ctx) = aw_rescan_fixture(
+        vec![
+            aw_hourly_response(&[("AppA", 600)], &[]),
+            aw_hourly_response(&[("AppB", 300)], &[]),
+        ],
+        &[true],
+    );
+    source.poll(&ctx).await.unwrap();
+    assert_eq!(aw_usage_rows(&store), [("app".into(), "AppA".into(), 600)]);
+
+    // Simulate re-enabling without backfill mid-hour (collect_since > hour start).
+    let hour_start = kapi_model::Utc::from_civil(2026, 11, 15, 12, 0, 0, 0).unwrap();
+    let reenable_at = hour_start.checked_add_seconds(1_800).unwrap();
+    let later = hour_start.checked_add_seconds(2_400).unwrap();
+    let state = json!({
+        "watermark": hour_start.timestamp(),
+        "collect_since": reenable_at.timestamp(),
+    });
+    store
+        .db
+        .set_setting("source:activitywatch:state", &state.to_string())
+        .unwrap();
+    store.set_time(later);
+
+    source.poll(&ctx).await.unwrap();
+    assert_eq!(
+        aw_usage_rows(&store),
+        [
+            ("app".into(), "AppA".into(), 600),
+            ("app".into(), "AppB".into(), 300),
+        ]
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]

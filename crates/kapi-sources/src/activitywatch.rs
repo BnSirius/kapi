@@ -853,21 +853,26 @@ impl Source for ActivityWatch {
             }
             let identity = kapi_store::device::device_id(&ctx.db)?;
             let browsers = ctx.settings.strings("browser_apps");
+            let kinds: &[&str] = if buckets.contains_key("web") {
+                &["app", "domain"]
+            } else {
+                &["app"]
+            };
             for batch in wanted.chunks(24) {
                 // At an exact hour boundary the live period is empty; don't query it.
-                let selected: Vec<(Utc, String)> = batch
+                let selected: Vec<(Utc, String, bool)> = batch
                     .iter()
                     .filter_map(|h| {
                         let from = (*h).max(since);
                         let to = Utc::from_micros(h.micros() + HOUR_MICROS)?.min(now);
-                        (from < to).then(|| (*h, period(from, to)))
+                        (from < to).then(|| (*h, period(from, to), from == *h))
                     })
                     .collect();
                 if selected.is_empty() {
                     continue;
                 }
                 let body = json!({
-                    "timeperiods": selected.iter().map(|(_, p)| p).collect::<Vec<_>>(),
+                    "timeperiods": selected.iter().map(|(_, p, _)| p).collect::<Vec<_>>(),
                     "query": queries(&buckets, &browsers, false),
                 });
                 let count = selected.len();
@@ -886,9 +891,16 @@ impl Source for ActivityWatch {
                     if stale() {
                         return Ok(true);
                     }
-                    for ((hour, _), minimal) in selected.iter().zip(values.iter()) {
-                        ctx.ingest
-                            .upsert_usage(&self.rows(*hour, minimal, &identity)?)?;
+                    for ((hour, _, full_start), minimal) in selected.iter().zip(values.iter()) {
+                        let rows = self.rows(*hour, minimal, &identity)?;
+                        if *full_start {
+                            ctx.ingest
+                                .replace_usage_hour(*hour, &identity, kinds, &rows)?;
+                        } else {
+                            // A partial-hour query (collect_since > hour, e.g. re-enable mid-hour)
+                            // only observes the tail of the hour; never delete earlier rows.
+                            ctx.ingest.upsert_usage(&rows)?;
+                        }
                     }
                     Ok(false)
                 })?;
