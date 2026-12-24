@@ -1,7 +1,8 @@
 import { L } from '../i18n.js';
 import { api } from '../api.js';
 import { el, field, passwordField, button, actions, errorBox, showError, recoveryTools } from './ui.js';
-import { explain, browserZone, MIN_PASSWORD, SETUP_CODE_COMMAND } from './setup.js';
+import { explain, browserZone, SETUP_CODE_COMMAND } from './setup.js';
+import { MIN_PASSWORD } from '../password-policy.js';
 import { SERVER_STEPS, wizardShell, stepFrame, notice, copyBox } from './wizard-ui.js';
 
 /** Docker kurulumunda kurulum kodunu yazan komut (K57); günlükten okumaya gerek yoktur. */

@@ -1,6 +1,6 @@
 import { L } from '../i18n.js';
 import { el, button, showError } from './ui.js';
-import { MIN_PASSWORD } from './setup.js';
+import { MIN_PASSWORD } from '../password-policy.js';
 
 export const roleLabel = role => role === 'server' ? L('sunucu', 'server') : role === 'desktop' ? L('masaüstü', 'desktop') : String(role ?? '—');
 

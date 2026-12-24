@@ -3,7 +3,7 @@ import { el, heading, card, button, actions, field, passwordField, check, errorB
 import { run, explain } from './sync-text.js';
 import { grantsCard } from './panel-grants.js';
 
-import { MIN_PASSWORD } from './setup.js';
+import { MIN_PASSWORD } from '../password-policy.js';
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
 export async function accountView(ctx) {

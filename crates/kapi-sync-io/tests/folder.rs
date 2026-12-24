@@ -817,3 +817,59 @@ fn a6_known_device_directory_is_opened_even_when_the_root_listing_is_cut() {
     }
     assert_eq!(s.applied(X), 1, "applied within {ticks} rounds");
 }
+
+/// Two-device folder sync resilience: out-of-order gap, truncated packet failure, recovery and
+/// duplicate delivery must preserve exact convergence without double-applying records.
+#[test]
+fn two_device_sync_resilience() {
+    let mut a = Peer::new(A, &[A, B]);
+    let mut b = Peer::new(B, &[A, B]);
+
+    a.append(1, 3);
+    a.produce("[]");
+    a.scan();
+    let packets = packet_files(&a.root, A);
+    assert_eq!(packets.len(), 3, "expected 3 packets from device A");
+    let (p1, p2, p3) = (&packets[0], &packets[1], &packets[2]);
+
+    // 1. Out-of-order delivery with a gap: deliver packet 3 then packet 2, omitting packet 1.
+    copy(&a.root, &b.root, p3);
+    copy(&a.root, &b.root, p2);
+    let gapped = b.scan();
+    assert_eq!(gapped.applied, 0);
+    assert_eq!(b.applied(A), 0);
+    assert_eq!(b.count("sync_pending"), 2);
+    assert_eq!(b.count("sync_packet_ledger"), 0);
+
+    // 2. Transient failure: deliver a truncated (corrupt) packet 1; nothing advances.
+    let raw_p1 = fs::read(a.root.join(p1)).unwrap();
+    let p1_dst = b.root.join(p1);
+    fs::create_dir_all(p1_dst.parent().unwrap()).unwrap();
+    fs::write(&p1_dst, &raw_p1[..raw_p1.len() / 2]).unwrap();
+    let corrupt = b.scan();
+    assert_eq!(corrupt.applied, 0);
+    assert_eq!(corrupt.rejected.len(), 1);
+    assert_eq!(b.applied(A), 0);
+    assert_eq!(b.count("sync_pending"), 2);
+    assert_eq!(b.count("sync_packet_ledger"), 0);
+
+    // 3. Complete delivery: replace truncated packet 1 with valid bytes.
+    copy(&a.root, &b.root, p1);
+    let drained = b.scan();
+    assert_eq!(drained.applied, 3);
+    assert_eq!(b.count("sync_pending"), 0);
+    assert_eq!(b.count("sync_packet_ledger"), 3);
+    assert_eq!(b.applied(A), 3);
+
+    // 4. Duplicate delivery: re-copy every packet and scan again; state must stay identical.
+    for rel in &packets {
+        copy(&a.root, &b.root, rel);
+    }
+    let before = b.fingerprint();
+    let dup = b.scan();
+    assert_eq!(dup.applied, 0);
+    assert_eq!(b.count("sync_pending"), 0);
+    assert_eq!(b.applied(A), 3);
+    assert_eq!(b.count("sync_packet_ledger"), 3);
+    assert_eq!(b.fingerprint(), before);
+}

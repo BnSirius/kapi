@@ -51,6 +51,13 @@
     },
     {
       "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/password-policy.js",
+      "sha256": "c154c19a3744316226edfeb9ac2bb55d6b3266cc63259c9be300b131b4b5e9de",
+      "size": 124,
+      "url": "/panel/assets/password-policy.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
       "path": "assets/sse.js",
       "sha256": "62ec54f9b36360b0edafdc1cc800c1699d4571e946baa431ee3dbe31ebf7b3fe",
       "size": 1588,
@@ -66,8 +73,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/account.js",
-      "sha256": "28ad69409fff5fdb9e9435a1c6d0f84ec86eaf4bb729ddde29325b80ae0cc3fb",
-      "size": 9598,
+      "sha256": "bc00f640812dd9d201d995921d64ef3c4006eda2cf23e774bb72d1ec1543cb93",
+      "size": 9609,
       "url": "/panel/assets/views/account.js"
     },
     {
@@ -192,15 +199,15 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/setup-wizard.js",
-      "sha256": "4b6cf78d16bcd0b5f1a08f05f8355d5e8345c6e6e1a6cbcf2ebc90efc2e69dda",
-      "size": 17629,
+      "sha256": "bca8991de64a6dc756070b9cbec4c588a0a7acb39b75c15e89792fbf0892ec55",
+      "size": 17669,
       "url": "/panel/assets/views/setup-wizard.js"
     },
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/setup.js",
-      "sha256": "f2fa6bcfeadad9c543245a1df8a463824654c6ff43c1b249ed2ddc02eacbc220",
-      "size": 12142,
+      "sha256": "5f78d90f8c595722859ef449da8d4228282ac7b93671d460f9d3d3f027c6663f",
+      "size": 12190,
       "url": "/panel/assets/views/setup.js"
     },
     {
@@ -255,8 +262,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sync-text.js",
-      "sha256": "4cfbba2c9b4a2c655161a6ecb80b02d3f9f2e0f6b11ddda9d6357d8290f131e4",
-      "size": 12698,
+      "sha256": "adbbdb241109e9d70dc449485b887ebb473f3be51de432dffe28c949076cc7a4",
+      "size": 12709,
       "url": "/panel/assets/views/sync-text.js"
     },
     {

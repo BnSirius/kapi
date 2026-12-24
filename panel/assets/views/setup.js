@@ -1,11 +1,12 @@
 import { L } from '../i18n.js';
 import { api } from '../api.js';
+import { MIN_PASSWORD } from '../password-policy.js';
 import { el, field, passwordField, check, button, actions, errorBox, showError, recoveryTools } from './ui.js';
+
+export { MIN_PASSWORD };
 
 /** Sunucuda kurulum kodunu yazdıran komut (docker kurulumu); ekranlar ve ipuçları bunu paylaşır. */
 export const SETUP_CODE_COMMAND = 'docker compose exec kapi kapi setup-code';
-
-export const MIN_PASSWORD = 8;
 
 /** Sunucunun sabit makine kodlarına karşılık gelen metinler; kullanıcı verisi hiçbir zaman buraya girmez. */
 export function explain(failure) {

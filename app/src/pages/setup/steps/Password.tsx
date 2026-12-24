@@ -4,10 +4,8 @@ import { createVault } from '../../../api/setup';
 import { PasswordInput } from '../../../components/PasswordInput';
 import { L } from '../../../lib/i18n';
 import { describeSetupError } from '../errors';
+import { MIN_PASSWORD } from '../passwordPolicy';
 import { Field, Frame, More, Notice, Spinner } from '../ui';
-
-/** Parola alt sınırı (sunucuyla aynı: `ACCOUNT_PASSWORD_SHORT`). */
-export const MIN_PASSWORD = 8;
 
 const defaultZone = (): string => {
   try {

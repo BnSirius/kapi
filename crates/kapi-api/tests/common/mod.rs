@@ -102,12 +102,9 @@ impl World {
         Self::with(Options::default())
     }
 
-    pub fn with(options: Options) -> Self {
-        let data = tempfile::tempdir().unwrap();
+    fn build(data: tempfile::TempDir, vault: Arc<Vault>, options: Options) -> Self {
         let runtime = tempfile::tempdir().unwrap();
         std::fs::set_permissions(runtime.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-        let (vault, _recovery) = Vault::create(data.path(), PASSWORD, TEST_KDF).unwrap();
-        vault.lock();
         let clock = Arc::new(AtomicI64::new(Utc::parse(AT).unwrap().micros()));
         let mut config = test_config(data.path(), runtime.path(), &clock);
         config.network.ping_interval = options.ping;
@@ -120,6 +117,35 @@ impl World {
             data,
             runtime,
         }
+    }
+
+    pub fn with(options: Options) -> Self {
+        let data = tempfile::tempdir().unwrap();
+        let (vault, _recovery) = Vault::create(data.path(), PASSWORD, TEST_KDF).unwrap();
+        vault.lock();
+        Self::build(data, vault, options)
+    }
+
+    /// Reopen an existing vault directory with the synthetic clock and runtime setup.
+    pub fn open(data: tempfile::TempDir, options: Options) -> Self {
+        let vault = Vault::open(data.path()).unwrap();
+        Self::build(data, vault, options)
+    }
+
+    /// Follow a `202` response on `GET path` through `/v1/summary/jobs/{id}` until final.
+    pub async fn get_final(&self, token: &str, path: &str) -> Reply {
+        let headers = [("Authorization", token)];
+        let mut reply = self.send("GET", path, &headers, None).await;
+        for _ in 0..60 {
+            if reply.status != 202 {
+                return reply;
+            }
+            let job = reply.json()["job_id"].as_str().unwrap().to_owned();
+            reply = self
+                .send("GET", &format!("/v1/summary/jobs/{job}"), &headers, None)
+                .await;
+        }
+        panic!("summary job did not finish for {path}: {}", reply.status);
     }
 
     pub fn advance(&self, seconds: i64) {

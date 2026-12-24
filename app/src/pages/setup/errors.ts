@@ -3,6 +3,7 @@
 import { ApiError, isApiError } from '../../api/errors';
 import { codeText } from '../../api/errorText';
 import { L } from '../../lib/i18n';
+import { MIN_PASSWORD } from './passwordPolicy';
 
 /** Kurulum oturumu yok/bitti (401) ya da kapı dışı uç (403 PASSWORD_REQUIRED): pencereyi yeniden açmak gerekir. */
 export const isSessionLost = (e: unknown): boolean =>
@@ -42,7 +43,7 @@ export function describeSetupError(e: unknown, ctx: SetupErrorContext = {}): str
       ? L('Kasa bu arada başka yoldan oluşturulmuş; kurulum yapılamaz. Pencereyi kapatıp yeniden aç.', 'The vault was created another way in the meantime; setup cannot continue. Close and reopen the window.')
       : L('Kurulum tamamlanamadı; veri dizininin izinlerini kontrol et. Hiçbir şey kaydedilmedi, yeniden deneyebilirsin.', 'Setup could not finish; check the data directory permissions. Nothing was saved, you can try again.');
   }
-  if (c === 'ACCOUNT_PASSWORD_SHORT') return L('Parola en az 8 karakter olmalı.', 'The password must be at least 8 characters.');
+  if (c === 'ACCOUNT_PASSWORD_SHORT') return L(`Parola en az ${MIN_PASSWORD} karakter olmalı.`, `The password must be at least ${MIN_PASSWORD} characters.`);
   if (c === 'ACCOUNT_PASSWORD_WRONG') return L('Parola yanlış.', 'Wrong password.');
   if (c === 'TIMEZONE_INVALID') return L('Bu saat dilimi tanınmadı (örnek: Europe/Istanbul).', 'This time zone is not recognized (example: Europe/Istanbul).');
   if (c === 'FIELD_INVALID') return L('Girdilerden biri kabul edilmedi; alanları kontrol et.', 'One of the entries was not accepted; check the fields.');

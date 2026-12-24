@@ -1,8 +1,10 @@
 // Sihirbazın saf yardımcıları: kurtarma anahtarı onayı, hata metinleri, kaynak kataloğu doğrulamaları. Yapay veri.
 import { afterEach, describe, expect, it } from 'vitest';
+import specSource from '../../../../spec/openapi/kapi.json?raw';
 import { ApiError } from '../../api/errors';
 import { setLang } from '../../lib/i18n';
 import { describeSetupError, isKeyringError, isSessionLost, isStageError, isWizardGone } from './errors';
+import { MIN_PASSWORD } from './passwordPolicy';
 import { CONFIRM_CHARS, confirmsKey } from './recovery';
 import { fieldErrors, saveBody, sourceCatalog, testBody } from './sourceCatalog';
 import { reasonText, testText } from './sourceText';
@@ -44,7 +46,7 @@ describe('hata metinleri', () => {
   });
   it('diğer kodlar', () => {
     expect(describeSetupError(err(409, 'SETUP_NEEDS_DEVICE_KEY_ACK'))).toMatch(/onaylaman/);
-    expect(describeSetupError(err(400, 'ACCOUNT_PASSWORD_SHORT'))).toMatch(/8 karakter/);
+    expect(describeSetupError(err(400, 'ACCOUNT_PASSWORD_SHORT'))).toMatch(new RegExp(`${MIN_PASSWORD} karakter`));
     expect(describeSetupError(err(400, 'TIMEZONE_INVALID'))).toMatch(/saat dilimi/);
     expect(describeSetupError(err(409, 'SETUP_FAILED'))).toMatch(/başka yoldan/);
     expect(describeSetupError(err(500, 'SETUP_FAILED'))).toMatch(/izinlerini/);
@@ -70,6 +72,21 @@ describe('hata metinleri', () => {
     expect(isKeyringError(err(504, 'SETUP_KEYRING_TIMEOUT'))).toBe(true);
     expect(isKeyringError(err(409, 'SETUP_STAGE'))).toBe(false);
     expect(isKeyringError('x')).toBe(false);
+  });
+});
+
+describe('parola politikası sözleşmesi', () => {
+  it('MIN_PASSWORD OpenAPI şemalarındaki minLength ile eşleşir', () => {
+    const spec = JSON.parse(specSource) as {
+      components: {
+        schemas: {
+          SetupBody: { properties: { password: { minLength: number } } };
+          PasswordChangeBody: { properties: { new: { minLength: number } } };
+        };
+      };
+    };
+    expect(MIN_PASSWORD).toBe(spec.components.schemas.SetupBody.properties.password.minLength);
+    expect(MIN_PASSWORD).toBe(spec.components.schemas.PasswordChangeBody.properties.new.minLength);
   });
 });
 
