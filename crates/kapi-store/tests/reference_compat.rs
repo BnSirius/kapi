@@ -90,12 +90,13 @@ fn json_spelling_matches_reference() {
 #[test]
 fn recovery_parsing_matches_reference() {
     let good = kapi_crypto::format_recovery_key(&sequence_key()).to_string();
+    let zwsp = good.replace('-', "\u{200b}");
     let cases = [
         good.clone(),
         good.to_lowercase(),
         good.replace('-', "\u{1c}"),
         good.replace('-', "\u{a0}"),
-        good.replace('-', "\u{200b}"),
+        zwsp.clone(),
         good.replace('0', "O"),
         good.replace('1', "l"),
         format!("{good}!"),
@@ -104,11 +105,21 @@ fn recovery_parsing_matches_reference() {
         "ı".repeat(58),
     ];
     let expected = expected("recovery_parse");
-    for (case, reference) in cases.iter().zip(expected["results"].as_array().unwrap()) {
+    let results = expected["results"].as_array().unwrap();
+    assert_eq!(cases.len(), results.len());
+    let sequence_hex = hex::encode(sequence_key().bytes());
+    for (case, reference) in cases.iter().zip(results) {
         let rust = parse_recovery_key(case)
             .ok()
             .map(|k| hex::encode(k.bytes()));
-        assert_eq!(rust.as_deref(), reference.as_str(), "{case:?}");
+        if case == &zwsp {
+            // Intentional divergence: the frozen reference rejects U+200B, while
+            // parse_recovery_key strips zero-width format characters for copy-paste support.
+            assert!(reference.is_null(), "{case:?}");
+            assert_eq!(rust.as_deref(), Some(sequence_hex.as_str()), "{case:?}");
+        } else {
+            assert_eq!(rust.as_deref(), reference.as_str(), "{case:?}");
+        }
     }
 }
 

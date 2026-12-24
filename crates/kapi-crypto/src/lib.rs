@@ -454,4 +454,37 @@ mod tests {
         let parsed = parse_recovery_key(&mangled).unwrap();
         assert_eq!(parsed.bytes(), key.bytes());
     }
+
+    #[test]
+    fn parse_recovery_key_rejects_missing_char_bad_checksum_and_invalid_char() {
+        let key = Key::from_slice(&[0x5Au8; 32]).unwrap();
+        let formatted = format_recovery_key(&key);
+
+        // Missing character (57 symbols instead of 58).
+        let truncated = &formatted[..formatted.len() - 1];
+        assert_eq!(parse_recovery_key(truncated).unwrap_err(), Error::Invalid);
+
+        // Wrong checksum (alter symbol index 56, inside the checksum bits).
+        let mut chars: Vec<char> = formatted.chars().filter(|&c| c != '-').collect();
+        assert_eq!(chars.len(), 58);
+        let original = chars[56];
+        chars[56] = if original == '0' { '1' } else { '0' };
+        let bad_checksum: String = chars.iter().collect();
+        assert_eq!(
+            parse_recovery_key(&bad_checksum).unwrap_err(),
+            Error::Invalid
+        );
+
+        // Invalid characters (length 58, not in Crockford Base32 alphabet).
+        for bad_char in ['!', 'U'] {
+            let mut bad_chars: Vec<char> = formatted.chars().filter(|&c| c != '-').collect();
+            bad_chars[0] = bad_char;
+            let invalid: String = bad_chars.into_iter().collect();
+            assert_eq!(
+                parse_recovery_key(&invalid).unwrap_err(),
+                Error::Invalid,
+                "expected Invalid for {bad_char:?}"
+            );
+        }
+    }
 }
