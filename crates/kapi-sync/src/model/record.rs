@@ -7,6 +7,128 @@ use crate::error::{Error, Result};
 use serde_json::{json, Value};
 use std::fmt;
 
+/// Canonical envelope and budget metadata for one v1 record type (§4, §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordTypeMeta {
+    pub name: &'static str,
+    /// Must carry `source_id`, `owner_generation`, and `data_epoch` (§4).
+    pub sourced: bool,
+    /// Uses the control/deletion reserve budget (§5).
+    pub reserve: bool,
+    /// Directly appendable by callers (`redacted` is produced only by redaction).
+    pub appendable: bool,
+}
+
+/// Every v1 record type in canonical order with its metadata.
+pub const RECORD_TYPE_META: [RecordTypeMeta; 17] = [
+    RecordTypeMeta {
+        name: "event.put",
+        sourced: true,
+        reserve: false,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "usage.replace",
+        sourced: true,
+        reserve: false,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "snapshot.begin",
+        sourced: true,
+        reserve: false,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "snapshot.chunk",
+        sourced: true,
+        reserve: false,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "snapshot.commit",
+        sourced: true,
+        reserve: false,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "snapshot.abort",
+        sourced: true,
+        reserve: false,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "source_snapshot.put",
+        sourced: true,
+        reserve: false,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "source_snapshot.delete",
+        sourced: true,
+        reserve: false,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "source_snapshot.finish",
+        sourced: true,
+        reserve: false,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "tombstone",
+        sourced: true,
+        reserve: true,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "purge",
+        sourced: true,
+        reserve: true,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "handoff.chunk",
+        sourced: true,
+        reserve: false,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "source.handoff",
+        sourced: true,
+        reserve: false,
+        appendable: true,
+    },
+    RecordTypeMeta {
+        name: "device.rename",
+        sourced: false,
+        reserve: false,
+        appendable: true,
+    },
+    // K6b: the last record of a leaving member. Reserve class so a device with a full
+    // queue can still leave.
+    RecordTypeMeta {
+        name: "device.leave",
+        sourced: false,
+        reserve: true,
+        appendable: true,
+    },
+    // K35: a watch-list change; sourceless like `device.rename`.
+    RecordTypeMeta {
+        name: "follow.set",
+        sourced: false,
+        reserve: false,
+        appendable: true,
+    },
+    // Produced only by outbox redaction (§4.7).
+    RecordTypeMeta {
+        name: "redacted",
+        sourced: false,
+        reserve: false,
+        appendable: false,
+    },
+];
+
 /// Every v1 record type. Anything else is `UpgradeRequired`.
 pub const RECORD_TYPES: [&str; 17] = [
     "event.put",
@@ -27,6 +149,11 @@ pub const RECORD_TYPES: [&str; 17] = [
     "follow.set",
     "redacted",
 ];
+
+/// Look up canonical metadata for a v1 record type name.
+pub fn record_type_meta(name: &str) -> Option<RecordTypeMeta> {
+    RECORD_TYPE_META.iter().copied().find(|m| m.name == name)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceScope {
@@ -82,10 +209,7 @@ impl Body {
     /// `device.rename`, `device.leave`, `follow.set` and `redacted` carry no source scope; every other type
     /// must.
     pub fn is_sourceless(&self) -> bool {
-        matches!(
-            self,
-            Self::DeviceRename(_) | Self::DeviceLeave(_) | Self::FollowSet(_) | Self::Redacted(_)
-        )
+        !record_type_meta(self.type_name()).is_some_and(|m| m.sourced)
     }
 
     pub fn to_value(&self) -> Value {
@@ -220,7 +344,7 @@ impl Record {
     pub fn from_value(value: &Value) -> Result<Self> {
         let mut o = Obj::new(value)?;
         let kind = o.str("type", 1, 64)?;
-        if !RECORD_TYPES.contains(&kind) {
+        if record_type_meta(kind).is_none() {
             return Err(Error::UpgradeRequired);
         }
         if uint_in(o.get("version")?, 0, MAX_SAFE_INT)? != 1 {
@@ -250,5 +374,33 @@ impl Record {
         };
         record.validate()?;
         Ok(record)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn record_type_meta_matches_record_types() {
+        let names: Vec<&str> = RECORD_TYPE_META.iter().map(|m| m.name).collect();
+        assert_eq!(names.as_slice(), RECORD_TYPES.as_slice());
+        for name in RECORD_TYPES {
+            let meta = record_type_meta(name).expect("meta exists");
+            assert_eq!(meta.name, name);
+            assert_eq!(
+                !meta.sourced,
+                matches!(
+                    name,
+                    "device.rename" | "device.leave" | "follow.set" | "redacted"
+                )
+            );
+            assert_eq!(meta.appendable, name != "redacted");
+            assert_eq!(
+                meta.reserve,
+                matches!(name, "tombstone" | "purge" | "device.leave")
+            );
+        }
+        assert!(record_type_meta("unknown").is_none());
     }
 }

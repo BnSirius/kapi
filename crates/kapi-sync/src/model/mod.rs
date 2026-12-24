@@ -31,7 +31,9 @@ pub use misc::{
     cutoff_to_value, parse_cutoff, Authorization, DeviceLeave, DeviceRename, FollowSet, Purge,
     PurgeScope, Redacted, Target, Tombstone, VectorEntry, FOLLOW_TITLE_CHARS,
 };
-pub use record::{Body, Record, SourceScope, RECORD_TYPES};
+pub use record::{
+    record_type_meta, Body, Record, RecordTypeMeta, SourceScope, RECORD_TYPES, RECORD_TYPE_META,
+};
 pub use snapshot::{
     verify_snapshot, AbortReason, SnapshotAbort, SnapshotBegin, SnapshotChunk, SnapshotCommit,
     SnapshotItem, SnapshotItemKind,
