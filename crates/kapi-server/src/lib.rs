@@ -9,6 +9,7 @@
 mod account_cli;
 pub mod adapters;
 mod config;
+mod doctor_cli;
 mod export_cli;
 pub mod host;
 mod setup_code_cli;
@@ -66,6 +67,7 @@ Komutlar:
   recovery-key rotate --data-dir D   Kurtarma anahtarını yenile
   unlock --data-dir D                Kurtarma anahtarıyla kasayı aç ve parolayı sıfırla
   setup-code --data-dir D            İlk kurulum kodunu üret
+  doctor [--data-dir D] [--json]     Kurulumu çevrimdışı denetle
   export --data-dir D                Kasa verisini dışa aktar (--format, --kind, --start,
                                      --end, --out)
   update check|apply                 Güncellemeleri denetle veya uygula (--data-dir, --config)
@@ -518,6 +520,9 @@ fn launchable_app(extras: &Extras) -> Option<PathBuf> {
 }
 
 pub fn run_with_extras(args: &[String], env: &mut Env, desktop: &Desktop, extras: &Extras) -> i32 {
+    if args.first().map(String::as_str) == Some("doctor") {
+        return doctor_cli::run(&args[1..], env, extras);
+    }
     if args.first().map(String::as_str) == Some("--version") && args.len() == 1 {
         let _ = writeln!(env.out, "kapi {VERSION}");
         return 0;
