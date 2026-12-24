@@ -56,8 +56,33 @@ jobs:
             node "$test"
             echo "::endgroup::"
           done
+      - name: "examples/site-karti/*.test.mjs"
+        run: node --test examples/site-karti/
       - name: Panel varlık manifesti güncel mi
         run: python3 -I -S scripts/panel-manifest.py --check
+
+  app:
+    name: app (typecheck, vitest)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: npm ci --ignore-scripts
+        working-directory: app
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+          npm ci --ignore-scripts
+      - name: npm run typecheck
+        working-directory: app
+        run: npm run typecheck
+      - name: npm test
+        working-directory: app
+        run: npm test
 
   deps:
     name: "deps (cargo-deny: danışmalar, lisanslar, yasaklar, kaynaklar)"
