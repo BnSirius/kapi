@@ -1,6 +1,6 @@
 //! Shared owner-only Unix domain socket lifecycle (`0600` permissions and `SO_PEERCRED` uid
 //! enforcement).
-use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::net::{UnixListener, UnixStream};
@@ -24,9 +24,15 @@ pub(crate) struct OwnerListener {
 }
 
 impl OwnerListener {
+    /// Requires a private parent directory owned by this uid.
     /// Removes a stale socket at `path` (refusing non-socket files), binds a new
     /// [`UnixListener`], and restricts its permissions to `0o600`.
     pub(crate) fn bind(path: &Path) -> Option<Self> {
+        let own_uid = own_uid();
+        let parent = std::fs::symlink_metadata(path.parent()?).ok()?;
+        if !parent.is_dir() || parent.uid() != own_uid || parent.mode() & 0o077 != 0 {
+            return None;
+        }
         if let Ok(meta) = std::fs::symlink_metadata(path) {
             if !meta.file_type().is_socket() {
                 return None;
@@ -38,10 +44,7 @@ impl OwnerListener {
             let _ = std::fs::remove_file(path);
             return None;
         }
-        Some(Self {
-            listener,
-            own_uid: own_uid(),
-        })
+        Some(Self { listener, own_uid })
     }
 
     /// Accepts one connection from the server's own uid, sleeping briefly on transient accept
@@ -92,6 +95,7 @@ mod tests {
     #[tokio::test]
     async fn bind_refuses_regular_file_and_sets_owner_only_mode() {
         let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         let non_socket = dir.path().join("plain");
         std::fs::write(&non_socket, b"keep").unwrap();
         assert!(OwnerListener::bind(&non_socket).is_none());

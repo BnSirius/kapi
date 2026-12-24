@@ -73,11 +73,21 @@ fn parsed(row: (String, String, String, String)) -> Result<Grant> {
     })
 }
 
-/// Creates (or replaces) the device's grant; returns `(id, secret)`. The secret is not stored.
+/// Creates (or replaces) the device's grant and returns its id and secret.
 pub fn enroll(c: &Conn<'_>, device_id: &str, now: Utc) -> Result<(String, String)> {
+    let (id, secret, _) = enroll_replacing(c, device_id, now)?;
+    Ok((id, secret))
+}
+
+/// Creates the device's grant and returns its id, secret and any replaced grant id.
+pub fn enroll_replacing(
+    c: &Conn<'_>,
+    device_id: &str,
+    now: Utc,
+) -> Result<(String, String, Option<String>)> {
     let secret = URL_SAFE_NO_PAD.encode(kapi_crypto::random_bytes::<32>()?);
     let id = crate::new_id()?;
-    c.execute("DELETE FROM panel_grants WHERE device_id = ?", [device_id])?;
+    let replaced = revoke_device(c, device_id)?;
     c.execute(
         "INSERT INTO panel_grants (id, device_id, secret_hash, created_at, last_used_at) \
          VALUES (?, ?, ?, ?, ?)",
@@ -89,7 +99,7 @@ pub fn enroll(c: &Conn<'_>, device_id: &str, now: Utc) -> Result<(String, String
             now.timestamp()
         ],
     )?;
-    Ok((id, secret))
+    Ok((id, secret, replaced))
 }
 
 /// Checks `secret` against the device's grant and, when valid, renews it.
@@ -146,9 +156,13 @@ pub fn revoke(c: &Conn<'_>, id: &str) -> Result<bool> {
     Ok(c.execute("DELETE FROM panel_grants WHERE id = ?", [id])? > 0)
 }
 
-/// Deletes the grants of one device (revocation, leaving).
-pub fn revoke_device(c: &Conn<'_>, device_id: &str) -> Result<usize> {
-    c.execute("DELETE FROM panel_grants WHERE device_id = ?", [device_id])
+/// Deletes the device's grant (revocation, leaving) and returns its id, if any.
+pub fn revoke_device(c: &Conn<'_>, device_id: &str) -> Result<Option<String>> {
+    c.one(
+        "DELETE FROM panel_grants WHERE device_id = ? RETURNING id",
+        [device_id],
+        |r| r.get(0),
+    )
 }
 
 /// Keeps only the grants of `active` devices (the control chain's active members); returns how
@@ -159,7 +173,7 @@ pub fn retain_devices(c: &Conn<'_>, active: &[String]) -> Result<usize> {
         r.get::<_, String>(0)
     })? {
         if !active.contains(&device) {
-            removed += revoke_device(c, &device)?;
+            removed += usize::from(revoke_device(c, &device)?.is_some());
         }
     }
     Ok(removed)

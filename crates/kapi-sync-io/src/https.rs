@@ -135,6 +135,7 @@ struct GateState {
     devices: HashMap<String, DeviceState>,
     /// Devices that asked for a key capsule and found none (device id -> unix seconds).
     wanted: HashMap<String, i64>,
+    panel_replays: crate::panel_auth::ReplayCache,
 }
 
 /// Process-wide admission state of the receiver. Cheap to clone (shared state).
@@ -208,6 +209,33 @@ impl PushGate {
     }
     fn lock(&self) -> std::result::Result<std::sync::MutexGuard<'_, GateState>, Reject> {
         self.state.lock().map_err(|_| Reject::new(503, "SYNC_BUSY"))
+    }
+
+    pub(crate) fn check_panel_nonce(
+        &self,
+        device: &str,
+        nonce: [u8; 16],
+    ) -> std::result::Result<(), Reject> {
+        self.lock()?
+            .panel_replays
+            .check(device, nonce, std::time::Instant::now())
+    }
+
+    pub(crate) fn record_panel_nonce(
+        &self,
+        device: &str,
+        nonce: [u8; 16],
+    ) -> std::result::Result<(), Reject> {
+        self.lock()?
+            .panel_replays
+            .record(device, nonce, std::time::Instant::now())
+            .map_err(|reject| {
+                if reject.status == 429 {
+                    self.busy()
+                } else {
+                    reject
+                }
+            })
     }
 
     /// Before anything is parsed or verified: a server-wide concurrency cap and a small

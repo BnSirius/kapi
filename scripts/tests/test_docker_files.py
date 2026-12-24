@@ -56,10 +56,12 @@ def test_only_caddy_publishes_ports():
 def test_kapi_service_is_hardened_and_keeps_the_vault_in_a_named_volume():
     compose = _read("compose.yaml")
     kapi = _service(compose, "kapi")
+    caddy = _service(compose, "caddy")
     assert "kapi-data:/data" in kapi
     assert re.search(r"^volumes:\n(?:  .*\n)*  kapi-data:", compose, re.M)
     for needle in ("read_only: true", "cap_drop: [ALL]", "no-new-privileges:true"):
         assert needle in kapi
+    assert "read_only: true" in caddy
     assert "kapi-genel" not in kapi
 
 

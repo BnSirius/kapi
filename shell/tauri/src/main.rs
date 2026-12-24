@@ -425,10 +425,11 @@ fn die(message: &str, code: i32) -> ! {
 }
 
 fn main() {
-    let args = match args::parse_args(
-        std::env::args().skip(1),
-        std::env::var("KAPI_SHELL_URL").ok(),
-    ) {
+    #[cfg(debug_assertions)]
+    let env_url = std::env::var("KAPI_SHELL_URL").ok();
+    #[cfg(not(debug_assertions))]
+    let env_url = None;
+    let args = match args::parse_args(std::env::args().skip(1), env_url) {
         Ok(args) => args,
         Err(message) => die(&message, 2),
     };
@@ -452,9 +453,12 @@ fn main() {
         // Hyprland white-screen workaround; must be set before the webview is created.
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
+    #[cfg(debug_assertions)]
     let exit_after = std::env::var("KAPI_SHELL_EXIT_AFTER_MS")
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok());
+    #[cfg(not(debug_assertions))]
+    let exit_after = None;
 
     // Single instance: whoever holds the per-port lock is the instance; a second launch asks it
     // to show its window and leaves. (Shares the lock with `kapi-tray`: only one tray icon ever.)

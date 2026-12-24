@@ -112,7 +112,9 @@ jobs:
           retention-days: 30
 
   # 7.5a: .deb, .rpm, AppImage ve masaüstü arşivi (AUR kapi-bin). KAPAL ARAÇ: depo değişkeni
-  # KAPI_BUNDLE_JOB=true olmadan çalışmaz; tauri-cli sürümü KAPI_TAURI_CLI_VERSION değişkeninden gelir.
+  # KAPI_BUNDLE_JOB=true olmadan çalışmaz; tauri-cli sürümü tedarik zinciri riskini azaltmak için
+  # aşağıda sabit tutulur (shell/tauri/Cargo.toml'daki tauri = "=2.12.7" ile uyumlu; Tauri güncellendiğinde
+  # birlikte yenilenmelidir).
   # Bu iş ağdan crates.io ve tauri-cli indirir (çekirdek derlemesinin aksine) ve henüz CI'da denenmedi.
   bundle:
     name: bundle (deb, rpm, AppImage, desktop tarball)
@@ -122,7 +124,8 @@ jobs:
     timeout-minutes: 120
     env:
       VERSION: ${{ needs.build.outputs.version }}
-      TAURI_CLI_VERSION: ${{ vars.KAPI_TAURI_CLI_VERSION }}
+      # Sabit tauri-cli sürümü (vars.KAPI_TAURI_CLI_VERSION yerine); shell/tauri/Cargo.toml tauri = "=2.12.7" ile eşleşir.
+      TAURI_CLI_VERSION: '2.12.7'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -138,10 +141,9 @@ jobs:
 
       - uses: ./.github/actions/rust-setup
 
-      - name: tauri-cli (sürüm KAPI_TAURI_CLI_VERSION)
+      - name: tauri-cli (sabit sürüm)
         run: |
           set -euo pipefail
-          [ -n "$TAURI_CLI_VERSION" ] || { echo "KAPI_TAURI_CLI_VERSION deposu değişkeni boş" >&2; exit 1; }
           cargo install tauri-cli --version "=$TAURI_CLI_VERSION" --locked
 
       - name: Çekirdek ve kabuk derlemesi
@@ -306,6 +308,8 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-22.04
     timeout-minutes: 90
+    # GHCR yayımı da `publish` gibi korunan `release` ortamı kurallarından (zorunlu onaycı, yalnız v* etiketi) geçer.
+    environment: release
     permissions:
       contents: read   # kaynağı çek
       packages: write  # ghcr.io'ya it (GITHUB_TOKEN)

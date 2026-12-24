@@ -16,7 +16,7 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 pub const UNAVAILABLE: DesktopError = DesktopError(
     "Secret Service anahtar zinciri kullanılamıyor. Kurulu ve açık bir anahtar zinciri (örneğin gnome-keyring ya da KWallet) ve masaüstü oturumu gerekir.",
@@ -161,23 +161,33 @@ impl<R: CommandRunner> SecretToolBackend<R> {
 
 impl<R: CommandRunner> KeyringBackend for SecretToolBackend<R> {
     fn get_password(&self, service: &str, username: &str) -> Result<Option<Secret<String>>> {
-        let (code, mut out) = self
+        let (code, out) = self
             .runner
             .run(&["lookup", "service", service, "username", username], None)
             .map_err(|()| Error::Backend)?;
-        let result = match code {
+        let mut out = Zeroizing::new(out);
+        match code {
             0 => {
-                let text =
-                    String::from_utf8(std::mem::take(&mut out)).map_err(|_| Error::Backend)?;
-                let trimmed = text.trim_end_matches(['\n', '\r']).to_owned();
-                Ok((!trimmed.is_empty()).then(|| Secret::new(trimmed)))
+                let mut text = Zeroizing::new(
+                    String::from_utf8(std::mem::take(&mut *out)).map_err(|err| {
+                        let mut bytes = err.into_bytes();
+                        bytes.zeroize();
+                        Error::Backend
+                    })?,
+                );
+                while text.ends_with(['\n', '\r']) {
+                    text.pop();
+                }
+                if text.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(Secret::new(std::mem::take(&mut *text))))
+                }
             }
             // secret-tool exits 1 for "not found" (and for a locked/unavailable service).
             1 => Ok(None),
             _ => Err(Error::Backend),
-        };
-        out.zeroize();
-        result
+        }
     }
 
     fn set_password(&self, service: &str, username: &str, password: &str) -> Result<()> {
@@ -384,6 +394,13 @@ mod tests {
         assert!(backend.get_password("s", "u").unwrap().is_none());
         *recorder.answer.lock().unwrap() = Some(Ok((0, b"\n".to_vec())));
         assert!(backend.get_password("s", "u").unwrap().is_none());
+        *recorder.answer.lock().unwrap() = Some(Ok((0, b"pw\r\n".to_vec())));
+        assert_eq!(
+            backend.get_password("s", "u").unwrap().unwrap().as_str(),
+            "pw"
+        );
+        *recorder.answer.lock().unwrap() = Some(Ok((0, vec![0xff, 0xfe])));
+        assert!(backend.get_password("s", "u").is_err());
         *recorder.answer.lock().unwrap() = Some(Ok((2, vec![])));
         assert!(backend.get_password("s", "u").is_err());
         *recorder.answer.lock().unwrap() = Some(Err(()));

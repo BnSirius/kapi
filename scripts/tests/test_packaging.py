@@ -115,11 +115,14 @@ def test_the_release_workflow_signs_fail_closed_with_pinned_actions():
     assert "pull_request" not in text
     assert "echo \"$KAPI_UPDATE_SIGNING_KEY" not in text
     # the signing job runs only in the protected `release` environment, on a tag reachable from main
-    publish = text[text.index("\n  publish:"):]
+    publish = text[text.index("\n  publish:"):text.index("\n  docker:")]
     assert "\n    environment: release\n" in publish
     assert "fetch-depth: 0" in publish
     assert 'git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main' in publish
     assert publish.index("merge-base --is-ancestor") < publish.index("KAPI_UPDATE_SIGNING_KEY")
+    # the docker publish job uses the same protected `release` environment
+    docker = text[text.index("\n  docker:"):]
+    assert "\n    environment: release\n" in docker
 
 
 def _fake_target(tmp_path):

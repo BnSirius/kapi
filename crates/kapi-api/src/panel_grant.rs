@@ -34,9 +34,10 @@ use crate::vault_session::{blocking as run_blocking, blocking_ctx as blocking};
 use kapi_model::Utc;
 use kapi_store::panel_grants::{self as store, Redeemed};
 use kapi_store::{device, sync_control, sync_state};
-use kapi_sync_io::panel_auth::{authenticate_panel, sign_panel_request, PanelCaller};
-use kapi_sync_io::pull::AUTH_HEADER;
-use kapi_sync_io::{precheck_pull, PushFail, PushRequest, Reject, StoredTrust};
+use kapi_sync_io::panel_auth::{
+    authenticate_panel, precheck_panel, sign_panel_request, PanelCaller, PANEL_AUTH_HEADER,
+};
+use kapi_sync_io::{PushFail, PushRequest, Reject, StoredTrust};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -194,8 +195,8 @@ fn signed(
         return Err(Fail::new(404));
     };
     let clock = sync_push::Clock(state.cfg.clock.clone());
-    let auth = ctx.header(AUTH_HEADER);
-    if let Err(reject) = precheck_pull(&clock, auth.as_deref()) {
+    let auth = ctx.header(PANEL_AUTH_HEADER);
+    if let Err(reject) = precheck_panel(&clock, auth.as_deref()) {
         return Ok(Err(reject));
     }
     state.with_live(|live| {
@@ -222,16 +223,24 @@ pub async fn enroll(state: S<'_>, ctx: Arc<Ctx>) -> R {
     let lc = state.lifecycle().await;
     verify_password(state, &lc, &ctx.peer, &password).await?;
     let device = caller.device_id.clone();
-    let active = caller.active_members.clone();
     let (id, secret) = blocking(state, &ctx, move |state, _| {
         state.with_live(|live| {
+            let active = active_members(&live.db);
+            if !active.contains(&device) {
+                return Err(Fail::coded(401, kapi_sync_io::https::AUTH_CODE));
+            }
             let now = state.clock();
-            live.db
+            let (id, secret, replaced) = live
+                .db
                 .transaction(|c| {
                     store::retain_devices(c, &active)?;
-                    store::enroll(c, &device, now)
+                    store::enroll_replacing(c, &device, now)
                 })
-                .map_err(dbf)
+                .map_err(dbf)?;
+            if let Some(replaced) = replaced {
+                state.panel.sessions.remove_grant(&replaced);
+            }
+            Ok((id, secret))
         })
     })
     .await?;
@@ -297,15 +306,26 @@ pub async fn release(state: S<'_>, ctx: Arc<Ctx>) -> R {
     object(&ctx, &[])?;
     let device = caller.device_id.clone();
     blocking(state, &ctx, move |state, _| {
-        state.with_live(|live| {
-            live.db
-                .transaction(|c| store::revoke_device(c, &device))
-                .map_err(dbf)
-                .map(|_| ())
-        })
+        state.with_live(|live| revoke_device(state, live, &device))
     })
     .await?;
     Ok(empty(204))
+}
+
+/// Removes a device's grant and closes its sessions under the API mutex.
+pub(crate) fn revoke_device(
+    state: &AppState,
+    live: &crate::state::Live,
+    device: &str,
+) -> Result<(), Fail> {
+    let removed = live
+        .db
+        .transaction(|c| store::revoke_device(c, device))
+        .map_err(dbf)?;
+    if let Some(id) = removed {
+        state.panel.sessions.remove_grant(&id);
+    }
+    Ok(())
 }
 
 fn session_cookie(ctx: &Ctx) -> Option<String> {

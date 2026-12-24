@@ -9,6 +9,8 @@ pub const MAX_SIGNATURE_BYTES: usize = 256;
 pub const EXPIRY_SKEW_SECONDS: i64 = 3600;
 /// The longest validity a manifest may claim (a mis-signed "valid for 100 years" is refused).
 pub const MAX_VALIDITY_SECONDS: i64 = 400 * 24 * 3600;
+/// Domain separation prefix for update manifest signatures (prevents cross-protocol replay).
+pub const SIGNATURE_DOMAIN: &[u8] = b"kapi-update-v2\0";
 /// Manifest format. 2 added `issued`, `expires` and `min_version` (B2); nothing shipped with 1.
 pub const MANIFEST_SCHEMA: u64 = 2;
 const MAX_ARTIFACTS: usize = 16;
@@ -198,7 +200,10 @@ pub fn verify_and_parse(
     let text = std::str::from_utf8(signature).map_err(|_| UpdateError::BadSignature)?;
     let raw = hex::decode(text.trim()).map_err(|_| UpdateError::BadSignature)?;
     let raw: [u8; 64] = raw.try_into().map_err(|_| UpdateError::BadSignature)?;
-    kapi_crypto::verify(key, manifest, &raw).map_err(|_| UpdateError::BadSignature)?;
+    let mut message = Vec::with_capacity(SIGNATURE_DOMAIN.len() + manifest.len());
+    message.extend_from_slice(SIGNATURE_DOMAIN);
+    message.extend_from_slice(manifest);
+    kapi_crypto::verify(key, &message, &raw).map_err(|_| UpdateError::BadSignature)?;
     parse_manifest(manifest).ok_or(UpdateError::BadManifest)
 }
 

@@ -195,7 +195,7 @@ export function exportCard(ctx) {
       document.body.append(link);
       link.click();
       link.remove();
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
       status.textContent = L(`${name} indirildi.${format.value === 'ndjson' ? ' Son satırı {"type":"end"} değilse dosya eksiktir.' : ''}`, `${name} downloaded.${format.value === 'ndjson' ? ' If the last line isn’t {"type":"end"}, the file is incomplete.' : ''}`);
     });
   } }, field('export-format', L('Biçim', 'Format'), format, L('NDJSON: satır başına bir kayıt, ilk satır özet, son satır bitiş işareti. CSV: Excel ve tablolar için, tek tür.', 'NDJSON: one record per line, the first line is a summary, the last line an end marker. CSV: for Excel and spreadsheets, one type.')), field('export-kind', L('Kayıt türü', 'Record type'), kind), rangeFields, rangeHint, actions(run), status, error);

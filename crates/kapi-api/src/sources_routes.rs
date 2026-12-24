@@ -112,12 +112,7 @@ fn source_ownership(state: S<'_>, runner: &dyn SourceHost, name: &str) -> Option
     }
 }
 
-fn source_detail(
-    state: S<'_>,
-    runner: &Arc<dyn SourceHost>,
-    name: &str,
-    owner_view: bool,
-) -> Value {
+fn source_detail(state: S<'_>, runner: &Arc<dyn SourceHost>, name: &str) -> Value {
     let mut detail = Map::new();
     mark_server_role(&mut detail, state, name);
     let settings = if state.cfg.role().is_local_disabled(name) {
@@ -133,17 +128,15 @@ fn source_detail(
             .cloned()
             .unwrap_or(Value::Null),
     );
-    if owner_view {
-        if let Some(ownership) = source_ownership(state, &**runner, name) {
-            detail.insert("ownership".into(), ownership);
-        }
+    if let Some(ownership) = source_ownership(state, &**runner, name) {
+        detail.insert("ownership".into(), ownership);
     }
     Value::Object(detail)
 }
 
 pub fn list_sources(state: S<'_>, ctx: &Ctx) -> R {
     state.with_state(|| {
-        let info = state.authorize(ctx, "admin", &[])?;
+        OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?;
         let Some(runner) = state.runner() else {
             return ok(&json!([]));
         };
@@ -155,10 +148,8 @@ pub fn list_sources(state: S<'_>, ctx: &Ctx) -> R {
                 let mut item = Map::new();
                 item.insert("name".into(), json!(name));
                 mark_server_role(&mut item, state, name);
-                if info.view == "owner" {
-                    if let Some(ownership) = source_ownership(state, &*runner, name) {
-                        item.insert("ownership".into(), ownership);
-                    }
+                if let Some(ownership) = source_ownership(state, &*runner, name) {
+                    item.insert("ownership".into(), ownership);
                 }
                 item.insert(
                     "enabled".into(),
@@ -174,14 +165,9 @@ pub fn list_sources(state: S<'_>, ctx: &Ctx) -> R {
 
 pub fn get_source(state: S<'_>, ctx: &Ctx) -> R {
     state.with_state(|| {
-        let info = state.authorize(ctx, "admin", &[])?;
+        OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?;
         let runner = source(state, ctx.param(0))?;
-        ok(&source_detail(
-            state,
-            &runner,
-            ctx.param(0),
-            info.view == "owner",
-        ))
+        ok(&source_detail(state, &runner, ctx.param(0)))
     })
 }
 
@@ -214,7 +200,7 @@ pub async fn put_source(state: S<'_>, ctx: C) -> R {
     let _lifecycle = state.lifecycle().await;
     let (runner, closed) = blocking(state, &ctx, move |state, ctx| {
         state.with_state(|| {
-            state.authorize(ctx, "admin", &[])?;
+            OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?;
             let runner = collectable_source(state, ctx.param(0))?;
             let settings = Value::Object(settings);
             let closed = if replace {
@@ -240,15 +226,9 @@ pub async fn put_source(state: S<'_>, ctx: C) -> R {
     runner.reload(ctx.param(0)).await;
     blocking(state, &ctx, move |state, ctx| {
         state.with_state(|| {
-            state.require_unlocked()?;
+            OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?;
             state.publish_status()?;
-            let info = state.authorize(ctx, "admin", &[])?;
-            Ok(source_detail(
-                state,
-                &runner,
-                ctx.param(0),
-                info.view == "owner",
-            ))
+            Ok(source_detail(state, &runner, ctx.param(0)))
         })
     })
     .await
@@ -259,9 +239,8 @@ pub async fn delete_source(state: S<'_>, ctx: C) -> R {
     let _lifecycle = state.lifecycle().await;
     let deleted = blocking(state, &ctx, |state, ctx| {
         state.with_state(|| {
-            state.authorize(ctx, "admin", &[])?;
+            let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
             let runner = collectable_source(state, ctx.param(0))?;
-            let live = state.require_unlocked()?;
             let deleted = runner.purge(ctx.param(0));
             // Purged source data is output policy data: invalidate queued old frames, then close
             // streams (same order as `put_device`; the ACK barrier in `app.rs` drains the rest).
@@ -279,7 +258,7 @@ pub async fn test_source(state: S<'_>, ctx: C) -> R {
     let _lifecycle = state.lifecycle().await;
     let runner = blocking(state, &ctx, |state, ctx| {
         state.with_state(|| {
-            state.authorize(ctx, "admin", &[])?;
+            OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?;
             collectable_source(state, ctx.param(0))
         })
     })
@@ -303,7 +282,7 @@ pub async fn trakt_auth(state: S<'_>, ctx: C, action: &'static str) -> R {
     let _lifecycle = state.lifecycle().await;
     let runner = blocking(state, &ctx, |state, ctx| {
         state.with_state(|| {
-            state.authorize(ctx, "admin", &[])?;
+            OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?;
             source(state, "trakt")
         })
     })

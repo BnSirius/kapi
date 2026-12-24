@@ -709,15 +709,13 @@ fn kind_of(state: &AppState, ctx: &Ctx) -> Result<Option<&'static str>, Fail> {
     let Some(live) = state.live() else {
         return Ok(None);
     };
+    let cookie = ctx.cookie(crate::sessions::session_cookie_name(ctx.scheme == "https"));
     if state
         .panel
         .sessions
-        .get(
-            ctx.cookie(crate::sessions::session_cookie_name(ctx.scheme == "https"))
-                .as_deref(),
-            true,
-        )
-        .is_some()
+        .get(cookie.as_deref(), false)
+        .is_some_and(|session| state.panel_session_alive(&live, &session))
+        && state.panel.sessions.get(cookie.as_deref(), true).is_some()
     {
         return Ok(Some("owner"));
     }

@@ -510,11 +510,25 @@ fn tamper_matrix() {
 
 #[test]
 fn limits() {
-    // 17th device entry.
+    // 17th device entry (distinct valid ML-KEM-768 keys; the helper bytes exceed q=3329 for n >= 14).
+    let limit_admit = |id: u64, d: u64| {
+        let mut pq = [0x60u8; 1184];
+        pq[1152] = d as u8;
+        Change {
+            id: cid(id),
+            body: ChangeBody::Admit {
+                device_id: dev(d),
+                sign_pk: sign_pk(d),
+                kx_pk: kx_pk(d),
+                kx_pq_pk: pq,
+                role: Role::Desktop,
+            },
+        }
+    };
     let mut s = ControlState::new(anchor());
-    let first: Vec<Change> = (1..=16).map(|n| admit(n, n, Role::Desktop)).collect();
+    let first: Vec<Change> = (1..=16).map(|n| limit_admit(n, n)).collect();
     s = s.build_next(first, &owner_seed()).unwrap().state;
-    assert_eq!(build(&s, vec![admit(100, 17, Role::Desktop)]), "LIMIT");
+    assert_eq!(build(&s, vec![limit_admit(100, 17)]), "LIMIT");
     // Parse-level: 17 devices in a document.
     let mut doc = skeleton(&s, vec![]);
     doc.devices.push(Device {

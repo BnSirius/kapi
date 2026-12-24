@@ -1,11 +1,10 @@
 //! The route policy table, route matching and contract inventory helpers.
 use super::policy::{
-    delete, get, post, put, Admission, HostCheck, Route, RoutePolicy, ANON, AUTH_ADMIN,
-    AUTH_ADMIN_SETUP, AUTH_CONTROL, AUTH_OWNER, AUTH_OWNER_CONTROL, AUTH_OWNER_LOCAL,
-    AUTH_OWNER_SETUP, AUTH_READ, AUTH_READ_APP, AUTH_READ_OR_CONTROL, AUTH_UPDATE_CHECK,
-    AUTH_UPDATE_GET, AUTH_VDS_READ, CAPSULE_CT, CAP_LIM, CONTROL_CT, CTL_LIM, DEVICE, LB_LIM,
-    LB_READ, LB_WRITE, LOCAL_CTRL, LOGOUT, PACKET_CT, PKT_LIM, PUBLIC, PW_SESSION, SETUP_ENTRY,
-    SETUP_SESSION,
+    delete, get, post, put, Admission, HostCheck, Route, RoutePolicy, ANON, AUTH_CONTROL,
+    AUTH_OWNER, AUTH_OWNER_CONTROL, AUTH_OWNER_LOCAL, AUTH_OWNER_SETUP, AUTH_READ, AUTH_READ_APP,
+    AUTH_READ_OR_CONTROL, AUTH_UPDATE_CHECK, AUTH_UPDATE_GET, AUTH_VDS_READ, CAPSULE_CT, CAP_LIM,
+    CONTROL_CT, CTL_LIM, DEVICE, LB_LIM, LB_READ, LB_WRITE, LOCAL_CTRL, LOGOUT, PACKET_CT, PKT_LIM,
+    PUBLIC, PW_SESSION, SETUP_ENTRY, SETUP_SESSION,
 };
 use crate::first_run::StageGate;
 use Route::*;
@@ -32,16 +31,16 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
         .json(16_384)
         .policy_mutation(),
     post("/v1/resume", Resume, AUTH_CONTROL).json_empty(16_384),
-    get("/v1/sources", ListSources, AUTH_ADMIN_SETUP),
-    get("/v1/sources/{}", GetSource, AUTH_ADMIN_SETUP),
-    put("/v1/sources/{}", PutSource, AUTH_ADMIN_SETUP).json(16_384),
-    delete("/v1/sources/{}/data", DeleteSourceData, AUTH_ADMIN)
+    get("/v1/sources", ListSources, AUTH_OWNER_SETUP),
+    get("/v1/sources/{}", GetSource, AUTH_OWNER_SETUP),
+    put("/v1/sources/{}", PutSource, AUTH_OWNER_SETUP).json(16_384),
+    delete("/v1/sources/{}/data", DeleteSourceData, AUTH_OWNER)
         .pw()
         .policy_mutation(),
-    post("/v1/sources/{}/test", TestSource, AUTH_ADMIN_SETUP).json_empty(2048),
-    get("/v1/sources/trakt/auth", TraktStatus, AUTH_ADMIN_SETUP),
-    post("/v1/sources/trakt/auth", TraktStart, AUTH_ADMIN_SETUP),
-    delete("/v1/sources/trakt/auth", TraktDisconnect, AUTH_ADMIN),
+    post("/v1/sources/{}/test", TestSource, AUTH_OWNER_SETUP).json_empty(2048),
+    get("/v1/sources/trakt/auth", TraktStatus, AUTH_OWNER_SETUP),
+    post("/v1/sources/trakt/auth", TraktStart, AUTH_OWNER_SETUP),
+    delete("/v1/sources/trakt/auth", TraktDisconnect, AUTH_OWNER),
     get("/v1/now", Now, AUTH_READ_APP),
     get("/public/now", PublicNow, PUBLIC),
     get("/v1/timeline", Timeline, AUTH_READ).vds_readable(),
@@ -73,7 +72,8 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     // owner lists and revokes grants (password session only)
     post("/v1/panel/grants", PanelGrantEnroll, DEVICE)
         .json_before_auth(4096)
-        .host_always(),
+        .host_always()
+        .policy_mutation(),
     get("/v1/panel/grants", PanelGrantList, PW_SESSION),
     delete("/v1/panel/grants/{}", PanelGrantRevoke, PW_SESSION).policy_mutation(),
     post("/v1/panel/grant-login", PanelGrantLogin, DEVICE)
@@ -81,7 +81,8 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
         .host_always(),
     post("/v1/panel/grant-release", PanelGrantRelease, DEVICE)
         .json_before_auth(256)
-        .host_always(),
+        .host_always()
+        .policy_mutation(),
     get("/panel/grant-login", PanelGrantRedeem, ANON)
         .host_always()
         .open_locked()
@@ -119,17 +120,17 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
         .host_always()
         .open_locked()
         .stage(StageGate::WizardOpen),
-    get("/v1/tokens", ListTokens, AUTH_ADMIN),
-    post("/v1/tokens", CreateToken, AUTH_ADMIN)
+    get("/v1/tokens", ListTokens, AUTH_OWNER),
+    post("/v1/tokens", CreateToken, AUTH_OWNER)
         .pw()
         .json(16_384)
         .policy_mutation(),
-    delete("/v1/tokens/{}", DeleteToken, AUTH_ADMIN).policy_mutation(),
-    get("/v1/rules", ListRules, AUTH_ADMIN),
-    post("/v1/rules", AddRule, AUTH_ADMIN)
+    delete("/v1/tokens/{}", DeleteToken, AUTH_OWNER).policy_mutation(),
+    get("/v1/rules", ListRules, AUTH_OWNER),
+    post("/v1/rules", AddRule, AUTH_OWNER)
         .json(16_384)
         .policy_mutation(),
-    delete("/v1/rules", DeleteRule, AUTH_ADMIN)
+    delete("/v1/rules", DeleteRule, AUTH_OWNER)
         .json(16_384)
         .policy_mutation(),
     get("/v1/usage", Usage, AUTH_READ).vds_readable_tz(),
@@ -151,19 +152,19 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     post("/v1/sources/{}/claim", Claim, AUTH_OWNER)
         .pw()
         .json(2_000_000),
-    get("/v1/views", ListViews, AUTH_ADMIN),
-    post("/v1/views", CreateView, AUTH_ADMIN)
+    get("/v1/views", ListViews, AUTH_OWNER),
+    post("/v1/views", CreateView, AUTH_OWNER)
         .json(16_384)
         .policy_mutation(),
-    get("/v1/views/{}", GetView, AUTH_ADMIN),
-    put("/v1/views/{}", UpdateView, AUTH_ADMIN)
+    get("/v1/views/{}", GetView, AUTH_OWNER),
+    put("/v1/views/{}", UpdateView, AUTH_OWNER)
         .json(16_384)
         .policy_mutation(),
-    delete("/v1/views/{}", DeleteView, AUTH_ADMIN).policy_mutation(),
-    post("/v1/views/{}/rules", AddViewRule, AUTH_ADMIN)
+    delete("/v1/views/{}", DeleteView, AUTH_OWNER).policy_mutation(),
+    post("/v1/views/{}/rules", AddViewRule, AUTH_OWNER)
         .json(16_384)
         .policy_mutation(),
-    delete("/v1/views/{}/rules", RemoveViewRule, AUTH_ADMIN)
+    delete("/v1/views/{}/rules", RemoveViewRule, AUTH_OWNER)
         .json(16_384)
         .policy_mutation(),
     get("/v1/media/config", MediaConfigGet, AUTH_OWNER_SETUP),
@@ -273,13 +274,15 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
         .host_always(),
     post("/v1/sync/revoke", SyncRevoke, AUTH_OWNER)
         .pw()
-        .json(1024),
+        .json(1024)
+        .policy_mutation(),
     post("/v1/sync/leave", SyncLeave, AUTH_OWNER)
         .pw()
         .json(4096),
     post("/v1/sync/leave-approve", SyncLeaveApprove, AUTH_OWNER)
         .pw()
-        .json(1024),
+        .json(1024)
+        .policy_mutation(),
     // P7: the HTTPS push target (until now CLI-only), owner view, admin scope
     put("/v1/sync/push-target", SyncPushTargetPut, AUTH_OWNER_SETUP)
         .pw()
@@ -313,7 +316,8 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     post("/v1/sync/keys", SyncPushCapsule, ANON).raw(CAP_LIM, CAPSULE_CT),
     post("/v1/account/password", AccountPassword, AUTH_OWNER)
         .pw()
-        .json(4096),
+        .json(4096)
+        .policy_mutation(),
     post(
         "/v1/account/recovery-key",
         AccountRecovery,

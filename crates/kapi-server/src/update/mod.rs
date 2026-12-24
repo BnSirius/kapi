@@ -26,6 +26,7 @@ pub use install::{ApplyError, ApplyOutcome};
 pub use manifest::{
     is_newer, verify_and_parse, Artifact, Manifest, UpdateError, Version, EXPIRY_SKEW_SECONDS,
     MANIFEST_SCHEMA, MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES, MAX_VALIDITY_SECONDS,
+    SIGNATURE_DOMAIN,
 };
 pub use package::{
     detect_package, install_hint, libexec_dir, marker_candidates, PackageKind, DEFAULT_LIBEXEC,
@@ -449,8 +450,8 @@ impl Updater {
 }
 
 fn write_private_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-    let _ = std::fs::remove_file(&tmp);
+    let suffix = hex::encode(kapi_crypto::random_bytes::<8>().map_err(std::io::Error::other)?);
+    let tmp = path.with_extension(format!("tmp-{suffix}"));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)

@@ -1,4 +1,5 @@
 //! Network transport for update manifests, signatures, and release archives.
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Where the signed files live (the repository is public; "latest" redirects to the newest release).
@@ -8,10 +9,43 @@ pub const TAG_BASE: &str = "https://github.com/BnSirius/kapi/releases/download";
 pub const MANIFEST_FILE: &str = "latest.json";
 pub const SIGNATURE_FILE: &str = "latest.json.sig";
 
+/// Hosts allowed for HTTPS redirects in production update fetches.
+const ALLOWED_REDIRECT_HOSTS: &[&str] = &[
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+];
+const MAX_REDIRECTS: usize = 5;
+
 /// Upper bound of a release tarball (the real one is a few MiB).
 pub const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 pub const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
 pub const ARCHIVE_TIMEOUT: Duration = Duration::from_secs(300);
+
+fn is_allowed_redirect(url: &reqwest::Url) -> bool {
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && url
+            .host_str()
+            .is_some_and(|host| ALLOWED_REDIRECT_HOSTS.contains(&host))
+}
+
+fn redirect_policy(https_only: bool) -> reqwest::redirect::Policy {
+    if !https_only {
+        return reqwest::redirect::Policy::limited(MAX_REDIRECTS);
+    }
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() > MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        } else if is_allowed_redirect(attempt.url()) {
+            attempt.follow()
+        } else {
+            attempt.error("redirect target not allowed")
+        }
+    })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FetchError {
@@ -24,8 +58,9 @@ pub trait Fetcher: Send + Sync {
     fn get(&self, url: &str, max_bytes: usize, timeout: Duration) -> Result<Vec<u8>, FetchError>;
 }
 
-/// The real transport: reqwest with rustls, HTTPS only, at most 5 redirects, bounded body.
-/// Runs on a short-lived thread with its own runtime, so it is safe to call from anywhere.
+/// The real transport: reqwest with rustls, no proxy, HTTPS only, at most 5 allowlisted redirects,
+/// bounded body. Runs on a short-lived thread with its own runtime, so it is safe to call from
+/// anywhere.
 pub struct HttpsFetcher {
     https_only: bool,
 }
@@ -57,14 +92,17 @@ impl Fetcher for HttpsFetcher {
                 .build()
                 .map_err(|_| FetchError::Network)?;
             runtime.block_on(async move {
-                let client = kapi_sources::tls::client_builder()
+                let mut builder = kapi_sources::tls::client_builder()
+                    .no_proxy()
                     .https_only(https_only)
-                    .redirect(reqwest::redirect::Policy::limited(5))
+                    .redirect(redirect_policy(https_only))
                     .connect_timeout(Duration::from_secs(10))
                     .timeout(timeout)
-                    .user_agent(concat!("kapi/", env!("CARGO_PKG_VERSION")))
-                    .build()
-                    .map_err(|_| FetchError::Network)?;
+                    .user_agent(concat!("kapi/", env!("CARGO_PKG_VERSION")));
+                if https_only {
+                    builder = builder.dns_resolver(Arc::new(kapi_sources::http::NoBlockedTargets));
+                }
+                let client = builder.build().map_err(|_| FetchError::Network)?;
                 let mut response = client
                     .get(&url)
                     .send()
@@ -91,5 +129,36 @@ impl Fetcher for HttpsFetcher {
         })
         .join()
         .map_err(|_| FetchError::Network)?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn production_redirects_allow_only_github_https_hosts() {
+        for ok in [
+            "https://github.com/BnSirius/kapi/releases/download/v0.2.0/latest.json",
+            "https://objects.githubusercontent.com/github-production-release-asset/1",
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1",
+            "https://GITHUB.COM/BnSirius/kapi",
+        ] {
+            let url = reqwest::Url::parse(ok).unwrap();
+            assert!(is_allowed_redirect(&url), "{ok}");
+        }
+        for bad in [
+            "http://github.com/BnSirius/kapi",
+            "https://evil.example/latest.json",
+            "https://github.com.evil.example/latest.json",
+            "https://raw.githubusercontent.com/BnSirius/kapi/main/latest.json",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://127.0.0.1:8765/",
+            "https://user@github.com/BnSirius/kapi",
+            "https://github.com:8443/BnSirius/kapi",
+        ] {
+            let url = reqwest::Url::parse(bad).unwrap();
+            assert!(!is_allowed_redirect(&url), "{bad}");
+        }
     }
 }

@@ -27,4 +27,5 @@ subtle.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+kapi-crypto = { path = "../kapi-crypto", features = ["test-kdf"] }
 tempfile.workspace = true

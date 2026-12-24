@@ -33,7 +33,11 @@ pub fn parse_args(
         data_dir: None,
         background: false,
         no_tray: false,
-        dev_url: env_url.filter(|v| !v.is_empty()),
+        dev_url: if cfg!(debug_assertions) {
+            env_url.filter(|v| !v.is_empty())
+        } else {
+            None
+        },
         disable_dmabuf: false,
     };
     let mut args = args;
@@ -67,6 +71,7 @@ pub fn parse_args(
                 }
                 out.data_dir = Some(dir);
             }
+            #[cfg(debug_assertions)]
             "--url" => out.dev_url = Some(value()?),
             "--background" => out.background = true,
             "--no-tray" => out.no_tray = true,
@@ -105,24 +110,31 @@ mod tests {
 
     #[test]
     fn flags_in_both_forms() {
-        let args = parse(
-            &[
-                "--host",
-                "::1",
-                "--port=9000",
-                "--data-dir",
-                "/var/kapi",
-                "--background",
-                "--disable-dmabuf",
-                "--url=http://127.0.0.1:1/",
-            ],
-            Some("http://ignored.example/"),
-        )
-        .unwrap();
-        assert_eq!((args.host.as_str(), args.port), ("::1", 9000));
-        assert_eq!(args.data_dir, Some(PathBuf::from("/var/kapi")));
-        assert!(args.background && args.disable_dmabuf && !args.no_tray);
-        assert_eq!(args.dev_url.as_deref(), Some("http://127.0.0.1:1/"));
+        let base = [
+            "--host",
+            "::1",
+            "--port=9000",
+            "--data-dir",
+            "/var/kapi",
+            "--background",
+            "--disable-dmabuf",
+        ];
+        if cfg!(debug_assertions) {
+            let mut argv = base.to_vec();
+            argv.push("--url=http://127.0.0.1:1/");
+            let args = parse(&argv, Some("http://ignored.example/")).unwrap();
+            assert_eq!((args.host.as_str(), args.port), ("::1", 9000));
+            assert_eq!(args.data_dir, Some(PathBuf::from("/var/kapi")));
+            assert!(args.background && args.disable_dmabuf && !args.no_tray);
+            assert_eq!(args.dev_url.as_deref(), Some("http://127.0.0.1:1/"));
+        } else {
+            let args = parse(&base, Some("http://ignored.example/")).unwrap();
+            assert_eq!((args.host.as_str(), args.port), ("::1", 9000));
+            assert_eq!(args.data_dir, Some(PathBuf::from("/var/kapi")));
+            assert!(args.background && args.disable_dmabuf && !args.no_tray);
+            assert!(args.dev_url.is_none());
+            assert!(parse(&["--url=http://127.0.0.1:1/"], None).is_err());
+        }
     }
 
     #[test]
@@ -147,12 +159,17 @@ mod tests {
 
     #[test]
     fn env_url_is_the_fallback_and_empty_is_ignored() {
+        let expected = if cfg!(debug_assertions) {
+            Some("http://127.0.0.1:2/")
+        } else {
+            None
+        };
         assert_eq!(
             parse(&[], Some("http://127.0.0.1:2/"))
                 .unwrap()
                 .dev_url
                 .as_deref(),
-            Some("http://127.0.0.1:2/")
+            expected
         );
         assert!(parse(&[], Some("")).unwrap().dev_url.is_none());
     }

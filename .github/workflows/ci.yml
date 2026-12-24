@@ -117,3 +117,8 @@ jobs:
           node --version
           npm --version
           npm audit --audit-level=high --omit=dev --package-lock-only
+      # Orta düzey ve devDependencies danışmalarını PR'ı kırmadan görünür kılar.
+      - name: npm audit --audit-level=moderate (tüm bağımlılıklar, engelleyici değil)
+        working-directory: app
+        continue-on-error: true
+        run: npm audit --audit-level=moderate --package-lock-only

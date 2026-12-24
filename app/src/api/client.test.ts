@@ -89,6 +89,7 @@ describe('getJson', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/v1/now?period=2026-11');
     expect(init.credentials).toBe('same-origin');
+    expect(init.redirect).toBe('error');
     expect(init.method).toBe('GET');
   });
 

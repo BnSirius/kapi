@@ -517,8 +517,7 @@ fn token_json(info: &kapi_store::tokens::TokenInfo) -> Value {
 
 pub fn list_tokens(state: S, ctx: &Ctx) -> R {
     state.with_state(|| {
-        state.authorize(ctx, "admin", &[])?;
-        let live = state.require_unlocked()?;
+        let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
         let tokens = state.tokens(&live).list_tokens().map_err(dbf)?;
         ok(&Value::Array(tokens.iter().map(token_json).collect()))
     })
@@ -537,8 +536,7 @@ pub fn create_token(state: S, ctx: &Ctx) -> R {
         "owner".to_owned()
     };
     state.with_state(|| {
-        state.authorize(ctx, "admin", &[])?;
-        let live = state.require_unlocked()?;
+        let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
         let tokens = state.tokens(&live);
         let scope_refs: Vec<&str> = scopes.iter().map(String::as_str).collect();
         let plaintext = tokens
@@ -560,8 +558,7 @@ pub fn create_token(state: S, ctx: &Ctx) -> R {
 
 pub fn delete_token(state: S, ctx: &Ctx) -> R {
     state.with_state(|| {
-        state.authorize(ctx, "admin", &[])?;
-        let live = state.require_unlocked()?;
+        let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
         if !state
             .tokens(&live)
             .revoke_token_id(ctx.param(0))
@@ -580,8 +577,7 @@ fn rule_body(ctx: &Ctx) -> Result<(String, String), Fail> {
 
 pub fn list_rules(state: S, ctx: &Ctx) -> R {
     state.with_state(|| {
-        state.authorize(ctx, "admin", &[])?;
-        let live = state.require_unlocked()?;
+        let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
         let rules = live.ingest.list_store_rules().map_err(dbf)?;
         ok(&Value::Array(
             rules
@@ -595,8 +591,7 @@ pub fn list_rules(state: S, ctx: &Ctx) -> R {
 pub fn add_rule(state: S, ctx: &Ctx) -> R {
     let (field, value) = rule_body(ctx)?;
     state.with_state(|| {
-        state.authorize(ctx, "admin", &[])?;
-        let live = state.require_unlocked()?;
+        let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
         live.ingest
             .add_store_rule(&field, &value)
             .map_err(invalid)?;
@@ -607,8 +602,7 @@ pub fn add_rule(state: S, ctx: &Ctx) -> R {
 pub fn delete_rule(state: S, ctx: &Ctx) -> R {
     let (field, value) = rule_body(ctx)?;
     state.with_state(|| {
-        state.authorize(ctx, "admin", &[])?;
-        let live = state.require_unlocked()?;
+        let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
         if !live
             .ingest
             .remove_store_rule(&field, &value)
@@ -628,8 +622,7 @@ fn view_op<T>(
     operation: impl FnOnce(&kapi_store::views::ViewStore<'_>) -> kapi_store::Result<T>,
 ) -> Result<T, Fail> {
     state.with_state(|| {
-        state.authorize(ctx, "admin", &[])?;
-        let live = state.require_unlocked()?;
+        let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
         let store = state.views(&live);
         let outcome = operation(&store);
         outcome.map_err(|error| match error {

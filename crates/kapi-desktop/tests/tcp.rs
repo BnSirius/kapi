@@ -64,7 +64,7 @@ fn a_poll_over_a_real_loopback_socket_verifies_identity_then_reads_status() {
     let key = kapi.join(format!("server-{port}.key"));
     std::fs::write(&key, SECRET).unwrap();
     std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let credential = local_control_credential(&SECRET, port);
+    let credential = local_control_credential(&SECRET, port).as_str().to_owned();
     let server = std::thread::spawn(move || {
         let mut seen = Vec::new();
         for turn in 0..3 {

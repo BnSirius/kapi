@@ -365,15 +365,19 @@ impl Rig {
 
     /// Signs `signed_over`, sends `body`.
     async fn signed_bytes(&self, path: &str, body: &Value, signed_over: &[u8]) -> Reply {
+        let auth = self.signed_header(path, signed_over);
+        self.server
+            .send("POST", path, &[("x-kapi-auth", &auth)], Some(body.clone()))
+            .await
+    }
+
+    fn signed_header(&self, path: &str, signed_over: &[u8]) -> String {
         let (seed, group, device) = self.keys();
         let ts = Utc::from_micros(self.server.clock.load(Ordering::SeqCst))
             .unwrap()
             .micros()
             / 1_000_000;
-        let auth = sign_panel_request(&seed, &group, &device, path, ts, signed_over).unwrap();
-        self.server
-            .send("POST", path, &[("x-kapi-auth", &auth)], Some(body.clone()))
-            .await
+        sign_panel_request(&seed, &group, &device, path, ts, signed_over).unwrap()
     }
 
     async fn enroll(&self) -> (String, String) {
@@ -466,6 +470,65 @@ fn code_of(reply: &Reply) -> String {
     reply.json()["code"].as_str().unwrap_or_default().to_owned()
 }
 
+fn session_identifier(session: &(String, String)) -> &str {
+    let (cookie, _) = session.0.split_once(';').unwrap();
+    cookie.strip_prefix("kapi_session=").unwrap()
+}
+
+fn stream_identity(session: &(String, String)) -> String {
+    format!(
+        "panel:{}",
+        kapi_api::util::sha256_hex(session_identifier(session))
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn panel_grant_login_accepts_fresh_requests_and_rejects_replay() {
+    let rig = rig().await;
+    let (_, secret) = rig.enroll().await;
+    let path = "/v1/panel/grant-login";
+    let body = json!({"secret": secret});
+    let bytes = serde_json::to_vec(&body).unwrap();
+    let captured = rig.signed_header(path, &bytes);
+    let fresh = rig.signed_header(path, &bytes);
+    for (auth, status) in [(&captured, 200), (&fresh, 200), (&captured, 401)] {
+        let reply = rig
+            .server
+            .send("POST", path, &[("x-kapi-auth", auth)], Some(body.clone()))
+            .await;
+        assert_eq!(reply.status, status);
+        if status == 401 {
+            assert_eq!(code_of(&reply), "SYNC_AUTH");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stream_and_app_independently_check_grants_removed_from_storage() {
+    let rig = rig().await;
+    for stream_first in [true, false] {
+        let (id, secret) = rig.enroll().await;
+        let session = jar(&rig.redeem(&rig.code(&secret).await).await);
+        let identity = stream_identity(&session);
+        assert!(rig.server.app.state.stream_valid(&identity));
+        let app = rig.vds("GET", "/v1/app/session", &session, None).await;
+        assert_eq!(app.json()["kind"], "owner");
+
+        // Exercise the liveness checks even when the in-memory session was not eagerly removed.
+        rig.server
+            .live()
+            .db
+            .transaction(|c| kapi_store::panel_grants::revoke(c, &id))
+            .unwrap();
+        if stream_first {
+            assert!(!rig.server.app.state.stream_valid(&identity));
+        }
+        let app = rig.vds("GET", "/v1/app/session", &session, None).await;
+        assert_eq!(app.json()["authenticated"], false);
+        assert!(!rig.server.app.state.stream_valid(&identity));
+    }
+}
+
 // ---- VDS side: enrolment -------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]
@@ -492,9 +555,20 @@ async fn enrolment_returns_the_secret_once_and_the_list_never_shows_it() {
     );
     assert_eq!(created, used);
     assert_eq!(expires, used + 90 * DAY);
-    // enrolling again replaces: one grant, the old secret is dead
+    let previous = jar(&rig.redeem(&rig.code(&secret).await).await);
+    assert!(rig
+        .server
+        .app
+        .state
+        .stream_valid(&stream_identity(&previous)));
+    // Enrolling again ends sessions from the previous grant.
     let (id2, secret2) = rig.enroll().await;
     assert_ne!(id, id2);
+    assert!(!rig
+        .server
+        .app
+        .state
+        .stream_valid(&stream_identity(&previous)));
     assert_eq!(rig.grant_login(&secret).await.status, 401);
     assert_eq!(rig.grant_login(&secret2).await.status, 200);
     let list = rig.vds("GET", "/v1/panel/grants", &session, None).await;
@@ -1041,8 +1115,23 @@ async fn the_password_in_the_same_browser_upgrades_to_a_normal_session() {
 async fn a_device_releases_its_own_grant() {
     let rig = rig().await;
     let (_, secret) = rig.enroll().await;
+    let session = jar(&rig.redeem(&rig.code(&secret).await).await);
+    let identity = stream_identity(&session);
+    assert!(rig.server.app.state.stream_valid(&identity));
+
     let reply = rig.signed("/v1/panel/grant-release", &json!({})).await;
     assert_eq!(reply.status, 204);
+    assert!(rig
+        .server
+        .app
+        .state
+        .panel
+        .sessions
+        .get(Some(session_identifier(&session)), false)
+        .is_none());
+    assert!(!rig.server.app.state.stream_valid(&identity));
+    let app = rig.vds("GET", "/v1/app/session", &session, None).await;
+    assert_eq!(app.json()["authenticated"], false);
     assert_eq!(rig.grant_login(&secret).await.status, 401);
     // idempotent
     assert_eq!(

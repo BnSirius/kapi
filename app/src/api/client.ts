@@ -251,6 +251,7 @@ async function send<T>(method: Method, path: string, opts: RequestOptions, csrfT
       headers,
       credentials: 'same-origin',
       cache: 'no-store',
+      redirect: 'error',
       signal: opts.signal,
       ...(hasBody ? { body: JSON.stringify(opts.body) } : {}),
     });

@@ -396,7 +396,9 @@ impl ControlState {
                 if s.devices.contains_key(device_id) {
                     return Err(E::AdmitExists);
                 }
-                if kapi_crypto::validate_sign_pk(sign_pk).is_err() {
+                if kapi_crypto::validate_sign_pk(sign_pk).is_err()
+                    || kapi_crypto::pq::validate_mlkem_pk(kx_pq_pk).is_err()
+                {
                     return Err(E::WeakKey);
                 }
                 if s.devices
@@ -675,5 +677,37 @@ impl ControlState {
             }),
             _ => Err(E::WaitControl),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn admit_rejects_invalid_mlkem_public_key() {
+        let owner = Key::from_slice(&[0xA0; 32]).unwrap();
+        let dev_seed = Key::from_slice(&[0xB1; 32]).unwrap();
+        let anchor = TrustAnchor::new(
+            "11111111-1111-4111-8111-111111111111",
+            kapi_crypto::signing_public_key(&owner),
+        )
+        .unwrap();
+        let state = ControlState::new(anchor);
+        let invalid_pq = [0xffu8; 1184];
+        let change = Change {
+            id: "cccccccc-cccc-4ccc-8ccc-000000000001".to_owned(),
+            body: ChangeBody::Admit {
+                device_id: "dddddddd-dddd-4ddd-8ddd-000000000001".to_owned(),
+                sign_pk: kapi_crypto::signing_public_key(&dev_seed),
+                kx_pk: [0xC1; 32],
+                kx_pq_pk: invalid_pq,
+                role: Role::Desktop,
+            },
+        };
+        assert_eq!(
+            state.build_next(vec![change], &owner).unwrap_err(),
+            E::WeakKey
+        );
     }
 }

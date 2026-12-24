@@ -29,5 +29,6 @@ sha2.workspace = true
 subtle.workspace = true
 
 [dev-dependencies]
+kapi-crypto = { path = "../kapi-crypto", features = ["test-kdf"] }
 tempfile.workspace = true
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "test-util"] }

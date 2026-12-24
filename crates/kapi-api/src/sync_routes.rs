@@ -661,6 +661,7 @@ pub fn revoke(state: S, ctx: &Ctx) -> R {
         let (revocation, capsules) =
             pairing::owner_revoke_with_capsules(&live.db, &target, now(state))
                 .map_err(sync_fail)?;
+        crate::panel_grant::revoke_device(state, &live, &target)?;
         let capsules: Vec<Value> = capsules
             .into_iter()
             .map(|(id, capsule)| {
@@ -785,6 +786,7 @@ pub fn leave_approve(state: S, ctx: &Ctx) -> R {
                 let Some(event) = done else {
                     return Err(leave_fail(StoreError::Value(code)));
                 };
+                crate::panel_grant::revoke_device(state, &live, &target)?;
                 return ok(&json!({
                     "device_id": target, "granted": [],
                     "taken_over": event.get("taken_over").cloned().unwrap_or(json!([])),
@@ -793,6 +795,9 @@ pub fn leave_approve(state: S, ctx: &Ctx) -> R {
             }
             Err(error) => return Err(leave_fail(error)),
         };
+        if approval.revoked.is_some() {
+            crate::panel_grant::revoke_device(state, &live, &target)?;
+        }
         state.wake_sync();
         let revoked = approval.revoked.map(|(revocation, capsules)| {
             let capsules: Vec<Value> = capsules

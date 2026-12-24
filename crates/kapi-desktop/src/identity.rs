@@ -3,10 +3,12 @@
 use crate::runtime::{open_in, open_kapi_dir, private_file};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use kapi_crypto::{Secret, SecretBytes};
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
 use std::path::Path;
 use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
 
 const DOMAIN: &[u8] = b"kapi-identity-v1";
 const CONTROL_DOMAIN: &[u8] = b"kapi-local-control-v1";
@@ -25,18 +27,24 @@ pub fn decode(value: &str) -> Option<[u8; 32]> {
 }
 
 pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
-    let mut block = [0u8; 64];
+    let mut block = Zeroizing::new([0u8; 64]);
     if key.len() > 64 {
         block[..32].copy_from_slice(&Sha256::digest(key));
     } else {
         block[..key.len()].copy_from_slice(key);
     }
+    let mut ipad = Zeroizing::new([0u8; 64]);
+    let mut opad = Zeroizing::new([0u8; 64]);
+    for i in 0..64 {
+        ipad[i] = block[i] ^ 0x36;
+        opad[i] = block[i] ^ 0x5c;
+    }
     let mut inner = Sha256::new();
-    inner.update(block.map(|b| b ^ 0x36));
+    inner.update(ipad.as_slice());
     inner.update(message);
     let inner = inner.finalize();
     let mut outer = Sha256::new();
-    outer.update(block.map(|b| b ^ 0x5c));
+    outer.update(opad.as_slice());
     outer.update(inner);
     outer.finalize().into()
 }
@@ -48,10 +56,12 @@ pub fn proof(secret: &[u8], nonce: &[u8], port: u16) -> [u8; 32] {
     hmac_sha256(secret, &message)
 }
 
-pub fn local_control_credential(secret: &[u8], port: u16) -> String {
+pub fn local_control_credential(secret: &[u8], port: u16) -> Secret<String> {
     let mut message = CONTROL_DOMAIN.to_vec();
     message.extend_from_slice(&port.to_be_bytes());
-    format!("kapi_local_{}", encode(&hmac_sha256(secret, &message)))
+    let mac = Zeroizing::new(hmac_sha256(secret, &message));
+    let encoded = Zeroizing::new(encode(&*mac));
+    Secret::new(format!("kapi_local_{}", *encoded))
 }
 
 pub fn same(a: &[u8], b: &[u8]) -> bool {
@@ -59,7 +69,7 @@ pub fn same(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Reads `<runtime>/kapi/server-<port>.key` with the same safety checks as the reference.
-pub fn read_secret(port: u16, runtime: Option<&Path>) -> io::Result<[u8; 32]> {
+pub fn read_secret(port: u16, runtime: Option<&Path>) -> io::Result<SecretBytes<32>> {
     if port == 0 {
         return Err(io::Error::other("Geçersiz port"));
     }
@@ -69,14 +79,14 @@ pub fn read_secret(port: u16, runtime: Option<&Path>) -> io::Result<[u8; 32]> {
         return Err(io::Error::other("Güvensiz kimlik dosyası"));
     }
     let mut file = std::fs::File::from(fd);
-    let mut secret = [0u8; 33];
-    let n = file.read(&mut secret)?;
+    let mut secret = Zeroizing::new([0u8; 33]);
+    let n = file.read(&mut *secret)?;
     if n != 32 {
         return Err(io::Error::other("Geçersiz kimlik dosyası"));
     }
-    let mut out = [0u8; 32];
+    let mut out = Zeroizing::new([0u8; 32]);
     out.copy_from_slice(&secret[..32]);
-    Ok(out)
+    Ok(SecretBytes::new(std::mem::take(&mut *out)))
 }
 
 #[cfg(test)]
@@ -105,8 +115,8 @@ mod tests {
         let secret = [3u8; 32];
         assert!(local_control_credential(&secret, 8765).starts_with("kapi_local_"));
         assert_ne!(
-            local_control_credential(&secret, 8765),
-            local_control_credential(&secret, 8766)
+            local_control_credential(&secret, 8765).as_str(),
+            local_control_credential(&secret, 8766).as_str()
         );
         assert_ne!(
             proof(&secret, &[1; 32], 8765),
@@ -129,7 +139,10 @@ mod tests {
         let file = root.path().join("kapi/server-8765.key");
         std::fs::write(&file, [9u8; 32]).unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(read_secret(8765, Some(root.path())).unwrap(), [9u8; 32]);
+        assert_eq!(
+            read_secret(8765, Some(root.path())).unwrap().bytes(),
+            &[9u8; 32]
+        );
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert!(read_secret(8765, Some(root.path())).is_err());
         std::fs::write(&file, [9u8; 31]).unwrap();

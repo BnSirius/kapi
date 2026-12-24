@@ -142,6 +142,17 @@ impl Default for KdfParams {
     }
 }
 impl KdfParams {
+    #[cfg(not(any(test, feature = "test-kdf")))]
+    pub fn validate(self) -> Result<Self> {
+        if !(2..=10).contains(&self.opslimit)
+            || !(19 * 1024 * 1024..=268_435_456).contains(&self.memlimit)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(self)
+    }
+
+    #[cfg(any(test, feature = "test-kdf"))]
     pub fn validate(self) -> Result<Self> {
         if !(1..=10).contains(&self.opslimit) || !(8192..=268_435_456).contains(&self.memlimit) {
             return Err(Error::Invalid);

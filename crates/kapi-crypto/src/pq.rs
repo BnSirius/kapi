@@ -72,8 +72,23 @@ impl MlKemKeypair {
     }
 }
 
-/// A public key must be a well-formed ML-KEM-768 encapsulation key of the right length.
+/// ML-KEM modulus `q` and byte length of the 768 encoded 12-bit coefficients in an ML-KEM-768 key.
+const MLKEM_Q: u16 = 3329;
+const MLKEM_ENCODED_T_LEN: usize = 1152;
+
+/// A public key must be a well-formed ML-KEM-768 encapsulation key of the right length
+/// (FIPS 203 §7.2 encapsulation key modulus check: every 12-bit coefficient < 3329).
 pub fn validate_mlkem_pk(pk: &[u8]) -> Result<()> {
+    if pk.len() != MLKEM_PK_LEN {
+        return Err(Error::Invalid);
+    }
+    for chunk in pk[..MLKEM_ENCODED_T_LEN].as_chunks::<3>().0 {
+        let a = u16::from(chunk[0]) | (u16::from(chunk[1] & 0x0f) << 8);
+        let b = u16::from(chunk[1] >> 4) | (u16::from(chunk[2]) << 4);
+        if a >= MLKEM_Q || b >= MLKEM_Q {
+            return Err(Error::Invalid);
+        }
+    }
     EncapsulationKey::new(&ML_KEM_768, pk)
         .map(|_| ())
         .map_err(|_| Error::Invalid)

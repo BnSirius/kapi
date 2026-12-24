@@ -110,21 +110,53 @@ fn kdf_defaults_and_bounds_match_reference() {
             memlimit: 64 * 1024 * 1024
         }
     );
-    for (opslimit, memlimit) in [(0, 8192), (1, 0), (1, 8191), (11, 8192), (1, 268_435_457)] {
-        assert!(KdfParams { opslimit, memlimit }.validate().is_err());
+    #[cfg(not(feature = "test-kdf"))]
+    {
+        for (opslimit, memlimit) in [
+            (0, 19 * 1024 * 1024),
+            (1, 19 * 1024 * 1024),
+            (1, 8192),
+            (2, 0),
+            (2, 19 * 1024 * 1024 - 1),
+            (11, 19 * 1024 * 1024),
+            (2, 268_435_457),
+        ] {
+            assert!(
+                KdfParams { opslimit, memlimit }.validate().is_err(),
+                "expected reject for ops={opslimit}, mem={memlimit}"
+            );
+        }
+        assert!(KdfParams {
+            opslimit: 2,
+            memlimit: 19 * 1024 * 1024
+        }
+        .validate()
+        .is_ok());
+        assert!(KdfParams {
+            opslimit: 10,
+            memlimit: 268_435_456
+        }
+        .validate()
+        .is_ok());
     }
-    assert!(KdfParams {
-        opslimit: 1,
-        memlimit: 8192
+    #[cfg(feature = "test-kdf")]
+    {
+        for (opslimit, memlimit) in [(0, 8192), (1, 0), (1, 8191), (11, 8192), (1, 268_435_457)] {
+            assert!(KdfParams { opslimit, memlimit }.validate().is_err());
+        }
+        assert!(KdfParams {
+            opslimit: 1,
+            memlimit: 8192
+        }
+        .validate()
+        .is_ok());
+        assert!(KdfParams {
+            opslimit: 10,
+            memlimit: 268_435_456
+        }
+        .validate()
+        .is_ok());
     }
-    .validate()
-    .is_ok());
-    assert!(KdfParams {
-        opslimit: 10,
-        memlimit: 268_435_456
-    }
-    .validate()
-    .is_ok());
     assert!(password_kek("x", &[0; 15], KdfParams::default()).is_err());
 }
 

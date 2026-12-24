@@ -32,6 +32,7 @@ from pathlib import Path
 
 SECRET_ENV = "KAPI_UPDATE_SIGNING_KEY"
 REPO = "BnSirius/kapi"
+SIGNATURE_DOMAIN = b"kapi-update-v2\x00"
 
 # --- Ed25519 (RFC 8032, section 5.1) -------------------------------------------------------
 
@@ -187,8 +188,9 @@ def cmd_public(args):
 def cmd_sign(args):
     seed = load_seed(args)
     data = Path(args.file).read_bytes()
-    signature = sign(seed, data)
-    if not verify(public_key(seed), data, signature):
+    message = SIGNATURE_DOMAIN + data
+    signature = sign(seed, message)
+    if not verify(public_key(seed), message, signature):
         raise SystemExit("İmza kendi açık anahtarıyla doğrulanamadı; durduruldu.")
     Path(args.out).write_text(signature.hex() + "\n")
     print(f"imza yazıldı: {args.out}")
@@ -197,7 +199,7 @@ def cmd_sign(args):
 def cmd_verify(args):
     public = bytes.fromhex(args.public)
     signature = bytes.fromhex(Path(args.signature).read_text().strip())
-    if not verify(public, Path(args.file).read_bytes(), signature):
+    if not verify(public, SIGNATURE_DOMAIN + Path(args.file).read_bytes(), signature):
         raise SystemExit("İmza GEÇERSİZ.")
     print("imza geçerli")
 

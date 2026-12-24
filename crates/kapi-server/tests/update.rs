@@ -30,6 +30,13 @@ fn sign_hex(seed: &Key, message: &[u8]) -> String {
     hex::encode(kapi_crypto::sign(seed, message))
 }
 
+fn sign_manifest_hex(seed: &Key, manifest: &[u8]) -> String {
+    let mut message = Vec::with_capacity(update::SIGNATURE_DOMAIN.len() + manifest.len());
+    message.extend_from_slice(update::SIGNATURE_DOMAIN);
+    message.extend_from_slice(manifest);
+    sign_hex(seed, &message)
+}
+
 /// Far in the future so `apply` (which reads the real clock) always sees a fresh manifest.
 const ISSUED: i64 = 4_000_000_000;
 const EXPIRES: &str = "2097-01-01T00:00:00Z";
@@ -88,7 +95,7 @@ impl Fake {
     }
 
     fn publish_signed(&self, manifest: &[u8]) {
-        self.publish(manifest, &sign_hex(&key(), manifest));
+        self.publish(manifest, &sign_manifest_hex(&key(), manifest));
     }
 
     fn calls(&self) -> usize {
@@ -130,7 +137,7 @@ fn updater(dir: &Path, fake: &Arc<Fake>, key: [u8; 32], package: PackageKind) ->
 #[test]
 fn a_valid_signature_yields_the_manifest() {
     let manifest = manifest_json("0.2.0", true, json!([]));
-    let signature = sign_hex(&key(), &manifest);
+    let signature = sign_manifest_hex(&key(), &manifest);
     let parsed = update::verify_and_parse(&manifest, signature.as_bytes(), &public()).unwrap();
     assert_eq!(parsed.version, "0.2.0");
     assert!(parsed.security);
@@ -141,9 +148,19 @@ fn a_valid_signature_yields_the_manifest() {
 }
 
 #[test]
+fn a_raw_signature_without_domain_prefix_is_rejected() {
+    let manifest = manifest_json("0.2.0", false, json!([]));
+    let raw_sig = sign_hex(&key(), &manifest);
+    assert_eq!(
+        update::verify_and_parse(&manifest, raw_sig.as_bytes(), &public()),
+        Err(UpdateError::BadSignature)
+    );
+}
+
+#[test]
 fn bad_signatures_are_refused_before_the_manifest_is_looked_at() {
     let manifest = manifest_json("0.2.0", false, json!([]));
-    let signature = sign_hex(&key(), &manifest);
+    let signature = sign_manifest_hex(&key(), &manifest);
     // tampered manifest
     let mut tampered = manifest.clone();
     let at = tampered.iter().position(|b| *b == b'0').unwrap();
@@ -179,7 +196,11 @@ fn bad_signatures_are_refused_before_the_manifest_is_looked_at() {
     // a valid signature over something that is not a manifest: signed, but not understood
     let rubbish = b"{\"schema\": 3}".to_vec();
     assert_eq!(
-        update::verify_and_parse(&rubbish, sign_hex(&key(), &rubbish).as_bytes(), &public()),
+        update::verify_and_parse(
+            &rubbish,
+            sign_manifest_hex(&key(), &rubbish).as_bytes(),
+            &public()
+        ),
         Err(UpdateError::BadManifest)
     );
 }
@@ -188,7 +209,7 @@ fn bad_signatures_are_refused_before_the_manifest_is_looked_at() {
 fn oversized_input_is_refused_even_with_a_valid_signature() {
     let big = vec![b' '; update::MAX_MANIFEST_BYTES + 1];
     assert_eq!(
-        update::verify_and_parse(&big, sign_hex(&key(), &big).as_bytes(), &public()),
+        update::verify_and_parse(&big, sign_manifest_hex(&key(), &big).as_bytes(), &public()),
         Err(UpdateError::TooLarge)
     );
     let manifest = manifest_json("0.2.0", false, json!([]));
@@ -218,19 +239,29 @@ fn manifest_fields_are_validated() {
     for artifacts in cases {
         let manifest = manifest_json("0.2.0", false, artifacts);
         assert_eq!(
-            update::verify_and_parse(&manifest, sign_hex(&key(), &manifest).as_bytes(), &public()),
+            update::verify_and_parse(
+                &manifest,
+                sign_manifest_hex(&key(), &manifest).as_bytes(),
+                &public()
+            ),
             Err(UpdateError::BadManifest)
         );
     }
     let manifest = manifest_json("0.2.0", false, json!([ok]));
-    assert!(
-        update::verify_and_parse(&manifest, sign_hex(&key(), &manifest).as_bytes(), &public())
-            .is_ok()
-    );
+    assert!(update::verify_and_parse(
+        &manifest,
+        sign_manifest_hex(&key(), &manifest).as_bytes(),
+        &public()
+    )
+    .is_ok());
     for version in ["v0.2.0", "0.2", "0.2.0.1", "01.2.3", "x"] {
         let manifest = manifest_json(version, false, json!([]));
         assert_eq!(
-            update::verify_and_parse(&manifest, sign_hex(&key(), &manifest).as_bytes(), &public()),
+            update::verify_and_parse(
+                &manifest,
+                sign_manifest_hex(&key(), &manifest).as_bytes(),
+                &public()
+            ),
             Err(UpdateError::BadManifest),
             "{version}"
         );
@@ -240,7 +271,12 @@ fn manifest_fields_are_validated() {
 #[test]
 fn expiry_and_minimum_fields_are_required_and_validated() {
     let fine = manifest_with("0.2.0", json!({}));
-    assert!(update::verify_and_parse(&fine, sign_hex(&key(), &fine).as_bytes(), &public()).is_ok());
+    assert!(update::verify_and_parse(
+        &fine,
+        sign_manifest_hex(&key(), &fine).as_bytes(),
+        &public()
+    )
+    .is_ok());
     let cases = [
         json!({"expires": null}),
         json!({"issued": null}),
@@ -261,13 +297,21 @@ fn expiry_and_minimum_fields_are_required_and_validated() {
     for changes in cases {
         let manifest = manifest_with("0.2.0", changes.clone());
         assert_eq!(
-            update::verify_and_parse(&manifest, sign_hex(&key(), &manifest).as_bytes(), &public()),
+            update::verify_and_parse(
+                &manifest,
+                sign_manifest_hex(&key(), &manifest).as_bytes(),
+                &public()
+            ),
             Err(UpdateError::BadManifest),
             "{changes}"
         );
     }
-    let parsed =
-        update::verify_and_parse(&fine, sign_hex(&key(), &fine).as_bytes(), &public()).unwrap();
+    let parsed = update::verify_and_parse(
+        &fine,
+        sign_manifest_hex(&key(), &fine).as_bytes(),
+        &public(),
+    )
+    .unwrap();
     assert_eq!(parsed.issued, ISSUED);
     assert_eq!(parsed.min_version, "0.0.0");
 }

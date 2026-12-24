@@ -124,10 +124,10 @@ impl PanelSessions {
         }
     }
     /// Liveness of a hashed identity without extending its idle deadline.
-    pub fn contains(&self, identity: &str) -> bool {
+    pub(crate) fn by_identity(&self, identity: &str) -> Option<Session> {
         let mut entries = lock(&self.entries);
         self.prune(&mut entries, (self.clock)());
-        entries.contains_key(identity)
+        entries.get(identity).cloned()
     }
     pub fn create(&self) -> Option<(String, String)> {
         self.create_with(None)

@@ -26,6 +26,71 @@ async fn unlocked() -> (World, Tokens) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn restricted_admin_cannot_manage_tokens_views_rules_or_sources() {
+    let (world, tokens) = unlocked().await;
+    let token = world
+        .app
+        .state
+        .tokens(&world.live())
+        .create_token("restricted-admin", &["admin"], &tokens.private_view)
+        .unwrap();
+    let auth = format!("Bearer {token}");
+    let view_path = format!("/v1/views/{}", tokens.private_view);
+    for (method, path, body) in [
+        (
+            "POST",
+            "/v1/tokens",
+            json!({"name": "owner-admin", "scopes": ["admin"], "view": "owner"}),
+        ),
+        (
+            "PUT",
+            view_path.as_str(),
+            json!({"name": "Yeni görünüm", "event_types": ["listen"], "now_slots": [], "usage_kinds": []}),
+        ),
+        (
+            "POST",
+            "/v1/rules",
+            json!({"field": "title", "value": "Örnek"}),
+        ),
+        ("PUT", "/v1/sources/lastfm", json!({"enabled": false})),
+    ] {
+        let reply = world
+            .send(method, path, &[("Authorization", &auth)], Some(body))
+            .await;
+        assert_eq!(reply.status, 403, "{method} {path}");
+    }
+}
+
+#[tokio::test]
+async fn owner_unlock_socket_requires_a_private_non_symlink_parent() {
+    use kapi_api::unlock_socket::{socket_path, UnlockSocket};
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let world = World::new();
+    fs::set_permissions(world.data.path(), Permissions::from_mode(0o755)).unwrap();
+    assert!(UnlockSocket::start(world.app.state.clone()).is_none());
+    assert!(!socket_path(world.data.path()).exists());
+
+    fs::set_permissions(world.data.path(), Permissions::from_mode(0o700)).unwrap();
+    let socket = UnlockSocket::start(world.app.state.clone()).expect("private parent");
+    assert_eq!(
+        fs::metadata(socket.path()).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    socket.close();
+
+    let alias = world.runtime.path().join("alias");
+    symlink(world.data.path(), &alias).unwrap();
+    let alias_world = World::with(Options {
+        configure: Some(Box::new(move |cfg| cfg.data_dir = alias)),
+        ..Options::default()
+    });
+    assert!(UnlockSocket::start(alias_world.app.state.clone()).is_none());
+    assert!(!socket_path(world.data.path()).exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn locked_vault_is_503_before_auth_validation_and_routing() {
     let world = World::new();
     let bad = [(

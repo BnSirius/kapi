@@ -51,17 +51,27 @@ pub(super) fn install_staged(
     staged: &[(PathBuf, PathBuf)],
     rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<(), ApplyError> {
-    let backup_of = |target: &Path| {
+    let backup_of = |target: &Path| -> Result<PathBuf, ApplyError> {
         let name = target
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("kapi");
-        target.with_file_name(format!(".{name}.old-{}", std::process::id()))
+        let suffix =
+            hex::encode(kapi_crypto::random_bytes::<8>().map_err(|_| ApplyError::Install)?);
+        Ok(target.with_file_name(format!(".{name}.old-{suffix}")))
     };
     let mut backups: Vec<PathBuf> = Vec::new();
     for (_, target) in staged {
-        let backup = backup_of(target);
-        let _ = std::fs::remove_file(&backup);
+        let backup = match backup_of(target) {
+            Ok(path) => path,
+            Err(err) => {
+                for made in &backups {
+                    let _ = std::fs::remove_file(made);
+                }
+                cleanup(staged);
+                return Err(err);
+            }
+        };
         if std::fs::hard_link(target, &backup).is_err() {
             for made in &backups {
                 let _ = std::fs::remove_file(made);
@@ -107,7 +117,12 @@ pub(super) fn cleanup(staged: &[(PathBuf, PathBuf)]) {
 pub(super) fn extract_member(archive: &[u8], member: &str) -> Option<Vec<u8>> {
     use std::io::Read;
     use std::process::{Command, Stdio};
-    let mut child = Command::new("tar")
+    let tar_path = ["/usr/bin/tar", "/bin/tar"]
+        .into_iter()
+        .find(|p| Path::new(p).is_file())?;
+    let mut child = Command::new(tar_path)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
         .args(["-xzOf", "-", "--", member])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -135,8 +150,8 @@ pub(super) fn extract_member(archive: &[u8], member: &str) -> Option<Vec<u8>> {
 pub(super) fn stage_file(target: &Path, bytes: &[u8]) -> Result<PathBuf, ()> {
     let dir = target.parent().ok_or(())?;
     let name = target.file_name().and_then(|n| n.to_str()).ok_or(())?;
-    let path = dir.join(format!(".{name}.new-{}", std::process::id()));
-    let _ = std::fs::remove_file(&path);
+    let suffix = hex::encode(kapi_crypto::random_bytes::<8>().map_err(|_| ())?);
+    let path = dir.join(format!(".{name}.new-{suffix}"));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -146,7 +161,7 @@ pub(super) fn stage_file(target: &Path, bytes: &[u8]) -> Result<PathBuf, ()> {
     let written = file
         .write_all(bytes)
         .and_then(|()| file.sync_all())
-        .and_then(|()| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)));
+        .and_then(|()| file.set_permissions(std::fs::Permissions::from_mode(0o755)));
     if written.is_err() {
         let _ = std::fs::remove_file(&path);
         return Err(());
@@ -235,7 +250,10 @@ mod tests {
         });
         assert_eq!(result, Err(ApplyError::Partial));
         assert_eq!(read(dir.path(), "kapi"), "new kapi");
-        let backup = format!(".kapi.old-{}", std::process::id());
+        let backup = names(dir.path())
+            .into_iter()
+            .find(|n| n.starts_with(".kapi.old-"))
+            .expect("backup kept");
         assert_eq!(read(dir.path(), &backup), "old kapi");
     }
 

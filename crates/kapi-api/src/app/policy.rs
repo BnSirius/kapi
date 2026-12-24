@@ -281,18 +281,6 @@ pub(super) const AUTH_OWNER_CONTROL: Auth = Auth::Authorized {
     app: AppAccess::None,
     setup_session: false,
 };
-pub(super) const AUTH_ADMIN: Auth = Auth::Authorized {
-    scope: Scope::Admin,
-    owner_view: false,
-    app: AppAccess::None,
-    setup_session: false,
-};
-pub(super) const AUTH_ADMIN_SETUP: Auth = Auth::Authorized {
-    scope: Scope::Admin,
-    owner_view: false,
-    app: AppAccess::None,
-    setup_session: true,
-};
 pub(super) const AUTH_OWNER: Auth = Auth::Authorized {
     scope: Scope::Admin,
     owner_view: true,

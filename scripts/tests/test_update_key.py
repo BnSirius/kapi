@@ -112,6 +112,21 @@ def test_sign_and_verify_with_the_secret_from_the_environment(tmp_path, monkeypa
         tool.main(["verify", str(manifest), str(signature), "--public", public])
 
 
+def test_cli_verify_rejects_raw_signature_without_domain_prefix(tmp_path):
+    seed = bytes.fromhex(SEED)
+    public = tool.public_key(seed).hex()
+    manifest = tmp_path / "latest.json"
+    data = b'{"schema":2}\n'
+    manifest.write_bytes(data)
+    raw_sig = tmp_path / "raw.sig"
+    raw_sig.write_text(tool.sign(seed, data).hex() + "\n")
+    with pytest.raises(SystemExit):
+        tool.main(["verify", str(manifest), str(raw_sig), "--public", public])
+    domain_sig = tmp_path / "domain.sig"
+    domain_sig.write_text(tool.sign(seed, tool.SIGNATURE_DOMAIN + data).hex() + "\n")
+    tool.main(["verify", str(manifest), str(domain_sig), "--public", public])
+
+
 def test_signing_fails_closed_without_a_valid_secret(tmp_path, monkeypatch):
     manifest = tmp_path / "latest.json"
     manifest.write_text("{}")

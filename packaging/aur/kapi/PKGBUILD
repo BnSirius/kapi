@@ -17,6 +17,8 @@ optdepends=('gnome-keyring: Secret Service for the device key (or KWallet)')
 conflicts=('kapi-bin')
 install=kapi.install
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+# The checksum below is a placeholder until the first release exists; makepkg refuses nothing
+# with SKIP, so replace it before publishing to the AUR.
 sha256sums=('SKIP')
 
 prepare() {

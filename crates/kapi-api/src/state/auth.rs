@@ -102,13 +102,8 @@ impl AppState {
             }
             if let Some(session) = self.panel.sessions.get(cookie.as_deref(), true) {
                 self.check_csrf(ctx, &session)?;
-                // K36: `dispatch::grant_gate` already blocked PasswordOnly routes for grant
-                // sessions before the handler ran; here we only verify the grant is still alive.
-                if let Some(grant) = &session.grant {
-                    if !crate::panel_grant::session_alive(self, &live, grant) {
-                        self.panel.sessions.remove(cookie.as_deref());
-                        return Err(Fail::unauthorized());
-                    }
+                if !self.panel_session_alive(&live, &session) {
+                    return Err(Fail::unauthorized());
                 }
                 info = Some(session.token_info());
             } else {
@@ -172,6 +167,21 @@ impl AppState {
         Ok((live, info, view))
     }
 
+    /// Grant sessions require a live grant. Removing the grant's sessions also wakes their streams.
+    pub(crate) fn panel_session_alive(
+        &self,
+        live: &Live,
+        session: &crate::sessions::Session,
+    ) -> bool {
+        if let Some(grant) = &session.grant {
+            if !crate::panel_grant::session_alive(self, live, grant) {
+                self.panel.sessions.remove_grant(grant);
+                return false;
+            }
+        }
+        true
+    }
+
     // ---- stream validity -----------------------------------------------------------------
 
     pub fn stream_valid(&self, identity: &str) -> bool {
@@ -180,7 +190,11 @@ impl AppState {
                 return false;
             };
             match identity.strip_prefix("panel:") {
-                Some(session) => self.panel.sessions.contains(session),
+                Some(identity) => self
+                    .panel
+                    .sessions
+                    .by_identity(identity)
+                    .is_some_and(|session| self.panel_session_alive(&live, &session)),
                 None => self.tokens(&live).allows_read(identity).unwrap_or(false),
             }
         })

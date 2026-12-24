@@ -7,6 +7,7 @@
 use crate::identity::{decode, encode, local_control_credential, proof, read_secret, same};
 use crate::model::{map_status, map_update, validate_base_url, Kind, TrayState, UpdateNotice};
 use crate::vds::{map_vds_origin, VdsOrigin};
+use kapi_crypto::Secret;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
@@ -318,7 +319,7 @@ impl<T: Transport> TrayClient<T> {
     }
 
     /// Returns (locked, control credential) once the server proved its identity.
-    fn verify(&self) -> Result<(bool, String), Fail> {
+    fn verify(&self) -> Result<(bool, Secret<String>), Fail> {
         let (code, health) = self.call("GET", "/health", None, None)?;
         let health = health.filter(|_| code == 200).ok_or(Fail::Unverified)?;
         let object = health.as_object().ok_or(Fail::Unverified)?;
@@ -360,10 +361,10 @@ impl<T: Transport> TrayClient<T> {
             .and_then(Value::as_str)
             .and_then(decode)
             .ok_or(Fail::Unverified)?;
-        if !same(&presented, &proof(&secret, &nonce, self.port)) {
+        if !same(&presented, &proof(secret.bytes(), &nonce, self.port)) {
             return Err(Fail::Unverified);
         }
-        Ok((locked, local_control_credential(&secret, self.port)))
+        Ok((locked, local_control_credential(secret.bytes(), self.port)))
     }
 
     fn poll_inner(&self) -> Result<TrayState, Fail> {
