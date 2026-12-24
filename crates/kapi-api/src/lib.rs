@@ -47,6 +47,7 @@ pub mod summary_routes;
 pub(crate) mod sync_helpers;
 pub mod sync_push;
 pub mod sync_routes;
+pub(crate) mod sync_runtime;
 pub mod unlock_socket;
 pub mod update_routes;
 pub mod util;
