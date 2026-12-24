@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kapi: Kurulum ve Kullanım Rehberi</title>
+  <meta name="description" content="kapi (0.1.0) Linux masaüstü, Docker sunucu kurulumu, cihazlar arası şifreli senkronizasyon, kaynak bağlama, API token’ları ve güvenlik rehberi.">
+  <link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/styles.css">
+  <script defer src="assets/guide.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="skip">İçeriğe geç</a>
+
+  <header class="site-header">
+    <div class="container site-header-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/img/icon.svg" alt="" width="28" height="28" aria-hidden="true">
+        <span>kapi</span>
+      </a>
+
+      <nav id="site-nav" class="site-nav" aria-label="Ana gezinme" data-i18n-aria="navLabel">
+        <a href="index.html#neler-yapar" data-i18n="navFeatures">Neler yapar</a>
+        <a href="index.html#ekranlar" data-i18n="navScreens">Ekranlar</a>
+        <a href="index.html#gizlilik" data-i18n="navPrivacy">Gizlilik</a>
+        <a href="guide.html" aria-current="page" data-i18n="navGuide">Rehber</a>
+        <a href="https://github.com/BnSirius/kapi" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="lang-toggle" role="group" aria-label="Dil seçimi" data-i18n-aria="langLabel">
+          <button type="button" class="is-active" data-lang="tr" aria-pressed="true">TR</button>
+          <button type="button" data-lang="en" aria-pressed="false">EN</button>
+        </div>
+
+        <button type="button" class="mobile-nav-btn" aria-label="Menüyü aç/kapat" aria-expanded="false" aria-controls="site-nav" data-i18n-aria="menuLabel">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="container guide-page">
+    <header class="guide-intro">
+      <h1 data-i18n="pageTitle">kapi Kurulum ve Kullanım Rehberi</h1>
+      <p class="guide-lead" data-i18n-html="pageLead">
+        <code>kapi</code> şu an erken sürümde (<code>0.1.0</code>) ve yalnız Linux üzerinde çalışır. Henüz hazır ikili dosya dağıtılmadığı için kaynaktan veya Docker ile derlenir.
+      </p>
+      <nav class="guide-paths" aria-label="Kurulum yolu seçin" data-i18n-aria="pathsLabel">
+        <a class="guide-path-card" href="#desktop">
+          <strong class="guide-path-title" data-i18n="pathDesktopTitle">Masaüstü (Linux)</strong>
+          <span class="guide-path-desc" data-i18n="pathDesktopDesc">Yerel kasa, ActivityWatch ve Super Productivity aynı makinede çalışır.</span>
+        </a>
+        <a class="guide-path-card" href="#docker">
+          <strong class="guide-path-title" data-i18n="pathDockerTitle">Sunucu (Docker + Caddy)</strong>
+          <span class="guide-path-desc" data-i18n="pathDockerDesc">Otomatik HTTPS ile uzak panel ve bulut kaynakları kurun.</span>
+        </a>
+        <a class="guide-path-card" href="#sync">
+          <strong class="guide-path-title" data-i18n="pathSyncTitle">Cihazlar arası senkron</strong>
+          <span class="guide-path-desc" data-i18n="pathSyncDesc">Cihazlar arasında şifreli klasör veya HTTPS gönderimiyle veri eşitleyin.</span>
+        </a>
+      </nav>
+      <p class="guide-paths-note" data-i18n-html="pathsPrereq">
+        İlk kez kaynaktan kuruyorsanız önce 1 dakikalık <a href="#quick-start">bağımlılık yerelleştirme (<code>vendor/</code>)</a> adımını tamamlayın.
+      </p>
+    </header>
+
+    <div class="guide-shell">
+      <aside id="guide-toc" class="guide-toc" aria-label="Rehber içindekiler" data-i18n-aria="tocLabel">
+        <details class="guide-toc-details" open>
+          <summary class="toc-summary">
+            <span class="toc-title" data-i18n="tocTitle">İçindekiler</span>
+            <svg class="toc-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </summary>
+          <ul class="toc-list">
+            <li><a class="toc-link" href="#quick-start" data-i18n="tocQuickStart">Bağımlılıkları yerelleştirme</a></li>
+            <li><a class="toc-link" href="#desktop" data-i18n="tocDesktop">Masaüstü kurulumu</a></li>
+            <li><a class="toc-link" href="#docker" data-i18n="tocDocker">Sunucu (Docker + Caddy)</a></li>
+            <li><a class="toc-link" href="#sync" data-i18n="tocSync">Cihazlar arası senkron</a></li>
+            <li><a class="toc-link" href="#sources" data-i18n="tocSources">Kaynak bağlama</a></li>
+            <li><a class="toc-link" href="#api-views" data-i18n="tocApi">Görünümler ve API</a></li>
+            <li><a class="toc-link" href="#security" data-i18n="tocSecurity">Güvenlik ve güncellemeler</a></li>
+          </ul>
+        </details>
+      </aside>
+
+      <article class="guide-article">
+
+      <section id="quick-start">
+        <h2 data-i18n-html="qsTitle">İlk Adım: Bağımlılıkları Yerelleştirme (<code>vendor/</code>)</h2>
+        <p data-i18n-html="qsBody1">
+          Masaüstü kurulumu ve kaynaktan Docker derlemesi, depo kökündeki <code>vendor/</code> dizinini kullanır. <code>vendor/</code> hazırladığınız makinede şu araçların bulunması gerekir:
+        </p>
+        <ul>
+          <li data-i18n-html="qsReq1"><code>git</code> (depoyu klonlamak için)</li>
+          <li data-i18n-html="qsReq2">Rust araç zinciri (<code>1.100.0</code>; <code>rustup</code>, <code>rust-toolchain.toml</code> üzerinden otomatik seçer)</li>
+          <li data-i18n-html="qsReq3"><code>cargo</code> (hem Masaüstü hem kaynaktan Docker derlemesi için <code>vendor/</code> dizinini hazırlamak amacıyla)</li>
+        </ul>
+        <p data-i18n="qsCloneIntro">Depoyu klonlayın. Zaten klonladıysanız depo köküne geçin.</p>
+        <div class="code-block">
+          <div class="code-block-head">
+            <span>bash</span>
+            <button type="button" class="copy-btn" aria-label="Depo klonlama komutunu kopyala" data-i18n-aria="copyAriaClone">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span class="copy-label" data-i18n="copy">Kopyala</span>
+            </button>
+          </div>
+          <pre><code>git clone https://github.com/BnSirius/kapi &amp;&amp; cd kapi</code></pre>
+        </div>
+        <p data-i18n-html="qsPrepare">
+          <code>Cargo.lock</code> dosyasındaki bağımlılıkları indirmek için depo kökünde aşağıdaki komutu çalıştırın. Bu sürüm için <code>vendor/</code> dizinini daha önce hazırladıysanız komutu atlayın.
+        </p>
+        <div class="code-block">
+          <div class="code-block-head">
+            <span>bash</span>
+            <button type="button" class="copy-btn" aria-label="Bağımlılık yerelleştirme komutunu kopyala" data-i18n-aria="copyAriaVendor">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span class="copy-label" data-i18n="copy">Kopyala</span>
+            </button>
+          </div>
+          <pre><code>(
+  stage=$(mktemp -d .vendor.XXXXXXXX) || exit 1
+  trap 'rm -rf -- "$stage"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+  cargo --config net.offline=false vendor --locked "$stage/vendor" &gt; /dev/null &amp;&amp;
+    mv -T -- "$stage/vendor" vendor
+)</code></pre>
+        </div>
+        <p class="note-muted" data-i18n-html="qsVerify">
+          <strong>Doğrulama ve kurtarma:</strong> Komut başarıyla bittiğinde depo kökünde <code>vendor/</code> dizini oluşur. İndirme yarıda kesilirse geçici <code>.vendor.*</code> klasörleri otomatik temizlenir; aynı komutu güvenle yeniden çalıştırabilirsiniz.
+        </p>
+        <p data-i18n-html="qsBody2">
+          Kuruluma devam edin: <a href="#desktop">Masaüstü</a> · <a href="#docker">Docker</a>
+        </p>
+      </section>
+
+      <section id="desktop">
+        <h2 data-i18n="deskTitle">Masaüstü Kurulumu (Linux)</h2>
+        <p data-i18n="deskIntro">
+          Kasanız kendi bilgisayarınızda durur; ActivityWatch ve Super Productivity gibi yerel kaynaklar doğrudan burada toplanır.
+        </p>
+
+        <h3 data-i18n="deskReqTitle">Gereksinimler</h3>
+        <ul>
+          <li data-i18n-html="deskReq1">Linux, <code>rust-toolchain.toml</code> içinde sabitlenmiş Rust sürümü (<code>1.100.0</code>; <code>rustup</code> otomatik seçer) ve <code>git</code>.</li>
+          <li data-i18n-html="deskReq2">Bir C derleyicisi, <code>make</code> ve <code>perl</code> (SQLCipher ve OpenSSL kaynaktan derlenip ikiliye gömülür).</li>
+          <li data-i18n="deskReq3">Sistem tepsisi için bir StatusNotifier sunucusu (KDE, waybar tray modülü, GNOME AppIndicator eklentisi vb.).</li>
+          <li data-i18n-html="deskReq4">İsteğe bağlı: kasayı Secret Service cihaz anahtarıyla açmak için <code>secret-tool</code> (libsecret).</li>
+          <li data-i18n-html="deskReq5">İsteğe bağlı: <code>shell/tauri</code> altındaki Tauri 2 masaüstü penceresi için WebKitGTK 4.1, GTK 3 ve libsoup 3 geliştirme paketleri.</li>
+        </ul>
+
+        <h3 data-i18n="deskBuildTitle">Derleme ve ilk çalıştırma</h3>
+        <p data-i18n-html="deskVendor">Derlemeye başlamadan önce <a href="#quick-start">bağımlılıkları yerelleştirin</a> ve ardından depo kökünde devam edin.</p>
+        <div class="callout callout-warn">
+          <div class="callout-title"><strong data-i18n="calloutTitle">Kurtarma anahtarını güvenli bir yerde saklayın</strong></div>
+          <p data-i18n-html="deskRecovery"><code>init</code>, oluşturulduğunda bir kez gösterilen kurtarma anahtarını ekrana basar. Parola yöneticinize veya kâğıda kaydedin. Hem parolanızı hem kurtarma anahtarınızı kaybederseniz kasa verileri kurtarılamaz.</p>
+        </div>
+        <div class="code-block">
+          <div class="code-block-head">
+            <span>bash</span>
+            <button type="button" class="copy-btn" aria-label="Derleme ve ilk çalıştırma komutlarını kopyala" data-i18n-aria="copyAriaDeskBuild">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span class="copy-label" data-i18n="copy">Kopyala</span>
+            </button>
+          </div>
+          <pre><code>cargo build --release --locked --offline -p kapi-server -p kapi-desktop &amp;&amp;
+target/release/kapi init --data-dir ~/kapi-data &amp;&amp;
+target/release/kapi serve --data-dir ~/kapi-data</code></pre>
+        </div>
+        <p data-i18n-html="deskPanelNote">
+          <code>init</code> yeni kasa oluşturur, parola ister ve oluşturulduğunda bir kez gösterilen kurtarma anahtarını basar. <code>serve</code> kilitli başlar; <a href="http://127.0.0.1:8765/panel">http://127.0.0.1:8765/panel</a> adresini açıp parolanızla kasayı açın.
+        </p>
+        <p data-i18n-html="deskNextStep">
+          Kilit açıldıktan sonra <a href="#sources">Kaynaklar</a> bölümünden ilk kaynağınızı (ör. yerel ActivityWatch veya anahtarsız ListenBrainz) etkinleştirin ve ilk özetinizi görmek için <a href="http://127.0.0.1:8765/app">http://127.0.0.1:8765/app</a> adresini açın.
+        </p>
+
+        <h3 data-i18n="deskAutostartTitle">Oturumla otomatik başlatma</h3>
+        <div class="code-block">
+          <div class="code-block-head">
+            <span>bash</span>
+            <button type="button" class="copy-btn" aria-label="Otomatik başlatma komutlarını kopyala" data-i18n-aria="copyAriaDeskAutostart">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span class="copy-label" data-i18n="copy">Kopyala</span>
+            </button>
+          </div>
+          <pre><code>target/release/kapi autostart enable --data-dir ~/kapi-data --port 8765
+target/release/kapi-tray autostart enable</code></pre>
+        </div>
+        <p data-i18n-html="deskAutostartNote">
+          <code>autostart enable</code> bir systemd kullanıcı servisi (<code>kapi.service</code>, şablon <code>packaging/systemd/</code> altında) oluşturur.
+        </p>
+
+        <h4 class="code-subheading" data-i18n="deskEnrollTitle">İsteğe bağlı: Secret Service ile cihaz kilidi açma</h4>
+        <p data-i18n-html="deskEnrollNote">
+          Kasayı oturum açılışında parola girmeden Secret Service üzerinden açmak isterseniz önce aşağıdaki komutu çalıştırın:
+        </p>
+        <div class="code-block">
+          <div class="code-block-head">
+            <span>bash</span>
+            <button type="button" class="copy-btn" aria-label="Secret Service cihaz kaydı komutunu kopyala" data-i18n-aria="copyAriaDeskEnroll">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span class="copy-label" data-i18n="copy">Kopyala</span>
+            </button>
+          </div>
+          <pre><code>target/release/kapi device enroll --data-dir ~/kapi-data</code></pre>
+        </div>
+        <a class="back-to-toc" href="#guide-toc" data-i18n="backToToc">↑ İçindekiler</a>
+      </section>
+
+      <section id="docker">
+        <h2 data-i18n="dockerTitle">Sunucu Kurulumu (Docker + Caddy)</h2>
+        <p data-i18n="dockerIntro">
+          Caddy otomatik HTTPS sağlar; bu kurulum kaynaktan derlenir.
+        </p>
+
+        <h3 data-i18n="dockerReqTitle">Gereksinimler</h3>
+        <ul>
+          <li data-i18n="dockerReq1">Docker Engine ve Docker Compose v2</li>
+          <li data-i18n="dockerReq2">Sunucunuza işaret eden bir alan adı</li>
+          <li data-i18n="dockerReq3">Dışarıdan açık 80 ve 443 portları (otomatik HTTPS için)</li>
+          <li data-i18n-html="dockerReq4"><a href="#quick-start">Bağımlılık yerelleştirme</a> adımında hazırlanmış <code>vendor/</code> dizini</li>
+        </ul>
+
+        <h3 data-i18n="dockerEnvTitle">Ortam dosyasını hazırlayın</h3>
+        <p data-i18n-html="dockerEnvIntro">Depo kökünden <code>deploy/docker</code> dizinine geçin ve <code>.env</code> yoksa örnek dosyadan oluşturun.</p>
+        <div class="code-block">
+          <div class="code-block-head">
+            <span>bash</span>
+            <button type="button" class="copy-btn" aria-label="Ortam dosyası hazırlama komutunu kopyala" data-i18n-aria="copyAriaDockerEnv">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span class="copy-label" data-i18n="copy">Kopyala</span>
+            </button>
+          </div>
+          <pre><code>cd deploy/docker &amp;&amp; cp -n env.ornek .env</code></pre>
+        </div>
+        <p data-i18n-html="dockerEdit"><strong>Başlatmadan önce</strong> <code>.env</code> dosyasındaki <code>KAPI_DOMAIN</code> ve <code>ACME_EMAIL</code> değerlerini kendi alan adınız ve e-posta adresinizle değiştirip dosyayı kaydedin.</p>
+
+        <h3 data-i18n="dockerStartTitle">Sunucuyu başlatın</h3>
+        <div class="callout callout-warn">
+          <div class="callout-title"><strong data-i18n="calloutTitle">Kurtarma anahtarını güvenli bir yerde saklayın</strong></div>
+          <p data-i18n="dockerRecovery">Panel, kasa oluşturulduğunda bir kez gösterilen kurtarma anahtarını ekrana basar. Parola yöneticinize veya kâğıda kaydedin. Hem parolanızı hem kurtarma anahtarınızı kaybederseniz kasa verileri kurtarılamaz.</p>
+        </div>
+        <div class="code-block">
+          <div class="code-block-head">
+            <span>bash</span>
+            <button type="button" class="copy-btn" aria-label="Docker sunucu başlatma komutunu kopyala" data-i18n-aria="copyAriaDockerUp">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span class="copy-label" data-i18n="copy">Kopyala</span>
+            </button>
+          </div>
+          <pre><code>docker compose -f compose.yaml -f compose.build.yaml up -d --build</code></pre>
+        </div>
+
+        <h3 data-i18n="dockerCodeTitle">Kurulum kodunu alın</h3>
+        <div class="code-block">
+          <div class="code-block-head">
+            <span>bash</span>
+            <button type="button" class="copy-btn" aria-label="Docker kurulum kodu komutunu kopyala" data-i18n-aria="copyAriaDockerCode">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span class="copy-label" data-i18n="copy">Kopyala</span>
+            </button>
+          </div>
+          <pre><code>docker compose exec kapi kapi setup-code --data-dir /data</code></pre>
+        </div>
+        <p data-i18n-html="dockerAfter">
+          <code>setup-code</code> ilk kurulum ekranının tek kullanımlık kodunu gösterir. <code>https://KAPI_DOMAIN/panel</code> adresindeki <code>KAPI_DOMAIN</code> yerine kendi alan adınızı yazarak paneli açın. Kodu girin ve kasanızı oluşturun.
+        </p>
+        <p class="note-muted" data-i18n-html="dockerCodeTroubleshoot">
+          <code>setup-code</code> bekleyen kurulum olmadığını söylerse, kasa zaten kurulmuş olabilir ya da sunucu <code>KAPI_SETUP=1</code> / doğru <code>--data-dir</code> ile başlamamış olabilir; hangisi olduğunu <code>docker compose logs kapi</code> ile doğrulayın. Kod yanlış denemelerle tükendiyse yeni kod üretmek için <code>docker compose restart kapi</code> çalıştırın; ilk kodu başlangıçta bir kez günlükte de okuyabilirsiniz.
+        </p>
+        <p data-i18n-html="dockerNextStep">
+          Sunucu kurulumdan ve her yeniden başlatmadan sonra kilitli açılır; kasayı <code>/panel</code> üzerinden (veya <code>docker compose exec kapi kapi unlock --data-dir /data</code> ile) açın, <a href="#sources">Kaynaklar</a> bölümünden bir bulut kaynağı bağlayın ve <code>https://KAPI_DOMAIN/app</code> adresini açın.
+        </p>
+        <a class="back-to-toc" href="#guide-toc" data-i18n="backToToc">↑ İçindekiler</a>
+      </section>
+
+      <section id="sync">
+        <h2 data-i18n="syncTitle">Cihazlar Arası Senkron</h2>
+        <p data-i18n-html="syncBody1">
+          Senkronizasyon varsayılan olarak kapalıdır. İki taşıma yolu desteklenir: ortak bir klasör (Syncthing, Nextcloud veya USB bellek) üzerinden ya da <code>--role server</code> ile çalışan kendi sunucunuza HTTPS üzerinden paket göndererek.
+        </p>
+        <p data-i18n-html="syncBody2">
+          Aradaki klasör veya sunucu güvenilmeyen depolama olarak ele alınır. Paketler <code>XChaCha20-Poly1305</code> ile şifrelenir ve her cihazın <code>Ed25519</code> anahtarıyla imzalanır; tahrif ve tekrar gönderim denemeleri reddedilir. SQLCipher veritabanı dosyasının kendisi hiçbir zaman eşitlenmez.
+        </p>
+        <div class="callout callout-info">
+          <div class="callout-title"><strong data-i18n="syncWarnTitle">Aynı kasayı kopyalamayın</strong></div>
+          <p data-i18n="syncWarnBody">
+            Başlamadan önce her cihazda kendi ayrı kasasını oluşturun; aynı veritabanı dosyasını ikinci bir cihaza kopyalamayın. Yeni cihaz eklemek veya iptal etmek için oluşturulduğunda bir kez gösterilen kurtarma anahtarınız gerekir.
+          </p>
+        </div>
+        <p class="note-muted" data-i18n-html="syncPathNote">
+          Aşağıdaki komutlar kaynaktan derlenmiş <code>target/release/kapi</code> yolunu kullanır; <code>kapi</code> ikilisini <code>PATH</code> içine kurduysanız doğrudan <code>kapi</code> yazabilirsiniz.
+        </p>
+        <ol class="step-list">
+          <li>
+            <strong class="step-list-title" data-i18n="syncStep1Title">Owner cihazda senkronu açın</strong>
+            <p data-i18n-html="syncStep1Body">
+              Önce cihazlar arasında kendi klasör eşitleyicinizle (Syncthing, Nextcloud, USB vb.) paylaştığınız bir klasör belirleyin. Komut parolanızı ve kurtarma anahtarınızı ister; <code>target/release/kapi serve --data-dir ~/kapi-data</code> her iki cihazda çalışırken mevcut geçmiş parça parça kuyruğa alınıp akar. Durumu <code>target/release/kapi sync status --data-dir ~/kapi-data</code> ile görebilirsiniz.
+            </p>
+            <div class="code-block">
+              <div class="code-block-head">
+                <span>bash</span>
+                <button type="button" class="copy-btn" aria-label="Senkron açma komutunu kopyala" data-i18n-aria="copyAriaSyncEnable">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                  <span class="copy-label" data-i18n="copy">Kopyala</span>
+                </button>
+              </div>
+              <pre><code>target/release/kapi sync enable --folder ~/Syncthing/kapi --data-dir ~/kapi-data</code></pre>
+            </div>
+          </li>
+          <li>
+            <strong class="step-list-title" data-i18n="syncStep2Title">İkinci cihazı eşleştirin</strong>
+            <p data-i18n-html="syncStep2Body">
+              İki cihaz arasında tek satırlık mesajları kopyala-yapıştır yaparak 6 adımlı el sıkışmayı tamamlayın ve parmak izlerini iki ekranda (gözle veya ekran okuyucuyla metin olarak) karşılaştırın. Aynı sihirbaz <code>/panel</code> içindeki <strong>Senkron</strong> sayfasında da vardır; terminal uzun satırı keserse mesajı dosyaya kaydedip <code>--input DOSYA</code> verin.
+            </p>
+            <ol class="sync-handshake">
+              <li>
+                <span class="sync-hs-meta" data-i18n-html="syncHs1"><strong>Owner:</strong> 10 dakikalık tek kullanımlık davet ve owner parmak izini üretir.</span>
+                <div class="sync-cmd-row">
+                  <code>target/release/kapi sync invite --data-dir ~/kapi-data</code>
+                  <button type="button" class="copy-btn copy-btn-inline" aria-label="Owner davet komutunu kopyala" data-i18n-aria="copyAriaSyncHs1">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <span class="copy-label" data-i18n="copy">Kopyala</span>
+                  </button>
+                </div>
+              </li>
+              <li>
+                <span class="sync-hs-meta" data-i18n-html="syncHs2"><strong>Yeni cihaz:</strong> Daveti yapıştırın, owner’ın ekranındaki <strong>owner parmak izini</strong> yazın; istek ve kendi parmak izlerini basar.</span>
+                <div class="sync-cmd-row">
+                  <code>target/release/kapi sync join --folder ~/Syncthing/kapi --data-dir ~/kapi-data</code>
+                  <button type="button" class="copy-btn copy-btn-inline" aria-label="Yeni cihaz katılım komutunu kopyala" data-i18n-aria="copyAriaSyncHs2">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <span class="copy-label" data-i18n="copy">Kopyala</span>
+                  </button>
+                </div>
+              </li>
+              <li>
+                <span class="sync-hs-meta" data-i18n-html="syncHs3"><strong>Owner:</strong> İsteği yapıştırın ve yeni cihazın ekranındaki <strong>imza parmak izini</strong> yazın; teklif basar.</span>
+                <div class="sync-cmd-row">
+                  <code>target/release/kapi sync approve --data-dir ~/kapi-data</code>
+                  <button type="button" class="copy-btn copy-btn-inline" aria-label="Owner onay komutunu kopyala" data-i18n-aria="copyAriaSyncHs3">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <span class="copy-label" data-i18n="copy">Kopyala</span>
+                  </button>
+                </div>
+              </li>
+              <li>
+                <span class="sync-hs-meta" data-i18n-html="syncHs4"><strong>Yeni cihaz:</strong> Teklifi yapıştırın; doğrulama basar.</span>
+                <div class="sync-cmd-row">
+                  <code>target/release/kapi sync join-confirm --data-dir ~/kapi-data</code>
+                  <button type="button" class="copy-btn copy-btn-inline" aria-label="Yeni cihaz doğrulama komutunu kopyala" data-i18n-aria="copyAriaSyncHs4">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <span class="copy-label" data-i18n="copy">Kopyala</span>
+                  </button>
+                </div>
+              </li>
+              <li>
+                <span class="sync-hs-meta" data-i18n-html="syncHs5"><strong>Owner:</strong> Doğrulamayı yapıştırın; tamamlama mesajı basar.</span>
+                <div class="sync-cmd-row">
+                  <code>target/release/kapi sync finalize --data-dir ~/kapi-data</code>
+                  <button type="button" class="copy-btn copy-btn-inline" aria-label="Owner tamamlama komutunu kopyala" data-i18n-aria="copyAriaSyncHs5">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <span class="copy-label" data-i18n="copy">Kopyala</span>
+                  </button>
+                </div>
+              </li>
+              <li>
+                <span class="sync-hs-meta" data-i18n-html="syncHs6"><strong>Yeni cihaz:</strong> Tamamlamayı yapıştırın; cihaz gruba katılır ve her iki cihazda <code>target/release/kapi serve --data-dir ~/kapi-data</code> açıkken veri akar.</span>
+                <div class="sync-cmd-row">
+                  <code>target/release/kapi sync join-finish --data-dir ~/kapi-data</code>
+                  <button type="button" class="copy-btn copy-btn-inline" aria-label="Yeni cihaz bitirme komutunu kopyala" data-i18n-aria="copyAriaSyncHs6">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <span class="copy-label" data-i18n="copy">Kopyala</span>
+                  </button>
+                </div>
+              </li>
+            </ol>
+            <div class="sync-safety-notes">
+              <p data-i18n-html="syncMismatch"><strong>Parmak izi uyuşmazlığı:</strong> İki ekrandaki parmak izleri birebir eşleşmiyorsa (yalnız görsel olarak değil, metin olarak veya ekran okuyucuyla da karşılaştırabilirsiniz) <strong>onaylamayın</strong>; <code>target/release/kapi sync reject --data-dir ~/kapi-data</code> çalıştırın.</p>
+              <p data-i18n-html="syncExpiry"><strong>Davet süresi:</strong> Davetler 10 dakika sonra geçersiz olur. Süre dolarsa veya eşleştirme yarıda kesilirse <code>target/release/kapi sync status --data-dir ~/kapi-data</code> ile durumu denetleyin; önceki davet hâlâ geçerliyse owner cihazda önce <code>target/release/kapi sync reject --data-dir ~/kapi-data</code> çalıştırıp ardından <code>target/release/kapi sync invite --data-dir ~/kapi-data</code> ile yeni davet üretin.</p>
+            </div>
+          </li>
+          <li>
+            <strong class="step-list-title" data-i18n="syncStep3Title">İsteğe bağlı: Sunucuya HTTPS ile gönderin</strong>
+            <p data-i18n-html="syncStep3Body">
+              Sunucu kasası aynı gruba eşlendikten sonra gönderim hedefini masaüstü cihazda (veya <code>/panel</code> içindeki <strong>Senkron</strong> sayfasında) tanımlayın. Grupta birden çok etkin sunucu varsa <code>--server-device CIHAZ_KIMLIGI</code> ekleyin. Sunucu yeniden başlatma sonrası kilitliyse <code>503</code> döner; gönderici sonraki turlarda otomatik olarak yeniden dener.
+            </p>
+            <div class="code-block">
+              <div class="code-block-head">
+                <span>bash</span>
+                <button type="button" class="copy-btn" aria-label="HTTPS gönderim hedefi komutunu kopyala" data-i18n-aria="copyAriaSyncPush">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                  <span class="copy-label" data-i18n="copy">Kopyala</span>
+                </button>
+              </div>
+              <pre><code>target/release/kapi sync push-target https://KAPI_DOMAIN --data-dir ~/kapi-data</code></pre>
+            </div>
+          </li>
+        </ol>
+        <ul>
+          <li data-i18n="syncItem1">Eşitlenenler: etkinlikler, kullanım saatleri, kaynak anlık görüntüleri, cihaz adı ve silme/temizleme kararları.</li>
+          <li data-i18n="syncItem2">Eşitlenmeyenler: parola, kurtarma anahtarı, kaynak API anahtarları, panel oturumları, ham ActivityWatch deposu ve görünüm/kapi erişim token’ı ayarları.</li>
+        </ul>
+        <a class="back-to-toc" href="#guide-toc" data-i18n="backToToc">↑ İçindekiler</a>
+      </section>
+
+      <section id="sources">
+        <h2 data-i18n="sourcesTitle">Kaynak Bağlama</h2>
+        <p data-i18n="sourcesIntro">
+          Ayarları panelde Kaynaklar sayfasından yapabilirsiniz. Tüm kaynaklar varsayılan olarak kapalıdır ve aynı anda yalnız bir müzik kaynağı etkin olabilir. İlk verinizi en hızlı görmek için masaüstünde yerel ActivityWatch veya hem masaüstünde hem sunucuda kaynak API anahtarı gerektirmeyen ListenBrainz ile başlayabilirsiniz.
+        </p>
+        <div class="table-wrap">
+          <table class="source-table">
+            <caption class="sr-only" data-i18n="sourcesTableCaption">Desteklenen veri kaynakları, okudukları veriler ve gereken bilgiler</caption>
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="thSource">Kaynak</th>
+                <th scope="col" data-i18n="thReads">Ne alır</th>
+                <th scope="col" data-i18n="thNeeds">Ne gerekir</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="source-group-row">
+                <th colspan="3" scope="rowgroup" data-i18n="srcGroupDesktop">Yerel masaüstü kaynakları</th>
+              </tr>
+              <tr>
+                <td>ActivityWatch</td>
+                <td data-i18n="srcAwReads">Pencere, AFK ve tarayıcı etkinliği</td>
+                <td data-i18n-html="srcAwNeeds">Aynı makinede çalışan ActivityWatch (varsayılan <code>http://127.0.0.1:5600</code>); site süreleri için <code>aw-watcher-web</code></td>
+              </tr>
+              <tr>
+                <td>Super Productivity</td>
+                <td data-i18n="srcSpReads">Görevler ve günlük çalışma kayıtları</td>
+                <td data-i18n-html="srcSpNeeds">Yerel REST API’si açık Super Productivity masaüstü uygulaması (varsayılan <code>http://127.0.0.1:3876</code>) ve kaynak API anahtarı/token’ı</td>
+              </tr>
+            </tbody>
+            <tbody>
+              <tr class="source-group-row">
+                <th colspan="3" scope="rowgroup" data-i18n="srcGroupMusic">Müzik kaynakları — aynı anda en fazla bir tane</th>
+              </tr>
+              <tr>
+                <td>Last.fm</td>
+                <td data-i18n="srcLfmReads">Dinleme geçmişi, şu an çalan</td>
+                <td data-i18n-html="srcLfmNeeds">Last.fm kullanıcı adı ve kaynak API anahtarı (<code>last.fm/api/account/create</code>); Aralık 2026’dan beri Last.fm API’si Pro üyelik ister (ücretsiz seçenek: ListenBrainz)</td>
+              </tr>
+              <tr>
+                <td>ListenBrainz</td>
+                <td data-i18n="srcLbReads">Herkese açık dinleme geçmişi</td>
+                <td data-i18n="srcLbNeeds">ListenBrainz kullanıcı adı ve User-Agent için iletişim adresi; anahtar gerekmez</td>
+              </tr>
+              <tr>
+                <td>Maloja</td>
+                <td data-i18n="srcMalojaReads">Maloja sunucunuzdaki scrobble’lar</td>
+                <td data-i18n="srcMalojaNeeds">Sunucu adresi; sunucunuz istiyorsa kaynak API anahtarı</td>
+              </tr>
+              <tr>
+                <td>Koito</td>
+                <td data-i18n="srcKoitoReads">Koito sunucunuzdaki scrobble’lar ve şu an çalan</td>
+                <td data-i18n="srcKoitoNeeds">Sunucu adresi; giriş kapısı açıksa kaynak API anahtarı</td>
+              </tr>
+              <tr>
+                <td data-i18n="srcIntakeName">Scrobble alma</td>
+                <td data-i18n="srcIntakeReads">İstemcilerin gönderdiği dinlemeler (ListenBrainz protokolü)</td>
+                <td data-i18n-html="srcIntakeNeeds"><code>scrobble.write</code> yetkili bir kapi erişim token’ı</td>
+              </tr>
+            </tbody>
+            <tbody>
+              <tr class="source-group-row">
+                <th colspan="3" scope="rowgroup" data-i18n="srcGroupMedia">Medya ve okuma</th>
+              </tr>
+              <tr>
+                <td>Trakt</td>
+                <td data-i18n="srcTraktReads">İzleme geçmişi ve puanlar</td>
+                <td data-i18n="srcTraktNeeds">Trakt uygulama Client ID’si; cihaz koduyla yetkilendirilir</td>
+              </tr>
+              <tr>
+                <td>Steam</td>
+                <td data-i18n="srcSteamReads">Kütüphane, oynama süresi, şu anki oyun, başarımlar</td>
+                <td data-i18n="srcSteamNeeds">Steam Web kaynak API anahtarı ve SteamID64</td>
+              </tr>
+              <tr>
+                <td>Hardcover</td>
+                <td data-i18n="srcHcReads">Kitaplar ve okuma durumu</td>
+                <td data-i18n="srcHcNeeds">Hardcover kaynak API anahtarı/token’ı</td>
+              </tr>
+            </tbody>
+            <tbody>
+              <tr class="source-group-row">
+                <th colspan="3" scope="rowgroup" data-i18n="srcGroupEnrich">İsteğe bağlı zenginleştirme</th>
+              </tr>
+              <tr>
+                <td data-i18n="srcMediaName">Medya zenginleştirme</td>
+                <td data-i18n="srcMediaReads">Afişler, kapaklar, metadata</td>
+                <td data-i18n="srcMediaNeeds">İsteğe bağlı: TMDB kaynak okuma token’ı; iletişim adresli MusicBrainz User-Agent’ı; kapak yedeği için Last.fm kaynak API anahtarı</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="verify-box">
+          <h3 data-i18n="verifyTitle">Kurulumun çalıştığını doğrulayın</h3>
+          <ul class="verify-list">
+            <li data-i18n-html="verify1">Kasa <code>/panel</code> içinde açık (kilitsiz) durumda görünür.</li>
+            <li data-i18n="verify2">Seçtiğiniz kaynak etkin olarak listelenir ve hata mesajı göstermez.</li>
+            <li data-i18n="verify3">İlk senkron/tarama turu tamamlanır.</li>
+            <li data-i18n-html="verify4"><code>/app</code> ekranında ilgili kategoride ilk kayıtlarınız görünür (ilk kaynak taramasını bitirene kadar boş genel bakış normaldir).</li>
+          </ul>
+        </div>
+        <a class="back-to-toc" href="#guide-toc" data-i18n="backToToc">↑ İçindekiler</a>
+      </section>
+
+      <section id="api-views">
+        <h2 data-i18n="apiTitle">Görünümler ve API Token’ları</h2>
+        <p data-i18n-html="apiIntro">
+          Her kapi erişim token’ı bir görünüme bağlıdır; yanıtlar o görünümün izin verdiği olay türleri ve “şu an” alanlarıyla sınırlı döner. Kullanılabilir yetkiler: <code>read</code>, <code>control</code>, <code>admin</code> ve <code>scrobble.write</code>.
+        </p>
+        <p data-i18n-html="apiOwnerNote">
+          Aşağıdaki CLI komutu <strong>owner</strong> görünümüne bağlı bir kapi erişim token’ı üretir (kişisel ve yerel betikler için tam okuma erişimi):
+        </p>
+        <div class="code-block">
+          <div class="code-block-head">
+            <span>bash</span>
+            <button type="button" class="copy-btn" aria-label="Örnek API token ve istek komutlarını kopyala" data-i18n-aria="copyAriaTokenDemo">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span class="copy-label" data-i18n="copy">Kopyala</span>
+            </button>
+          </div>
+          <pre><code>target/release/kapi token create --data-dir ~/kapi-data --name demo --scope read
+curl -H "Authorization: Bearer kapi_..." http://127.0.0.1:8765/v1/now</code></pre>
+        </div>
+        <div class="api-scoped-box">
+          <h3 data-i18n="apiScopedTitle">Kısıtlı görünüm örneği: “Kişisel Site (1/4)”</h3>
+          <p data-i18n-html="apiScopedBody">
+            Tanıtım sayfasındaki kısıtlı görünümü oluşturmak için <code>/panel</code> içinde <strong>Görünümler</strong> sayfasını açıp yalnız <code>listening</code> izni veren yeni bir görünüm oluşturun. Ardından <strong>Token’lar</strong> sayfasından bu görünüme bağlı bir <code>read</code> kapi erişim token’ı üretin; böylece <code>/v1/now</code> yanıtında <code>watching</code>, <code>app</code> ve <code>game</code> alanları <code>null</code> döner.
+          </p>
+        </div>
+        <p data-i18n-html="apiPublic">
+          Ayrıca kişisel siteler ve widget’lar için <code>/public/*</code> uçları bulunur; bunlar varsayılan olarak kapalıdır, ancak etkinleştirildiğinde <strong>tokensız olarak herkese açık okunabilir</strong> (açmadan önce izin verilen alanları mutlaka gözden geçirin). Origin izin listesi (<code>KAPI_PUBLIC_CORS_ORIGINS</code> / <code>--public-cors-origin</code>) yalnız hangi web sitelerinin tarayıcıdan CORS ile istek yapabileceğini belirler; bir kimlik doğrulama sınırı değildir. Uç sözleşmesi <a href="https://github.com/BnSirius/kapi/blob/main/docs/API-SOZLESMESI.md" target="_blank" rel="noopener noreferrer">docs/API-SOZLESMESI.md</a> dosyasında, OpenAPI şeması ise <a href="https://github.com/BnSirius/kapi/blob/main/spec/openapi/kapi.json" target="_blank" rel="noopener noreferrer">spec/openapi/kapi.json</a> altındadır.
+        </p>
+        <a class="back-to-toc" href="#guide-toc" data-i18n="backToToc">↑ İçindekiler</a>
+      </section>
+
+      <section id="security">
+        <h2 data-i18n="secTitle">Güvenlik, Kurtarma Anahtarı ve Güncellemeler</h2>
+        <div class="callout callout-warn">
+          <div class="callout-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <path d="M12 8v4"></path>
+              <path d="M12 16h.01"></path>
+            </svg>
+            <strong data-i18n="calloutTitle">Kurtarma anahtarını güvenli bir yerde saklayın</strong>
+          </div>
+          <p data-i18n="calloutBody">
+            Kasa SQLCipher ile diskte şifrelenir. Kurtarma anahtarı oluşturulduğunda bir kez gösterilir; üç kayıp senaryosu aşağıda ayrılmıştır:
+          </p>
+          <ul class="security-cases">
+            <li data-i18n-html="secCasePassword"><strong>Parolayı değiştirmek isterseniz (mevcut parolanızı biliyorken):</strong> <code>target/release/kapi password --data-dir ~/kapi-data</code> veya <code>/panel</code> → <strong>Hesap</strong> üzerinden güncelleyebilirsiniz. Parolanızı unutursanız kurtarma anahtarı veriye giden tek anahtar sarımını korur; parola değişimi mevcut parola olmadan yapılamaz.</li>
+            <li data-i18n-html="secCaseRecovery"><strong>Kurtarma anahtarını kaybederseniz (kasayı hâlâ parolanızla açabiliyorken):</strong> Yeni bir kurtarma anahtarı üretip kaydedin (<code>target/release/kapi recovery-key rotate --data-dir ~/kapi-data</code> veya <code>/panel</code> → <strong>Hesap</strong>).</li>
+            <li data-i18n-html="secCaseBoth"><strong>Hem parolayı hem kurtarma anahtarını kaybederseniz:</strong> Kasa verileri kurtarılamaz.</li>
+          </ul>
+        </div>
+        <ul>
+          <li data-i18n-html="secList1"><strong>Sürüm denetimi:</strong> kapi günde yaklaşık bir kez GitHub sürümünden imzalı küçük bir <code>latest.json</code> dosyası indirip imzayı doğrular; kasa verisi, hesap veya cihaz kimliği göndermez ve kendiliğinden kurulum yapmaz. Panelden ya da veri dizinindeki <code>update.json</code> içinde <code>"enabled": false</code> ayarlayarak kapatabilirsiniz.</li>
+          <li data-i18n-html="secList2"><strong>Gizlilik sınırları:</strong> Kaynak API anahtarları ve kapi erişim token’ları kasada şifreli tutulur; düz yapılandırma dosyalarına veya loglara yazılmaz. Sunucu varsayılan olarak yalnız <code>127.0.0.1</code> adresini dinler.</li>
+          <li data-i18n-html="secList3"><strong>Güvenlik bildirimi:</strong> Bir zafiyet bulursanız lütfen <a href="https://github.com/BnSirius/kapi/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a> üzerinden gizli olarak bildirin.</li>
+        </ul>
+        <a class="back-to-toc" href="#guide-toc" data-i18n="backToToc">↑ İçindekiler</a>
+      </section>
+    </article>
+    </div>
+  </main>
+
+  <div id="copy-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <footer class="site-footer">
+    <div class="container site-footer-inner">
+      <p data-i18n-html="footerCopy">
+        kapi · <a href="https://bnsirius.com" target="_blank" rel="noopener noreferrer">BnSirius</a> · AGPL-3.0-or-later
+      </p>
+      <nav class="footer-links" aria-label="Alt bilgi bağlantıları" data-i18n-aria="footerNavLabel">
+        <a href="index.html" data-i18n="footerHome">Ana sayfa</a>
+        <a href="guide.html" data-i18n="footerGuide">Rehber</a>
+        <a href="https://github.com/BnSirius/kapi" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/BnSirius/kapi/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" data-i18n="footerSecurity">Güvenlik</a>
+        <a href="https://github.com/BnSirius/kapi/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="footerLicense">Lisans</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

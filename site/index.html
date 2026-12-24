@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kapi — Kendi makinenizde, tek şifreli kişisel arşiv</title>
+  <meta name="description" content="Last.fm, Trakt, Steam, Hardcover, ActivityWatch ve Super Productivity geçmişini tek SQLCipher kasasında toplayan, görünüm kapsamlı API ile sunan yerel-öncelikli kişisel arşiv.">
+  <link rel="icon" type="image/svg+xml" href="assets/img/icon.svg">
+  <link rel="stylesheet" href="assets/styles.css">
+  <script defer src="assets/ascii-canvas.js"></script>
+  <script defer src="assets/landing.js"></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main" data-i18n="skip_link">İçeriğe geç</a>
+
+  <header class="site-header">
+    <div class="container site-header-inner">
+      <a class="brand" href="#top" aria-label="kapi">
+        <img src="assets/img/icon.svg" alt="" width="28" height="28" aria-hidden="true">
+        <span>kapi</span>
+      </a>
+
+      <nav id="site-nav" class="site-nav" aria-label="Ana gezinme" data-i18n-aria-label="nav_aria">
+        <a href="#neler-yapar" data-i18n="nav_what">Neler yapar</a>
+        <a href="#ekranlar" data-i18n="nav_screens">Ekranlar</a>
+        <a href="#gizlilik" data-i18n="nav_privacy">Gizlilik</a>
+        <a href="guide.html" data-i18n="nav_guide">Rehber</a>
+        <a href="https://github.com/BnSirius/kapi" target="_blank" rel="noopener noreferrer" data-i18n="nav_github">GitHub</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="lang-toggle" role="group" aria-label="Dil seçimi" data-i18n-aria-label="lang_aria">
+          <button type="button" class="lang-btn is-active" data-lang="tr" aria-pressed="true">TR</button>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+        </div>
+
+        <button type="button" class="mobile-nav-btn" aria-label="Menüyü aç/kapat" aria-expanded="false" aria-controls="site-nav" data-i18n-aria-label="menu_aria">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero-wrap" aria-labelledby="hero-title">
+      <canvas id="ascii-canvas" class="ascii-canvas" aria-hidden="true"></canvas>
+
+      <div class="container hero-inner">
+        <div class="hero">
+          <h1 id="hero-title" data-i18n="hero_title">Kendi makinenizde, tek şifreli kişisel arşiv.</h1>
+          <p class="hero-sub" data-i18n="hero_sub">Ne dinlediğini, izlediğini, okuduğunu ve bilgisayarda geçirdiğin zamanı tek şifreli kasada topla; kimin ne göreceğini sen belirle.</p>
+        </div>
+
+        <div class="hero-bar">
+          <div class="hero-cta">
+            <a class="btn-primary" href="guide.html">
+              <span data-i18n="hero_cta_guide">Kurulum rehberi</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14"></path>
+                <path d="m12 5 7 7-7 7"></path>
+              </svg>
+            </a>
+            <a class="btn-ghost" href="https://github.com/BnSirius/kapi" target="_blank" rel="noopener noreferrer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"></path>
+                <path d="M9 18c-4.51 2-5-2-7-2"></path>
+              </svg>
+              <span data-i18n="hero_cta_github">GitHub</span>
+            </a>
+          </div>
+
+          <div class="period-tabs" role="tablist" aria-label="Örnek dönem seçimi" data-i18n-aria-label="period_aria">
+            <button type="button" role="tab" class="period-tab" data-period="day" aria-selected="false" tabindex="-1" data-i18n="period_day">Gün</button>
+            <button type="button" role="tab" class="period-tab" data-period="week" aria-selected="false" tabindex="-1" data-i18n="period_week">Hafta</button>
+            <button type="button" role="tab" class="period-tab is-active" data-period="month" aria-selected="true" tabindex="0" data-i18n="period_month">Ay · Kasım 2026</button>
+            <button type="button" role="tab" class="period-tab" data-period="year" aria-selected="false" tabindex="-1" data-i18n="period_year">Yıl · Wrapped</button>
+          </div>
+        </div>
+
+        <div class="chart-stage">
+          <article class="stage-main" aria-labelledby="stage-music-label">
+            <div class="stage-head">
+              <div>
+                <div id="stage-music-label" class="stage-label stage-label--music">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 18V5l12-2v13"></path>
+                    <circle cx="6" cy="18" r="3"></circle>
+                    <circle cx="18" cy="16" r="3"></circle>
+                  </svg>
+                  <span data-i18n="chart_music_label">Müzik Dinleme Eğrisi · ListenBrainz</span>
+                </div>
+                <div class="stage-value">
+                  <span id="music-total">66 sa 2 dk</span>
+                  <span id="music-plays" class="stage-sub">1.842 dinleme</span>
+                </div>
+              </div>
+              <code class="endpoint-tag">GET /v1/stats/detail/music</code>
+            </div>
+
+            <div class="chart-svg-wrap">
+              <svg id="music-chart" class="chart-svg" viewBox="0 0 740 230" preserveAspectRatio="none" role="group" aria-label="Örnek yapay müzik dinleme eğrisi" data-i18n-aria-label="chart_music_aria">
+                <defs>
+                  <linearGradient id="music-area-grad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#f0506e" stop-opacity="0.38"></stop>
+                    <stop offset="100%" stop-color="#f0506e" stop-opacity="0"></stop>
+                  </linearGradient>
+                </defs>
+                <g class="chart-grid" aria-hidden="true">
+                  <line x1="0" y1="45" x2="740" y2="45"></line>
+                  <line x1="0" y1="105" x2="740" y2="105"></line>
+                  <line x1="0" y1="165" x2="740" y2="165"></line>
+                </g>
+                <path id="music-area" d="M0.0 196.0 C20.6 183.9, 82.2 133.2, 123.3 123.3 C164.4 113.4, 205.6 147.5, 246.7 136.8 C287.8 126.1, 328.9 66.2, 370.0 59.1 C411.1 52.0, 452.2 99.2, 493.3 94.0 C534.4 88.8, 575.6 33.2, 616.7 28.0 C657.8 22.8, 719.5 57.1, 740.0 62.9 L740 230 L0 230 Z" fill="url(#music-area-grad)"></path>
+                <path id="music-line" d="M0.0 196.0 C20.6 183.9, 82.2 133.2, 123.3 123.3 C164.4 113.4, 205.6 147.5, 246.7 136.8 C287.8 126.1, 328.9 66.2, 370.0 59.1 C411.1 52.0, 452.2 99.2, 493.3 94.0 C534.4 88.8, 575.6 33.2, 616.7 28.0 C657.8 22.8, 719.5 57.1, 740.0 62.9" fill="none" stroke="#f0506e" stroke-width="3" stroke-linecap="round"></path>
+                <g id="music-dots" aria-hidden="true"></g>
+                <g id="music-points"></g>
+              </svg>
+              <div id="music-tooltip" class="chart-tooltip" role="status" aria-live="polite" hidden></div>
+            </div>
+
+            <div class="chart-axis" aria-hidden="true">
+              <span id="music-axis-start">1 Kas</span>
+              <span class="chart-axis-unit" data-i18n="chart_music_unit">Dinleme süresi</span>
+              <span id="music-axis-end">30 Kas</span>
+            </div>
+
+            <div class="stage-foot">
+              <div class="now-pulse">
+                <span class="now-dot" aria-hidden="true"></span>
+                <span data-i18n="now_playing_prefix">Şu an çalıyor:</span>
+                <strong>Işık Hızıyla Ağır</strong>
+              </div>
+              <span class="synthetic-note" data-i18n="synthetic_note">Örnek yapay veri · Tamamen yerel</span>
+            </div>
+          </article>
+
+          <div class="stage-side">
+            <article class="heatmap-card" aria-labelledby="stage-heat-label">
+              <div class="heatmap-head">
+                <div>
+                  <div id="stage-heat-label" class="stage-label stage-label--usage">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                      <path d="M8 21h8"></path>
+                      <path d="M12 17v4"></path>
+                    </svg>
+                    <span data-i18n="chart_heat_label">Ekran Isı Haritası · ActivityWatch</span>
+                  </div>
+                  <div class="heatmap-value">
+                    <span id="screen-total">128 sa 14 dk</span>
+                  </div>
+                </div>
+                <code class="endpoint-tag">SQLCipher</code>
+              </div>
+
+              <div class="heatmap-wrap">
+                <div id="screen-heatmap" class="heatmap-grid" data-period="month" role="group" aria-label="Örnek yapay ekran süresi ısı haritası" data-i18n-aria-label="chart_heat_aria"></div>
+                <div id="heatmap-tooltip" class="chart-tooltip" role="status" aria-live="polite" hidden></div>
+              </div>
+
+              <div class="heatmap-legend">
+                <span class="heatmap-legend-note" data-i18n="heat_scale_note">Dönem içi ölçek</span>
+                <div class="heatmap-legend-scale" aria-hidden="true">
+                  <span data-i18n="heat_less">Az</span>
+                  <span class="heatmap-swatch" data-level="0"></span>
+                  <span class="heatmap-swatch" data-level="1"></span>
+                  <span class="heatmap-swatch" data-level="2"></span>
+                  <span class="heatmap-swatch" data-level="3"></span>
+                  <span class="heatmap-swatch" data-level="4"></span>
+                  <span data-i18n="heat_more">Çok</span>
+                </div>
+              </div>
+            </article>
+
+            <div class="mini-grid">
+              <article class="mini-card">
+                <div class="mini-label mini-label--watch" data-i18n="mini_watch_label">İzleme</div>
+                <div id="watch-total" class="mini-value">6 film · 13 bölüm</div>
+                <div class="mini-sub">Trakt</div>
+              </article>
+
+              <article class="mini-card">
+                <div class="mini-label mini-label--games" data-i18n="mini_games_label">Oyun</div>
+                <div id="games-total" class="mini-value">34 sa 29 dk</div>
+                <div class="mini-sub">Steam</div>
+              </article>
+
+              <article class="mini-card">
+                <div class="mini-label mini-label--books" data-i18n="mini_books_label">Kitap</div>
+                <div id="books-total" class="mini-value">6 kitap</div>
+                <div class="mini-sub">Hardcover</div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="neler-yapar" class="section" aria-labelledby="what-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="what-title" data-i18n="section_what_title">Topla · Sakla · Göster</h2>
+          <p class="section-lead" data-i18n="section_what_sub">Tüm kaynaklar siz açana kadar kapalıdır. Her kapi erişim token’ı bir görünüme bağlıdır; kişisel siteniz, masaüstü aracınız veya bir arkadaşınız yalnızca seçtiğiniz alanları görür.</p>
+        </div>
+
+        <div class="view-lock-head">
+          <div>
+            <h3 id="view-demo-title" data-i18n="view_demo_title">Görünüm Kilidi · Canlı Önizleme</h3>
+            <p class="view-demo-sub" data-i18n="view_demo_sub">Aynı GET /v1/now uç noktası, kullanılan kapi erişim token’ının bağlı olduğu görünüme göre alanları otomatik maskeler. (Örnek yapay veri)</p>
+          </div>
+          <div class="view-tabs" role="tablist" aria-label="Görünüm kapsamı seçimi" data-i18n-aria-label="view_tabs_aria">
+            <button type="button" role="tab" class="view-btn is-active" data-view="full" aria-selected="true" tabindex="0" data-i18n="view_full">Tam Kasa (4/4)</button>
+            <button type="button" role="tab" class="view-btn" data-view="site" aria-selected="false" tabindex="-1" data-i18n="view_site">Kişisel Site (1/4)</button>
+            <button type="button" role="tab" class="view-btn" data-view="friend" aria-selected="false" tabindex="-1" data-i18n="view_friend">Arkadaş (3/4)</button>
+          </div>
+        </div>
+
+        <div class="view-lock-demo" aria-labelledby="view-demo-title">
+          <ul class="scope-list" id="view-source-list">
+            <li class="source-row" data-source="listening">
+              <div class="source-row-main">
+                <span class="source-dot" aria-hidden="true"></span>
+                <div>
+                  <div class="source-name" data-i18n="src_listening">Dinleme · Last.fm veya ListenBrainz</div>
+                  <div class="source-val" data-raw-tr="Karanfil Sokağı — Işık Hızıyla Ağır" data-raw-en="Karanfil Sokağı — Işık Hızıyla Ağır">Karanfil Sokağı — Işık Hızıyla Ağır</div>
+                </div>
+              </div>
+              <span class="source-state">Açık</span>
+            </li>
+            <li class="source-row" data-source="watching">
+              <div class="source-row-main">
+                <span class="source-dot" aria-hidden="true"></span>
+                <div>
+                  <div class="source-name" data-i18n="src_watching">İzleme · Trakt</div>
+                  <div class="source-val" data-raw-tr="Sinyal · S01E04 — Karanlıkta Yankı" data-raw-en="Sinyal · S01E04 — Echo in the Dark">Sinyal · S01E04 — Karanlıkta Yankı</div>
+                </div>
+              </div>
+              <span class="source-state">Açık</span>
+            </li>
+            <li class="source-row" data-source="app">
+              <div class="source-row-main">
+                <span class="source-dot" aria-hidden="true"></span>
+                <div>
+                  <div class="source-name" data-i18n="src_app">Uygulama · ActivityWatch</div>
+                  <div class="source-val" data-raw-tr="alacritty · aktif pencere" data-raw-en="alacritty · active window">alacritty · aktif pencere</div>
+                </div>
+              </div>
+              <span class="source-state">Açık</span>
+            </li>
+            <li class="source-row" data-source="game">
+              <div class="source-row-main">
+                <span class="source-dot" aria-hidden="true"></span>
+                <div>
+                  <div class="source-name" data-i18n="src_game">Oyun · Steam</div>
+                  <div class="source-val" data-raw-tr="Orbital Drift · şu an oynanıyor" data-raw-en="Orbital Drift · playing now">Orbital Drift · şu an oynanıyor</div>
+                </div>
+              </div>
+              <span class="source-state">Açık</span>
+            </li>
+          </ul>
+
+          <div class="json-preview" aria-label="Filtrelenmiş /v1/now yanıtı" data-i18n-aria-label="json_aria">
+            <div class="json-preview-head">
+              <span><strong>GET</strong> /v1/now</span>
+              <span>application/json</span>
+            </div>
+            <pre><code id="view-json-preview">{
+  "listening": {
+    "title": "Işık Hızıyla Ağır",
+    "artist": "Karanfil Sokağı",
+    "album": "Gece Hattı",
+    "since": "2026-11-30T21:11:12Z"
+  },
+  "watching": {
+    "title": "Sinyal",
+    "episode": "Karanlıkta Yankı",
+    "since": "2026-11-30T20:42:00Z",
+    "type": "episode",
+    "show": "Sinyal",
+    "season": 1,
+    "episode_number": 4,
+    "started_at": "2026-11-30T20:42:00Z",
+    "expires_at": "2026-11-30T21:30:00Z"
+  },
+  "app": {
+    "name": "alacritty",
+    "since": "2026-11-30T19:50:00Z"
+  },
+  "game": {
+    "name": "Orbital Drift",
+    "since": "2026-11-30T20:15:00Z"
+  },
+  "updated_at": "2026-11-30T21:14:00Z"
+}</code></pre>
+          </div>
+        </div>
+
+        <div id="view-live-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+        <div class="flow-grid">
+          <div class="flow-step">
+            <div class="flow-head">
+              <svg class="flow-glyph" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <h3 data-i18n="pillar_collect_title">Topla</h3>
+            </div>
+            <p class="flow-desc" data-i18n="pillar_collect_body">ActivityWatch, Super Productivity, Last.fm, ListenBrainz, Maloja, Koito, Trakt, Steam, Hardcover ve ListenBrainz uyumlu scrobble kabul ucu; isteğe bağlı TMDB, MusicBrainz ve Cover Art Archive zenginleştirmesi.</p>
+          </div>
+
+          <div class="flow-step">
+            <div class="flow-head">
+              <svg class="flow-glyph" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <h3 data-i18n="pillar_keep_title">Sakla</h3>
+            </div>
+            <p class="flow-desc" data-i18n="pillar_keep_body">Diskteki tüm veritabanı SQLCipher ile şifrelenir. Parolanız ve kurtarma anahtarınızla korunur; okunabilir dışa aktarımda bile API sırları asla yer almaz.</p>
+          </div>
+
+          <div class="flow-step">
+            <div class="flow-head">
+              <svg class="flow-glyph" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <h3 data-i18n="pillar_show_title">Göster</h3>
+            </div>
+            <p class="flow-desc" data-i18n="pillar_show_body">İkiliye gömülü /app özet uygulaması ve /panel yönetim arayüzü, görünüm kapsamlı /v1/* API uçları, isteğe bağlı /public/* JSON ve Linux sistem tepsisi ile Tauri penceresi.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="ekranlar" class="section" aria-labelledby="screens-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="screens-title" data-i18n="section_screens_title">Arayüzden Görüntüler</h2>
+          <p class="section-lead" data-i18n="section_screens_sub">Özet uygulaması (/app) ve yönetim paneli (/panel) ikilinin içinde gelir; harici CDN olmadan yerel olarak çalışır. Tüm ekran görüntülerindeki veriler yapaydır.</p>
+        </div>
+
+        <div class="screen-controls">
+          <div class="screen-tabs" role="tablist" aria-label="Ekran görüntüsü seçimi" data-i18n-aria-label="screen_tabs_aria">
+            <button type="button" role="tab" class="screen-tab is-active" data-screen="overview" aria-selected="true" tabindex="0" data-i18n="scr_overview">Genel Bakış</button>
+            <button type="button" role="tab" class="screen-tab" data-screen="music" aria-selected="false" tabindex="-1" data-i18n="scr_music">Müzik</button>
+            <button type="button" role="tab" class="screen-tab" data-screen="year" aria-selected="false" tabindex="-1" data-i18n="scr_year">Yıl Özeti</button>
+            <button type="button" role="tab" class="screen-tab" data-screen="wrapped" aria-selected="false" tabindex="-1" data-i18n="scr_wrapped">Wrapped</button>
+            <button type="button" role="tab" class="screen-tab" data-screen="panel" aria-selected="false" tabindex="-1" data-i18n="scr_panel">Yönetim Paneli</button>
+          </div>
+        </div>
+
+        <figure class="screen-frame">
+          <a id="screen-preview-link" href="assets/screenshots/overview.png" target="_blank" rel="noopener noreferrer" aria-label="Özet uygulamasının genel bakış sayfası: şu an çalan ve ayın tek cümlelik özeti (yapay veri) — Tam boyutta aç">
+            <img id="screen-preview-img" src="assets/screenshots/overview.png" alt="Özet uygulamasının genel bakış sayfası: şu an çalan ve ayın tek cümlelik özeti (yapay veri)" width="1440" height="900" loading="lazy">
+          </a>
+          <figcaption id="screen-preview-caption" class="screen-caption" data-i18n="scr_overview_cap">Genel Bakış (/app) — Şu an çalan parça, dönemsel özet ve kaynak kartları. Gösterilen veriler yapaydır.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="gizlilik" class="section" aria-labelledby="privacy-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="privacy-title" data-i18n="section_privacy_title">Gizlilik ve Mimari</h2>
+          <p class="section-lead" data-i18n="section_privacy_sub">Verileriniz kendi makinenizde kalır. Kasa şifrelemesi, cihazlar arası eşitleme ve erken sürüm sınırları açıkça belgelenmiştir.</p>
+        </div>
+
+        <div class="privacy-grid">
+          <article class="privacy-item">
+            <div class="privacy-head">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+                <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"></path>
+              </svg>
+              <h3 data-i18n="priv_vault_title">SQLCipher + Argon2id</h3>
+            </div>
+            <p data-i18n="priv_vault_body">Tek SQLite dosyası disk üzerinde SQLCipher ile şifrelenir. Kasa anahtarı parolanızdan Argon2id ile türetilen anahtar ve oluşturulduğunda bir kez gösterilen kurtarma anahtarıyla sarılır; Secret Service cihaz anahtarı isteğe bağlıdır.</p>
+          </article>
+
+          <article class="privacy-item">
+            <div class="privacy-head">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="16 3 21 3 21 8"></polyline>
+                <line x1="4" y1="20" x2="21" y2="3"></line>
+                <polyline points="21 16 21 21 16 21"></polyline>
+                <line x1="15" y1="15" x2="21" y2="21"></line>
+                <line x1="4" y1="4" x2="9" y2="9"></line>
+              </svg>
+              <h3 data-i18n="priv_sync_title">XChaCha20-Poly1305 + Ed25519</h3>
+            </div>
+            <p data-i18n="priv_sync_body">Paylaşılan klasör (Syncthing, Nextcloud, USB) veya kişisel sunucu güvenilmez taşıyıcı sayılır. Veritabanı dosyası doğrudan eşitlenmez; paketler XChaCha20-Poly1305 ile şifrelenir ve cihaz başına Ed25519 ile imzalanır.</p>
+          </article>
+
+          <article class="privacy-item">
+            <div class="privacy-head">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              <h3 data-i18n="priv_zero_title">Sıfır Telemetri · Sıfır CDN</h3>
+            </div>
+            <p data-i18n="priv_zero_body">Analitik veya izleme yoktur. Sıkı self-only CSP altında harici yazı tipi veya betik yüklenmez. İsteğe bağlı sürüm denetimi yalnızca imzalı latest.json dosyasını indirir ve panelden tamamen kapatılabilir.</p>
+          </article>
+
+          <article class="privacy-item">
+            <div class="privacy-head">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+              </svg>
+              <h3 data-i18n="priv_early_title">AGPL-3.0-or-later · Erken Sürüm 0.1.0</h3>
+            </div>
+            <p data-i18n="priv_early_body">Şu an yalnızca Linux için ve kaynak koddan veya Docker ile derlenir; hazır ikili paket henüz yoktur. Kod, testler ve belgeler yapay zekâ kodlama ajanlarıyla üretilmiştir; bağımsız insan güvenlik denetimi yapılmamıştır.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="install-title">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="install-title" data-i18n="section_install_title">Kuruluma Başla</h2>
+          <p class="section-lead" data-i18n="section_install_sub">Makinenizde, sunucunuzda veya ikisini eşitleyerek çalıştırın. Tüm kurulumlarda bağımlılıklar bir kez yerelleştirilir (cargo vendor).</p>
+        </div>
+
+        <div class="install-paths">
+          <a class="install-card" href="guide.html#desktop">
+            <div class="install-head">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                <path d="M8 21h8"></path>
+                <path d="M12 17v4"></path>
+              </svg>
+              <h3 data-i18n="inst_desktop_title">Masaüstü (Linux)</h3>
+            </div>
+            <p data-i18n="inst_desktop_body">Kasa makinenizde yaşar; ActivityWatch ve Super Productivity gibi yerel kaynaklar doğrudan toplanır. systemd kullanıcı birimi, sistem tepsisi ve isteğe bağlı Tauri penceresi.</p>
+            <span class="install-link" data-i18n="inst_cta">Adımları gör →</span>
+          </a>
+
+          <a class="install-card" href="guide.html#docker">
+            <div class="install-head">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+                <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+                <line x1="6" y1="6" x2="6.01" y2="6"></line>
+                <line x1="6" y1="18" x2="6.01" y2="18"></line>
+              </svg>
+              <h3 data-i18n="inst_docker_title">Sunucu (Docker + Caddy)</h3>
+            </div>
+            <p data-i18n="inst_docker_body">Bulut kaynakları ve web paneli için --role server ile TLS ters vekili arkasında çalıştırın. Docker Compose + Caddy otomatik HTTPS sağlar.</p>
+            <span class="install-link" data-i18n="inst_cta">Adımları gör →</span>
+          </a>
+
+          <a class="install-card" href="guide.html#sync">
+            <div class="install-head">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 2v6h-6"></path>
+                <path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path>
+                <path d="M3 22v-6h6"></path>
+                <path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path>
+              </svg>
+              <h3 data-i18n="inst_sync_title">Cihaz Eşitleme</h3>
+            </div>
+            <p data-i18n="inst_sync_body">Masaüstündeki yerel verileri sunucuya veya paylaşılan bir klasöre (Syncthing, Nextcloud) imzalı ve şifreli paketler olarak aktarın.</p>
+            <span class="install-link" data-i18n="inst_cta">Adımları gör →</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container site-footer-inner">
+      <p>
+        kapi · <a href="https://bnsirius.com" target="_blank" rel="noopener noreferrer">BnSirius</a> · AGPL-3.0-or-later
+      </p>
+      <nav class="footer-links" aria-label="Alt bilgi bağlantıları" data-i18n-aria-label="footer_nav_aria">
+        <a href="#top" data-i18n="footer_home">Ana sayfa</a>
+        <a href="guide.html" data-i18n="footer_guide">Rehber</a>
+        <a href="https://github.com/BnSirius/kapi" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/BnSirius/kapi/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" data-i18n="footer_security">Güvenlik</a>
+        <a href="https://github.com/BnSirius/kapi/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="footer_license">Lisans</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
