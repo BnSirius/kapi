@@ -12,7 +12,11 @@
 //! Finished images live in a RAM-only LRU bounded by total bytes; nothing touches the disk.
 //! Upstream fetches are limited by a semaphore; a full gate answers [`ImageError::Busy`].
 use crate::http::{exchange, Method, Request, Transport};
-use crate::media::{lastfm_file_ok, redirect_release, url_allowed};
+
+use crate::net_policy::{
+    data_node_host, image_url_allowed, is_uuid, lastfm_file_ok, redirect_matches_release,
+    sniff_image_magic, tmdb_poster_file_ok, LASTFM_HOST, LASTFM_SIZE, STEAM_HOST,
+};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -27,10 +31,6 @@ pub const CACHE_BYTES: usize = 256 * 1024 * 1024;
 pub const MAX_FETCHES: usize = 4;
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_HOPS: usize = 3;
-const STEAM_HOST: &str = "cdn.cloudflare.steamstatic.com";
-/// Last.fm's image CDN and the one size directory the proxy builds (`/i/u/300x300/<file>`).
-const LASTFM_HOST: &str = "lastfm.freetls.fastly.net";
-const LASTFM_SIZE: &str = "300x300";
 
 /// What the image is, never where it lives.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -64,29 +64,12 @@ pub struct Image {
     pub bytes: Arc<Vec<u8>>,
 }
 
-fn all_digits(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
-}
-fn is_uuid(s: &str) -> bool {
-    let b = s.as_bytes();
-    b.len() == 36
-        && b.iter().enumerate().all(|(i, c)| match i {
-            8 | 13 | 18 | 23 => *c == b'-',
-            _ => matches!(c, b'0'..=b'9' | b'a'..=b'f'),
-        })
-}
-
 impl ImageRef {
     /// The one URL this reference stands for, `None` when the reference is malformed.
     pub fn url(&self) -> Option<String> {
         let url = match self {
             Self::Tmdb(path) => {
-                let file = path.strip_prefix('/')?;
-                let (stem, ext) = file.rsplit_once('.')?;
-                if stem.is_empty()
-                    || !stem.bytes().all(|b| b.is_ascii_alphanumeric())
-                    || !matches!(ext, "jpg" | "png")
-                {
+                if !tmdb_poster_file_ok(path.strip_prefix('/')?) {
                     return None;
                 }
                 format!("https://image.tmdb.org/t/p/w500{path}")
@@ -110,7 +93,7 @@ impl ImageRef {
                 format!("https://{LASTFM_HOST}/i/u/{LASTFM_SIZE}/{file}")
             }
         };
-        allowed(&url, false).then_some(url)
+        image_url_allowed(&url, false).then_some(url)
     }
     fn follows_redirects(&self) -> bool {
         matches!(self, Self::CoverArt(_))
@@ -121,70 +104,6 @@ impl ImageRef {
             _ => None,
         }
     }
-}
-
-/// Exact host/path allowlist for image fetches (image hosts only: the API hosts of the
-/// enrichment module are *not* reachable through the proxy).
-fn allowed(url: &str, redirected: bool) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else {
-        return false;
-    };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if host == STEAM_HOST {
-        let parts: Vec<&str> = rest[host.len()..].split('/').collect();
-        return !redirected
-            && url.chars().count() <= 2048
-            && !url.contains(['?', '#', '@'])
-            && matches!(parts.as_slice(), ["", "steam", "apps", id, "header.jpg"] if all_digits(id) && !id.starts_with('0'));
-    }
-    if host == LASTFM_HOST {
-        let parts: Vec<&str> = rest[host.len()..].split('/').collect();
-        return !redirected
-            && url.chars().count() <= 2048
-            && !url.contains(['?', '#', '@'])
-            && matches!(parts.as_slice(), ["", "i", "u", LASTFM_SIZE, file] if lastfm_file_ok(file));
-    }
-    // Data nodes only ever answer a redirect, never a first request.
-    let known = matches!(
-        host,
-        "image.tmdb.org" | "coverartarchive.org" | "archive.org" | "s3.us.archive.org"
-    ) || (redirected && host_is_node(host));
-    known && url_allowed(url, redirected)
-}
-
-fn host_is_node(host: &str) -> bool {
-    crate::media::data_node_host(host)
-}
-
-/// A redirect target must be this very release's cover (same uuid in directory and file name)
-/// on `archive.org`, `s3.us.archive.org` or an Internet Archive data node.
-fn redirect_matches_release(url: &str, release: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else {
-        return false;
-    };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    redirect_release(host, &rest[host.len()..]) == Some(release)
-}
-
-/// Canonical content type from the declared one and the leading bytes (both must agree).
-fn sniff(declared: &str, data: &[u8]) -> Option<&'static str> {
-    let (name, ok) = match declared {
-        "image/jpeg" => ("image/jpeg", data.starts_with(&[0xff, 0xd8, 0xff])),
-        "image/png" => (
-            "image/png",
-            data.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]),
-        ),
-        "image/webp" => (
-            "image/webp",
-            data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP",
-        ),
-        "image/gif" => (
-            "image/gif",
-            data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a"),
-        ),
-        _ => return None,
-    };
-    ok.then_some(name)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -291,7 +210,7 @@ impl ImageProxy {
     async fn fetch(&self, reference: &ImageRef, first: String) -> Result<Image, ImageError> {
         let mut url = first;
         for hop in 0..=MAX_HOPS {
-            if !allowed(&url, hop > 0) {
+            if !image_url_allowed(&url, hop > 0) {
                 return Err(ImageError::Upstream);
             }
             if hop > 0 {
@@ -331,7 +250,8 @@ impl ImageProxy {
                         .unwrap_or("")
                         .trim()
                         .to_ascii_lowercase();
-                    let content_type = sniff(&declared, &data).ok_or(ImageError::NotFound)?;
+                    let content_type =
+                        sniff_image_magic(&declared, &data).ok_or(ImageError::NotFound)?;
                     return Ok(Image {
                         content_type,
                         bytes: Arc::new(data),
@@ -340,7 +260,7 @@ impl ImageProxy {
                 301 | 302 | 303 | 307 | 308
                     if reference.follows_redirects()
                         && hop < MAX_HOPS
-                        && !host_is_node(target.host_str().unwrap_or("")) =>
+                        && !data_node_host(target.host_str().unwrap_or("")) =>
                 {
                     let location = done.headers.get("location").unwrap_or_default();
                     let next = target.join(&location).map_err(|_| ImageError::Upstream)?;

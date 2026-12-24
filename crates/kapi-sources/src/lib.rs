@@ -18,6 +18,7 @@ pub mod json;
 pub mod lastfm;
 pub mod listenbrainz;
 pub mod media;
+pub(crate) mod net_policy;
 pub mod runner;
 pub mod scrobble;
 pub mod selfhosted;
