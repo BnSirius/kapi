@@ -135,55 +135,11 @@ fn desktop_app_found(extras: &Extras) -> bool {
         })
 }
 
-fn entry_is_disabled(content: &str) -> bool {
-    content.lines().any(|line| {
-        let trimmed = line.trim();
-        trimmed == "Hidden=true" || trimmed == "X-GNOME-Autostart-enabled=false"
-    })
-}
-
 fn autostart_enabled() -> bool {
-    let config_home = env::var_os("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            env::var_os("HOME")
-                .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join(".config"))
-        });
-    let mut user_disabled = std::collections::HashSet::new();
-    if let Some(dir) = &config_home {
-        for name in kapi_desktop::autostart::xdg::PACKAGED_ENTRIES {
-            let path = dir.join("autostart").join(name);
-            if let Ok(content) = fs::read_to_string(&path) {
-                if entry_is_disabled(&content) {
-                    user_disabled.insert(name);
-                } else {
-                    return true;
-                }
-            }
-        }
-    }
-    let config_dirs: Vec<PathBuf> = match env::var_os("XDG_CONFIG_DIRS") {
-        Some(raw) if !raw.is_empty() => env::split_paths(&raw)
-            .filter(|p| !p.as_os_str().is_empty())
-            .collect(),
-        _ => vec![PathBuf::from("/etc/xdg")],
-    };
-    for dir in config_dirs {
-        for name in kapi_desktop::autostart::xdg::PACKAGED_ENTRIES {
-            if user_disabled.contains(name) {
-                continue;
-            }
-            let path = dir.join("autostart").join(name);
-            if let Ok(content) = fs::read_to_string(&path) {
-                if !entry_is_disabled(&content) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
+    let config_home = kapi_desktop::autostart::config_home().ok();
+    let raw_dirs = env::var_os("XDG_CONFIG_DIRS");
+    let config_dirs = kapi_desktop::autostart::xdg::config_dirs_from(raw_dirs.as_deref());
+    kapi_desktop::autostart::xdg::effective_enabled(config_home.as_deref(), &config_dirs)
 }
 
 pub(crate) fn run(args: &[String], env: &mut Env, extras: &Extras) -> i32 {

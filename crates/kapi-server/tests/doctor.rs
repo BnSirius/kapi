@@ -236,3 +236,58 @@ fn autostart_honours_hidden_override_and_system_entry() {
     );
     assert_eq!(check(&hidden, "autostart")["detail"], "Kapalı.");
 }
+
+#[test]
+fn autostart_ignores_relative_config_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let relative = home.join("relative/config");
+    fs::create_dir_all(relative.join("autostart")).unwrap();
+    fs::write(
+        relative.join("autostart/kapi.desktop"),
+        "[Desktop Entry]\nExec=kapi\n",
+    )
+    .unwrap();
+
+    let res = report(
+        doctor(home)
+            .current_dir(home)
+            .env("XDG_CONFIG_HOME", "relative/config")
+            .arg("--json")
+            .output()
+            .unwrap(),
+        0,
+    );
+    assert_eq!(check(&res, "autostart")["detail"], "Kapalı.");
+}
+
+#[test]
+fn autostart_system_dir_hidden_blocks_lower_priority_system_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let sys1 = home.join("sys1");
+    let sys2 = home.join("sys2");
+    fs::create_dir_all(sys1.join("autostart")).unwrap();
+    fs::create_dir_all(sys2.join("autostart")).unwrap();
+    fs::write(
+        sys1.join("autostart/kapi.desktop"),
+        "[Desktop Entry]\nHidden=true\n",
+    )
+    .unwrap();
+    fs::write(
+        sys2.join("autostart/kapi.desktop"),
+        "[Desktop Entry]\nExec=kapi\n",
+    )
+    .unwrap();
+
+    let config_dirs = format!("{}:{}", sys1.display(), sys2.display());
+    let res = report(
+        doctor(home)
+            .env("XDG_CONFIG_DIRS", config_dirs)
+            .arg("--json")
+            .output()
+            .unwrap(),
+        0,
+    );
+    assert_eq!(check(&res, "autostart")["detail"], "Kapalı.");
+}

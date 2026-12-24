@@ -230,6 +230,79 @@ class TestInstallLocal(unittest.TestCase):
             )
             self.assertEqual(res_vault.returncode, 2)
 
+            # Dotdot traversal into protected vault and config dirs.
+            dotdot_vault = fake_home / ".local" / "share" / "other" / ".." / "kapi"
+            res_dotdot_vault = self.run_script(
+                ["--dry-run", "--prefix", str(dotdot_vault)],
+                env={"HOME": str(fake_home)},
+            )
+            self.assertEqual(res_dotdot_vault.returncode, 2)
+
+            dotdot_config = fake_home / ".config" / "other" / ".." / "kapi" / "sub"
+            res_dotdot_config = self.run_script(
+                ["--dry-run", "--prefix", str(dotdot_config)],
+                env={"HOME": str(fake_home)},
+            )
+            self.assertEqual(res_dotdot_config.returncode, 2)
+
+            # Symlink pointing into protected vault dir.
+            vault_dir.mkdir(parents=True)
+            link_to_vault = base / "vault-link"
+            link_to_vault.symlink_to(vault_dir)
+            res_symlink = self.run_script(
+                ["--dry-run", "--prefix", str(link_to_vault)],
+                env={"HOME": str(fake_home)},
+            )
+            self.assertEqual(res_symlink.returncode, 2)
+
+            res_symlink_sub = self.run_script(
+                ["--dry-run", "--prefix", str(link_to_vault / "nested")],
+                env={"HOME": str(fake_home)},
+            )
+            self.assertEqual(res_symlink_sub.returncode, 2)
+
+            # Relative path resolving to protected vault dir.
+            rel_parent = fake_home / ".local" / "share"
+            res_relative = self.run_script(
+                ["--dry-run", "--prefix", "./kapi"],
+                cwd=rel_parent,
+                env={"HOME": str(fake_home)},
+            )
+            self.assertEqual(res_relative.returncode, 2)
+
+    def test_broken_desktop_template_leaves_no_partial_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = make_fake_repo(base)
+            (repo / "packaging" / "xdg" / "kapi.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=kapi\nExec=other\n",
+                encoding="utf-8",
+            )
+            prefix = base / "prefix"
+
+            res = self.run_script(["--skip-build", "--repo-dir", str(repo), "--prefix", str(prefix)])
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("Exec=kapi", res.stderr)
+            self.assertFalse(prefix.exists())
+            self.assertFalse((prefix / "bin" / "kapi").exists())
+            self.assertFalse((prefix / "bin" / "kapi-app").exists())
+
+    def test_install_failure_rolls_back_newly_created_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = make_fake_repo(base)
+            prefix = base / "prefix"
+            blocker = prefix / "share" / "applications"
+            blocker.parent.mkdir(parents=True)
+            blocker.write_text("not a directory\n", encoding="utf-8")
+
+            res = self.run_script(["--skip-build", "--repo-dir", str(repo), "--prefix", str(prefix)])
+            self.assertEqual(res.returncode, 1)
+            self.assertFalse((prefix / "bin" / "kapi").exists())
+            self.assertFalse((prefix / "bin" / "kapi-app").exists())
+            self.assertFalse((prefix / "share" / "icons" / "hicolor" / "scalable" / "apps" / "kapi.svg").exists())
+            self.assertTrue(blocker.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

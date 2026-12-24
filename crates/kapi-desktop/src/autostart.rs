@@ -521,6 +521,28 @@ Terminal=false\nX-GNOME-Autostart-enabled=true\n",
         Ok(())
     }
 
+    fn entry_is_disabled(content: &str) -> bool {
+        content.lines().any(|line| {
+            let trimmed = line.trim();
+            trimmed == "Hidden=true" || trimmed == "X-GNOME-Autostart-enabled=false"
+        })
+    }
+
+    /// Whether any packaged autostart entry is effectively enabled under XDG precedence.
+    ///
+    /// Search order is `[config_home (if set), ...config_dirs]`. For each entry name in
+    /// [`PACKAGED_ENTRIES`], the first readable file found determines whether that entry is
+    /// enabled or disabled; lower-priority directories are not consulted for that name.
+    pub fn effective_enabled(config_home: Option<&Path>, config_dirs: &[PathBuf]) -> bool {
+        PACKAGED_ENTRIES.iter().any(|name| {
+            config_home
+                .into_iter()
+                .chain(config_dirs.iter().map(PathBuf::as_path))
+                .find_map(|dir| std::fs::read_to_string(dir.join("autostart").join(name)).ok())
+                .is_some_and(|content| !entry_is_disabled(&content))
+        })
+    }
+
     pub fn is_enabled(config_home: &Path) -> bool {
         std::fs::read_to_string(entry_path(config_home)).is_ok_and(|content| {
             !content.contains("Hidden=true") && !content.contains("X-GNOME-Autostart-enabled=false")
@@ -873,6 +895,59 @@ mod tests {
         xdg::disable(config.path(), data.path()).unwrap();
         xdg::disable(config.path(), data.path()).unwrap();
         assert!(!path.exists() && !xdg::icon_path(data.path()).exists());
+    }
+
+    #[test]
+    fn effective_enabled_follows_xdg_precedence_per_entry_name() {
+        let user = tempfile::tempdir().unwrap();
+        let sys1 = tempfile::tempdir().unwrap();
+        let sys2 = tempfile::tempdir().unwrap();
+        let sys_dirs = vec![sys1.path().to_path_buf(), sys2.path().to_path_buf()];
+
+        assert!(!xdg::effective_enabled(None, &[]));
+        assert!(!xdg::effective_enabled(Some(user.path()), &sys_dirs));
+
+        for dir in [user.path(), sys1.path(), sys2.path()] {
+            fs::create_dir_all(dir.join("autostart")).unwrap();
+        }
+
+        // sys2 enables kapi.desktop, sys1 disables it -> disabled (no fallthrough to sys2).
+        fs::write(
+            sys1.path().join("autostart/kapi.desktop"),
+            "[Desktop Entry]\nHidden=true\n",
+        )
+        .unwrap();
+        fs::write(
+            sys2.path().join("autostart/kapi.desktop"),
+            "[Desktop Entry]\nExec=kapi\n",
+        )
+        .unwrap();
+        assert!(!xdg::effective_enabled(None, &sys_dirs));
+        assert!(!xdg::effective_enabled(Some(user.path()), &sys_dirs));
+
+        // Another packaged entry name in sys2 still counts if not shadowed.
+        fs::write(
+            sys2.path().join("autostart").join(xdg::ENTRY),
+            "[Desktop Entry]\n# Hidden=true\nExec=kapi-tray\n",
+        )
+        .unwrap();
+        assert!(xdg::effective_enabled(Some(user.path()), &sys_dirs));
+
+        // User disables that entry with X-GNOME-Autostart-enabled=false.
+        fs::write(
+            user.path().join("autostart").join(xdg::ENTRY),
+            "[Desktop Entry]\nX-GNOME-Autostart-enabled=false\n",
+        )
+        .unwrap();
+        assert!(!xdg::effective_enabled(Some(user.path()), &sys_dirs));
+
+        // User re-enables kapi.desktop, overriding sys1's Hidden=true.
+        fs::write(
+            user.path().join("autostart/kapi.desktop"),
+            "[Desktop Entry]\nExec=kapi\n",
+        )
+        .unwrap();
+        assert!(xdg::effective_enabled(Some(user.path()), &sys_dirs));
     }
 
     #[test]

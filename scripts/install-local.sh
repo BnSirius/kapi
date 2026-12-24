@@ -66,6 +66,41 @@ normalize_prefix() {
   printf '%s' "$val"
 }
 
+canonical_path() {
+  local raw="$1"
+  local resolved
+  if ! resolved="$(realpath -m -- "$raw")"; then
+    die 2 "Geçersiz yol: ${raw}"
+  fi
+  printf '%s' "$resolved"
+}
+
+active_tmp=""
+tmp_desktop=""
+created_files=()
+created_dirs=()
+
+cleanup() {
+  local exit_code=$?
+  local f idx d
+  if [[ -n "$active_tmp" ]]; then
+    rm -f -- "$active_tmp"
+  fi
+  if [[ -n "$tmp_desktop" ]]; then
+    rm -f -- "$tmp_desktop"
+  fi
+  if ((exit_code != 0)); then
+    for f in "${created_files[@]+"${created_files[@]}"}"; do
+      [[ -n "$f" ]] && rm -f -- "$f"
+    done
+    for ((idx = ${#created_dirs[@]} - 1; idx >= 0; idx--)); do
+      d="${created_dirs[idx]}"
+      [[ -n "$d" ]] && rmdir -- "$d" 2>/dev/null || true
+    done
+  fi
+}
+trap cleanup EXIT
+
 while (($# > 0)); do
   case "$1" in
     --desktop)
@@ -131,18 +166,19 @@ fi
 prefix="$(normalize_prefix "$prefix")"
 
 check_protected_prefix() {
-  local target="$1"
+  local target
+  target="$(canonical_path "$1")"
   local protected=""
   local -a guarded=()
   if [[ -n "${HOME:-}" ]]; then
-    guarded+=("$(normalize_prefix "${HOME}/.local/share/kapi")")
-    guarded+=("$(normalize_prefix "${HOME}/.config/kapi")")
+    guarded+=("$(canonical_path "${HOME}/.local/share/kapi")")
+    guarded+=("$(canonical_path "${HOME}/.config/kapi")")
   fi
   if [[ -n "${XDG_DATA_HOME:-}" ]]; then
-    guarded+=("$(normalize_prefix "${XDG_DATA_HOME}/kapi")")
+    guarded+=("$(canonical_path "${XDG_DATA_HOME}/kapi")")
   fi
   if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
-    guarded+=("$(normalize_prefix "${XDG_CONFIG_HOME}/kapi")")
+    guarded+=("$(canonical_path "${XDG_CONFIG_HOME}/kapi")")
   fi
   for protected in "${guarded[@]}"; do
     if [[ "$target" == "$protected" || "$target" == "${protected}/"* ]]; then
@@ -175,6 +211,57 @@ format_desktop_exec() {
   printf '"%s"' "$out"
 }
 
+render_desktop_entry() {
+  local template="$1"
+  local exec_value="$2"
+  local out="$3"
+  local replaced=0 line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" == "Exec=kapi" ]]; then
+      printf 'Exec=%s\n' "$exec_value"
+      replaced=1
+    else
+      printf '%s\n' "$line"
+    fi
+  done < "$template" > "$out"
+  ((replaced == 1))
+}
+
+ensure_dir() {
+  local dir="$1"
+  local -a missing=()
+  local cur="$dir"
+  while [[ ! -e "$cur" && ! -L "$cur" && "$cur" != "/" && "$cur" != "." ]]; do
+    missing+=("$cur")
+    cur="$(dirname -- "$cur")"
+  done
+  local idx
+  for ((idx = ${#missing[@]} - 1; idx >= 0; idx--)); do
+    mkdir -- "${missing[idx]}"
+    created_dirs+=("${missing[idx]}")
+  done
+  [[ -d "$dir" ]] || die 1 "Hedef dizin oluşturulamadı: ${dir}"
+}
+
+install_atomic() {
+  local src="$1"
+  local dest="$2"
+  local perm="$3"
+  local dir existed=0
+
+  dir="$(dirname -- "$dest")"
+  ensure_dir "$dir"
+  [[ -e "$dest" || -L "$dest" ]] && existed=1
+
+  active_tmp="$(mktemp "${dir}/.kapi-install.XXXXXX")"
+  install -m "$perm" -- "$src" "$active_tmp"
+  mv -f -- "$active_tmp" "$dest"
+  active_tmp=""
+  if ((existed == 0)); then
+    created_files+=("$dest")
+  fi
+}
+
 check_protected_prefix "$prefix"
 
 kapi_bin="${repo_dir}/target/release/kapi"
@@ -187,6 +274,30 @@ dest_kapi="${prefix}/bin/kapi"
 dest_kapi_app="${prefix}/bin/kapi-app"
 dest_icon="${prefix}/share/icons/hicolor/scalable/apps/kapi.svg"
 dest_desktop="${prefix}/share/applications/kapi.desktop"
+
+exec_value="$(format_desktop_exec "$dest_kapi")"
+
+# Tek kurulum planı: hem --dry-run hem gerçek kurulum buradan beslenir.
+plan_srcs=()
+plan_dests=()
+plan_modes=()
+plan_kinds=()
+plan_labels=()
+
+add_plan_item() {
+  plan_srcs+=("$1")
+  plan_dests+=("$2")
+  plan_modes+=("$3")
+  plan_kinds+=("$4")
+  plan_labels+=("$5")
+}
+
+add_plan_item "$kapi_bin" "$dest_kapi" "755" "exec" "kapi ikilisi"
+if [[ "$mode" == "desktop" ]]; then
+  add_plan_item "$kapi_app_bin" "$dest_kapi_app" "755" "exec" "kapi-app ikilisi"
+  add_plan_item "$icon_src" "$dest_icon" "644" "file" "İkon dosyası"
+  add_plan_item "$desktop_src" "$dest_desktop" "644" "desktop" "Başlatıcı şablonu"
+fi
 
 if ((dry_run == 1)); then
   printf '[dry-run] Mod: %s\n' "$mode"
@@ -203,12 +314,15 @@ if ((dry_run == 1)); then
   else
     printf '[dry-run] Derleme atlandı (--skip-build)\n'
   fi
-  printf '[dry-run] Kur: install -Dm755 %q %q\n' "$kapi_bin" "$dest_kapi"
-  if [[ "$mode" == "desktop" ]]; then
-    printf '[dry-run] Kur: install -Dm755 %q %q\n' "$kapi_app_bin" "$dest_kapi_app"
-    printf '[dry-run] Kur: install -Dm644 %q %q\n' "$icon_src" "$dest_icon"
-    printf '[dry-run] İşle ve kur: %s (Exec=kapi -> Exec=%s) -> %s (0644)\n' "$desktop_src" "$dest_kapi" "$dest_desktop"
-  fi
+  for ((i = 0; i < ${#plan_dests[@]}; i++)); do
+    if [[ "${plan_kinds[i]}" == "desktop" ]]; then
+      printf '[dry-run] İşle ve kur: %s (Exec=kapi -> Exec=%s) -> %s (0%s)\n' \
+        "${plan_srcs[i]}" "$exec_value" "${plan_dests[i]}" "${plan_modes[i]}"
+    else
+      printf '[dry-run] Kur: install -Dm%s %q %q\n' \
+        "${plan_modes[i]}" "${plan_srcs[i]}" "${plan_dests[i]}"
+    fi
+  done
   exit 0
 fi
 
@@ -238,51 +352,29 @@ EOF
   fi
 fi
 
-# Kurulum öncesi girdi doğrulaması
-[[ -f "$kapi_bin" && -x "$kapi_bin" ]] || die 1 "kapi ikilisi bulunamadı veya çalıştırılabilir değil: ${kapi_bin}"
-if [[ "$mode" == "desktop" ]]; then
-  [[ -f "$kapi_app_bin" && -x "$kapi_app_bin" ]] || die 1 "kapi-app ikilisi bulunamadı veya çalıştırılabilir değil: ${kapi_app_bin}"
-  [[ -f "$icon_src" ]] || die 1 "İkon dosyası bulunamadı: ${icon_src}"
-  [[ -f "$desktop_src" ]] || die 1 "Başlatıcı şablonu bulunamadı: ${desktop_src}"
-fi
-
-# Atomik / izinli kurulum
-install -Dm755 -- "$kapi_bin" "$dest_kapi"
-printf 'Kuruldu: %s\n' "$dest_kapi"
-
-if [[ "$mode" == "desktop" ]]; then
-  install -Dm755 -- "$kapi_app_bin" "$dest_kapi_app"
-  printf 'Kuruldu: %s\n' "$dest_kapi_app"
-
-  install -Dm644 -- "$icon_src" "$dest_icon"
-  printf 'Kuruldu: %s\n' "$dest_icon"
-
-  tmp_desktop=""
-  cleanup() {
-    if [[ -n "$tmp_desktop" && -f "$tmp_desktop" ]]; then
-      rm -f -- "$tmp_desktop"
-    fi
-  }
-  trap cleanup EXIT
-
-  exec_value="$(format_desktop_exec "$dest_kapi")"
-  tmp_desktop="$(mktemp)"
-  replaced=0
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$line" == "Exec=kapi" ]]; then
-      printf 'Exec=%s\n' "$exec_value"
-      replaced=1
-    else
-      printf '%s\n' "$line"
-    fi
-  done < "$desktop_src" > "$tmp_desktop"
-
-  if ((replaced == 0)); then
-    die 1 "Başlatıcı şablonunda 'Exec=kapi' satırı bulunamadı: ${desktop_src}"
+# Kurulum öncesi tam girdi doğrulaması ve geçici üretim (hedefe yazmadan önce)
+for ((i = 0; i < ${#plan_dests[@]}; i++)); do
+  src="${plan_srcs[i]}"
+  kind="${plan_kinds[i]}"
+  label="${plan_labels[i]}"
+  if [[ "$kind" == "exec" ]]; then
+    [[ -f "$src" && -x "$src" ]] || die 1 "${label} bulunamadı veya çalıştırılabilir değil: ${src}"
+  else
+    [[ -f "$src" ]] || die 1 "${label} bulunamadı: ${src}"
   fi
+  if [[ "$kind" == "desktop" ]]; then
+    tmp_desktop="$(mktemp)"
+    if ! render_desktop_entry "$src" "$exec_value" "$tmp_desktop"; then
+      die 1 "Başlatıcı şablonunda 'Exec=kapi' satırı bulunamadı: ${src}"
+    fi
+    plan_srcs[i]="$tmp_desktop"
+  fi
+done
 
-  install -Dm644 -- "$tmp_desktop" "$dest_desktop"
-  printf 'Kuruldu: %s\n' "$dest_desktop"
-fi
+# Atomik ve geri alınabilir kurulum
+for ((i = 0; i < ${#plan_dests[@]}; i++)); do
+  install_atomic "${plan_srcs[i]}" "${plan_dests[i]}" "${plan_modes[i]}"
+  printf 'Kuruldu: %s\n' "${plan_dests[i]}"
+done
 
 printf 'Kurulum tamamlandı (%s, prefix: %s).\n' "$mode" "$prefix"
