@@ -17,7 +17,8 @@
 //! Messages are read with the hidden prompt (the invite carries a secret code); fingerprints
 //! and answers with the visible one. `--input FILE` reads a message from a file instead
 //! (a terminal cannot paste a line longer than 4 KiB, a long control chain can be larger).
-use crate::{open, CliError, Env, Opened, Outcome, Parsed};
+use crate::cli_parse::SyncAction;
+use crate::{open, CliError, Env, Opened, Outcome};
 use kapi_model::Utc;
 use kapi_store::sync_control as control;
 use kapi_store::sync_leave as leave;
@@ -93,8 +94,8 @@ fn store_error(error: StoreError) -> CliError {
 }
 
 /// A pairing message: from `--input FILE`, else one line from the hidden prompt.
-fn message(parsed: &Parsed, env: &mut Env, label: &str) -> Result<String, CliError> {
-    let text = match &parsed.input {
+fn message(input: Option<&Path>, env: &mut Env, label: &str) -> Result<String, CliError> {
+    let text = match input {
         Some(path) => {
             let data = std::fs::read(path)
                 .map_err(|_| CliError::new("Mesaj dosyası okunamadı."))
@@ -130,29 +131,47 @@ fn prepare_folder(dir: &Path) -> Result<String, CliError> {
     path.to_str().map(str::to_owned).ok_or_else(bad)
 }
 
-pub(crate) fn run(parsed: &Parsed, data_dir: &Path, env: &mut Env) -> Outcome {
+pub(crate) fn run(action: SyncAction, data_dir: &Path, env: &mut Env) -> Outcome {
     let opened = open(data_dir, env)?;
     let now = Utc::now();
-    match parsed.action.as_str() {
-        "status" => status(&opened, env),
-        "enable" => enable(parsed, &opened, env, now),
-        "invite" => invite(&opened, env, now),
-        "join" => join(parsed, &opened, env, now),
-        "approve" => approve(parsed, &opened, env, now),
-        "reject" => reject(&opened, env, now),
-        "join-confirm" => join_confirm(parsed, &opened, env, now),
-        "finalize" => finalize(parsed, &opened, env, now),
-        "join-finish" => join_finish(parsed, &opened, env, now),
-        "revoke" => revoke(parsed, &opened, env, now),
-        "capsule" => capsule(parsed, &opened, env, now),
-        "capsule-install" => capsule_install(parsed, &opened, env, now),
-        "push-target" => push_target(parsed, &opened, env),
-        "push-clear" => push_clear(&opened, env),
-        "migrate-to-server" => migrate_to_server(parsed, &opened, env, now),
-        "leave" => leave(parsed, &opened, env, now),
-        "leave-approve" => leave_approve(parsed, &opened, env, now),
-        "history-grant" => history_grant(&opened, env, now),
-        _ => disable(&opened, env),
+    match action {
+        SyncAction::Status => status(&opened, env),
+        SyncAction::Enable(folder) => enable(&folder, &opened, env, now),
+        SyncAction::Invite => invite(&opened, env, now),
+        SyncAction::Join(folder, name, input) => join(
+            &folder,
+            name.as_deref(),
+            input.as_deref(),
+            &opened,
+            env,
+            now,
+        ),
+        SyncAction::Approve(input) => approve(input.as_deref(), &opened, env, now),
+        SyncAction::Reject => reject(&opened, env, now),
+        SyncAction::JoinConfirm(input) => join_confirm(input.as_deref(), &opened, env, now),
+        SyncAction::Finalize(input) => finalize(input.as_deref(), &opened, env, now),
+        SyncAction::JoinFinish(input) => join_finish(input.as_deref(), &opened, env, now),
+        SyncAction::Revoke(target) => revoke(&target, &opened, env, now),
+        SyncAction::Capsule(target) => capsule(&target, &opened, env, now),
+        SyncAction::CapsuleInstall(input) => capsule_install(input.as_deref(), &opened, env, now),
+        SyncAction::PushTarget(url, server_device) => {
+            push_target(&url, server_device.as_deref(), &opened, env)
+        }
+        SyncAction::PushClear => push_clear(&opened, env),
+        SyncAction::MigrateToServer(url, server_device, apply) => migrate_to_server(
+            url.as_deref(),
+            server_device.as_deref(),
+            apply,
+            &opened,
+            env,
+            now,
+        ),
+        SyncAction::Leave(handoffs, releases, force) => {
+            leave(&handoffs, &releases, force, &opened, env, now)
+        }
+        SyncAction::LeaveApprove(target) => leave_approve(&target, &opened, env, now),
+        SyncAction::HistoryGrant => history_grant(&opened, env, now),
+        SyncAction::Disable => disable(&opened, env),
     }
 }
 
@@ -419,11 +438,7 @@ fn leave_state_text(s: &leave::LeaveStatus) -> String {
     }
 }
 
-fn enable(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
-    let folder = parsed
-        .folder
-        .as_deref()
-        .ok_or_else(|| CliError::new(crate::GENERIC))?;
+fn enable(folder: &Path, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
     let gate = opened
         .db
         .read(sync_state::gate)
@@ -506,15 +521,18 @@ fn require_on(opened: &Opened) -> Outcome {
     }
 }
 
-fn join(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
-    let folder = parsed
-        .folder
-        .as_deref()
-        .ok_or_else(|| CliError::new(crate::GENERIC))?;
-    let invite = message(parsed, env, "Davet: ")?;
+fn join(
+    folder: &Path,
+    name: Option<&str>,
+    input: Option<&Path>,
+    opened: &Opened,
+    env: &mut Env,
+    now: Utc,
+) -> Outcome {
+    let invite = message(input, env, "Davet: ")?;
     let typed = (env.line)("Owner cihazın gösterdiği owner parmak izi: ");
-    let name = match &parsed.name {
-        Some(name) => name.clone(),
+    let name = match name {
+        Some(name) => name.to_owned(),
         None => opened
             .db
             .read(|c| {
@@ -550,9 +568,9 @@ fn join(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
     Ok(())
 }
 
-fn approve(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
+fn approve(input: Option<&Path>, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
     require_on(opened)?;
-    let request = message(parsed, env, "İstek: ")?;
+    let request = message(input, env, "İstek: ")?;
     let info = pairing::owner_open_request(&opened.db, &request, now).map_err(store_error)?;
     said(env, "Yeni cihaz eşleşmek istiyor:");
     said(env, &format!("  ad: {}", info.device_name));
@@ -605,8 +623,8 @@ fn reject(opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
     Ok(())
 }
 
-fn join_confirm(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
-    let offer = message(parsed, env, "Teklif: ")?;
+fn join_confirm(input: Option<&Path>, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
+    let offer = message(input, env, "Teklif: ")?;
     let confirm = pairing::join_confirm(&opened.db, &offer, now).map_err(store_error)?;
     said(
         env,
@@ -616,9 +634,9 @@ fn join_confirm(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Ou
     Ok(())
 }
 
-fn finalize(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
+fn finalize(input: Option<&Path>, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
     require_on(opened)?;
-    let confirm = message(parsed, env, "Doğrulama: ")?;
+    let confirm = message(input, env, "Doğrulama: ")?;
     let done = pairing::owner_finalize(&opened.db, &confirm, now).map_err(store_error)?;
     said(
         env,
@@ -639,8 +657,8 @@ fn finalize(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcom
     Ok(())
 }
 
-fn join_finish(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
-    let complete = message(parsed, env, "Tamamlama: ")?;
+fn join_finish(input: Option<&Path>, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
+    let complete = message(input, env, "Tamamlama: ")?;
     let joined = pairing::join_finish(&opened.db, &complete, now).map_err(store_error)?;
     // This device must not collect what the group gave to the owner (5.8c item 7).
     let changed = opened
@@ -670,12 +688,8 @@ fn join_finish(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Out
     Ok(())
 }
 
-fn revoke(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
+fn revoke(target: &str, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
     require_on(opened)?;
-    let target = parsed
-        .positional
-        .as_deref()
-        .ok_or_else(|| CliError::new(crate::GENERIC))?;
     let (revocation, capsules) = pairing::owner_revoke_with_capsules(&opened.db, target, now)
         .map_err(|error| match error {
             StoreError::Value(_) => {
@@ -729,12 +743,8 @@ fn history_grant(opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
     Ok(())
 }
 
-fn capsule(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
+fn capsule(target: &str, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
     require_on(opened)?;
-    let target = parsed
-        .positional
-        .as_deref()
-        .ok_or_else(|| CliError::new(crate::GENERIC))?;
     let text =
         pairing::owner_current_capsule(&opened.db, target, now).map_err(|error| match error {
             StoreError::Value(_) => {
@@ -747,9 +757,9 @@ fn capsule(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome
     Ok(())
 }
 
-fn capsule_install(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
+fn capsule_install(input: Option<&Path>, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
     require_on(opened)?;
-    let text = message(parsed, env, "Kapsül: ")?;
+    let text = message(input, env, "Kapsül: ")?;
     let done = pairing::install_epoch_capsule(&opened.db, &text, now).map_err(store_error)?;
     said(
         env,
@@ -765,9 +775,8 @@ fn capsule_install(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) ->
 /// `kapi sync push-target URL [--server-device ID]` (6.4): send packets to a kapi server over
 /// HTTPS instead of the folder. The server is a group member (paired like any device); its id is
 /// pinned here and its signed receipts are the only acknowledgement that frees the outbox.
-fn push_target(parsed: &Parsed, opened: &Opened, env: &mut Env) -> Outcome {
+fn push_target(url: &str, server_device: Option<&str>, opened: &Opened, env: &mut Env) -> Outcome {
     require_on(opened)?;
-    let url = parsed.positional.as_deref().unwrap_or_default();
     if crate::sync_push::validate_target(url, true).is_none() {
         return Err(CliError::new(
             "Hedef adres geçersiz: `https://sunucu.ornek.org` biçiminde olmalı (yalnız geri döngü adresinde `http://`); kullanıcı bilgisi, sorgu ve parça içermemeli.",
@@ -782,14 +791,14 @@ fn push_target(parsed: &Parsed, opened: &Opened, env: &mut Env) -> Outcome {
         .devices
         .iter()
         .filter(|d| !d.is_self && d.status == "active")
-        .filter(|d| match parsed.server_device.as_deref() {
+        .filter(|d| match server_device {
             Some(id) => d.device_id == id,
             None => d.role == "server",
         })
         .map(|d| d.device_id.as_str())
         .collect();
     let [server] = candidates.as_slice() else {
-        return Err(CliError::new(if parsed.server_device.is_some() {
+        return Err(CliError::new(if server_device.is_some() {
             "Bu kimlikte etkin bir cihaz grupta yok; `kapi sync status` ile cihazları kontrol et."
         } else {
             "Grupta tam olarak bir etkin sunucu cihazı bulunamadı; `--server-device CİHAZ_KİMLİĞİ` ver (sunucu önce `kapi sync join` ile gruba eklenmiş olmalı)."
@@ -819,13 +828,18 @@ fn push_target(parsed: &Parsed, opened: &Opened, env: &mut Env) -> Outcome {
 /// Dry-run by default: shows the history position and which cloud sources would move.
 /// `--apply` sets the HTTPS target (when a URL is given), then hands the cloud sources to the
 /// server once the history is fully acknowledged; run it again until it says "tamam".
-fn migrate_to_server(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
+fn migrate_to_server(
+    url: Option<&str>,
+    server_device: Option<&str>,
+    apply: bool,
+    opened: &Opened,
+    env: &mut Env,
+    now: Utc,
+) -> Outcome {
     use kapi_store::sync_migration::{self as migration, Move};
     require_on(opened)?;
-    let wanted = parsed.server_device.as_deref();
-    let url = parsed.positional.as_deref();
     let mut failed: Vec<(String, &'static str)> = Vec::new();
-    if parsed.apply {
+    if apply {
         if let Some(url) = url {
             if crate::sync_push::validate_target(url, true).is_none() {
                 return Err(CliError::new(
@@ -834,7 +848,7 @@ fn migrate_to_server(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) 
             }
             let server = opened
                 .db
-                .read(|c| migration::server_device(c, wanted))
+                .read(|c| migration::server_device(c, server_device))
                 .map_err(store_error)?
                 .map_err(CliError::new)?;
             let target = sync_state::PushTarget {
@@ -847,7 +861,7 @@ fn migrate_to_server(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) 
                 .map_err(store_error)?;
             said(env, "HTTPS hedefi ayarlandı.");
         }
-        let done = migration::apply(&opened.db, wanted, now).map_err(store_error)?;
+        let done = migration::apply(&opened.db, server_device, now).map_err(store_error)?;
         report_applied(&done, env);
         failed = done.failed;
         if let Some(reason) = done.waiting {
@@ -860,7 +874,7 @@ fn migrate_to_server(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) 
     }
     let plan = opened
         .db
-        .read(|c| migration::plan(c, wanted))
+        .read(|c| migration::plan(c, server_device))
         .map_err(store_error)?
         .ok_or_else(|| CliError::new(SYNC_OFF))?;
     said(env, "C -> B geçişi:");
@@ -904,7 +918,7 @@ fn migrate_to_server(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) 
     }
     for line in &plan.sources {
         let text = match &line.state {
-            Move::Movable if parsed.apply => "bu cihazda (devir bekliyor)".to_owned(),
+            Move::Movable if apply => "bu cihazda (devir bekliyor)".to_owned(),
             Move::Movable => "sunucuya devredilecek".to_owned(),
             Move::Done => "sunucuda".to_owned(),
             Move::OtherDevice(id) => format!("{id} cihazında: o cihaz çalıştırmalı"),
@@ -913,7 +927,7 @@ fn migrate_to_server(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) 
         };
         said(env, &format!("  {}: {text}", line.source));
     }
-    if !parsed.apply {
+    if !apply {
         said(
             env,
             "Bu bir deneme: hiçbir şey değişmedi. Uygulamak için `--apply` ekle (ilk seferde sunucu adresiyle).",
@@ -975,14 +989,21 @@ fn push_clear(opened: &Opened, env: &mut Env) -> Outcome {
 /// finishes it: `kapi serve` on the owner does so automatically (grants the handoffs, then revokes the
 /// device); `kapi sync leave-approve` is the manual recovery path.
 /// Running it again while a leave is in progress only shows (and advances) the state.
-fn leave(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
+fn leave(
+    handoffs: &[(String, String)],
+    releases: &[String],
+    force: bool,
+    opened: &Opened,
+    env: &mut Env,
+    now: Utc,
+) -> Outcome {
     require_on(opened)?;
     let own = opened
         .db
         .read(leave::status)
         .map_err(|_| CliError::new(crate::GENERIC))?;
     if own.is_some() {
-        let progress = if parsed.force && parsed.handoffs.is_empty() && parsed.releases.is_empty() {
+        let progress = if force && handoffs.is_empty() && releases.is_empty() {
             // Already leaving: `--force` stops waiting for the other devices' receipts.
             leave::force_now(&opened.db, now).map_err(store_error)?
         } else {
@@ -1017,13 +1038,13 @@ fn leave(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
         return Err(CliError::new(leave_message(blocker)));
     }
     let mut plan = leave::LeavePlan {
-        force: parsed.force,
+        force,
         ..leave::LeavePlan::default()
     };
-    for (source, device) in &parsed.handoffs {
+    for (source, device) in handoffs {
         plan.handoffs.insert(source.clone(), device.clone());
     }
-    plan.released.extend(parsed.releases.iter().cloned());
+    plan.released.extend(releases.iter().cloned());
     for source in &options.sources {
         let how = match (plan.handoffs.get(source), plan.released.contains(source)) {
             (Some(device), _) => format!("{device} cihazına devredilecek"),
@@ -1063,12 +1084,8 @@ fn leave(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
 /// every tick): grants the handoffs the member made and, once its
 /// departure announcement arrived, revokes it (new key epoch, capsules for the others). Run it
 /// again until it says the device was removed.
-fn leave_approve(parsed: &Parsed, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
+fn leave_approve(target: &str, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
     require_on(opened)?;
-    let target = parsed
-        .positional
-        .as_deref()
-        .ok_or_else(|| CliError::new(crate::GENERIC))?;
     // `kapi serve` may have finished it already (automatic approval): nothing is left to do.
     if opened
         .db

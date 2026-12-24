@@ -1,0 +1,70 @@
+{
+  "ignore_dirs": [
+    "tests"
+  ],
+  "ignore_dotfiles": true,
+  "mime_types": {
+    "avif": "image/avif",
+    "css": "text/css; charset=utf-8",
+    "gif": "image/gif",
+    "html": "text/html; charset=utf-8",
+    "ico": "image/vnd.microsoft.icon",
+    "jpeg": "image/jpeg",
+    "jpg": "image/jpeg",
+    "js": "text/javascript; charset=utf-8",
+    "json": "application/json",
+    "map": "application/json",
+    "mjs": "text/javascript; charset=utf-8",
+    "png": "image/png",
+    "svg": "image/svg+xml",
+    "txt": "text/plain; charset=utf-8",
+    "webmanifest": "application/manifest+json",
+    "webp": "image/webp",
+    "woff": "font/woff",
+    "woff2": "font/woff2"
+  },
+  "targets": {
+    "app": {
+      "extensions": [
+        "avif",
+        "css",
+        "gif",
+        "html",
+        "ico",
+        "jpeg",
+        "jpg",
+        "js",
+        "json",
+        "map",
+        "mjs",
+        "png",
+        "svg",
+        "txt",
+        "webmanifest",
+        "webp",
+        "woff",
+        "woff2"
+      ],
+      "manifest": "spec/openapi/app-assets.json",
+      "root": "app/dist",
+      "url_prefix": "/app/"
+    },
+    "panel": {
+      "extensions": [
+        "css",
+        "html",
+        "ico",
+        "js",
+        "json",
+        "mjs",
+        "png",
+        "svg",
+        "txt",
+        "woff2"
+      ],
+      "manifest": "spec/openapi/panel-assets.json",
+      "root": "panel",
+      "url_prefix": "/panel/"
+    }
+  }
+}

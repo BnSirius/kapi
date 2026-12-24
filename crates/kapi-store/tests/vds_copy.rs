@@ -239,14 +239,14 @@ fn the_vds_itself_never_deletes() {
 
 #[test]
 fn vds_cache_clears_on_push_target_and_read_mode_transitions() {
-    use kapi_store::sync::{state, vds};
+    use kapi_store::{sync_state as state, vds_cache as cache};
 
     let st = storage(ME);
     let db = &st.db;
     let seed_cache = |db: &Database| {
-        db.transaction(|c| vds::cache::put(c, "/v1/timeline", "2026-11-18T09:00:00Z", b"{}", 1))
+        db.transaction(|c| cache::put(c, "/v1/timeline", "2026-11-18T09:00:00Z", b"{}", 1))
             .unwrap();
-        assert_eq!(db.read(vds::cache::count).unwrap(), 1);
+        assert_eq!(db.read(cache::count).unwrap(), 1);
     };
 
     // Changing or clearing the VDS push target drops kept answers inside the store.
@@ -261,21 +261,21 @@ fn vds_cache_clears_on_push_target_and_read_mode_transitions() {
         )
     })
     .unwrap();
-    assert_eq!(db.read(vds::cache::count).unwrap(), 0);
+    assert_eq!(db.read(cache::count).unwrap(), 0);
 
     seed_cache(db);
     db.transaction(state::clear_push_target).unwrap();
-    assert_eq!(db.read(vds::cache::count).unwrap(), 0);
+    assert_eq!(db.read(cache::count).unwrap(), 0);
 
     // Repeating `cache` keeps answers; switching `cache -> full` and `full -> cache` clears them.
     seed_cache(db);
     set_mode(db, ReadMode::Cache);
-    assert_eq!(db.read(vds::cache::count).unwrap(), 1);
+    assert_eq!(db.read(cache::count).unwrap(), 1);
 
     set_mode(db, ReadMode::Full);
-    assert_eq!(db.read(vds::cache::count).unwrap(), 0);
+    assert_eq!(db.read(cache::count).unwrap(), 0);
 
     seed_cache(db);
     set_mode(db, ReadMode::Cache);
-    assert_eq!(db.read(vds::cache::count).unwrap(), 0);
+    assert_eq!(db.read(cache::count).unwrap(), 0);
 }

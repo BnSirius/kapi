@@ -5,7 +5,10 @@ import { isAbort } from '../../../api/errors';
 import { L } from '../../../lib/i18n';
 import { describeSetupError } from '../errors';
 import { Frame, Notice, Spinner } from '../ui';
+import { environmentIsReady } from '../useSetupState';
 import { KeyringHelp } from './KeyringHelp';
+
+export { environmentIsReady };
 
 function Row({ ok, title, text }: { ok: boolean; title: string; text: string }) {
   const Icon = ok ? CircleCheck : TriangleAlert;
@@ -25,8 +28,6 @@ function Row({ ok, title, text }: { ok: boolean; title: string; text: string }) 
  * Yalnız bir şey eksikse gösterilir (`environmentIsReady` ile sihirbaz hazır bir bilgisayarda bu adımı atlar).
  * `initial`: Karşılama'da zaten okunan sonuç (tekrar sorulmaz); `onLoaded` sonucu üst bileşene bildirir.
  */
-export const environmentIsReady = (e: SetupEnvironment): boolean => e.keyring.available && e.systemd_user.available;
-
 export function Environment({ initial = null, onLoaded, onNext, onBack }: { initial?: SetupEnvironment | null; onLoaded?: (e: SetupEnvironment) => void; onNext: () => void; onBack: () => void }) {
   const [env, setEnv] = useState<SetupEnvironment | null>(initial);
   const [error, setError] = useState<unknown>(null);

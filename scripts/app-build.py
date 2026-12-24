@@ -3,62 +3,50 @@
 
 The build itself (Vite, plugins, app code) runs only inside scripts/agent-safe-run.py, where
 app/ is read-only and there is no network. It streams the output files to stdout as JSON lines
-({"path", "b64"}); this host-side script only validates those paths, replaces app/dist and
-regenerates spec/openapi/app-assets.json. It never executes anything from the build output.
+({"path", "b64"}); this host-side script only validates those paths against the shared catalog
+(`spec/openapi/asset-catalog.json`), replaces app/dist and regenerates spec/openapi/app-assets.json.
+It never executes anything from the build output.
 
     /usr/bin/python3 -I -S scripts/app-build.py
 """
 
 import base64
 import hashlib
+import importlib.util
 import json
 import shutil
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
-ROOT = Path(__file__).resolve().parent.parent
-DIST = ROOT / "app" / "dist"
-MANIFEST = ROOT / "spec" / "openapi" / "app-assets.json"
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
 MAX_FILES = 512
 MAX_TOTAL = 32 * 1024 * 1024
 
-# Same table as crates/kapi-api/src/webapp.rs::content_type; unknown extensions are rejected.
-CONTENT_TYPES = {
-    "html": "text/html; charset=utf-8",
-    "js": "text/javascript; charset=utf-8",
-    "mjs": "text/javascript; charset=utf-8",
-    "css": "text/css; charset=utf-8",
-    "json": "application/json",
-    "map": "application/json",
-    "webmanifest": "application/manifest+json",
-    "svg": "image/svg+xml",
-    "png": "image/png",
-    "jpg": "image/jpeg",
-    "jpeg": "image/jpeg",
-    "webp": "image/webp",
-    "avif": "image/avif",
-    "gif": "image/gif",
-    "ico": "image/vnd.microsoft.icon",
-    "woff2": "font/woff2",
-    "woff": "font/woff",
-    "txt": "text/plain; charset=utf-8",
-}
+
+def _load_asset_catalog():
+    spec = importlib.util.spec_from_file_location("asset_catalog", HERE / "asset_catalog.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+asset_catalog = _load_asset_catalog()
+CATALOG = asset_catalog.load_catalog(ROOT / "spec" / "openapi" / "asset-catalog.json")
+APP_TARGET = CATALOG["targets"]["app"]
+EXPECTED_DIST = (ROOT / "app" / "dist").resolve()
+EXPECTED_MANIFEST = (ROOT / "spec" / "openapi" / "app-assets.json").resolve()
+DIST = (ROOT / APP_TARGET["root"]).resolve()
+MANIFEST = (ROOT / APP_TARGET["manifest"]).resolve()
+if DIST != EXPECTED_DIST:
+    raise ValueError(f"beklenmeyen app root yolu: {DIST}")
+if MANIFEST != EXPECTED_MANIFEST:
+    raise ValueError(f"beklenmeyen app manifest yolu: {MANIFEST}")
 
 
 def safe_path(raw):
-    path = PurePosixPath(raw)
-    if (
-        not raw
-        or path.is_absolute()
-        or "\\" in raw
-        or "\0" in raw
-        or any(part in ("", ".", "..") or part.startswith(".") for part in path.parts)
-    ):
-        raise ValueError(f"güvensiz yol: {raw!r}")
-    if path.suffix[1:].lower() not in CONTENT_TYPES:
-        raise ValueError(f"bilinmeyen uzantı: {raw!r}")
-    return path
+    return asset_catalog.validate_safe_path(raw, "app", CATALOG, case_insensitive=True)
 
 
 def main():
@@ -86,22 +74,26 @@ def main():
         raise ValueError("index.html üretilmedi")
     if DIST.exists():
         shutil.rmtree(DIST)
+    url_prefix = APP_TARGET["url_prefix"]
     entries = []
     for path, data in sorted(files.items()):
         target = DIST.joinpath(*path.parts)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
+        rel = str(path)
         entries.append(
             {
-                "content_type": CONTENT_TYPES[path.suffix[1:].lower()],
-                "path": str(path),
+                "content_type": asset_catalog.content_type_for(
+                    "app", rel, CATALOG, case_insensitive=True
+                ),
+                "path": rel,
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "size": len(data),
-                "url": "/app/" if str(path) == "index.html" else f"/app/{path}",
+                "url": url_prefix if rel == "index.html" else f"{url_prefix}{rel}",
             }
         )
     MANIFEST.write_text(
-        json.dumps({"files": entries, "root": "app/dist"}, indent=2, ensure_ascii=False) + "\n",
+        json.dumps({"files": entries, "root": APP_TARGET["root"]}, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     print(f"app/dist: {len(entries)} dosya, {total} bayt; manifest güncellendi.")

@@ -3,20 +3,20 @@
 //!
 //! Dedup updates keep the original event identity and descriptive/time fields; only
 //! metadata and the monotonically growing duration are refreshed.
+mod events;
 mod privacy;
 mod usage;
 
+pub(crate) use events::EventWrite;
 pub use privacy::{matches_rules, RULE_FIELDS};
 
 use crate::sync_hooks::Emitter;
 use crate::{Conn, Database, Error, Origin, Result};
 use kapi_model::{
-    json_text, normalize, validate_json_object, Event, EventKind, EventType, NowPayload, NowSlot,
-    Source, Utc,
+    json_text, validate_json_object, Event, EventType, NowPayload, NowSlot, Source, Utc,
 };
 use rusqlite::{params, Row};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -57,18 +57,6 @@ fn flat(value: Option<&Value>) -> Vec<String> {
             .collect(),
         _ => Vec::new(),
     }
-}
-
-/// The reference `_matches`: candidates are normalized here; `title` rules are substring
-/// matches, all others equality.
-fn content_key(event: &Event) -> String {
-    let text = [
-        normalize(event.event_type.as_str()),
-        normalize(&event.title),
-        normalize(event.subtitle.as_deref().unwrap_or("")),
-    ]
-    .join("\0");
-    hex::encode(Sha256::digest(text.as_bytes()))
 }
 
 /// `producer_title_candidates`: documented title aliases for their producing source.
@@ -166,125 +154,6 @@ impl Ingest {
             .collect();
         // A failing subscriber must never fail (or leak data from) the committed write.
         let _ = catch_unwind(AssertUnwindSafe(|| callback(kind, &unique)));
-    }
-
-    // ---- events ------------------------------------------------------------------------
-
-    pub fn submit_events(&self, events: &[Event]) -> Result<IngestResult> {
-        let mut result = IngestResult::default();
-        let (mut changed, mut cleared) = (Vec::new(), Vec::new());
-        self.tx(|c| {
-            let current = self.now();
-            let at = current.timestamp();
-            let sync = Emitter::open(c, current)?;
-            if self.paused(c, current)? {
-                result.skipped = events.len() as u64;
-                cleared = Self::clear_now(c)?;
-                return Ok(());
-            }
-            let rules = Self::store_rules(c)?;
-            for event in events {
-                let future = event.started_at.micros_since(current) > 24 * HOUR_MICROS;
-                let blocked = future
-                    || (event.kind == EventKind::Instant
-                        && Self::moment_paused_in(c, event.started_at)?)
-                    || matches_rules(&rules, &self.event_probe(event));
-                if blocked {
-                    result.skipped += 1;
-                    continue;
-                }
-                let key = content_key(event);
-                let metadata = json_text(&Value::Object(event.meta.clone()))?;
-                let existing = c.one(
-                    &format!("SELECT {EVENT_COLUMNS}, content_key FROM events WHERE dedup_key = ?"),
-                    [&event.dedup_key],
-                    |r| {
-                        Ok((
-                            event_from_row(r)?,
-                            r.get::<_, String>(3)?,
-                            r.get::<_, String>(11)?,
-                        ))
-                    },
-                )?;
-                let Some((stored, stored_source, stored_key)) = existing else {
-                    let ended = event.ended_at()?.map(Utc::timestamp);
-                    c.execute(
-                        "INSERT INTO events (id, kind, type, source, device_id, dedup_key, \
-                         content_key, title, subtitle, started_at, duration_s, ended_at, \
-                         meta_json, created_at, updated_at) VALUES \
-                         (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        params![
-                            event.id,
-                            event.kind.as_str(),
-                            event.event_type.as_str(),
-                            event.source.as_str(),
-                            event.device_id,
-                            event.dedup_key,
-                            key,
-                            event.title,
-                            event.subtitle,
-                            event.started_at.timestamp(),
-                            event.duration_s,
-                            ended,
-                            metadata,
-                            at,
-                            at
-                        ],
-                    )?;
-                    if let Some(sync) = &sync {
-                        sync.event_put(c, event)?;
-                    }
-                    result.inserted += 1;
-                    changed.push(Value::String(event.id.clone()));
-                    continue;
-                };
-                if stored_source != event.source.as_str() || stored_key != key {
-                    result.skipped += 1;
-                    continue;
-                }
-                let stored = stored?;
-                let duration = match (stored.duration_s, event.duration_s) {
-                    (Some(old), Some(new)) => Some(old.max(new)),
-                    (old, _) => old,
-                };
-                let stored_meta = json_text(&Value::Object(stored.meta.clone()))?;
-                if duration == stored.duration_s && metadata == stored_meta {
-                    result.skipped += 1;
-                    continue;
-                }
-                let ended = match duration {
-                    Some(seconds) => Some(
-                        stored
-                            .started_at
-                            .checked_add_seconds(seconds)
-                            .ok_or_else(|| value_error("Geçersiz olay zamanı"))?
-                            .timestamp(),
-                    ),
-                    None => None,
-                };
-                c.execute(
-                    "UPDATE events SET duration_s = ?, ended_at = ?, meta_json = ?, \
-                     updated_at = ? WHERE id = ?",
-                    params![duration, ended, metadata, at, stored.id],
-                )?;
-                if let Some(sync) = &sync {
-                    let mut current_event = stored.clone();
-                    current_event.duration_s = duration;
-                    current_event.meta = event.meta.clone();
-                    sync.event_put(c, &current_event)?;
-                }
-                result.updated += 1;
-                changed.push(Value::String(stored.id));
-            }
-            Ok(())
-        })?;
-        self.notify("now", cleared.into_iter().map(Value::String).collect());
-        self.notify("event", changed);
-        Ok(result)
-    }
-
-    fn event_probe(&self, event: &Event) -> Probe {
-        Self::event_probe_of(event)
     }
 
     pub(crate) fn event_probe_of(event: &Event) -> Probe {
@@ -420,8 +289,7 @@ impl Ingest {
             if self.paused(c, self.now())? {
                 return Ok(false);
             }
-            let probe = Self::snapshot_probe_of(payload);
-            if matches_rules(&Self::store_rules(c)?, &probe) {
+            if Self::snapshot_blocked(&Self::store_rules(c)?, payload) {
                 return Ok(false);
             }
             c.execute(
@@ -493,7 +361,7 @@ impl Ingest {
             }
             Self::clear_source_state_in(c, source.as_str())?;
             if source == Source::Superproductivity {
-                crate::sync_import::discard_sp_staging(c)?;
+                Self::discard_sp_staging(c)?;
             }
             if let Some(sync) = &sync {
                 sync.purge_source(c, source.as_str(), authorization)?;

@@ -4,7 +4,7 @@
 //! then a fresh nonce is answered with an HMAC proof computed from the per-port secret in the
 //! private runtime directory. Only then is the derived control credential sent. No remote text
 //! ever leaves this module. Blocking: call from a worker, never a UI thread.
-use crate::identity::{decode, encode, local_control_credential, proof, read_secret, same};
+use crate::identity::{encode, ClientIdentity};
 use crate::model::{map_status, map_update, validate_base_url, Kind, TrayState, UpdateNotice};
 use crate::vds::{map_vds_origin, VdsOrigin};
 use kapi_crypto::Secret;
@@ -341,8 +341,8 @@ impl<T: Transport> TrayClient<T> {
             return Err(Fail::Unverified);
         }
         let locked = locked.ok_or(Fail::Unverified)?;
-        let secret =
-            read_secret(self.port, self.runtime_dir.as_deref()).map_err(|_| Fail::Unverified)?;
+        let client = ClientIdentity::open(self.port, self.runtime_dir.as_deref())
+            .map_err(|_| Fail::Unverified)?;
         let mut nonce = [0u8; 32];
         getrandom::getrandom(&mut nonce).map_err(|_| Fail::Unverified)?;
         let (code, identity) = self.call(
@@ -359,12 +359,11 @@ impl<T: Transport> TrayClient<T> {
         let presented = object
             .get("proof")
             .and_then(Value::as_str)
-            .and_then(decode)
             .ok_or(Fail::Unverified)?;
-        if !same(&presented, &proof(secret.bytes(), &nonce, self.port)) {
+        if !client.verify_proof(&nonce, presented) {
             return Err(Fail::Unverified);
         }
-        Ok((locked, local_control_credential(secret.bytes(), self.port)))
+        Ok((locked, client.control_credential()))
     }
 
     fn poll_inner(&self) -> Result<TrayState, Fail> {
@@ -581,6 +580,7 @@ impl<T: Transport> Control for TrayClient<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::identity::{decode, local_control_credential, proof};
     use std::cell::RefCell;
     use std::collections::VecDeque;
     use std::os::unix::fs::PermissionsExt;

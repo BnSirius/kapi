@@ -8,9 +8,9 @@
 //! The receiver's own rules always win over the sender: pause, never-store rules and the
 //! 24 h future rule turn a record into `filtered` (consumed, nothing stored); tombstones
 //! and purge fences are checked first and are permanent.
-use crate::sync_import as policy;
+use crate::ingest::Ingest;
 use crate::sync_outbox::OutboxError;
-use crate::{Conn, Error, Origin, Result as StoreResult};
+use crate::{Conn, Error, Origin, Result as StoreResult, StoredTrust};
 use kapi_model::Utc;
 use kapi_sync::canonical::cj;
 use kapi_sync::model::{Body, Record};
@@ -36,26 +36,6 @@ pub fn snapshot_kinds(provider: &str) -> &'static [&'static str] {
         "hardcover" => &["book", "book_read"],
         _ => &[],
     }
-}
-
-/// Verified trust view needed while applying remote records.
-#[derive(Debug, Clone)]
-pub struct SourceInfo {
-    pub provider: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct GenerationOwnerInfo {
-    pub device_id: String,
-    pub last_seq: Option<u64>,
-}
-
-/// Read-only trust lookups required by [`apply_record`].
-pub trait RemoteTrust {
-    fn source(&self, source_id: &str) -> Option<SourceInfo>;
-    fn generation_owner(&self, source_id: &str, generation: u64) -> Option<GenerationOwnerInfo>;
-    fn handoff_grant_from(&self, handoff_id: &str) -> Option<String>;
-    fn is_handoff_from_revoked(&self, handoff_id: &str) -> bool;
 }
 
 /// Application failure inside an `Origin::Remote` transaction.
@@ -107,7 +87,7 @@ pub struct ApplyCtx<'a> {
     /// A privacy pause is active right now.
     pub paused: bool,
     pub rules: Vec<(String, String)>,
-    pub trust: &'a dyn RemoteTrust,
+    pub trust: &'a StoredTrust,
 }
 impl<'a> ApplyCtx<'a> {
     /// Load the receiver's current pause status and never-store rules inside `c`'s transaction.
@@ -115,13 +95,13 @@ impl<'a> ApplyCtx<'a> {
         c: &Conn<'_>,
         author: &'a str,
         now: Utc,
-        trust: &'a dyn RemoteTrust,
+        trust: &'a StoredTrust,
     ) -> StoreResult<Self> {
         Ok(Self {
             author,
             now,
-            paused: policy::paused(c, now)?,
-            rules: policy::store_rules(c)?,
+            paused: Ingest::paused_in(c, now)?,
+            rules: Ingest::store_rules(c)?,
             trust,
         })
     }

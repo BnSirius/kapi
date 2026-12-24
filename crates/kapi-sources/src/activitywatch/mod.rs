@@ -15,7 +15,6 @@ mod plan;
 pub use plan::registrable_domain;
 use plan::{
     live_query, minimal, parse_buckets, parse_info, period, Buckets, HourQueryPlan, HourScope,
-    PartialBase,
 };
 
 use crate::backfill;
@@ -615,18 +614,16 @@ impl Source for ActivityWatch {
                         return Ok(true);
                     }
                     for (plan, minimal) in selected.iter().zip(&values) {
-                        let mut rows = plan.rows(&self.inner.names, minimal, &identity)?;
+                        let rows = plan.rows(&self.inner.names, minimal, &identity)?;
                         match plan.scope {
                             HourScope::FullHour => {
                                 ctx.ingest
                                     .replace_usage_hour(plan.hour, &identity, plan.kinds, &rows)?;
                             }
                             HourScope::PartialHour => {
-                                PartialBase::load_or_freeze(
-                                    &ctx.db, &mut state, plan.hour, &identity,
-                                )?
-                                .add_to(&mut rows);
-                                ctx.ingest.upsert_usage(&rows)?;
+                                ctx.ingest.merge_partial_usage_hour(
+                                    STATE_KEY, plan.hour, &identity, &rows,
+                                )?;
                             }
                         }
                     }
@@ -637,15 +634,21 @@ impl Source for ActivityWatch {
                 }
             }
             let advanced = watermark.max(cursor);
-            state.insert("watermark".into(), Value::String(advanced.timestamp()));
-            if advanced > partial_hour {
-                state.remove("partial_base");
-            }
             let superseded = ctx.db.exclusive(|| -> PollResult<bool> {
                 if stale() {
                     return Ok(true);
                 }
-                save_state(&ctx.db, STATE_KEY, &Value::Object(state))?;
+                ctx.db.transaction(|c| {
+                    // Read the state that ingest committed along with the clipped totals.
+                    let Some(Value::Object(mut state)) = c.setting_json(STATE_KEY)? else {
+                        return Err(kapi_store::Error::Value("state".into()));
+                    };
+                    state.insert("watermark".into(), Value::String(advanced.timestamp()));
+                    if advanced > partial_hour {
+                        state.remove("partial_base");
+                    }
+                    save_state_in(c, STATE_KEY, &Value::Object(state))
+                })?;
                 Ok(false)
             })?;
             if superseded {

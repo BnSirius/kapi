@@ -1,6 +1,6 @@
 import { L } from '../i18n.js';
-import { el, text, card, button, actions, field, check, errorBox, confirmAction } from './ui.js';
-import { run, explain, roleLabel } from './sync-text.js';
+import { el, text, card, button, actions, field, check, errorBox, submit, explain, confirmAction } from './ui.js';
+import { roleLabel } from './sync-text.js';
 import { sourceLabel } from '../format.js';
 
 // Gruptan ayrılma (üye), ayrılma isteklerini onaylama (owner) ve HTTPS push hedefi.
@@ -8,11 +8,6 @@ import { sourceLabel } from '../format.js';
 
 const RELEASE = '__release';
 const nameOf = (status, id, server = false) => text((status.devices || []).find(item => item.device_id === id)?.name, server ? L('Adsız cihaz', 'Unnamed device') : text(id));
-// confirmAction shows `error.message`; keep the fixed Turkish text for the API's code.
-const guard = async action => {
-  try { return await action(); }
-  catch (error) { throw error?.name === 'AbortError' ? error : Object.assign(new Error(explain(error)), { code: error?.code }); }
-};
 const failure = (code, message = L('İşlem tamamlanamadı.', 'The action couldn’t be completed.')) => Object.assign(new Error(message), { code });
 
 /** Üye cihaz: "Gruptan ayrıl" bölümü ya da süren ayrılmanın durumu. */
@@ -51,13 +46,13 @@ export function leaveCard(h, status) {
     h.setDialog(confirmAction({
       title: L('Gruptan ayrılınsın mı?', 'Leave the group?'),
       description: L(`Bu cihaz gruptan ayrılır; kaynaklar ${Object.keys(handoff).length} devir ve ${release.length} bırakma olarak işlenir. Bırakılan kaynakların bağlantı bilgileri bu cihazdan silinir.${force ? ' Kuyruk beklenmeyecek: gönderilmemiş veri diğer cihazlara ulaşmayabilir.' : ' Kuyruk boşalınca ayrılma duyurulur.'} Bu işlem geri alınamaz.`, `This device leaves the group; sources are processed as ${Object.keys(handoff).length} handovers and ${release.length} releases. Connection details of released sources are deleted from this device.${force ? ' The queue won’t be waited for: unsent data may not reach the other devices.' : ' The departure is announced once the queue is empty.'} This can’t be undone.`),
-      label: L('Gruptan ayrıl', 'Leave the group'), notify: h.notify, action: () => guard(async () => {
+      label: L('Gruptan ayrıl', 'Leave the group'), notify: h.notify, explain, action: async () => {
         await h.post('/v1/sync/leave', body);
         if (!h.alive()) return;
         typed.value = '';
         await h.refresh(true);
         h.notify(L('Ayrılma başlatıldı.', 'Leaving started.'));
-      }),
+      },
     }));
   }, 'danger');
   go.disabled = blocked !== null;
@@ -99,7 +94,7 @@ export function leaveRequestsCard(h, status) {
     const announced = item.state === 'announced';
     const handoffs = (item.pending_handoffs || []).map(entry => el('li', {}, `${sourceLabel(entry.source)} → ${nameOf(status, entry.to_device_id, server)}${entry.grantable ? '' : L(' (henüz verilemez)', ' (can’t be granted yet)')}`));
     // Kurtarma yolu: otomatik tur takılırsa aynı POST elle çağrılır (sonuç aynı fonksiyon).
-    const now = button(L('Şimdi tamamla', 'Complete now'), () => run(now, error, async () => {
+    const now = button(L('Şimdi tamamla', 'Complete now'), () => submit(now, error, async () => {
       if (!h.alive()) return;
       const result = await h.post('/v1/sync/leave-approve', { device_id: item.device_id });
       if (!h.alive()) return;
@@ -108,7 +103,7 @@ export function leaveRequestsCard(h, status) {
       else if (result?.already_done) h.notify(L(`“${name}” zaten otomatik tamamlandı.`, `“${name}” was already completed automatically.`));
       else if ((result?.granted || []).length) h.notify(L(`${result.granted.length} kaynak devri verildi.`, `${result.granted.length} source handovers granted.`));
       else h.notify(L('Henüz yapılacak bir şey yok; ayrılma duyurusu gelince kapi tamamlar.', 'Nothing to do yet; kapi completes it when the departure notice arrives.'));
-    }));
+    }, { explain }));
     return el('li', { class: 'token-row' }, el('div', { class: 'token-main' },
       el('h3', {}, name),
       el('div', { class: 'badges' }, el('span', { class: 'badge' }, announced ? L('Ayrılma duyurdu: otomatik tamamlanıyor', 'Announced departure: completing automatically') : L('Devirler otomatik onaylanıyor', 'Handovers are approved automatically'))),
@@ -138,7 +133,7 @@ export function pushCard(h, status) {
   const save = el('button', { type: 'submit', class: 'primary' }, push ? L('Hedefi güncelle', 'Update target') : L('Hedefi ayarla', 'Set target'));
   const form = el('form', { onSubmit: event => {
     event.preventDefault();
-    return run(save, error, async () => {
+    return submit(save, error, async () => {
       const value = url.value.trim();
       if (!/^https:\/\/[^\s]+$/i.test(value)) throw failure('SYNC_PUSH_URL');
       const body = { url: value };
@@ -147,19 +142,19 @@ export function pushCard(h, status) {
       if (!h.alive()) return;
       await h.refresh(true);
       h.notify(L('Push hedefi kaydedildi.', 'Push target saved.'));
-    });
+    }, { explain });
   } },
   field('push-url', L('Sunucu adresi (https)', 'Server address (https)'), url, L('Yalnız https://sunucu[:port][/önek]; kullanıcı bilgisi, sorgu ve parça kabul edilmez. Asıl doğrulama kapi’de yapılır.', 'Only https://server[:port][/prefix]; user info, query and fragment aren’t accepted. The real validation happens in kapi.')),
   field('push-server', L('Sunucu cihaz kimliği (isteğe bağlı)', 'Server device ID (optional)'), server, L('Boş bırakırsan grupta tam bir etkin sunucu üye aranır.', 'If left empty, exactly one active server member is looked up in the group.')),
   actions(save), error);
   const clear = push ? button(L('Hedefi temizle', 'Clear target'), () => {
     if (!h.alive()) return;
-    h.setDialog(confirmAction({ title: L('Push hedefi temizlensin mi?', 'Clear the push target?'), description: L('Paketler yeniden yalnız klasör üzerinden taşınır. Kuyruk korunur; veri kaybolmaz.', 'Packages go back to being moved only through the folder. The queue is kept; no data is lost.'), label: L('Temizle', 'Clear'), notify: h.notify, action: () => guard(async () => {
+    h.setDialog(confirmAction({ title: L('Push hedefi temizlensin mi?', 'Clear the push target?'), description: L('Paketler yeniden yalnız klasör üzerinden taşınır. Kuyruk korunur; veri kaybolmaz.', 'Packages go back to being moved only through the folder. The queue is kept; no data is lost.'), label: L('Temizle', 'Clear'), notify: h.notify, explain, action: async () => {
       await h.api('/v1/sync/push-target', { method: 'DELETE' });
       if (!h.alive()) return;
       await h.refresh(true);
       h.notify(L('Push hedefi temizlendi.', 'Push target cleared.'));
-    }) }));
+    } }));
   }, 'danger-outline') : null;
   const info = push ? el('dl', { class: 'kv' }, [
     [L('Adres', 'Address'), text(push.url)], [L('Sunucu cihaz kimliği', 'Server device ID'), text(push.server_device_id)],

@@ -5,7 +5,7 @@ use super::{
     put_tombstone, put_version, schema, stale, tombstoned, ApplyCtx, ApplyError, ApplyResult,
     OpResult, Sc, SP,
 };
-use crate::sync_import::{self as policy, EventWrite};
+use crate::ingest::{EventWrite, Ingest};
 use crate::Conn;
 use kapi_model::{normalize, UsageKind, Utc};
 use kapi_sync::canonical::cj;
@@ -48,7 +48,7 @@ pub(super) fn event_put(
     if !history && stale(c, sc, "event", dedup)? {
         return Ok(OpResult::Applied);
     }
-    if ctx.paused || policy::event_blocked(c, &ctx.rules, event, ctx.now)? {
+    if ctx.paused || Ingest::event_blocked(c, &ctx.rules, event, ctx.now)? {
         return Ok(OpResult::Filtered);
     }
     if history
@@ -68,7 +68,7 @@ pub(super) fn event_put(
     if alias.is_some_and(|d| d != dedup) {
         return Err(ApplyError::EventConflict);
     }
-    match policy::upsert_event(c, event, ctx.now)? {
+    match Ingest::write_event(c, event, ctx.now, None)? {
         EventWrite::Conflict => return Err(ApplyError::EventConflict),
         EventWrite::Inserted => {}
         EventWrite::Updated { canonical_id } | EventWrite::Unchanged { canonical_id } => {
@@ -107,7 +107,7 @@ pub(super) fn usage_replace(
     if stale(c, sc, "usage", &slice)? {
         return Ok(OpResult::Applied);
     }
-    if ctx.paused || policy::usage_hour_paused(c, hour)? {
+    if ctx.paused || Ingest::usage_hour_paused_in(c, hour)? {
         return Ok(OpResult::Filtered);
     }
     let kind = usage.kind.as_str();
@@ -116,7 +116,7 @@ pub(super) fn usage_replace(
         let name_key = normalize(&row.name);
         let entity_key = format!("{slice}|{name_key}");
         if tombstoned(c, sc.id, "usage", &entity_key)?
-            || policy::usage_name_blocked(&ctx.rules, kind, &row.name)
+            || Ingest::usage_name_blocked(&ctx.rules, usage.kind, &row.name)
         {
             continue;
         }

@@ -23,6 +23,7 @@ use crate::clock::Clock;
 use crate::error::{Error, Result};
 use crate::exporter::RemoteHead;
 use crate::importer::{Importer, Outcome, Wait};
+use crate::pinned_dir::{cstr, Kind, PinnedDir, Read, Sig};
 use crate::publisher::{PublishOutcome, Publisher};
 use crate::receipt::{release_acknowledged, store_receipt, ReceiptDoc, MAX_RECEIPT_BYTES};
 use crate::stored_trust::StoredTrust;
@@ -36,11 +37,6 @@ use kapi_sync::packet::{packet_sha256, Frame};
 use kapi_sync::path::PacketPath;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::ffi::{CStr, CString};
-use std::fs::File;
-use std::io::{Read as _, Write as _};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -193,249 +189,6 @@ pub struct ScanReport {
     pub truncated: bool,
 }
 
-// ---- low level -----------------------------------------------------------------------------
-
-fn errno() -> i32 {
-    std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
-}
-fn io(op: &'static str) -> Error {
-    Error::Io { op, errno: errno() }
-}
-fn cstr(text: &str) -> Result<CString> {
-    CString::new(text).map_err(|_| Error::UnsafePath("NUL in name"))
-}
-fn fsync(fd: RawFd, op: &'static str) -> Result<()> {
-    // SAFETY: valid descriptor.
-    if unsafe { libc::fsync(fd) } == 0 {
-        return Ok(());
-    }
-    match errno() {
-        libc::EINVAL | libc::ENOTSUP | libc::ENOSYS => Err(Error::UnsupportedDurability),
-        _ => Err(io(op)),
-    }
-}
-
-/// `Ok(None)`: missing, a symlink or not a directory.
-fn open_dir_opt(parent: RawFd, name: &CStr) -> Result<(Option<OwnedFd>, bool)> {
-    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    // SAFETY: valid fd and NUL-terminated name.
-    let fd = unsafe { libc::openat(parent, name.as_ptr(), flags) };
-    if fd >= 0 {
-        // SAFETY: fresh descriptor.
-        return Ok((Some(unsafe { OwnedFd::from_raw_fd(fd) }), false));
-    }
-    match errno() {
-        libc::ENOENT => Ok((None, false)),
-        libc::ELOOP | libc::ENOTDIR => Ok((None, true)),
-        libc::EACCES | libc::EPERM => Ok((None, true)),
-        _ => Err(io("open directory")),
-    }
-}
-
-fn ensure_dir(parent: RawFd, name: &CStr) -> Result<OwnedFd> {
-    // SAFETY: valid fd and name.
-    if unsafe { libc::mkdirat(parent, name.as_ptr(), 0o700) } != 0 && errno() != libc::EEXIST {
-        return Err(io("mkdir"));
-    }
-    match open_dir_opt(parent, name)? {
-        (Some(fd), _) => Ok(fd),
-        _ => Err(Error::UnsafePath("symlink or not a directory")),
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    File,
-    Dir,
-    Other,
-}
-/// `lstat` of one entry; `None` if it vanished.
-fn kind_of(dir: RawFd, name: &CStr) -> Option<Kind> {
-    // SAFETY: zeroed stat is a valid out buffer; valid fd and name.
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstatat(dir, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
-        return None;
-    }
-    Some(match st.st_mode & libc::S_IFMT {
-        libc::S_IFREG => Kind::File,
-        libc::S_IFDIR => Kind::Dir,
-        _ => Kind::Other,
-    })
-}
-fn mtime_secs(dir: RawFd, name: &CStr) -> Option<i64> {
-    // SAFETY: as above.
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstatat(dir, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
-        return None;
-    }
-    Some(st.st_mtime)
-}
-
-/// Names in `dir` (at most `*budget` of them; `.`/`..` free). `true` if cut short.
-fn list_dir(dir: RawFd, budget: &mut usize) -> Result<(Vec<String>, bool)> {
-    list_page(dir, 0, usize::MAX, budget)
-}
-
-/// Like [`list_dir`] but skips the first `skip` entries (free) and takes at most `cap`.
-/// `true` when more entries follow the returned page.
-fn list_page(
-    dir: RawFd,
-    skip: usize,
-    cap: usize,
-    budget: &mut usize,
-) -> Result<(Vec<String>, bool)> {
-    // SAFETY: a fresh descriptor, so the listing offset is not shared with `dir`.
-    let fd = unsafe {
-        libc::openat(
-            dir,
-            c".".as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
-        )
-    };
-    if fd < 0 {
-        return Err(io("open listing"));
-    }
-    // SAFETY: fdopendir takes ownership of `fd` on success.
-    let stream = unsafe { libc::fdopendir(fd) };
-    if stream.is_null() {
-        // SAFETY: still ours on failure.
-        unsafe { libc::close(fd) };
-        return Err(io("fdopendir"));
-    }
-    let mut names = Vec::new();
-    let mut cut = false;
-    let mut skipped = 0usize;
-    loop {
-        // SAFETY: `stream` is a live DIR; the entry is read before the next call.
-        let entry = unsafe { libc::readdir(stream) };
-        if entry.is_null() {
-            break;
-        }
-        // SAFETY: d_name is NUL-terminated.
-        let raw = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes();
-        if raw == b"." || raw == b".." {
-            continue;
-        }
-        if skipped < skip {
-            skipped += 1;
-            continue;
-        }
-        if *budget == 0 || names.len() >= cap {
-            cut = true;
-            break;
-        }
-        *budget -= 1;
-        // Non UTF-8 names can never be canonical: keep a marker that cannot match.
-        names.push(String::from_utf8(raw.to_vec()).unwrap_or_else(|_| "\u{fffd}".to_owned()));
-    }
-    // SAFETY: closes the stream and its descriptor.
-    unsafe { libc::closedir(stream) };
-    Ok((names, cut))
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Sig {
-    ino: u64,
-    size: u64,
-    mtime_ns: i128,
-    ctime_ns: i128,
-}
-fn sig_of(m: &std::fs::Metadata) -> Sig {
-    Sig {
-        ino: m.ino(),
-        size: m.len(),
-        mtime_ns: i128::from(m.mtime()) * 1_000_000_000 + i128::from(m.mtime_nsec()),
-        ctime_ns: i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec()),
-    }
-}
-
-enum Read {
-    Data(Vec<u8>, Sig),
-    /// Missing, symlink, FIFO, directory, ... : skipped.
-    Skip {
-        unsafe_kind: bool,
-    },
-    TooBig,
-    /// Changed while being read: rejected now, retried next scan.
-    Changed,
-}
-
-/// One open, `O_NOFOLLOW|O_NONBLOCK` (a FIFO never blocks), regular files only, bounded.
-fn read_regular(dir: RawFd, name: &CStr, limit: usize) -> Result<Read> {
-    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
-    // SAFETY: valid fd and name; ownership moves into `File` on success.
-    let fd = unsafe { libc::openat(dir, name.as_ptr(), flags) };
-    if fd < 0 {
-        return match errno() {
-            libc::ENOENT => Ok(Read::Skip { unsafe_kind: false }),
-            libc::ELOOP | libc::ENXIO | libc::EISDIR | libc::EACCES | libc::EPERM => {
-                Ok(Read::Skip { unsafe_kind: true })
-            }
-            _ => Err(io("open candidate")),
-        };
-    }
-    // SAFETY: fresh descriptor.
-    let mut file = unsafe { File::from_raw_fd(fd) };
-    let before = file.metadata().map_err(|_| io("stat candidate"))?;
-    if !before.is_file() {
-        return Ok(Read::Skip { unsafe_kind: true });
-    }
-    let mut data = Vec::new();
-    (&mut file)
-        .take(limit as u64 + 1)
-        .read_to_end(&mut data)
-        .map_err(|_| io("read candidate"))?;
-    if data.len() > limit {
-        return Ok(Read::TooBig);
-    }
-    let after = file.metadata().map_err(|_| io("stat candidate"))?;
-    let (a, b) = (sig_of(&before), sig_of(&after));
-    if a != b || b.size != data.len() as u64 {
-        return Ok(Read::Changed);
-    }
-    Ok(Read::Data(data, b))
-}
-
-/// tmp + write + fsync + (replacing) rename + directory fsync.
-fn write_atomic(dir: RawFd, name: &CStr, bytes: &[u8]) -> Result<()> {
-    let tmp = cstr(&format!(".{}.tmp", outbox::new_op_id()?))?;
-    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    // SAFETY: valid fd/name; ownership moves into `File`.
-    let fd = unsafe { libc::openat(dir, tmp.as_ptr(), flags, 0o600 as libc::c_uint) };
-    if fd < 0 {
-        return Err(io("create tmp"));
-    }
-    // SAFETY: fresh descriptor.
-    let mut file = unsafe { File::from_raw_fd(fd) };
-    let written = (|| -> Result<()> {
-        // SAFETY: own descriptor.
-        if unsafe { libc::fchmod(file.as_raw_fd(), 0o600) } != 0 {
-            return Err(io("fchmod"));
-        }
-        file.write_all(bytes).map_err(|_| io("write"))?;
-        fsync(file.as_raw_fd(), "fsync file")
-    })();
-    drop(file);
-    let renamed = written.and_then(|()| {
-        // SAFETY: valid fds/names in one directory.
-        if unsafe { libc::renameat(dir, tmp.as_ptr(), dir, name.as_ptr()) } == 0 {
-            fsync(dir, "fsync directory")
-        } else {
-            Err(io("rename"))
-        }
-    });
-    if renamed.is_err() {
-        // SAFETY: removes only our own tmp name.
-        unsafe { libc::unlinkat(dir, tmp.as_ptr(), 0) };
-    }
-    renamed
-}
-
-fn unlink(dir: RawFd, name: &CStr) -> bool {
-    // SAFETY: valid fd/name; `flags = 0` never removes a directory.
-    unsafe { libc::unlinkat(dir, name.as_ptr(), 0) == 0 }
-}
-
 // ---- transport -------------------------------------------------------------------------------
 
 #[derive(Clone, Copy)]
@@ -459,8 +212,6 @@ impl Cand {
 
 pub struct FolderSync {
     device_id: String,
-    root: OwnedFd,
-    device_dir: OwnedFd,
     publisher: Publisher,
     importer: Importer,
     clock: Arc<dyn Clock>,
@@ -506,14 +257,8 @@ impl FolderSync {
         config: FolderConfig,
     ) -> Result<Self> {
         let publisher = Publisher::open(root, device_id)?;
-        let text = cstr(root.to_str().ok_or(Error::UnsafePath("non UTF-8 root"))?)?;
-        let (root_fd, _) = open_dir_opt(libc::AT_FDCWD, &text)?;
-        let root_fd = root_fd.ok_or(Error::UnsafePath("root"))?;
-        let device_dir = ensure_dir(root_fd.as_raw_fd(), &cstr(device_id)?)?;
         Ok(Self {
             device_id: device_id.to_owned(),
-            root: root_fd,
-            device_dir,
             publisher,
             importer: Importer::new(clock.clone()),
             clock,
@@ -653,10 +398,10 @@ impl FolderSync {
             self.control_have = have;
             self.rejected_controls.clear();
         }
-        let root = self.root.as_raw_fd();
+        let root = self.publisher.root_dir();
         // Names only: no directory is opened for a name the control chain does not know.
         let mut root_budget = self.config.max_root_entries;
-        let (names, cut) = list_dir(root, &mut root_budget)?;
+        let (names, cut) = root.list(&mut root_budget)?;
         report.truncated |= cut;
         let mut names = names;
         if cut {
@@ -733,17 +478,17 @@ impl FolderSync {
         wants: &mut BTreeMap<String, Vec<(u64, String)>>,
         controls_only: bool,
     ) -> Result<()> {
-        let root = self.root.as_raw_fd();
-        let (dir, skipped) = open_dir_opt(root, &cstr(dev)?)?;
+        let root = self.publisher.root_dir();
+        let (dir, skipped) = root.open_child(&cstr(dev)?)?;
         let Some(dir) = dir else {
             report.skipped_unsafe += usize::from(skipped);
             return Ok(());
         };
         // The control directory is probed directly: a paged top listing must not hide it.
-        let (ctl, skipped) = open_dir_opt(dir.as_raw_fd(), c"control")?;
+        let (ctl, skipped) = dir.open_child(c"control")?;
         match ctl {
             Some(ctl) => {
-                let (names, cut) = list_page(ctl.as_raw_fd(), 0, self.config.max_entries, budget)?;
+                let (names, cut) = ctl.list_page(0, self.config.max_entries, budget)?;
                 report.truncated |= cut;
                 let mut wanted: Vec<(u64, String)> = Vec::new();
                 for name in names {
@@ -765,14 +510,14 @@ impl FolderSync {
             return Ok(());
         }
         let skip = cursor.offset(dev);
-        let (inner, more) = list_page(dir.as_raw_fd(), skip, self.config.max_dir_entries, budget)?;
+        let (inner, more) = dir.list_page(skip, self.config.max_dir_entries, budget)?;
         cursor.record(dev, skip, inner.len(), more);
         report.truncated |= more;
         for name in inner {
             match name.as_str() {
                 "control" | "receipts" => {}
                 n if month_ok(n) => {
-                    self.walk_month(dev, n, dir.as_raw_fd(), cursor, budget, report, cands)?;
+                    self.walk_month(dev, n, &dir, cursor, budget, report, cands)?;
                 }
                 _ => report.ignored += 1,
             }
@@ -785,20 +530,20 @@ impl FolderSync {
         &self,
         dev: &str,
         month: &str,
-        dev_fd: RawFd,
+        device_dir: &PinnedDir,
         cursor: &mut ScanCursor,
         budget: &mut usize,
         report: &mut ScanReport,
         cands: &mut BTreeMap<String, Vec<Cand>>,
     ) -> Result<()> {
-        let (dir, skipped) = open_dir_opt(dev_fd, &cstr(month)?)?;
+        let (dir, skipped) = device_dir.open_child(&cstr(month)?)?;
         let Some(dir) = dir else {
             report.skipped_unsafe += usize::from(skipped);
             return Ok(());
         };
         let key = format!("{dev}/{month}");
         let skip = cursor.offset(&key);
-        let (names, more) = list_page(dir.as_raw_fd(), skip, self.config.max_dir_entries, budget)?;
+        let (names, more) = dir.list_page(skip, self.config.max_dir_entries, budget)?;
         cursor.record(&key, skip, names.len(), more);
         report.truncated |= more;
         for name in names {
@@ -806,7 +551,7 @@ impl FolderSync {
                 report.ignored += 1;
                 continue;
             };
-            match kind_of(dir.as_raw_fd(), &cstr(&name)?) {
+            match dir.kind(&cstr(&name)?) {
                 Some(Kind::File) => cands.entry(dev.to_owned()).or_default().push(Cand {
                     device: dev.to_owned(),
                     month: month.to_owned(),
@@ -848,15 +593,15 @@ impl FolderSync {
                     report.truncated = true;
                     break 'rounds;
                 }
-                let (dev_dir, _) = open_dir_opt(self.root.as_raw_fd(), &cstr(dev)?)?;
+                let (dev_dir, _) = self.publisher.root_dir().open_child(&cstr(dev)?)?;
                 let Some(dev_dir) = dev_dir else { continue };
-                let (dir, skipped) = open_dir_opt(dev_dir.as_raw_fd(), c"control")?;
+                let (dir, skipped) = dev_dir.open_child(c"control")?;
                 let Some(dir) = dir else {
                     report.skipped_unsafe += usize::from(skipped);
                     continue;
                 };
                 reads += 1;
-                match read_regular(dir.as_raw_fd(), &cstr(&name)?, MAX_CONTROL_BYTES)? {
+                match dir.read_regular(&cstr(&name)?, MAX_CONTROL_BYTES)? {
                     Read::Data(bytes, _) => {
                         bytes_left = bytes_left.saturating_sub(bytes.len() as u64);
                         let hash = packet_sha256(&bytes);
@@ -883,12 +628,12 @@ impl FolderSync {
 
     // ---- import ----------------------------------------------------------------------------
 
-    fn open_month(&self, dev: &str, month: &str) -> Result<Option<OwnedFd>> {
-        let (dev_dir, _) = open_dir_opt(self.root.as_raw_fd(), &cstr(dev)?)?;
+    fn open_month(&self, dev: &str, month: &str) -> Result<Option<PinnedDir>> {
+        let (dev_dir, _) = self.publisher.root_dir().open_child(&cstr(dev)?)?;
         let Some(dev_dir) = dev_dir else {
             return Ok(None);
         };
-        Ok(open_dir_opt(dev_dir.as_raw_fd(), &cstr(month)?)?.0)
+        Ok(dev_dir.open_child(&cstr(month)?)?.0)
     }
 
     fn import(
@@ -925,7 +670,7 @@ impl FolderSync {
                 };
                 let name = cstr(&cand.name)?;
                 let key = (author.clone(), cand.path.first_seq, cand.path.last_seq);
-                let (data, sig) = match read_regular(month.as_raw_fd(), &name, MAX_PACKET_BYTES)? {
+                let (data, sig) = match month.read_regular(&name, MAX_PACKET_BYTES)? {
                     Read::Data(data, sig) => (data, sig),
                     Read::Skip { unsafe_kind } => {
                         report.skipped_unsafe += usize::from(unsafe_kind);
@@ -1040,14 +785,14 @@ impl FolderSync {
             if device.status != DeviceStatus::Active {
                 continue;
             }
-            let (dev_dir, _) = open_dir_opt(self.root.as_raw_fd(), &cstr(receiver)?)?;
+            let (dev_dir, _) = self.publisher.root_dir().open_child(&cstr(receiver)?)?;
             let Some(dev_dir) = dev_dir else { continue };
-            let (dir, skipped) = open_dir_opt(dev_dir.as_raw_fd(), c"receipts")?;
+            let (dir, skipped) = dev_dir.open_child(c"receipts")?;
             let Some(dir) = dir else {
                 report.skipped_unsafe += usize::from(skipped);
                 continue;
             };
-            let bytes = match read_regular(dir.as_raw_fd(), &ack, MAX_RECEIPT_BYTES)? {
+            let bytes = match dir.read_regular(&ack, MAX_RECEIPT_BYTES)? {
                 Read::Data(bytes, _) => bytes,
                 Read::Skip { unsafe_kind } => {
                     report.skipped_unsafe += usize::from(unsafe_kind);
@@ -1096,11 +841,11 @@ impl FolderSync {
             return Ok(());
         }
         let public = signing_public_key(keys.signing_seed);
-        let dir = ensure_dir(self.device_dir.as_raw_fd(), c"receipts")?;
+        let dir = self.publisher.device_dir().ensure_scan_child(c"receipts")?;
         for peer in rows {
             let (author, applied_seq, hash) = (peer.author, peer.applied_seq, peer.hash);
             let name = cstr(&format!("{author}.ack"))?;
-            let current = match read_regular(dir.as_raw_fd(), &name, MAX_RECEIPT_BYTES)? {
+            let current = match dir.read_regular(&name, MAX_RECEIPT_BYTES)? {
                 Read::Data(bytes, _) => ReceiptDoc::open(&bytes, &public).ok(),
                 _ => None,
             };
@@ -1110,7 +855,7 @@ impl FolderSync {
             {
                 continue;
             }
-            if kind_of(dir.as_raw_fd(), &name) == Some(Kind::Dir) {
+            if dir.kind(&name) == Some(Kind::Dir) {
                 report.rejected.push((
                     format!("{}/receipts/{author}.ack", self.device_id),
                     "SYNC_UNSAFE_PATH",
@@ -1126,7 +871,7 @@ impl FolderSync {
                 hash: hash.clone(),
             };
             let signed = doc.sign(keys.signing_seed)?;
-            write_atomic(dir.as_raw_fd(), &name, &signed)?;
+            dir.write_atomic(&name, &signed)?;
             db.transaction(|c| {
                 kapi_store::sync_ledger::save_signed_receipt(
                     c,
@@ -1178,9 +923,9 @@ impl FolderSync {
                     "{:016}-{:016}.packet",
                     path.first_seq, path.last_seq
                 ))?;
-                let (dir, _) = open_dir_opt(self.device_dir.as_raw_fd(), &month)?;
+                let (dir, _) = self.publisher.device_dir().open_child(&month)?;
                 let intact = match &dir {
-                    Some(dir) => match read_regular(dir.as_raw_fd(), &name, MAX_PACKET_BYTES)? {
+                    Some(dir) => match dir.read_regular(&name, MAX_PACKET_BYTES)? {
                         Read::Data(bytes, _) => {
                             *bytes_left = bytes_left.saturating_sub(bytes.len() as u64);
                             packet_sha256(&bytes) == row.hash
@@ -1201,7 +946,7 @@ impl FolderSync {
                 if let Some(dir) = &dir {
                     // Our own directory: a wrong file under our canonical name (a different
                     // size/content, symlink, FIFO) is replaced by the exact DB bytes.
-                    match kind_of(dir.as_raw_fd(), &name) {
+                    match dir.kind(&name) {
                         Some(Kind::Dir) => {
                             report.rejected.push((
                                 format!(
@@ -1215,7 +960,7 @@ impl FolderSync {
                             continue;
                         }
                         Some(_) => {
-                            unlink(dir.as_raw_fd(), &name);
+                            dir.unlink(&name);
                         }
                         None => {}
                     }
@@ -1251,13 +996,13 @@ impl FolderSync {
         bytes_left: &mut u64,
     ) -> Result<()> {
         let public = signing_public_key(keys.signing_seed);
-        let (names, cut) = list_dir(self.device_dir.as_raw_fd(), entries)?;
+        let (names, cut) = self.publisher.device_dir().list(entries)?;
         report.truncated |= cut;
         let mut head: Option<RemoteHead> = None;
         for month in names.into_iter().filter(|n| month_ok(n)) {
-            let (dir, _) = open_dir_opt(self.device_dir.as_raw_fd(), &cstr(&month)?)?;
+            let (dir, _) = self.publisher.device_dir().open_child(&cstr(&month)?)?;
             let Some(dir) = dir else { continue };
-            let (files, cut) = list_dir(dir.as_raw_fd(), entries)?;
+            let (files, cut) = dir.list(entries)?;
             report.truncated |= cut;
             for file in files {
                 let Ok(path) = PacketPath::parse(&format!("{}/{month}/{file}", self.device_id))
@@ -1270,8 +1015,7 @@ impl FolderSync {
                 {
                     continue;
                 }
-                let Read::Data(bytes, _) =
-                    read_regular(dir.as_raw_fd(), &cstr(&file)?, MAX_PACKET_BYTES)?
+                let Read::Data(bytes, _) = dir.read_regular(&cstr(&file)?, MAX_PACKET_BYTES)?
                 else {
                     continue;
                 };
@@ -1302,24 +1046,26 @@ impl FolderSync {
         let now = self.clock.now().micros().div_euclid(1_000_000);
         let age = i64::try_from(self.config.tmp_max_age.as_secs()).unwrap_or(i64::MAX);
         let mut removed = 0;
-        let mut sweep = |fd: RawFd, entries: &mut usize| -> Result<Vec<String>> {
-            let (names, _) = list_dir(fd, entries)?;
+        let mut sweep = |dir: &PinnedDir, entries: &mut usize| -> Result<Vec<String>> {
+            let (names, _) = dir.list(entries)?;
             for name in names.iter().filter(|n| stray_tmp(n)) {
                 let c = cstr(name)?;
-                if kind_of(fd, &c) == Some(Kind::File)
-                    && mtime_secs(fd, &c).is_some_and(|m| now.saturating_sub(m) > age)
-                    && unlink(fd, &c)
+                if dir.kind(&c) == Some(Kind::File)
+                    && dir
+                        .mtime_secs(&c)
+                        .is_some_and(|m| now.saturating_sub(m) > age)
+                    && dir.unlink(&c)
                 {
                     removed += 1;
                 }
             }
             Ok(names)
         };
-        let top = sweep(self.device_dir.as_raw_fd(), entries)?;
+        let top = sweep(self.publisher.device_dir(), entries)?;
         for name in top {
             if month_ok(&name) || name == "receipts" || name == "control" {
-                if let (Some(dir), _) = open_dir_opt(self.device_dir.as_raw_fd(), &cstr(&name)?)? {
-                    sweep(dir.as_raw_fd(), entries)?;
+                if let (Some(dir), _) = self.publisher.device_dir().open_child(&cstr(&name)?)? {
+                    sweep(&dir, entries)?;
                 }
             }
         }

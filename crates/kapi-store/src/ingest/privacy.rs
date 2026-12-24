@@ -2,7 +2,7 @@ use super::{value_error, Ingest, HOUR_MICROS};
 use crate::productivity::{clear_current_task, prune_productivity_days};
 use crate::sync_hooks::Emitter;
 use crate::{Conn, Error, Result};
-use kapi_model::{normalize, NowPayload, NowSlot, Utc};
+use kapi_model::{normalize, Event, EventKind, NowPayload, NowSlot, UsageKind, Utc};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 
@@ -88,10 +88,15 @@ impl Ingest {
 
     pub(crate) fn usage_hour_paused_in(c: &Conn<'_>, hour: Utc) -> Result<bool> {
         let end = hour.checked_add_micros(HOUR_MICROS).ok_or(Error::Invalid)?;
+        Self::interval_paused(c, hour, end)
+    }
+
+    /// Whether the half-open interval overlaps a historical or active pause.
+    pub(crate) fn interval_paused(c: &Conn<'_>, start: Utc, end: Utc) -> Result<bool> {
         Ok(c.one(
             "SELECT 1 FROM pause_intervals WHERE started_at < ? \
              AND (ended_at IS NULL OR ended_at > ?) LIMIT 1",
-            [end.timestamp(), hour.timestamp()],
+            [end.timestamp(), start.timestamp()],
             |_| Ok(()),
         )?
         .is_some())
@@ -106,6 +111,51 @@ impl Ingest {
             |_| Ok(()),
         )?
         .is_some())
+    }
+
+    /// Storage policy for one event: more than 24 h in the future, an instant inside a
+    /// historical pause, or a never-store rule (artist/title/show/game paths).
+    pub(crate) fn event_blocked(
+        c: &Conn<'_>,
+        rules: &[(String, String)],
+        event: &Event,
+        now: Utc,
+    ) -> Result<bool> {
+        let future = event.started_at.micros_since(now) > 24 * HOUR_MICROS;
+        Ok(future
+            || (event.kind == EventKind::Instant && Self::moment_paused_in(c, event.started_at)?)
+            || matches_rules(rules, &Self::event_probe_of(event)))
+    }
+
+    /// A never-store rule matches a general snapshot payload.
+    pub(crate) fn snapshot_blocked(rules: &[(String, String)], payload: &Value) -> bool {
+        matches_rules(rules, &Self::snapshot_probe_of(payload))
+    }
+
+    /// A usage name matches a never-store rule (`kind` is `app` or `domain`).
+    pub(crate) fn usage_name_blocked(
+        rules: &[(String, String)],
+        kind: UsageKind,
+        name: &str,
+    ) -> bool {
+        matches_rules(rules, &[(kind.as_str(), vec![name.to_owned()])])
+    }
+
+    /// A local privacy action (pause, source data deletion, new never-store rule) makes every
+    /// staged, not yet committed SP generation `policy_discarded` and drops the staged parts,
+    /// so no plain task title outlives the action in staging (§4.3). Runs in the caller's
+    /// transaction.
+    pub(super) fn discard_sp_staging(c: &Conn<'_>) -> Result<()> {
+        c.execute(
+            "UPDATE sync_snapshot_stage SET status = 'policy_discarded' WHERE status = 'staging'",
+            [],
+        )?;
+        c.execute(
+            "DELETE FROM sync_snapshot_parts WHERE snapshot_id IN \
+             (SELECT snapshot_id FROM sync_snapshot_stage WHERE status = 'policy_discarded')",
+            [],
+        )?;
+        Ok(())
     }
 
     // ---- pause -------------------------------------------------------------------------
@@ -134,7 +184,7 @@ impl Ingest {
             c.put_setting_json("privacy_pause", &json!({ "until": until }))?;
             changed = Self::clear_now(c)?;
             productivity_changed = clear_current_task(c)?;
-            crate::sync_import::discard_sp_staging(c)?;
+            Self::discard_sp_staging(c)?;
             let started = c
                 .one(
                     "SELECT MIN(started_at) FROM pause_intervals WHERE ended_at IS NULL",
@@ -237,7 +287,7 @@ impl Ingest {
                 }
             }
             if added {
-                crate::sync_import::discard_sp_staging(c)?;
+                Self::discard_sp_staging(c)?;
             }
             if added || !cleared.is_empty() {
                 self.privacy_revision.fetch_add(1, Ordering::SeqCst);

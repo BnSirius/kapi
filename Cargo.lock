@@ -999,14 +999,17 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "aws-lc-rs",
+ "base64 0.22.1",
  "blake2b_simd",
  "chacha20poly1305",
  "curve25519-dalek",
  "ed25519-dalek",
  "getrandom 0.2.17",
  "hex",
+ "libc",
  "sha2",
  "subtle",
+ "tempfile",
  "zeroize",
 ]
 
@@ -1090,6 +1093,7 @@ dependencies = [
  "kapi-sync",
  "libc",
  "rusqlite",
+ "serde",
  "serde_json",
  "sha2",
  "subtle",

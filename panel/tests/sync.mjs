@@ -514,3 +514,38 @@ test('server role: the Departures card shows names only, never device UUIDs (des
   assert.match(desktop.node.textContent, /3f1c9a52-0000-4000-8000-000000000002/);
   desktop.dispose();
 });
+
+test('ui.submit and confirmAction format errors via optional explain and sync-text no longer exports run', async t => {
+  const ui = await import('../assets/views/ui.js');
+  const syncText = await import('../assets/views/sync-text.js');
+  assert.equal('run' in syncText, false);
+  assert.equal(syncText.explain, ui.explain);
+
+  const f = setup(t, async () => { throw Object.assign(new Error('ham detay'), { code: 'ACCOUNT_PASSWORD_WRONG' }); });
+  const view = await accountView(f.ctx);
+  byId(view.node, 'rotate-password-field').value = 'yanlis-parola';
+  click(view.node, 'Yeni kurtarma anahtarı üret');
+  const dialog = f.doc.body.children.at(-1);
+  click(dialog, 'Yenile'); await tick();
+  assert.equal(dialog.open, true);
+  assert.match(dialog.textContent, /Parola yanlış\./);
+  assert.doesNotMatch(dialog.textContent, /ham detay/);
+  view.dispose();
+
+  const btn = ui.el('button', { type: 'button' }, 'Gönder');
+  const err = ui.errorBox();
+  err.isConnected = true;
+  await ui.submit(btn, err, async () => {
+    assert.equal(btn.disabled, true);
+    throw Object.assign(new Error('ham'), { code: 'PAIR_FINGERPRINT' });
+  }, { explain: ui.explain });
+  assert.equal(btn.disabled, false);
+  assert.equal(err.hidden, false);
+  assert.match(err.textContent, /Parmak izi eşleşmedi/);
+
+  err.hidden = true;
+  await ui.submit(btn, err, async () => {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError', code: 'PAIR_FINGERPRINT' });
+  }, { explain: ui.explain });
+  assert.equal(err.hidden, true);
+});

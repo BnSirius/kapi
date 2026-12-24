@@ -234,7 +234,10 @@ pub fn status(state: S, ctx: &Ctx) -> R {
         let mut out = status_json(&live, now(state), state.cfg.instance_role())?;
         if state.cfg.role().receives_push() {
             // K47: only the VDS (server role) reports what its relay keeps and how full the disk is
-            let relay = live.db.read(kapi_sync_io::relay::stats).map_err(dbf)?;
+            let relay = live
+                .db
+                .read(kapi_store::sync_ledger::relay_stats)
+                .map_err(dbf)?;
             if let Some(map) = out.as_object_mut() {
                 map.insert(
                     "relay".into(),

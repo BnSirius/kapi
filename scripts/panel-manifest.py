@@ -1,51 +1,44 @@
 #!/usr/bin/env python3
-"""Rebuild spec/openapi/panel-assets.json from the files under panel/ (tests excluded).
+"""Rebuild spec/openapi/panel-assets.json using the shared asset catalog.
 
 Run from the repo root: python3 -I -S scripts/panel-manifest.py [--check]
 The `kabul` test (`panel_assets_are_byte_identical_to_the_recorded_hashes`) compares the served panel
-against this manifest; a new panel file must also be embedded in crates/kapi-api/src/panel.rs and the
-file count in that test updated.
+against this manifest and the embedded table derived from spec/openapi/asset-catalog.json.
 """
-import hashlib
+import importlib.util
 import json
-import os
 import sys
+from pathlib import Path
 
-ROOT = "panel"
-OUT = "spec/openapi/panel-assets.json"
-TYPES = {
-    ".css": "text/css; charset=utf-8",
-    ".html": "text/html; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".svg": "image/svg+xml",
-}
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+OUT = ROOT / "spec" / "openapi" / "panel-assets.json"
+
+
+def _load_asset_catalog():
+    spec = importlib.util.spec_from_file_location("asset_catalog", HERE / "asset_catalog.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+asset_catalog = _load_asset_catalog()
 
 
 def build():
+    catalog = asset_catalog.load_catalog(ROOT / "spec" / "openapi" / "asset-catalog.json")
     with open(OUT, encoding="utf-8") as fh:
         old = json.load(fh)
-    files = []
-    for base, dirs, names in os.walk(ROOT):
-        dirs[:] = sorted(d for d in dirs if d != "tests")
-        for name in sorted(names):
-            full = os.path.join(base, name)
-            rel = os.path.relpath(full, ROOT).replace(os.sep, "/")
-            ext = os.path.splitext(name)[1]
-            if ext not in TYPES:
-                sys.exit(f"bilinmeyen uzantı: {rel}")
-            with open(full, "rb") as fh:
-                data = fh.read()
-            files.append(
-                {
-                    "content_type": TYPES[ext],
-                    "path": rel,
-                    "sha256": hashlib.sha256(data).hexdigest(),
-                    "size": len(data),
-                    "url": "/panel/" if rel == "index.html" else f"/panel/{rel}",
-                }
-            )
-    files.sort(key=lambda f: f["path"])
-    return {"files": files, "root": old["root"]}
+    panel_dir = ROOT / catalog["targets"]["panel"]["root"]
+    try:
+        return asset_catalog.build_manifest(
+            panel_dir,
+            "panel",
+            catalog,
+            manifest_root=old["root"],
+        )
+    except ValueError as err:
+        sys.exit(str(err))
 
 
 def main():

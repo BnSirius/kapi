@@ -1,6 +1,6 @@
 import { L } from '../i18n.js';
-import { el, text, button, actions, errorBox, field } from './ui.js';
-import { fingerprintBlock, messageBox, run } from './sync-text.js';
+import { el, text, button, actions, errorBox, field, submit, explain } from './ui.js';
+import { fingerprintBlock, messageBox } from './sync-text.js';
 
 /** Docker kurulumunda veri dizini `/data`; grup kurulurken önerilen senkron klasörü. */
 export const DEFAULT_FOLDER = '/data/senkron';
@@ -63,7 +63,7 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
     const go = el('button', { type: 'submit', class: 'primary' }, L('Bağlanmaya hazırla', 'Get ready to connect'));
     const form = el('form', { class: 'settings-form', onSubmit: event => {
       event.preventDefault();
-      return run(go, error, async () => {
+      return submit(go, error, async () => {
         if (!key.value.trim() || !folder.value.trim()) throw Object.assign(new Error(L('Alan boş.', 'The field is empty.')), { code: 'SYNC_INPUT' });
         const payload = { folder: folder.value.trim(), recovery_key: key.value.trim() };
         key.value = '';
@@ -72,7 +72,7 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
         if (!alive()) return;
         status = next && typeof next === 'object' && 'enabled' in next ? next : await api('/v1/sync/status');
         render(true);
-      });
+      }, { explain });
     } },
     field('connect-recovery', L('Kurtarma anahtarı', 'Recovery key'), key, L('Kurulumda gösterilen anahtar; grubu kurmak için bir kez gerekir ve kaydedilmez.', 'The key shown during setup; it’s needed once to create the group and isn’t saved.')),
     el('details', { class: 'more' }, el('summary', {}, L('Gelişmiş: senkron klasörü', 'Advanced: sync folder')), field('connect-folder', L('Klasör (sunucuda)', 'Folder (on the server)'), folder, L('Sunucunun kendi diskinde; yoksa oluşturulur. Docker kurulumunda varsayılan uygundur.', 'On the server’s own disk; created if missing. The default suits the Docker setup.'))),
@@ -82,7 +82,7 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
 
   function idle(reason) {
     const error = errorBox();
-    const create = button(invite ? L('Yeni kod oluştur', 'Create a new code') : L('Bağlantı kodu oluştur', 'Create a connection code'), () => run(create, error, async () => {
+    const create = button(invite ? L('Yeni kod oluştur', 'Create a new code') : L('Bağlantı kodu oluştur', 'Create a connection code'), () => submit(create, error, async () => {
       if (reason === 'stale') await post('/v1/sync/reject');
       const result = await post('/v1/sync/invite', { url: origin() });
       if (!alive()) return;
@@ -92,7 +92,7 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
       invite = { connect: result?.connect, expires_at: result?.expires_at, owner_fingerprint: result?.owner_fingerprint };
       status = await api('/v1/sync/status');
       render(true);
-    }), 'primary');
+    }, { explain }), 'primary');
     const lead = reason === 'stale'
       ? L('Açık bir davet var ama kodu bu sayfada yok (kod yalnız bir kez gösterilir). Yeni kod için eskisini kapatabilirsin.', 'There’s an open invite but its code isn’t on this page (the code is shown only once). Close it and create a new one.')
       : reason === 'expired' ? L('Davetin süresi doldu. Yeni bir kod oluştur.', 'The invite expired. Create a new code.')
@@ -119,20 +119,20 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
 
   function review(pairing) {
     const error = errorBox();
-    const approve = button(L('Onayla', 'Approve'), () => run(approve, error, async () => {
+    const approve = button(L('Onayla', 'Approve'), () => submit(approve, error, async () => {
       await post('/v1/sync/approve', { pair_id: pairing.pair_id, fingerprint: pairing.device_fingerprint });
       if (!alive()) return;
       memory.approved = true;
       await pollOnce();
-    }), 'primary');
-    const reject = button(L('Reddet', 'Reject'), () => run(reject, error, async () => {
+    }, { explain }), 'primary');
+    const reject = button(L('Reddet', 'Reject'), () => submit(reject, error, async () => {
       await post('/v1/sync/reject');
       if (!alive()) return;
       invite = null;
       memory.approved = false;
       await pollOnce();
       note.textContent = L('İstek reddedildi; bu kodla artık bağlanılamaz.', 'The request was rejected; this code can no longer be used.');
-    }), 'danger-outline');
+    }, { explain }), 'danger-outline');
     return [
       el('p', { class: 'wz-lead2' }, L(`“${text(pairing.device_name, L('Adsız cihaz', 'Unnamed device'))}” bağlanmak istiyor.`, `“${text(pairing.device_name, L('Adsız cihaz', 'Unnamed device'))}” wants to connect.`)),
       el('div', { class: 'wz-compare' },

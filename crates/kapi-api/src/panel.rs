@@ -1,8 +1,9 @@
 //! Panel static entry points.
 //!
 //! **The panel is embedded; `--panel-dir` overrides it from disk.**
-//! `panel/` stays the single source of truth (40 files, hashed in
-//! `spec/openapi/panel-assets.json`); `build.rs` turns it into an `include_bytes!` table so
+//! `panel/` stays the single source of truth (inventory and MIME rules in
+//! `spec/openapi/asset-catalog.json`, hashes in `spec/openapi/panel-assets.json`);
+//! `build.rs` turns it into an `include_bytes!` table so
 //! the binary needs no files next to it. With `Config::panel_dir` set (CLI `--panel-dir`)
 //! the directory is served from disk at request time instead (development override).
 //! Both modes send the same bytes, content types and headers (no ETag/Last-Modified, like
@@ -42,6 +43,11 @@ fn file_response(bytes: Vec<u8>, content_type: Option<&str>) -> Resp {
     response
 }
 
+/// Names of every embedded panel file (sorted), for the manifest test.
+pub fn embedded_names() -> Vec<&'static str> {
+    embedded::EMBEDDED.iter().map(|(name, _)| *name).collect()
+}
+
 /// The embedded file with this exact panel-relative name.
 fn embedded(name: &str) -> Option<&'static [u8]> {
     embedded::EMBEDDED
@@ -63,20 +69,9 @@ pub fn index(state: &Arc<AppState>, _ctx: &Ctx) -> R {
     ))
 }
 
-/// MIME types served for the panel assets.
+/// MIME types served for the panel assets (from `spec/openapi/asset-catalog.json`).
 fn content_type(path: &Path) -> Option<&'static str> {
-    match path.extension()?.to_str()? {
-        "js" | "mjs" => Some("text/javascript; charset=utf-8"),
-        "css" => Some("text/css; charset=utf-8"),
-        "svg" => Some("image/svg+xml"),
-        "html" => Some("text/html; charset=utf-8"),
-        "json" => Some("application/json"),
-        "png" => Some("image/png"),
-        "ico" => Some("image/vnd.microsoft.icon"),
-        "woff2" => Some("font/woff2"),
-        "txt" => Some("text/plain; charset=utf-8"),
-        _ => None,
-    }
+    crate::asset_catalog::panel_content_type(path)
 }
 
 /// Disk mode: the resolved path must stay inside `assets/` and be a regular file (no
@@ -110,6 +105,16 @@ pub fn asset(state: &Arc<AppState>, ctx: &Ctx) -> R {
     let root = fs::canonicalize(dir.join("assets")).map_err(|_| not_found())?;
     let candidate = fs::canonicalize(root.join(requested)).map_err(|_| not_found())?;
     if !candidate.starts_with(&root) || !candidate.is_file() {
+        return Err(not_found());
+    }
+    let rel = candidate.strip_prefix(&root).map_err(|_| not_found())?;
+    let rel_str = rel
+        .components()
+        .map(|part| part.as_os_str().to_str())
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(not_found)?
+        .join("/");
+    if crate::asset_catalog::is_ignored_rel(&format!("assets/{rel_str}")) {
         return Err(not_found());
     }
     let bytes = fs::read(&candidate).map_err(|_| not_found())?;

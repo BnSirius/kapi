@@ -748,24 +748,7 @@ fn file(bytes: &[u8], content_type: Option<&str>) -> Resp {
 }
 
 fn content_type(name: &str) -> Option<&'static str> {
-    Some(match Path::new(name).extension()?.to_str()? {
-        "html" => "text/html; charset=utf-8",
-        "js" | "mjs" => "text/javascript; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "json" | "map" => "application/json",
-        "webmanifest" => "application/manifest+json",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "avif" => "image/avif",
-        "gif" => "image/gif",
-        "ico" => "image/vnd.microsoft.icon",
-        "woff2" => "font/woff2",
-        "woff" => "font/woff",
-        "txt" => "text/plain; charset=utf-8",
-        _ => return None,
-    })
+    crate::asset_catalog::app_content_type(Path::new(name))
 }
 
 /// A path whose last segment has a file extension is a file request, never a client route.

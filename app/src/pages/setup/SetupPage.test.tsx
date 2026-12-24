@@ -222,6 +222,58 @@ describe('kurtarma anahtarı', () => {
     click('Kopyala');
     expect(await screen.findByText(/Kopyalanamadı/)).toBeTruthy();
   });
+  it('onay hatası tek sınırda işlenir: 500 adımda kalıp tekrar denenebilir; 401 oturum yok ekranına gider; SETUP_STAGE durumu yeniler', async () => {
+    mock();
+    mount();
+    await toRecovery();
+    const inner = globalThis.fetch;
+    let fail = true;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (fail && url === '/v1/setup/wizard' && String(init?.method).toUpperCase() === 'PUT') {
+        return Promise.resolve(new Response(JSON.stringify({ code: 'INTERNAL', detail: 'x' }), { status: 500, headers: { 'content-type': 'application/json' } }));
+      }
+      return inner(input, init);
+    });
+    await confirmKey();
+    expect(await screen.findByRole('alert', undefined, T)).toBeTruthy();
+    expect((screen.getByLabelText('Kurtarma anahtarı') as HTMLTextAreaElement).value).toBe(KEY);
+    fail = false;
+    click('Kaydettim, devam');
+    await heading('Kasa kendiliğinden açılsın mı?');
+
+    cleanup();
+    mock();
+    mount();
+    await toRecovery();
+    const inner401 = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === '/v1/setup/wizard' && String(init?.method).toUpperCase() === 'PUT') {
+        return Promise.resolve(new Response(JSON.stringify({ code: 'UNAUTHORIZED', detail: 'x' }), { status: 401, headers: { 'content-type': 'application/json' } }));
+      }
+      return inner401(input, init);
+    });
+    await confirmKey();
+    await heading('Kurulum oturumu yok');
+
+    cleanup();
+    mock();
+    mount();
+    await toRecovery();
+    const innerStage = globalThis.fetch;
+    let stageOnce = true;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (stageOnce && url === '/v1/setup/wizard' && String(init?.method).toUpperCase() === 'PUT') {
+        stageOnce = false;
+        return Promise.resolve(new Response(JSON.stringify({ code: 'SETUP_STAGE', detail: 'x' }), { status: 409, headers: { 'content-type': 'application/json' } }));
+      }
+      return innerStage(input, init);
+    });
+    await confirmKey();
+    await heading('Kurtarma anahtarını yenile');
+  });
 });
 
 describe('cihaz anahtarı', () => {
@@ -884,5 +936,27 @@ describe('VDS seçimi (K34)', () => {
     mount();
     await heading('VDS’ye bağlan');
     await screen.findByLabelText('VDS’ten gelen teklif', undefined, T);
+  });
+
+  it('kilitli kasa açma (resume): açılış devamıyla aynı VDS yönlendirmesini ve yerel kaynak kısıtını uygular', async () => {
+    mock({ asama: 'resume', adim: 'sources', vds: 'pairing' });
+    mount();
+    await heading('Kurulumu sürdür');
+    type('Kasa parolası', 'dogru-parola-12');
+    click('Kasayı aç');
+    await heading('VDS’ye bağlan');
+    await screen.findByLabelText('VDS’ten gelen teklif', undefined, T);
+    expect(called('GET', '/v1/setup/wizard')).toHaveLength(1);
+    expect(called('GET', '/v1/vds').length).toBeGreaterThanOrEqual(1);
+
+    cleanup();
+    mock({ asama: 'resume', adim: 'sources', vds: 'vds' });
+    mount();
+    await heading('Kurulumu sürdür');
+    type('Kasa parolası', 'dogru-parola-12');
+    click('Kasayı aç');
+    await heading('Hangi kaynakları bağlayalım?');
+    await screen.findByTestId('src-activitywatch', undefined, T);
+    expect(screen.queryByTestId('src-lastfm')).toBeNull();
   });
 });

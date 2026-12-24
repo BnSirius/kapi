@@ -1,11 +1,9 @@
-use super::{date, is_steam, HOUR_MICROS, STATE_KEY, TYPES};
-use crate::common::{save_state_in, Check, Invalid, Need};
+use super::{date, is_steam, HOUR_MICROS, TYPES};
+use crate::common::{Check, Invalid, Need};
 use crate::desktop_names::DesktopNames;
-use crate::error::{PollError, PollResult};
-use kapi_model::{normalize, UsageHour, UsageKind, Utc};
-use kapi_store::Database;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use crate::error::PollResult;
+use kapi_model::{normalize, UsageHour, Utc};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 /// `json.dumps(str)` (ASCII-only output, as the reference's default `ensure_ascii=True`).
@@ -324,73 +322,6 @@ impl HourQueryPlan {
                 }))?)
             })
             .collect()
-    }
-}
-
-/// Fixed usage totals from before the first write for the clipped hour.
-#[derive(Deserialize, Serialize)]
-pub(super) struct PartialBase {
-    hour: Utc,
-    apps: BTreeMap<String, i64>,
-    domains: BTreeMap<String, i64>,
-}
-
-impl PartialBase {
-    pub(super) fn load_or_freeze(
-        db: &Database,
-        state: &mut Map<String, Value>,
-        hour: Utc,
-        identity: &str,
-    ) -> PollResult<Self> {
-        if let Some(value) = state.get("partial_base") {
-            let base: Self = serde_json::from_value(value.clone())
-                .map_err(|_| PollError::Other("state.partial_base".into()))?;
-            if base.hour == hour {
-                return Ok(base);
-            }
-        }
-        // Commit the base before writing any clipped totals so a retry after a failed
-        // poll or restart can never take the already-merged totals as its base.
-        Ok(db.transaction(|c| {
-            let mut base = Self {
-                hour,
-                apps: BTreeMap::new(),
-                domains: BTreeMap::new(),
-            };
-            let rows = c.all(
-                "SELECT kind, name_key, seconds FROM usage_hours WHERE hour = ? AND device_id = ?",
-                [hour.timestamp().as_str(), identity],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, i64>(2)?,
-                    ))
-                },
-            )?;
-            for (kind, key, seconds) in rows {
-                match kind.as_str() {
-                    "app" => base.apps.insert(key, seconds),
-                    "domain" => base.domains.insert(key, seconds),
-                    _ => continue,
-                };
-            }
-            state.insert("partial_base".into(), serde_json::to_value(&base)?);
-            save_state_in(c, STATE_KEY, &Value::Object(state.clone()))?;
-            Ok(base)
-        })?)
-    }
-
-    pub(super) fn add_to(&self, rows: &mut [UsageHour]) {
-        for row in rows {
-            let base = match row.kind {
-                UsageKind::App => &self.apps,
-                UsageKind::Domain => &self.domains,
-            };
-            if let Some(seconds) = base.get(&normalize(&row.name)) {
-                row.seconds = row.seconds.saturating_add(*seconds).clamp(0, 3600);
-            }
-        }
     }
 }
 

@@ -655,7 +655,7 @@ pub fn receive_packet_from(
     let now = clock.now().micros();
     let _global = gate.admit_anonymous(client, now)?;
     let trust = StoredTrust::load(db)
-        .map_err(|e| reject_of(&e))?
+        .map_err(|e| reject_of(&Error::from(e)))?
         .ok_or_else(|| Reject::new(409, "SYNC_NOT_ENABLED"))?;
     let (me, keys) = db
         .read(|c| {
@@ -768,7 +768,7 @@ pub fn receive_control_from(
     // is already used up, but spend it only for a document that advanced the chain.
     gate.global_room(now.micros(), bytes.len())?;
     let trust = StoredTrust::load(db)
-        .map_err(|e| reject_of(&e))?
+        .map_err(|e| reject_of(&Error::from(e)))?
         .ok_or_else(|| Reject::new(409, "SYNC_NOT_ENABLED"))?;
     let outcome = db
         .transaction(|c| control::accept_control(c, bytes, now))

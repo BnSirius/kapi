@@ -1,6 +1,5 @@
 import { Copy, Download, KeyRound, Printer } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { putWizard } from '../../../api/setup';
 import { L } from '../../../lib/i18n';
 import { describeSetupError } from '../errors';
 import { confirmsKey, recoveryFileText, RECOVERY_FILE_NAME } from '../recovery';
@@ -8,14 +7,15 @@ import { Field, Frame, Notice, Spinner } from '../ui';
 
 /**
  * 3. Kurtarma anahtarı: yalnız bir kez gösterilir. Kullanıcı son `CONFIRM_CHARS` karakterini yazarak kaydettiğini
- * doğrular (S4 b); doğrulanınca `recovery_ack` sunucuya yazılır ve anahtar bellekten silinir (`onAcknowledged`).
+ * doğrular (S4 b); doğrulanınca onay `onAcknowledge` üzerinden kurulum durum modülüne iletilir (sunucuya yazma,
+ * bellekten silme ve sonraki adıma geçiş orada yapılır).
  * `renewed`: pencere kapanınca onaylanmamış anahtar yenilendi (S3 b), eski anahtar artık geçersiz.
  */
-export function Recovery({ recoveryKey, renewed, onAcknowledged, onError }: {
+export function Recovery({ recoveryKey, renewed, onAcknowledge }: {
   recoveryKey: string;
   renewed: boolean;
-  onAcknowledged: () => void;
-  onError: (e: unknown) => boolean;
+  /** `true`: onaylandı; `false`: üst düzey hata işlendi; adım-içi hatalar fırlatılır. */
+  onAcknowledge: () => Promise<boolean>;
 }) {
   const [typed, setTyped] = useState('');
   const [wrong, setWrong] = useState(false);
@@ -68,11 +68,10 @@ export function Recovery({ recoveryKey, renewed, onAcknowledged, onError }: {
     setBusy(true);
     setError(null);
     try {
-      await putWizard({ recovery_ack: true, step: 'device_key' });
-      setTyped('');
-      onAcknowledged();
+      const ok = await onAcknowledge();
+      if (ok) setTyped('');
     } catch (err) {
-      if (!onError(err)) setError(describeSetupError(err));
+      setError(describeSetupError(err));
       setBusy(false);
     }
   }

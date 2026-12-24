@@ -1117,15 +1117,7 @@ fn baseline_sp(c: &Conn<'_>, sync: &Emitter, rules: &[(String, String)]) -> Resu
         .filter(|d| !blocked.contains(d.task_id.as_str()))
     {
         let (start, end) = day.bounds()?;
-        let overlaps = c
-            .one(
-                "SELECT 1 FROM pause_intervals WHERE started_at < ? \
-                 AND (ended_at IS NULL OR ended_at > ?) LIMIT 1",
-                [end.timestamp(), start.timestamp()],
-                |_| Ok(()),
-            )?
-            .is_some();
-        if !overlaps {
+        if !Ingest::interval_paused(c, start, end)? {
             kept_days.push(day.clone());
         }
     }

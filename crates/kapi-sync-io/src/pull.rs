@@ -187,7 +187,7 @@ fn authenticate(
     let global = gate.admit_anonymous(client, now)?;
     let Header { id, ts, signature } = parse_header(clock, header)?;
     let trust = StoredTrust::load(db)
-        .map_err(|e| reject_of(&e))?
+        .map_err(|e| reject_of(&Error::from(e)))?
         .ok_or_else(|| Reject::new(409, "SYNC_NOT_ENABLED"))?;
     let (me, keys) = db
         .read(|c| {
@@ -416,7 +416,7 @@ pub fn receive_capsule_from(
     let now = clock.now().micros();
     let _global = gate.admit_anonymous(client, now)?;
     let trust = StoredTrust::load(db)
-        .map_err(|e| reject_of(&e))?
+        .map_err(|e| reject_of(&Error::from(e)))?
         .ok_or_else(|| Reject::new(409, "SYNC_NOT_ENABLED"))?;
     let capsule = Capsule::parse(bytes).map_err(|_| Reject::new(400, "CAPSULE_INVALID"))?;
     let header = &capsule.header;

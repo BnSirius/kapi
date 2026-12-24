@@ -1,7 +1,7 @@
-//! Server startup, settings merge and runtime lifecycle for `kapi serve`.
-use crate::cli_parse::Flags;
+//! Server startup and runtime lifecycle for `kapi serve`.
+use crate::config::{is_loopback, ResolvedServeConfig};
 use crate::{
-    adapters, config, host, update, vault_missing, CliError, Desktop, Env, Outcome, Role, GENERIC,
+    adapters, host, update, vault_missing, CliError, Desktop, Env, Outcome, Role, GENERIC,
 };
 use kapi_api::http::Cidr;
 use kapi_api::runner::{MediaBackend, RunnerFactory};
@@ -11,74 +11,8 @@ use kapi_api::{App, Config};
 use kapi_desktop::keyring::device_unlock;
 use kapi_store::{KdfParams, Vault, KEYFILE_NAME, SETUP_MARKER_NAME};
 use std::io::Write;
-use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-
-#[derive(Debug, Default)]
-pub(crate) struct ServeArgs {
-    pub(crate) data_dir: Option<PathBuf>,
-    pub(crate) host: Option<String>,
-    pub(crate) port: Option<String>,
-    pub(crate) panel_dir: Option<PathBuf>,
-    pub(crate) role: Option<String>,
-    pub(crate) allowed_hosts: Vec<String>,
-    pub(crate) trusted_proxies: Vec<Cidr>,
-    /// Raw `--public-cors-origin` values; validated in [`merge_settings`] (explicit error).
-    pub(crate) public_cors_origins: Vec<String>,
-    pub(crate) max_connections: Option<usize>,
-    pub(crate) config: Option<PathBuf>,
-    pub(crate) seed: Option<String>,
-    pub(crate) demo: bool,
-    pub(crate) unlock_with_device: bool,
-    pub(crate) no_tray: bool,
-    pub(crate) setup: bool,
-    pub(crate) setup_app: bool,
-    pub(crate) exit_on_stdin_eof: bool,
-}
-
-pub(crate) fn parse_serve(args: &[String]) -> Result<ServeArgs, ()> {
-    let (mut flags, mut out) = (Flags::new(args), ServeArgs::default());
-    while let Some(flag) = flags.next() {
-        match flag.name {
-            "--data-dir" => out.data_dir = Some(flags.path(&flag)?),
-            "--host" => out.host = Some(flags.value(&flag)?),
-            "--port" => out.port = Some(flags.value(&flag)?),
-            "--panel-dir" => out.panel_dir = Some(flags.path(&flag)?),
-            "--seed" => out.seed = Some(flags.value(&flag)?),
-            "--demo" => out.demo = true,
-            "--unlock-with-device" => out.unlock_with_device = true,
-            "--no-tray" => out.no_tray = true,
-            "--setup" => out.setup = true,
-            "--setup-app" => out.setup_app = true,
-            "--exit-on-stdin-eof" => out.exit_on_stdin_eof = true,
-            "--role" => {
-                let role = flags.value(&flag)?;
-                Role::parse(&role).ok_or(())?;
-                out.role = Some(role);
-            }
-            "--allowed-host" => {
-                out.allowed_hosts
-                    .push(config::valid_allowed_host(&flags.value(&flag)?).ok_or(())?);
-            }
-            "--trusted-proxy" => {
-                out.trusted_proxies
-                    .push(Cidr::parse(&flags.value(&flag)?).ok_or(())?);
-            }
-            "--public-cors-origin" => out.public_cors_origins.push(flags.value(&flag)?),
-            "--config" => out.config = Some(flags.path(&flag)?),
-            "--max-connections" => {
-                let n: usize = flags.value(&flag)?.parse().map_err(|_| ())?;
-                if n == 0 {
-                    return Err(());
-                }
-                out.max_connections = Some(n);
-            }
-            _ => return Err(()),
-        }
-    }
-    Ok(out)
-}
 
 /// Options of `kapi serve` after validation; `runner_factory` is the R5 attachment point.
 pub struct ServeOptions {
@@ -148,163 +82,65 @@ impl SetupOptions {
     }
 }
 
-/// Default listen address: loopback only, for every role (a reverse proxy connects to it).
-pub const DEFAULT_HOST: &str = "127.0.0.1";
-
-pub fn is_loopback(host: &str) -> bool {
-    host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
-}
-
-/// 6.2: for `serve`, fills what the command line left unset from `KAPI_*` variables, then from
-/// the config file (`--config` / `KAPI_CONFIG`).
-pub(crate) fn merge_settings(
-    mut args: ServeArgs,
-    vars: &[(String, String)],
-) -> Result<ServeArgs, CliError> {
-    let public_cors_origins = config::parse_origins(&args.public_cors_origins)
-        .map_err(|why| CliError(format!("`--public-cors-origin` geçersiz: {why}.")))?;
-    let cli = config::Settings {
-        role: args.role.take(),
-        host: args.host.take(),
-        port: args.port.take(),
-        data_dir: args.data_dir.take(),
-        allowed_hosts: std::mem::take(&mut args.allowed_hosts),
-        trusted_proxies: std::mem::take(&mut args.trusted_proxies),
-        public_cors_origins,
-        max_connections: args.max_connections.take(),
-        setup: args.setup.then_some(true),
-    };
-    let merged = config::resolve(cli, args.config.as_deref(), vars).map_err(CliError)?;
-    args.role = merged.role;
-    args.host = merged.host;
-    args.port = merged.port;
-    args.data_dir = merged.data_dir;
-    args.allowed_hosts = merged.allowed_hosts;
-    args.trusted_proxies = merged.trusted_proxies;
-    args.public_cors_origins = merged.public_cors_origins;
-    args.max_connections = merged.max_connections;
-    args.setup = merged.setup.unwrap_or(false);
-    if args.data_dir.is_none() {
-        return Err(CliError::new(GENERIC));
-    }
-    let role = args
-        .role
-        .as_deref()
-        .and_then(Role::parse)
-        .unwrap_or_default();
-    // K4: the server role unlocks with the web password only; no device key, no auto-unlock.
-    if args.unlock_with_device && !role.unlocks_with_device() {
-        return Err(CliError::new(
-            "Sunucu rolünde --unlock-with-device kullanılamaz: sunucu yalnız web parolasıyla açılır (kilitli başlar, panelden açılır).",
-        ));
-    }
-    // 7.4a: the desktop wizard is a different, code-less mode: desktop role, loopback only, no
-    // device auto-unlock (the wizard enrolls the device itself), never together with `--setup`.
-    if args.setup_app {
-        if args.setup {
-            return Err(CliError::new(
-                "`--setup-app` ile `--setup` birlikte kullanılamaz: biri masaüstü, öteki sunucu kurulumudur.",
-            ));
-        }
-        if !role.allows_setup_app() {
-            return Err(CliError::new(
-                "`--setup-app` yalnız masaüstü rolünde kullanılır; sunucu için `--setup` var.",
-            ));
-        }
-        if !args.host.as_deref().is_none_or(is_loopback) {
-            return Err(CliError::new(
-                "`--setup-app` yalnız loopback adresinde çalışır (127.0.0.1, ::1 ya da localhost).",
-            ));
-        }
-        if args.unlock_with_device {
-            return Err(CliError::new(
-                "`--setup-app` ile `--unlock-with-device` birlikte kullanılamaz.",
-            ));
-        }
-    }
-    // 6.9: a vault-less start is for the server role only; a desktop must never open without one
-    // by accident.
-    if args.setup && !role.allows_setup_code() {
-        return Err(CliError::new(
-            "`--setup` yalnız sunucu rolünde kullanılır (`--role server`); masaüstünde kasa `kapi init` ile ya da uygulama kurulumuyla oluşturulur.",
-        ));
-    }
-    Ok(args)
-}
-
-pub(crate) fn serve_command(args: &ServeArgs, env: &mut Env, desktop: &Desktop) -> Outcome {
-    let data_dir = args
-        .data_dir
-        .as_deref()
-        .ok_or_else(|| CliError::new(GENERIC))?;
-    let port = args
-        .port
-        .as_deref()
-        .map_or(Some(8765), |p| p.parse::<u16>().ok().filter(|p| *p >= 1))
-        .ok_or_else(|| CliError::new(GENERIC))?;
-    if args
-        .seed
-        .as_deref()
-        .is_some_and(|s| s.parse::<i64>().is_err())
-    {
-        return Err(CliError::new(GENERIC));
-    }
-    if args.demo {
-        if args.unlock_with_device {
-            return Err(CliError::new(
-                "Demo modunda cihaz anahtarıyla kilit açılamaz.",
-            ));
-        }
-        return Err(CliError::new("Demo modu Rust sürümünde henüz yok."));
-    }
-    let keyfile = data_dir.join(KEYFILE_NAME).is_file();
-    if args.setup_app {
+pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &Desktop) -> Outcome {
+    let keyfile = cfg.data_dir.join(KEYFILE_NAME).is_file();
+    if cfg.setup_app {
         // 7.4a: a fresh directory starts the wizard, a directory with the wizard marker resumes
         // it; any other vault belongs to the normal core (the shell never gets here then).
-        if keyfile && !data_dir.join(SETUP_MARKER_NAME).is_file() {
+        if keyfile && !cfg.data_dir.join(SETUP_MARKER_NAME).is_file() {
             return Err(CliError::new(
                 "Veri dizininde kasa zaten var; ilk kurulum gerekmiyor. Normal başlatma için `kapi serve` kullan.",
             ));
         }
     }
     if !keyfile {
-        if !args.setup && !args.setup_app {
-            return Err(vault_missing(data_dir));
+        if !cfg.setup && !cfg.setup_app {
+            return Err(vault_missing(&cfg.data_dir));
         }
         // setup mode would create a fresh key for a database that cannot be opened with it
-        if data_dir.join("kapi.db").exists() {
+        if cfg.data_dir.join("kapi.db").exists() {
             return Err(CliError::new(
                 "Veri dizininde kasa anahtarı yok ama kapi.db var; kurulum yapılamaz. Yedekten geri yükle ya da dizini boşalt.",
             ));
         }
     }
-    let host = args.host.clone().unwrap_or_else(|| DEFAULT_HOST.to_owned());
-    if !is_loopback(&host) {
+    if !is_loopback(&cfg.host) {
         let _ = writeln!(
             env.err,
             "Uyarı: Uzaktan erişim için HTTPS reverse proxy gereklidir."
         );
     }
-    let role = args
-        .role
-        .as_deref()
-        .and_then(Role::parse)
-        .unwrap_or_default();
+    let ResolvedServeConfig {
+        data_dir,
+        host,
+        port,
+        panel_dir,
+        role,
+        allowed_hosts,
+        trusted_proxies,
+        public_cors_origins,
+        max_connections,
+        unlock_with_device,
+        no_tray,
+        setup,
+        setup_app,
+        exit_on_stdin_eof,
+    } = cfg;
     let options = ServeOptions {
-        data_dir: data_dir.to_owned(),
+        data_dir,
         host,
         port,
         // None: the panel embedded in the binary; `--panel-dir` serves a directory instead.
-        panel_dir: args.panel_dir.clone(),
+        panel_dir,
         role,
-        allowed_hosts: args.allowed_hosts.clone(),
-        trusted_proxies: args.trusted_proxies.clone(),
-        public_cors_origins: args.public_cors_origins.clone(),
-        max_connections: args.max_connections,
+        allowed_hosts,
+        trusted_proxies,
+        public_cors_origins,
+        max_connections,
         runner_factory: adapters::runner_factory_for(role),
         media: adapters::media_backend(),
-        setup: args.setup.then(|| SetupOptions::stderr(env.kdf)),
-        setup_app: args.setup_app.then(|| SetupAppOptions::stderr(env.kdf)),
+        setup: setup.then(|| SetupOptions::stderr(env.kdf)),
+        setup_app: setup_app.then(|| SetupAppOptions::stderr(env.kdf)),
         desktop_host: role.has_desktop_host().then(|| {
             Arc::new(host::SystemHost::new(
                 Arc::clone(&desktop.enroll_keyring),
@@ -327,7 +163,7 @@ pub(crate) fn serve_command(args: &ServeArgs, env: &mut Env, desktop: &Desktop) 
             })?;
         // The keyring is only touched inside the unlock attempt (the reference: lazily too); an
         // unavailable Secret Service leaves the server locked, it never stops it.
-        let unlock: Option<DeviceUnlock> = args.unlock_with_device.then(|| {
+        let unlock: Option<DeviceUnlock> = unlock_with_device.then(|| {
             let factory = Arc::clone(&desktop.keyring);
             Arc::new(move |vault: &Vault| {
                 let backend = factory().map_err(|_| kapi_store::Error::Backend)?;
@@ -338,11 +174,11 @@ pub(crate) fn serve_command(args: &ServeArgs, env: &mut Env, desktop: &Desktop) 
             &options.host,
             options.port,
             &options.data_dir,
-            !args.no_tray && options.role.has_tray() && !args.setup_app,
+            !no_tray && options.role.has_tray() && !setup_app,
         )
         .ok();
         let stop = async {
-            if args.exit_on_stdin_eof {
+            if exit_on_stdin_eof {
                 tokio::select! {
                     () = shutdown_signal() => {}
                     () = stdin_closed(std::io::stdin()) => {

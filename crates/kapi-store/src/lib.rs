@@ -20,14 +20,13 @@ pub mod queries;
 pub mod schema;
 pub mod sorted_json;
 pub mod stats;
+pub mod stored_trust;
 pub mod summaries;
 pub mod summary_jobs;
-pub mod sync;
 pub mod sync_apply;
 pub mod sync_control;
 pub mod sync_history;
 pub mod sync_hooks;
-pub(crate) mod sync_import;
 pub mod sync_leave;
 pub mod sync_ledger;
 pub mod sync_migration;
@@ -43,6 +42,7 @@ pub mod vds_read_mode;
 pub mod views;
 pub use database::{Conn, Database, DeviceIdSource, Origin};
 pub use kapi_crypto::KdfParams;
+pub use stored_trust::StoredTrust;
 
 /// Fresh time-ordered identifier, for snapshot generations.
 pub fn new_id() -> Result<String> {

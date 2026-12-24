@@ -2,15 +2,22 @@
 //! data dir is resolved like `kapi serve` does (`KAPI_DATA_DIR` / config file), so the CLI and the
 //! service share one `update.json` (the anti-rollback mark). `check` without one stays read-only
 //! (nothing is cached); `apply` refuses (`ApplyError::NoState`).
+use crate::cli_parse::UpdateAction;
 use crate::update::{self, ApplyError, ApplyOutcome, PackageKind};
-use crate::{CliError, Env, Extras, Outcome, Parsed};
+use crate::{CliError, Env, Extras, Outcome};
 use std::io::Write;
+use std::path::Path;
 
-pub(crate) fn run(parsed: &Parsed, env: &mut Env, extras: &Extras) -> Outcome {
-    let updater = (extras.updater)(parsed.data_dir.as_deref());
-    match parsed.action.as_str() {
-        "check" => check(&updater, env),
-        _ => apply(&updater, env, extras),
+pub(crate) fn run(
+    action: UpdateAction,
+    data_dir: Option<&Path>,
+    env: &mut Env,
+    extras: &Extras,
+) -> Outcome {
+    let updater = (extras.updater)(data_dir);
+    match action {
+        UpdateAction::Check => check(&updater, env),
+        UpdateAction::Apply => apply(&updater, env, extras),
     }
 }
 

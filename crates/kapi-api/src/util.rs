@@ -2,10 +2,10 @@
 //! cookie parsing, HMAC-SHA256 and unpadded base64url.
 use axum::body::Body;
 use axum::http::{header, HeaderName, HeaderValue, Response, StatusCode};
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+
+pub use kapi_crypto::local_identity::{encode_b64url as b64url, hmac_sha256, same_bytes};
 
 pub type Resp = Response<Body>;
 
@@ -200,39 +200,11 @@ pub fn sha256_hex(text: &str) -> String {
     hex::encode(Sha256::digest(text.as_bytes()))
 }
 
-/// RFC 2104 HMAC-SHA256.
-pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
-    let mut block = [0u8; 64];
-    if key.len() > 64 {
-        block[..32].copy_from_slice(&Sha256::digest(key));
-    } else {
-        block[..key.len()].copy_from_slice(key);
-    }
-    let mut inner = Sha256::new();
-    inner.update(block.map(|b| b ^ 0x36));
-    inner.update(message);
-    let inner = inner.finalize();
-    let mut outer = Sha256::new();
-    outer.update(block.map(|b| b ^ 0x5c));
-    outer.update(inner);
-    outer.finalize().into()
-}
-
-pub fn b64url(bytes: &[u8]) -> String {
-    URL_SAFE_NO_PAD.encode(bytes)
-}
-
 /// 32 random bytes as 43 unpadded base64url characters (`secrets.token_urlsafe(32)`).
 pub fn token_urlsafe() -> Option<String> {
     let mut bytes = [0u8; 32];
     getrandom::getrandom(&mut bytes).ok()?;
     Some(b64url(&bytes))
-}
-
-/// Constant-time equality on arbitrary byte strings (length may leak, as in the reference).
-pub fn same_bytes(a: &[u8], b: &[u8]) -> bool {
-    use subtle::ConstantTimeEq;
-    a.len() == b.len() && bool::from(a.ct_eq(b))
 }
 
 /// Latin-1 decoding, as HTTP servers present header values.

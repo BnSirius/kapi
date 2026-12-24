@@ -6,7 +6,7 @@ use super::fence::{
 use super::{
     i, put_version, schema, stale, tombstoned, ApplyCtx, ApplyError, ApplyResult, OpResult, Sc, SP,
 };
-use crate::sync_import as policy;
+use crate::ingest::Ingest;
 use crate::Conn;
 use kapi_model::{ProductivityDay, ProductivityTask};
 use kapi_sync::canonical::{cj, parse_strict};
@@ -16,7 +16,7 @@ use kapi_sync::model::{
 };
 use rusqlite::params;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 /// Per-source-total and per-device active SP generations / total staging (§4.3).
 const MAX_ACTIVE_SNAPSHOTS: i64 = 4;
@@ -349,13 +349,17 @@ pub(super) fn sp_commit(
     }
     // Receiver policy is applied again at commit time (§4.3).
     let parsed: Vec<ProductivityTask> = tasks.iter().map(|t| t.1.clone()).collect();
-    let mut removed: HashSet<String> = policy::blocked_tasks(&ctx.rules, &parsed)?;
+    let by_id: HashMap<_, _> = parsed
+        .iter()
+        .map(|task| (task.task_id.as_str(), task))
+        .collect();
+    let mut removed = Ingest::blocked_tasks(&ctx.rules, &parsed, &by_id)?;
     let fences = load_fences(c, sc.id)?;
     for (_, task, _) in &tasks {
         if tombstoned(c, sc.id, "sp_task", &task.task_id)?
             || fence_untimed(&fences, stage.data_epoch)
         {
-            removed.insert(task.task_id.clone());
+            removed.insert(task.task_id.as_str());
         }
     }
     loop {
@@ -364,9 +368,9 @@ pub(super) fn sp_commit(
             if task
                 .parent_id
                 .as_ref()
-                .is_some_and(|parent| removed.contains(parent))
+                .is_some_and(|parent| removed.contains(parent.as_str()))
             {
-                removed.insert(task.task_id.clone());
+                removed.insert(task.task_id.as_str());
             }
         }
         if removed.len() == before {
@@ -378,18 +382,18 @@ pub(super) fn sp_commit(
         [SP],
     )?;
     for (key, task, payload) in &tasks {
-        if removed.contains(&task.task_id) {
+        if removed.contains(task.task_id.as_str()) {
             continue;
         }
         insert_snapshot_row(c, SP, "task", key, payload, "current", ctx.author)?;
     }
     for (key, day, payload) in &days {
-        if removed.contains(&day.task_id) || tombstoned(c, sc.id, "sp_day", key)? {
+        if removed.contains(day.task_id.as_str()) || tombstoned(c, sc.id, "sp_day", key)? {
             continue;
         }
         let (start, end) = day.bounds().map_err(|_| schema())?;
         if fence_timed(&fences, Some(ctx.author), start.micros(), end.micros())
-            || policy::interval_paused(c, start, end)?
+            || Ingest::interval_paused(c, start, end)?
         {
             continue;
         }
@@ -463,7 +467,7 @@ pub(super) fn snapshot_put(
     if stale(c, sc, "snapshot", &key)? {
         return Ok(OpResult::Applied);
     }
-    if ctx.paused || policy::snapshot_blocked(&ctx.rules, &put.payload) {
+    if ctx.paused || Ingest::snapshot_blocked(&ctx.rules, &put.payload) {
         return Ok(OpResult::Filtered);
     }
     insert_snapshot_row(

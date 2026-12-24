@@ -2,14 +2,13 @@
 // Yalnız kurulum oturumuyla çalışır (`kind: "setup"`); oturumsuz ya da bitmiş kurulumda açıklayıcı bir ekran gösterir.
 import { Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { getSetupEnvironment, getVds, getWizard } from '../../api/setup';
 import { L } from '../../lib/i18n';
 import { describeSetupError } from './errors';
 import { SetupLayout } from './SetupLayout';
 import { sourceCatalog } from './sourceCatalog';
 import { Done } from './steps/Done';
 import { DeviceKey } from './steps/DeviceKey';
-import { Environment, environmentIsReady } from './steps/Environment';
+import { Environment } from './steps/Environment';
 import { Finish } from './steps/Finish';
 import { Password } from './steps/Password';
 import { Recovery } from './steps/Recovery';
@@ -18,7 +17,7 @@ import { Sources } from './steps/Sources';
 import { Vds } from './steps/Vds';
 import { Welcome } from './steps/Welcome';
 import { Frame, Notice, Spinner } from './ui';
-import { TRACK, trackOf, useSetupState, screenForWizard } from './useSetupState';
+import { environmentIsReady, TRACK, trackOf, useSetupState } from './useSetupState';
 
 const TRACK_LABEL: Record<(typeof TRACK)[number], () => string> = {
   welcome: () => L('Karşılama', 'Welcome'),
@@ -57,7 +56,27 @@ function Steps({ current, showEnvironment, showVds }: { current: (typeof TRACK)[
 }
 
 export function SetupPage() {
-  const { state, patch, go, reload, remember, handleError } = useSetupState();
+  const {
+    state,
+    reload,
+    handleError,
+    setEnvironment,
+    startFromWelcome,
+    backFromEnvironment,
+    continueFromEnvironment,
+    backFromPassword,
+    vaultCreated,
+    completeResume,
+    acknowledgeRecovery,
+    completeDeviceKey,
+    loadVdsJoining,
+    completeVds,
+    skipVds,
+    completeSources,
+    backFromFinish,
+    editDeviceKeyFromFinish,
+    completeFinish,
+  } = useSetupState();
   const { screen } = state;
 
   useEffect(() => {
@@ -91,51 +110,24 @@ export function SetupPage() {
       );
       break;
     case 'welcome':
-      body = (
-        <Welcome
-          onNext={async (vds) => {
-            // Hazır bir bilgisayarda "ortam" adımı atlanır; eksik varsa (ya da okunamadıysa) gösterilir.
-            try {
-              const env = await getSetupEnvironment();
-              patch({ vds, env, screen: environmentIsReady(env) ? 'password' : 'environment' });
-            } catch (e) {
-              if (!handleError(e)) patch({ vds, screen: 'environment' });
-            }
-          }}
-        />
-      );
+      body = <Welcome onNext={startFromWelcome} />;
       break;
     case 'environment':
-      body = <Environment initial={state.env} onLoaded={(env) => patch({ env })} onBack={() => go('welcome')} onNext={() => go('password')} />;
+      body = <Environment initial={state.env} onLoaded={setEnvironment} onBack={backFromEnvironment} onNext={continueFromEnvironment} />;
       break;
     case 'password':
-      body = <Password onBack={() => go(state.env && !environmentIsReady(state.env) ? 'environment' : 'welcome')} onError={handleError} onCreated={(key) => patch({ screen: 'recovery', recoveryKey: key, renewed: false })} />;
+      body = <Password onBack={backFromPassword} onError={handleError} onCreated={vaultCreated} />;
       break;
     case 'resume':
     case 'renew':
-      body = (
-        <Resume
-          mode={screen}
-          onError={handleError}
-          onDone={async (key) => {
-            if (key) return patch({ screen: 'recovery', recoveryKey: key, renewed: true });
-            try {
-              const w = await getWizard();
-              patch({ screen: screenForWizard(w), deviceKey: w.skipped.includes('device_key') ? 'skipped' : 'unknown' });
-            } catch (e) {
-              if (!handleError(e)) patch({ screen: 'failed', fatal: e });
-            }
-          }}
-        />
-      );
+      body = <Resume mode={screen} onError={handleError} onDone={completeResume} />;
       break;
     case 'recovery':
       body = state.recoveryKey ? (
         <Recovery
           recoveryKey={state.recoveryKey}
           renewed={state.renewed}
-          onError={handleError}
-          onAcknowledged={() => patch({ screen: 'device_key', recoveryKey: null, renewed: false })}
+          onAcknowledge={acknowledgeRecovery}
         />
       ) : (
         <Frame title={L('Kurtarma anahtarı kayboldu', 'The recovery key was lost')} lead={L('Anahtar yalnız bellekte durur; sayfa yenilenince gider. Parolanı yazarak yenisini üretebilirsin.', 'The key lives only in memory and is gone after a refresh. Enter your password to make a new one.')} actions={<button type="button" className="k-btn k-setup-primary" onClick={reload}>{L('Yeniden başla', 'Start over')}</button>} />
@@ -146,25 +138,16 @@ export function SetupPage() {
         <DeviceKey
           keyringAvailable={state.env ? state.env.keyring.available : null}
           onError={handleError}
-          onEnrolled={() => { patch({ screen: state.vds ? 'vds' : 'sources', deviceKey: 'enrolled' }); remember({ step: 'sources' }); }}
-          onSkip={() => { patch({ screen: state.vds ? 'vds' : 'sources', deviceKey: 'skipped' }); remember({ step: 'sources', skipped: ['device_key'] }); }}
+          onEnrolled={() => completeDeviceKey('enrolled')}
+          onSkip={() => completeDeviceKey('skipped')}
         />
       );
       break;
     case 'vds':
-      body = <VdsScreen onDone={() => go('sources')} onSkip={() => patch({ vds: false, screen: 'sources' })} />;
+      body = <VdsScreen loadJoining={loadVdsJoining} onDone={completeVds} onSkip={skipVds} />;
       break;
     case 'sources':
-      body = (
-        <Sources
-          localOnly={state.vds}
-          onError={handleError}
-          onNext={(keys) => {
-            patch({ screen: 'finish', enabledSources: keys });
-            remember({ step: 'finish', skipped: [...(state.deviceKey === 'skipped' ? ['device_key' as const] : []), ...(keys.length ? [] : ['sources' as const])] });
-          }}
-        />
-      );
+      body = <Sources localOnly={state.vds} onError={handleError} onNext={completeSources} />;
       break;
     case 'finish': {
       const titles = sourceCatalog().filter((d) => state.enabledSources.includes(d.key)).map((d) => d.title);
@@ -174,9 +157,9 @@ export function SetupPage() {
           enabledTitles={titles}
           vds={state.vds}
           onError={handleError}
-          onBack={() => go('sources')}
-          onDeviceKey={() => go('device_key')}
-          onFinished={() => go('done')}
+          onBack={backFromFinish}
+          onDeviceKey={editDeviceKeyFromFinish}
+          onFinished={completeFinish}
         />
       );
       break;
@@ -205,13 +188,18 @@ function Gone() {
 }
 
 /** Yarım kalan katılım varsa (`joining`) doğru adımdan sürer; durum `GET /v1/vds`'den okunur. */
-function VdsScreen({ onDone, onSkip }: { onDone: () => void; onSkip: () => void }) {
+function VdsScreen({ loadJoining, onDone, onSkip }: {
+  loadJoining: (signal?: AbortSignal) => Promise<'requested' | 'confirmed' | null>;
+  onDone: () => void;
+  onSkip: () => void;
+}) {
   const [joining, setJoining] = useState<'requested' | 'confirmed' | null | undefined>(undefined);
   useEffect(() => {
+    const ctl = new AbortController();
     let live = true;
-    getVds().then((v) => { if (live) setJoining(v.joining); }).catch(() => { if (live) setJoining(null); });
-    return () => { live = false; };
-  }, []);
+    loadJoining(ctl.signal).then((j) => { if (live) setJoining(j); });
+    return () => { live = false; ctl.abort(); };
+  }, [loadJoining]);
   if (joining === undefined) return <Spinner label={L('VDS durumu okunuyor…', 'Reading your server’s state…')} />;
   return <Vds joining={joining} onDone={onDone} onSkip={onSkip} />;
 }

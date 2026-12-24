@@ -6,6 +6,7 @@
 //! policy send barrier (`stream.rs`) and the process-local event bus (`bus.rs`).
 pub mod account_routes;
 pub mod app;
+pub mod asset_catalog;
 pub mod auth_routes;
 pub mod bridge;
 pub mod bus;

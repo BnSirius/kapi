@@ -1722,13 +1722,16 @@ async fn pause_resume_status_and_timeline_cursor_pages() {
 fn panel_files(dir: &std::path::Path, prefix: &str, out: &mut Vec<String>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
-        let name = format!("{prefix}{}", entry.file_name().to_str().unwrap());
-        if prefix.is_empty() && name == "tests" {
-            continue; // Node tests of the panel are neither embedded nor served
-        }
-        if entry.path().is_dir() {
+        let file_name = entry.file_name();
+        let segment = file_name.to_str().unwrap();
+        let name = format!("{prefix}{segment}");
+        let kind = std::fs::symlink_metadata(entry.path()).unwrap().file_type();
+        if kind.is_dir() {
+            if kapi_api::asset_catalog::is_ignored_dir(segment) {
+                continue;
+            }
             panel_files(&entry.path(), &format!("{name}/"), out);
-        } else {
+        } else if kind.is_file() && !kapi_api::asset_catalog::is_ignored_file(segment) {
             out.push(name);
         }
     }
@@ -1796,8 +1799,11 @@ async fn embedded_panel_matches_the_files_and_the_disk_mode_headers() {
 async fn panel_dir_overrides_the_embedded_panel_from_disk() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("assets")).unwrap();
+    std::fs::create_dir(dir.path().join("assets/tests")).unwrap();
     std::fs::write(dir.path().join("index.html"), b"<p>override</p>").unwrap();
     std::fs::write(dir.path().join("assets/app.js"), b"// override").unwrap();
+    std::fs::write(dir.path().join("assets/tests/smoke.js"), b"// test").unwrap();
+    std::fs::write(dir.path().join("assets/.secret.js"), b"// secret").unwrap();
     let path = dir.path().to_owned();
     let world = World::with(Options {
         configure: Some(Box::new(move |config| config.panel_dir = Some(path))),
@@ -1823,4 +1829,12 @@ async fn panel_dir_overrides_the_embedded_panel_from_disk() {
             .status,
         404
     );
+    // catalog-ignored entries are refused in disk mode just like embedded mode
+    for ignored in ["/panel/assets/tests/smoke.js", "/panel/assets/.secret.js"] {
+        assert_eq!(
+            world.send("GET", ignored, &[], None).await.status,
+            404,
+            "{ignored}"
+        );
+    }
 }

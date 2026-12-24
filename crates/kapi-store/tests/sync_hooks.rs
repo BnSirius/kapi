@@ -1033,6 +1033,61 @@ fn fill_normal(env: &Env) {
 }
 
 #[test]
+fn partial_usage_baseline_rolls_back_when_outbox_is_full() {
+    const STATE_KEY: &str = "source:activitywatch:state";
+
+    let env = env();
+    let hour = Utc::parse(HOUR).unwrap();
+    let initial_state = json!({"watermark": HOUR, "collect_since": AT});
+    env.db()
+        .transaction(|c| c.put_setting_json(STATE_KEY, &initial_state))
+        .unwrap();
+    env.ingest.upsert_usage(&[usage("Editör", 120)]).unwrap();
+    env.enable();
+    fill_normal(&env);
+    let before = env.next_seq();
+    let clipped = [usage("Editör", 60)];
+    let read = || {
+        env.db()
+            .read(|c| {
+                let state = c.setting_json(STATE_KEY)?.unwrap();
+                let seconds: i64 = c
+                    .one("SELECT seconds FROM usage_hours", [], |r| r.get(0))?
+                    .unwrap();
+                Ok((state, seconds))
+            })
+            .unwrap()
+    };
+
+    assert!(matches!(
+        outbox_error(
+            env.ingest
+                .merge_partial_usage_hour(STATE_KEY, hour, DEVICE, &clipped)
+        ),
+        OutboxError::Full { .. }
+    ));
+    assert_eq!(read(), (initial_state, 120));
+    assert_eq!(env.next_seq(), before);
+    assert_eq!(env.count("sync_outbox"), 0);
+
+    env.db()
+        .transaction(|c| {
+            c.execute("UPDATE sync_group SET normal_records = 0", [])?;
+            Ok(())
+        })
+        .unwrap();
+    for _ in 0..2 {
+        env.ingest
+            .merge_partial_usage_hour(STATE_KEY, hour, DEVICE, &clipped)
+            .unwrap();
+    }
+    let (state, seconds) = read();
+    assert_eq!(state["partial_base"]["apps"]["editör"], 120);
+    assert_eq!(seconds, 180);
+    assert_eq!(env.count("sync_outbox"), 1);
+}
+
+#[test]
 fn full_queue_rolls_back_data_cursor_and_seq_together() {
     let env = env();
     env.enable();

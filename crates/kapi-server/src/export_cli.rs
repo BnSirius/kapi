@@ -2,7 +2,8 @@
 //! (P.5, docs/DISA-AKTARMA.md): the same allow-listed export the API streams, written to a file
 //! (mode 0600, never following a symlink) or to standard output. The vault password comes from
 //! the hidden prompt; secrets never reach the output (see `kapi_store::export`).
-use crate::{open, CliError, Env, Outcome, Parsed, GENERIC};
+use crate::cli_parse::ExportArgs;
+use crate::{open, CliError, Env, Outcome, GENERIC};
 use kapi_model::Utc;
 use kapi_store::export::{Export, Format, Kind, Options};
 use std::fs::{self, OpenOptions};
@@ -65,14 +66,14 @@ fn write_atomic(path: &Path, write: impl FnOnce(&mut dyn Write) -> Outcome) -> O
     outcome
 }
 
-pub(crate) fn run(parsed: &Parsed, data_dir: &Path, env: &mut Env) -> Outcome {
-    let format = match parsed.format.as_deref() {
+pub(crate) fn run(args: &ExportArgs, data_dir: &Path, env: &mut Env) -> Outcome {
+    let format = match args.format.as_deref() {
         None => Format::Ndjson,
         Some(text) => {
             Format::parse(text).ok_or_else(|| CliError::new("--format ndjson ya da csv olmalı."))?
         }
     };
-    let kind = match parsed.kind.as_deref() {
+    let kind = match args.kind.as_deref() {
         None => None,
         Some(text) => Some(Kind::parse(text).ok_or_else(|| {
             let names: Vec<&str> = Kind::ALL.iter().map(|k| k.name()).collect();
@@ -85,8 +86,8 @@ pub(crate) fn run(parsed: &Parsed, data_dir: &Path, env: &mut Env) -> Outcome {
     if format == Format::Csv && kind.is_none() {
         return Err(CliError::new("--format csv için --kind gerekir (tek tür)."));
     }
-    let start = instant(parsed.start.as_deref(), "--start")?;
-    let end = instant(parsed.end.as_deref(), "--end")?;
+    let start = instant(args.start.as_deref(), "--start")?;
+    let end = instant(args.end.as_deref(), "--end")?;
     if let (Some(first), Some(last)) = (start, end) {
         if first >= last {
             return Err(CliError::new("--start, --end değerinden önce olmalı."));
@@ -113,7 +114,7 @@ pub(crate) fn run(parsed: &Parsed, data_dir: &Path, env: &mut Env) -> Outcome {
         }
         Ok(())
     };
-    match &parsed.out {
+    match &args.out {
         Some(path) => write_atomic(path, write_export)?,
         None => {
             write_export(env.out.as_mut())?;
@@ -123,7 +124,7 @@ pub(crate) fn run(parsed: &Parsed, data_dir: &Path, env: &mut Env) -> Outcome {
         }
     }
     let summary = format!("{total} kayıt dışa aktarıldı (sırlar hariç).");
-    match &parsed.out {
+    match &args.out {
         Some(path) => {
             let _ = writeln!(env.out, "{summary} → {}", path.display());
         }

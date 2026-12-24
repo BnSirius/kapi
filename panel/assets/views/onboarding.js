@@ -1,9 +1,8 @@
 import { L } from '../i18n.js';
-import { el, text, button, actions, errorBox, showError, rich } from './ui.js';
+import { el, text, button, actions, errorBox, showError, submit, explain, rich } from './ui.js';
 import { SERVER_STEPS, wizardShell, stepFrame, notice } from './wizard-ui.js';
 import { connectComputer } from './connect-computer.js';
 import { sourcesView } from './sources.js';
-import { run } from './sync-text.js';
 
 /** `GET|PUT /v1/panel/onboarding` adımı → 8 adımlı şeritteki sıra (0 tabanlı). 1-4. adımlar kurulum ekranındadır. */
 export const ONBOARDING_INDEX = { connect: 4, sources: 5, activitywatch: 6, done: 7 };
@@ -90,11 +89,11 @@ export function onboardingView({ ctx, doc, onFinish }) {
     const info = el('div', { class: 'stack' }, el('p', { class: 'loading', role: 'status' }, L('Durum alınıyor…', 'Reading status…')));
     let missing = 0;
     const grant = el('button', { type: 'button', class: 'primary', hidden: true }, L('ActivityWatch iznini ver', 'Grant ActivityWatch permission'));
-    grant.addEventListener('click', () => run(grant, error, async () => {
+    grant.addEventListener('click', () => submit(grant, error, async () => {
       const result = await ctx.api('/v1/sync/grant-activitywatch', { method: 'POST', body: {} });
       if (!alive()) return;
       await refresh(Number.isFinite(result?.granted) ? result.granted : null);
-    }));
+    }, { explain }));
     async function refresh(granted = null) {
       const status = await ctx.api('/v1/sync/status');
       if (!alive()) return;

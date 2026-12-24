@@ -6,8 +6,18 @@
 //! strings, integers, arrays of strings); tables and every other TOML feature are rejected.
 //! The unlock password is not a setting: it is typed into the panel or `kapi unlock`-style
 //! flows, never read from here.
+use crate::Role;
 use kapi_api::http::Cidr;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+
+/// Default listen address: loopback only, for every role (a reverse proxy connects to it).
+pub const DEFAULT_HOST: &str = "127.0.0.1";
+pub(crate) const DEFAULT_PORT: u16 = 8765;
+
+pub fn is_loopback(host: &str) -> bool {
+    host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
 
 const MAX_FILE: u64 = 64 * 1024;
 const KEYS: &[&str] = &[
@@ -35,9 +45,9 @@ const SECRETISH: &[&str] = &[
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Settings {
-    pub role: Option<String>,
+    pub role: Option<Role>,
     pub host: Option<String>,
-    pub port: Option<String>,
+    pub port: Option<u16>,
     pub data_dir: Option<PathBuf>,
     pub allowed_hosts: Vec<String>,
     pub trusted_proxies: Vec<Cidr>,
@@ -46,6 +56,43 @@ pub(crate) struct Settings {
     pub max_connections: Option<usize>,
     /// 6.9: start in first-run setup mode when the data directory has no vault yet.
     pub setup: Option<bool>,
+}
+
+/// Parsed CLI arguments for `kapi serve`.
+///
+/// `settings` holds the keys shared with `KAPI_*` and `kapi.toml`; the remaining fields exist
+/// on the command line only.
+#[derive(Debug, Default)]
+pub(crate) struct ServeCli {
+    pub(crate) settings: Settings,
+    /// Raw `--public-cors-origin` values; validated in [`resolve_serve`] with an explicit error.
+    pub(crate) raw_public_cors_origins: Vec<String>,
+    pub(crate) config: Option<PathBuf>,
+    pub(crate) panel_dir: Option<PathBuf>,
+    pub(crate) demo: bool,
+    pub(crate) unlock_with_device: bool,
+    pub(crate) no_tray: bool,
+    pub(crate) setup_app: bool,
+    pub(crate) exit_on_stdin_eof: bool,
+}
+
+/// Merged, defaulted and invariant-checked configuration for `kapi serve`.
+#[derive(Debug)]
+pub(crate) struct ResolvedServeConfig {
+    pub(crate) data_dir: PathBuf,
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    pub(crate) panel_dir: Option<PathBuf>,
+    pub(crate) role: Role,
+    pub(crate) allowed_hosts: Vec<String>,
+    pub(crate) trusted_proxies: Vec<Cidr>,
+    pub(crate) public_cors_origins: Vec<String>,
+    pub(crate) max_connections: Option<usize>,
+    pub(crate) unlock_with_device: bool,
+    pub(crate) no_tray: bool,
+    pub(crate) setup: bool,
+    pub(crate) setup_app: bool,
+    pub(crate) exit_on_stdin_eof: bool,
 }
 
 impl Settings {
@@ -130,7 +177,10 @@ fn set(settings: &mut Settings, key: &str, value: Value) -> Result<(), String> {
     };
     match key {
         "role" => match value {
-            Value::Str(role) if crate::Role::parse(&role).is_some() => settings.role = Some(role),
+            Value::Str(role) => {
+                settings.role =
+                    Some(Role::parse(&role).ok_or_else(|| bad("`desktop` ya da `server` olmalı"))?);
+            }
             _ => return Err(bad("`desktop` ya da `server` olmalı")),
         },
         "host" => match value {
@@ -140,7 +190,7 @@ fn set(settings: &mut Settings, key: &str, value: Value) -> Result<(), String> {
             _ => return Err(bad("bir adres olmalı")),
         },
         "port" => match number(&value) {
-            Some(port @ 1..=65535) => settings.port = Some(port.to_string()),
+            Some(port @ 1..=65535) => settings.port = Some(port as u16),
             _ => return Err(bad("1-65535 arası olmalı")),
         },
         "max_connections" => match number(&value) {
@@ -422,6 +472,94 @@ pub(crate) fn resolve(
     Ok(cli.or(env).or(file))
 }
 
+/// Resolves only `data_dir` using the same precedence as `serve` (used by `kapi update`).
+pub(crate) fn resolve_data_dir(
+    cli_config: Option<&Path>,
+    vars: &[(String, String)],
+) -> Result<Option<PathBuf>, String> {
+    Ok(resolve(Settings::default(), cli_config, vars)?.data_dir)
+}
+
+/// Merges `kapi serve` settings (CLI > `KAPI_*` > `kapi.toml` > defaults) and validates all
+/// role, setup and mode invariants in one place.
+pub(crate) fn resolve_serve(
+    mut cli: ServeCli,
+    vars: &[(String, String)],
+) -> Result<ResolvedServeConfig, String> {
+    cli.settings.public_cors_origins = parse_origins(&cli.raw_public_cors_origins)
+        .map_err(|why| format!("`--public-cors-origin` geçersiz: {why}."))?;
+    let merged = resolve(cli.settings, cli.config.as_deref(), vars)?;
+    let data_dir = merged.data_dir.ok_or_else(|| crate::GENERIC.to_owned())?;
+    let role = merged.role.unwrap_or_default();
+    let host = merged.host.unwrap_or_else(|| DEFAULT_HOST.to_owned());
+    let port = merged.port.unwrap_or(DEFAULT_PORT);
+    let setup = merged.setup.unwrap_or(false);
+    // K4: the server role unlocks with the web password only; no device key, no auto-unlock.
+    if cli.unlock_with_device && !role.unlocks_with_device() {
+        return Err(
+            "Sunucu rolünde --unlock-with-device kullanılamaz: sunucu yalnız web parolasıyla açılır (kilitli başlar, panelden açılır)."
+                .to_owned(),
+        );
+    }
+    // 7.4a: the desktop wizard is a different, code-less mode: desktop role, loopback only, no
+    // device auto-unlock (the wizard enrolls the device itself), never together with `--setup`.
+    if cli.setup_app {
+        if setup {
+            return Err(
+                "`--setup-app` ile `--setup` birlikte kullanılamaz: biri masaüstü, öteki sunucu kurulumudur."
+                    .to_owned(),
+            );
+        }
+        if !role.allows_setup_app() {
+            return Err(
+                "`--setup-app` yalnız masaüstü rolünde kullanılır; sunucu için `--setup` var."
+                    .to_owned(),
+            );
+        }
+        if !is_loopback(&host) {
+            return Err(
+                "`--setup-app` yalnız loopback adresinde çalışır (127.0.0.1, ::1 ya da localhost)."
+                    .to_owned(),
+            );
+        }
+        if cli.unlock_with_device {
+            return Err(
+                "`--setup-app` ile `--unlock-with-device` birlikte kullanılamaz.".to_owned(),
+            );
+        }
+    }
+    // 6.9: a vault-less start is for the server role only; a desktop must never open without one
+    // by accident.
+    if setup && !role.allows_setup_code() {
+        return Err(
+            "`--setup` yalnız sunucu rolünde kullanılır (`--role server`); masaüstünde kasa `kapi init` ile ya da uygulama kurulumuyla oluşturulur."
+                .to_owned(),
+        );
+    }
+    if cli.demo {
+        if cli.unlock_with_device {
+            return Err("Demo modunda cihaz anahtarıyla kilit açılamaz.".to_owned());
+        }
+        return Err("Demo modu Rust sürümünde henüz yok.".to_owned());
+    }
+    Ok(ResolvedServeConfig {
+        data_dir,
+        host,
+        port,
+        panel_dir: cli.panel_dir,
+        role,
+        allowed_hosts: merged.allowed_hosts,
+        trusted_proxies: merged.trusted_proxies,
+        public_cors_origins: merged.public_cors_origins,
+        max_connections: merged.max_connections,
+        unlock_with_device: cli.unlock_with_device,
+        no_tray: cli.no_tray,
+        setup,
+        setup_app: cli.setup_app,
+        exit_on_stdin_eof: cli.exit_on_stdin_eof,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -448,9 +586,9 @@ data_dir = "/data"
     #[test]
     fn parses_a_full_file() {
         let s = parse_file(FILE).unwrap();
-        assert_eq!(s.role.as_deref(), Some("server"));
+        assert_eq!(s.role, Some(Role::Server));
         assert_eq!(s.host.as_deref(), Some("0.0.0.0"));
-        assert_eq!(s.port.as_deref(), Some("9000"));
+        assert_eq!(s.port, Some(9000));
         assert_eq!(s.allowed_hosts, ["kapi.example.test", "b.example.test"]);
         assert_eq!(s.trusted_proxies.len(), 2);
         assert!(s.trusted_proxies[0].contains("172.20.1.2".parse().unwrap()));
@@ -516,13 +654,13 @@ data_dir = "/data"
         };
         let s = resolve(cli, Some(&path), &env).unwrap();
         assert_eq!(s.host.as_deref(), Some("10.0.0.3")); // cli
-        assert_eq!(s.port.as_deref(), Some("2222")); // env over file
+        assert_eq!(s.port, Some(2222)); // env over file
         assert_eq!(s.max_connections, Some(5)); // file
         assert_eq!(s.role, None); // default stays unset
                                   // KAPI_CONFIG is the fallback path
         let env = vars(&[("KAPI_CONFIG", path.to_str().unwrap())]);
         let s = resolve(Settings::default(), None, &env).unwrap();
-        assert_eq!(s.port.as_deref(), Some("1111"));
+        assert_eq!(s.port, Some(1111));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -558,7 +696,7 @@ data_dir = "/data"
             ("KAPI_LIBEXEC_DIR", "/opt/kapi/libexec"),
             ("KAPI_PORT", "9000"),
         ]);
-        assert_eq!(from_env(&env).unwrap().port.as_deref(), Some("9000"));
+        assert_eq!(from_env(&env).unwrap().port, Some(9000));
         env.push(("KAPI_UNKNOWN".into(), "x".into()));
         assert!(from_env(&env).unwrap_err().contains("bilinmeyen bir ayar"));
     }
@@ -591,5 +729,75 @@ data_dir = "/data"
     #[test]
     fn missing_or_oversized_file_is_an_error() {
         assert!(read_file(Path::new("/nonexistent/kapi.toml")).is_err());
+    }
+
+    #[test]
+    fn resolve_serve_applies_defaults_and_enforces_env_invariants() {
+        let cli = ServeCli {
+            settings: Settings {
+                data_dir: Some(PathBuf::from("/data")),
+                ..Settings::default()
+            },
+            ..ServeCli::default()
+        };
+        let resolved = resolve_serve(cli, &[]).unwrap();
+        assert_eq!(resolved.host, DEFAULT_HOST);
+        assert_eq!(resolved.port, DEFAULT_PORT);
+        assert_eq!(resolved.role, Role::Desktop);
+        assert!(!resolved.setup);
+
+        // Env setup=1 conflicts with CLI --setup-app and requires server role.
+        let cli = ServeCli {
+            settings: Settings {
+                data_dir: Some(PathBuf::from("/data")),
+                ..Settings::default()
+            },
+            setup_app: true,
+            ..ServeCli::default()
+        };
+        assert!(resolve_serve(cli, &vars(&[("KAPI_SETUP", "1")]))
+            .unwrap_err()
+            .contains("birlikte kullanılamaz"));
+
+        // Env host non-loopback conflicts with --setup-app.
+        let cli = ServeCli {
+            settings: Settings {
+                data_dir: Some(PathBuf::from("/data")),
+                ..Settings::default()
+            },
+            setup_app: true,
+            ..ServeCli::default()
+        };
+        assert!(resolve_serve(cli, &vars(&[("KAPI_HOST", "0.0.0.0")]))
+            .unwrap_err()
+            .contains("loopback"));
+
+        // Env role=server conflicts with --unlock-with-device.
+        let cli = ServeCli {
+            settings: Settings {
+                data_dir: Some(PathBuf::from("/data")),
+                ..Settings::default()
+            },
+            unlock_with_device: true,
+            ..ServeCli::default()
+        };
+        assert!(resolve_serve(cli, &vars(&[("KAPI_ROLE", "server")]))
+            .unwrap_err()
+            .contains("Sunucu rolünde --unlock-with-device"));
+
+        // Demo mode refuses device unlock first, then reports unavailable.
+        let cli = ServeCli {
+            settings: Settings {
+                data_dir: Some(PathBuf::from("/data")),
+                ..Settings::default()
+            },
+            demo: true,
+            unlock_with_device: true,
+            ..ServeCli::default()
+        };
+        assert_eq!(
+            resolve_serve(cli, &[]).unwrap_err(),
+            "Demo modunda cihaz anahtarıyla kilit açılamaz."
+        );
     }
 }

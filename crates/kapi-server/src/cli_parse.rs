@@ -1,8 +1,7 @@
 //! Typed CLI parser: every subcommand accepts only its own flags and positionals.
-//!
-//! [`Parsed`] is kept solely as a narrow internal adapter for the `sync_cli`, `export_cli` and
-//! `update_cli` modules, which are outside this refactor's scope.
-use crate::serve::{parse_serve, ServeArgs};
+use crate::config::{self, ServeCli};
+use crate::Role;
+use kapi_api::http::Cidr;
 use kapi_store::tokens::SCOPES;
 use std::path::PathBuf;
 
@@ -13,9 +12,9 @@ pub(crate) enum Command {
     LaunchApp {
         background: bool,
     },
-    Doctor(Vec<String>),
+    Doctor(DoctorOptions),
     Init(PathBuf),
-    Serve(ServeArgs),
+    Serve(ServeCli),
     Token(PathBuf, TokenAction),
     Device(PathBuf, DeviceAction),
     Autostart(PathBuf, Option<String>, AutostartAction),
@@ -96,131 +95,27 @@ pub(crate) enum SyncAction {
     Disable,
 }
 
-/// Narrow internal view passed to `sync_cli`, `export_cli` and `update_cli`.
 #[derive(Debug, Default)]
-pub(crate) struct Parsed {
-    pub(crate) action: String,
+pub(crate) struct DoctorOptions {
     pub(crate) data_dir: Option<PathBuf>,
-    pub(crate) name: Option<String>,
-    pub(crate) positional: Option<String>,
-    pub(crate) server_device: Option<String>,
-    pub(crate) apply: bool,
-    pub(crate) handoffs: Vec<(String, String)>,
-    pub(crate) releases: Vec<String>,
-    pub(crate) force: bool,
-    pub(crate) folder: Option<PathBuf>,
-    pub(crate) input: Option<PathBuf>,
-    pub(crate) format: Option<String>,
-    pub(crate) kind: Option<String>,
-    pub(crate) start: Option<String>,
-    pub(crate) end: Option<String>,
-    pub(crate) out: Option<PathBuf>,
+    pub(crate) json: bool,
 }
 
-impl Parsed {
-    fn act(action: &str) -> Self {
-        Self {
-            action: action.to_owned(),
-            ..Self::default()
-        }
-    }
-    fn folder(mut self, path: PathBuf) -> Self {
-        self.folder = Some(path);
-        self
-    }
-    fn input(mut self, path: Option<PathBuf>) -> Self {
-        self.input = path;
-        self
-    }
-    fn pos(mut self, value: String) -> Self {
-        self.positional = Some(value);
-        self
-    }
-}
-
-impl SyncAction {
-    pub(crate) fn into_parsed(self) -> Parsed {
-        match self {
-            Self::Status => Parsed::act("status"),
-            Self::Enable(folder) => Parsed::act("enable").folder(folder),
-            Self::Invite => Parsed::act("invite"),
-            Self::Join(folder, name, input) => Parsed {
-                name,
-                ..Parsed::act("join").folder(folder).input(input)
-            },
-            Self::JoinConfirm(input) => Parsed::act("join-confirm").input(input),
-            Self::JoinFinish(input) => Parsed::act("join-finish").input(input),
-            Self::Approve(input) => Parsed::act("approve").input(input),
-            Self::Reject => Parsed::act("reject"),
-            Self::Finalize(input) => Parsed::act("finalize").input(input),
-            Self::Revoke(target) => Parsed::act("revoke").pos(target),
-            Self::Capsule(target) => Parsed::act("capsule").pos(target),
-            Self::CapsuleInstall(input) => Parsed::act("capsule-install").input(input),
-            Self::PushTarget(url, server_device) => Parsed {
-                server_device,
-                ..Parsed::act("push-target").pos(url)
-            },
-            Self::PushClear => Parsed::act("push-clear"),
-            Self::MigrateToServer(url, server_device, apply) => Parsed {
-                positional: url,
-                server_device,
-                apply,
-                ..Parsed::act("migrate-to-server")
-            },
-            Self::Leave(handoffs, releases, force) => Parsed {
-                handoffs,
-                releases,
-                force,
-                ..Parsed::act("leave")
-            },
-            Self::LeaveApprove(target) => Parsed::act("leave-approve").pos(target),
-            Self::HistoryGrant => Parsed::act("history-grant"),
-            Self::Disable => Parsed::act("disable"),
-        }
-    }
-}
-
-impl ExportArgs {
-    pub(crate) fn into_parsed(self) -> Parsed {
-        Parsed {
-            format: self.format,
-            kind: self.kind,
-            start: self.start,
-            end: self.end,
-            out: self.out,
-            ..Parsed::default()
-        }
-    }
-}
-
-impl UpdateAction {
-    pub(crate) fn into_parsed(self, data_dir: Option<PathBuf>) -> Parsed {
-        let action = match self {
-            Self::Check => "check",
-            Self::Apply => "apply",
-        };
-        Parsed {
-            data_dir,
-            ..Parsed::act(action)
-        }
-    }
-}
-
-pub(crate) struct Flag<'a> {
-    pub(crate) name: &'a str,
+struct Flag<'a> {
+    name: &'a str,
     inline: Option<&'a str>,
 }
 
-pub(crate) struct Flags<'a> {
+struct Flags<'a> {
     iter: std::slice::Iter<'a, String>,
 }
 
 impl<'a> Flags<'a> {
-    pub(crate) fn new(args: &'a [String]) -> Self {
+    fn new(args: &'a [String]) -> Self {
         Self { iter: args.iter() }
     }
 
-    pub(crate) fn next(&mut self) -> Option<Flag<'a>> {
+    fn next(&mut self) -> Option<Flag<'a>> {
         let arg = self.iter.next()?;
         match arg.split_once('=') {
             Some((name, value)) if name.starts_with("--") => Some(Flag {
@@ -234,14 +129,14 @@ impl<'a> Flags<'a> {
         }
     }
 
-    pub(crate) fn value(&mut self, flag: &Flag<'_>) -> Result<String, ()> {
+    fn value(&mut self, flag: &Flag<'_>) -> Result<String, ()> {
         flag.inline
             .map(str::to_owned)
             .or_else(|| self.iter.next().cloned())
             .ok_or(())
     }
 
-    pub(crate) fn path(&mut self, flag: &Flag<'_>) -> Result<PathBuf, ()> {
+    fn path(&mut self, flag: &Flag<'_>) -> Result<PathBuf, ()> {
         Ok(PathBuf::from(self.value(flag)?))
     }
 }
@@ -284,7 +179,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, ()> {
         [single] if single == "--background" => return Ok(Command::LaunchApp { background: true }),
         [single] if single == "--version" => return Ok(Command::Version),
         [single] if matches!(single.as_str(), "--help" | "-h") => return Ok(Command::Help),
-        [cmd, rest @ ..] if cmd == "doctor" => return Ok(Command::Doctor(rest.to_vec())),
+        [cmd, rest @ ..] if cmd == "doctor" => return Ok(Command::Doctor(parse_doctor(rest)?)),
         _ => {}
     }
     let (cmd, rest) = args.split_first().ok_or(())?;
@@ -315,6 +210,80 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, ()> {
         "update" => parse_update(rest),
         _ => Err(()),
     }
+}
+
+fn parse_doctor(args: &[String]) -> Result<DoctorOptions, ()> {
+    let mut options = DoctorOptions::default();
+    let mut args = args.iter();
+    while let Some(argument) = args.next() {
+        match argument.split_once('=') {
+            None if argument == "--json" => options.json = true,
+            None if argument == "--data-dir" => {
+                let path = args
+                    .next()
+                    .filter(|value| !value.is_empty() && !value.starts_with("--"))
+                    .ok_or(())?;
+                options.data_dir = Some(PathBuf::from(path));
+            }
+            Some(("--data-dir", path)) if !path.is_empty() => {
+                options.data_dir = Some(PathBuf::from(path));
+            }
+            _ => return Err(()),
+        }
+    }
+    Ok(options)
+}
+
+fn parse_serve(args: &[String]) -> Result<ServeCli, ()> {
+    let (mut flags, mut out) = (Flags::new(args), ServeCli::default());
+    while let Some(flag) = flags.next() {
+        match flag.name {
+            "--data-dir" => out.settings.data_dir = Some(flags.path(&flag)?),
+            "--host" => out.settings.host = Some(flags.value(&flag)?),
+            "--port" => {
+                let port: u16 = flags.value(&flag)?.parse().map_err(|_| ())?;
+                if port == 0 {
+                    return Err(());
+                }
+                out.settings.port = Some(port);
+            }
+            "--panel-dir" => out.panel_dir = Some(flags.path(&flag)?),
+            "--seed" => {
+                flags.value(&flag)?.parse::<i64>().map_err(|_| ())?;
+            }
+            "--demo" => out.demo = true,
+            "--unlock-with-device" => out.unlock_with_device = true,
+            "--no-tray" => out.no_tray = true,
+            "--setup" => out.settings.setup = Some(true),
+            "--setup-app" => out.setup_app = true,
+            "--exit-on-stdin-eof" => out.exit_on_stdin_eof = true,
+            "--role" => {
+                let role = flags.value(&flag)?;
+                out.settings.role = Some(Role::parse(&role).ok_or(())?);
+            }
+            "--allowed-host" => {
+                out.settings
+                    .allowed_hosts
+                    .push(config::valid_allowed_host(&flags.value(&flag)?).ok_or(())?);
+            }
+            "--trusted-proxy" => {
+                out.settings
+                    .trusted_proxies
+                    .push(Cidr::parse(&flags.value(&flag)?).ok_or(())?);
+            }
+            "--public-cors-origin" => out.raw_public_cors_origins.push(flags.value(&flag)?),
+            "--config" => out.config = Some(flags.path(&flag)?),
+            "--max-connections" => {
+                let n: usize = flags.value(&flag)?.parse().map_err(|_| ())?;
+                if n == 0 {
+                    return Err(());
+                }
+                out.settings.max_connections = Some(n);
+            }
+            _ => return Err(()),
+        }
+    }
+    Ok(out)
 }
 
 fn parse_token(args: &[String]) -> Result<Command, ()> {

@@ -8,7 +8,7 @@ import { MIN_PASSWORD } from './passwordPolicy';
 import { CONFIRM_CHARS, confirmsKey } from './recovery';
 import { fieldErrors, saveBody, sourceCatalog, testBody } from './sourceCatalog';
 import { reasonText, testText } from './sourceText';
-import { screenForWizard, trackOf } from './useSetupState';
+import { deriveWizardResume, screenForWizard, trackOf } from './useSetupState';
 
 afterEach(() => setLang('tr'));
 const err = (status: number, code = '', retry: number | null = null) => new ApiError(status, { code, detail: 'sunucu metni: GIZLI' }, retry);
@@ -107,6 +107,15 @@ describe('adım makinesi yardımcıları', () => {
     expect(trackOf('sources')).toBe('sources');
     expect(trackOf('done')).toBeNull();
     expect(trackOf('gone')).toBeNull();
+  });
+  it('deriveWizardResume VDS ve cihaz anahtarı bayraklarını tek kuraldan türetir', () => {
+    expect(deriveWizardResume({ step: 'sources', recovery_ack: true, skipped: [] }, null)).toEqual({ screen: 'sources', vds: false, deviceKey: 'unknown' });
+    expect(deriveWizardResume({ step: 'sources', recovery_ack: true, skipped: [] }, { mode: 'local' })).toEqual({ screen: 'sources', vds: false, deviceKey: 'unknown' });
+    expect(deriveWizardResume({ step: 'sources', recovery_ack: true, skipped: ['device_key'] }, { mode: 'vds' })).toEqual({ screen: 'sources', vds: true, deviceKey: 'skipped' });
+    expect(deriveWizardResume({ step: 'sources', recovery_ack: true, skipped: [] }, { mode: 'pairing' })).toEqual({ screen: 'vds', vds: true, deviceKey: 'unknown' });
+    expect(deriveWizardResume({ step: 'finish', recovery_ack: true, skipped: [] }, { mode: 'pairing' })).toEqual({ screen: 'vds', vds: true, deviceKey: 'unknown' });
+    expect(deriveWizardResume({ step: 'finish', recovery_ack: true, skipped: [] }, { mode: 'vds' })).toEqual({ screen: 'finish', vds: true, deviceKey: 'unknown' });
+    expect(deriveWizardResume({ step: 'device_key', recovery_ack: true, skipped: [] }, { mode: 'pairing' })).toEqual({ screen: 'device_key', vds: false, deviceKey: 'unknown' });
   });
 });
 

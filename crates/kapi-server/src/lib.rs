@@ -22,7 +22,7 @@ mod unlock_cli;
 pub mod update;
 mod update_cli;
 
-use cli_parse::{AccountAction, Command, Parsed};
+use cli_parse::{AccountAction, Command};
 use kapi_desktop::autostart;
 use kapi_desktop::keyring::{SecretToolBackend, Shared};
 use kapi_desktop::DesktopError;
@@ -31,11 +31,11 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub use config::{is_loopback, DEFAULT_HOST};
 pub use kapi_api::role::Role;
 pub use kapi_api::MIN_PASSWORD;
 pub use serve::{
-    is_loopback, run_server, run_server_with, stdin_closed, ServeOptions, SetupAppOptions,
-    SetupOptions, DEFAULT_HOST,
+    run_server, run_server_with, stdin_closed, ServeOptions, SetupAppOptions, SetupOptions,
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -262,6 +262,16 @@ pub fn run_with(args: &[String], env: &mut Env, desktop: &Desktop) -> i32 {
     run_with_extras(args, env, desktop, &Extras::system())
 }
 
+fn exit_code(outcome: Outcome, env: &mut Env) -> i32 {
+    match outcome {
+        Ok(()) => 0,
+        Err(CliError(message)) => {
+            let _ = writeln!(env.err, "{message}");
+            2
+        }
+    }
+}
+
 pub fn run_with_extras(args: &[String], env: &mut Env, desktop: &Desktop, extras: &Extras) -> i32 {
     let command = match cli_parse::parse(args) {
         Ok(command) => command,
@@ -279,38 +289,26 @@ pub fn run_with_extras(args: &[String], env: &mut Env, desktop: &Desktop, extras
             let _ = write!(env.out, "{}", admin_cli::HELP);
             return 0;
         }
-        Command::Doctor(rest) => return doctor_cli::run(&rest, env, extras),
+        Command::Doctor(options) => return doctor_cli::run(options, env, extras),
         Command::LaunchApp { background } => match launchable_app(extras) {
             Some(app) if background => return (extras.launch)(&app, &["--background"]),
             Some(app) => return (extras.launch)(&app, &[]),
             None => Err(CliError::new(GENERIC)),
         },
-        other => dispatch(other, env, desktop, extras),
-    };
-    match outcome {
-        Ok(()) => 0,
-        Err(CliError(message)) => {
-            let _ = writeln!(env.err, "{message}");
-            2
-        }
-    }
-}
-
-fn dispatch(command: Command, env: &mut Env, desktop: &Desktop, extras: &Extras) -> Outcome {
-    match command {
         Command::Init(data_dir) => admin_cli::init(&data_dir, env),
         Command::Serve(args) => {
             let vars: Vec<(String, String)> = std::env::vars().collect();
-            let args = serve::merge_settings(args, &vars)?;
-            serve::serve_command(&args, env, desktop)
+            config::resolve_serve(args, &vars)
+                .map_err(CliError)
+                .and_then(|cfg| serve::serve_command(cfg, env, desktop))
         }
         Command::Token(data_dir, action) => admin_cli::token(&action, &data_dir, env),
         Command::Device(data_dir, action) => admin_cli::device(&action, &data_dir, env, desktop),
         Command::Autostart(data_dir, port, action) => {
             admin_cli::autostart_command(&action, port.as_deref(), &data_dir, env, desktop)
         }
-        Command::Sync(data_dir, action) => sync_cli::run(&action.into_parsed(), &data_dir, env),
-        Command::Export(data_dir, args) => export_cli::run(&args.into_parsed(), &data_dir, env),
+        Command::Sync(data_dir, action) => sync_cli::run(action, &data_dir, env),
+        Command::Export(data_dir, args) => export_cli::run(&args, &data_dir, env),
         Command::Account(data_dir, action) => match action {
             AccountAction::Password => account_cli::password(&data_dir, env),
             AccountAction::RotateRecoveryKey => account_cli::rotate_recovery_key(&data_dir, env),
@@ -322,18 +320,16 @@ fn dispatch(command: Command, env: &mut Env, desktop: &Desktop, extras: &Extras)
         } => {
             // the same data dir `serve` would use, so the CLI and the service share `update.json`
             // (the anti-rollback mark); none found is fine here: `apply` refuses, `check` is read-only
-            if data_dir.is_none() {
+            let resolved = if data_dir.is_none() {
                 let vars: Vec<(String, String)> = std::env::vars().collect();
-                data_dir = config::resolve(config::Settings::default(), config.as_deref(), &vars)
-                    .map_err(CliError)?
-                    .data_dir;
-            }
-            update_cli::run(&action.into_parsed(data_dir), env, extras)
+                config::resolve_data_dir(config.as_deref(), &vars).map_err(CliError)
+            } else {
+                Ok(data_dir.take())
+            };
+            resolved.and_then(|dir| update_cli::run(action, dir.as_deref(), env, extras))
         }
         Command::Unlock(data_dir) => unlock_cli::unlock(&data_dir, env),
         Command::SetupCode(data_dir) => setup_code_cli::run(&data_dir, env),
-        Command::Help | Command::Version | Command::LaunchApp { .. } | Command::Doctor(_) => {
-            Err(CliError::new(GENERIC))
-        }
-    }
+    };
+    exit_code(outcome, env)
 }

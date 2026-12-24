@@ -7,7 +7,7 @@
 mod support;
 
 use kapi_model::Utc;
-use kapi_sources::activitywatch::ActivityWatch;
+use kapi_sources::activitywatch::{ActivityWatch, STATE_KEY as ACTIVITYWATCH_STATE_KEY};
 use kapi_sources::hardcover::Hardcover;
 use kapi_sources::lastfm::LastFm;
 use kapi_sources::listenbrainz::ListenBrainz;
@@ -57,6 +57,8 @@ fn make_source(name: &str) -> Arc<dyn Source> {
 /// Before comparing: the one-shot fields must be back at `none`/`0` wherever a stored source
 /// setting appears (the frozen dumps carry the old `backfill_days_on_first_enable: 0` instead),
 /// and a status carries `handover: null` (no other music source has a listen here).
+/// The ActivityWatch baseline is collector state absent from the frozen dumps. Its contents
+/// and lifetime are covered by the partial-hour behavior tests.
 fn strip_new_fields(value: &mut Value) {
     match value {
         Value::Object(map) => {
@@ -69,6 +71,12 @@ fn strip_new_fields(value: &mut Value) {
             if map.contains_key("handover") && map.contains_key("last_sync") {
                 assert_eq!(map["handover"], Value::Null, "{map:?}");
                 map.remove("handover");
+            }
+            if map.get("key").and_then(Value::as_str) == Some(ACTIVITYWATCH_STATE_KEY) {
+                map.get_mut("value_json")
+                    .and_then(Value::as_object_mut)
+                    .expect("ActivityWatch state is an object")
+                    .remove("partial_base");
             }
             map.values_mut().for_each(strip_new_fields);
         }

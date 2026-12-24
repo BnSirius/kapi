@@ -1,5 +1,6 @@
 //! Offline installation checks. Only fixed paths and filesystem metadata are inspected.
-use crate::{launchable_app, Env, Extras, APP_BINARY, GENERIC, VERSION};
+use crate::cli_parse::DoctorOptions;
+use crate::{launchable_app, Env, Extras, APP_BINARY, VERSION};
 use serde_json::json;
 use std::env;
 use std::ffi::CString;
@@ -8,33 +9,6 @@ use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-
-#[derive(Default)]
-struct Options {
-    data_dir: Option<PathBuf>,
-    json: bool,
-}
-
-fn parse(args: &[String]) -> Option<Options> {
-    let mut options = Options::default();
-    let mut args = args.iter();
-    while let Some(argument) = args.next() {
-        match argument.split_once('=') {
-            None if argument == "--json" => options.json = true,
-            None if argument == "--data-dir" => {
-                let path = args
-                    .next()
-                    .filter(|value| !value.is_empty() && !value.starts_with("--"))?;
-                options.data_dir = Some(PathBuf::from(path));
-            }
-            Some(("--data-dir", path)) if !path.is_empty() => {
-                options.data_dir = Some(PathBuf::from(path));
-            }
-            _ => return None,
-        }
-    }
-    Some(options)
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Status {
@@ -142,11 +116,7 @@ fn autostart_enabled() -> bool {
     kapi_desktop::autostart::xdg::effective_enabled(config_home.as_deref(), &config_dirs)
 }
 
-pub(crate) fn run(args: &[String], env: &mut Env, extras: &Extras) -> i32 {
-    let Some(options) = parse(args) else {
-        let _ = writeln!(env.err, "{GENERIC}");
-        return 2;
-    };
+pub(crate) fn run(options: DoctorOptions, env: &mut Env, extras: &Extras) -> i32 {
     let data_dir = options
         .data_dir
         .or_else(|| {

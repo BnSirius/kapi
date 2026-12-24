@@ -1,8 +1,9 @@
-use super::{matches_rules, value_error, Ingest, IngestResult};
+use super::{value_error, Ingest, IngestResult};
 use crate::sync_hooks::Emitter;
-use crate::{Error, Result};
-use kapi_model::{UsageHour, Utc};
+use crate::{Conn, Error, Result};
+use kapi_model::{UsageHour, UsageKind, Utc};
 use rusqlite::params;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,9 +18,98 @@ struct HourScope<'a> {
     kinds: &'a [&'a str],
 }
 
+enum UsageWrite<'a> {
+    Upsert,
+    Replace(HourScope<'a>),
+    Partial {
+        state_key: &'a str,
+        hour: Utc,
+        device_id: &'a str,
+    },
+}
+
+/// Fixed usage totals from before the first write for the clipped hour.
+#[derive(Deserialize, Serialize)]
+struct PartialBase {
+    hour: Utc,
+    apps: BTreeMap<String, i64>,
+    domains: BTreeMap<String, i64>,
+}
+
+impl PartialBase {
+    fn load_or_freeze(c: &Conn<'_>, state_key: &str, hour: Utc, device_id: &str) -> Result<Self> {
+        let Some(Value::Object(mut state)) = c.setting_json(state_key)? else {
+            return Err(value_error("state"));
+        };
+        if let Some(value) = state.get("partial_base") {
+            let base = Self::deserialize(value).map_err(|_| value_error("state.partial_base"))?;
+            if base.hour == hour {
+                return Ok(base);
+            }
+        }
+
+        let mut base = Self {
+            hour,
+            apps: BTreeMap::new(),
+            domains: BTreeMap::new(),
+        };
+        let rows = c.all(
+            "SELECT kind, name_key, seconds FROM usage_hours WHERE hour = ? AND device_id = ?",
+            params![hour.timestamp(), device_id],
+            |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        for (kind, key, seconds) in rows {
+            match kind.as_str() {
+                "app" => base.apps.insert(key, seconds),
+                "domain" => base.domains.insert(key, seconds),
+                _ => continue,
+            };
+        }
+        state.insert("partial_base".into(), serde_json::to_value(&base)?);
+        c.put_setting_json(state_key, &Value::Object(state))?;
+        Ok(base)
+    }
+
+    fn merged_seconds(&self, row: &UsageHour, name_key: &str) -> i64 {
+        let base = match row.kind {
+            UsageKind::App => &self.apps,
+            UsageKind::Domain => &self.domains,
+        };
+        base.get(name_key).map_or(row.seconds, |seconds| {
+            row.seconds.saturating_add(*seconds).clamp(0, 3600)
+        })
+    }
+}
+
 impl Ingest {
     pub fn upsert_usage(&self, rows: &[UsageHour]) -> Result<IngestResult> {
-        self.write_usage(rows, None)
+        self.write_usage(rows, UsageWrite::Upsert)
+    }
+
+    /// Merge clipped totals for one device and hour, preserving rows outside the clip.
+    /// Reuse the frozen baseline in the existing collector state at `state_key`, or
+    /// save it on the first write in the same transaction as the totals and outbox.
+    pub fn merge_partial_usage_hour(
+        &self,
+        state_key: &str,
+        hour: Utc,
+        device_id: &str,
+        rows: &[UsageHour],
+    ) -> Result<IngestResult> {
+        if rows
+            .iter()
+            .any(|row| row.hour != hour || row.device_id != device_id)
+        {
+            return Err(value_error("Kullanım satırı kısmi saat kapsamı dışında"));
+        }
+        self.write_usage(
+            rows,
+            UsageWrite::Partial {
+                state_key,
+                hour,
+                device_id,
+            },
+        )
     }
 
     /// Replace the complete hour for one device and the supplied usage kinds.
@@ -41,7 +131,7 @@ impl Ingest {
         }
         self.write_usage(
             rows,
-            Some(HourScope {
+            UsageWrite::Replace(HourScope {
                 hour,
                 device_id,
                 kinds,
@@ -49,14 +139,22 @@ impl Ingest {
         )
     }
 
-    fn write_usage(
-        &self,
-        rows: &[UsageHour],
-        replacement: Option<HourScope<'_>>,
-    ) -> Result<IngestResult> {
+    fn write_usage(&self, rows: &[UsageHour], write: UsageWrite<'_>) -> Result<IngestResult> {
         let mut result = IngestResult::default();
         let (mut changed, mut cleared) = (Vec::new(), Vec::new());
         self.tx(|c| {
+            let (replacement, base) = match write {
+                UsageWrite::Upsert => (None, None),
+                UsageWrite::Replace(scope) => (Some(scope), None),
+                UsageWrite::Partial {
+                    state_key,
+                    hour,
+                    device_id,
+                } => (
+                    None,
+                    Some(PartialBase::load_or_freeze(c, state_key, hour, device_id)?),
+                ),
+            };
             let current = self.now();
             if self.paused(c, current)? {
                 result.skipped = rows.len() as u64;
@@ -74,7 +172,7 @@ impl Ingest {
             let mut accepted = Vec::new();
             for row in rows {
                 if (replacement.is_none() && Self::usage_hour_paused_in(c, row.hour)?)
-                    || matches_rules(&rules, &[(row.kind.as_str(), vec![row.name.clone()])])
+                    || Self::usage_name_blocked(&rules, row.kind, &row.name)
                 {
                     result.skipped += 1;
                     continue;
@@ -112,6 +210,9 @@ impl Ingest {
             let mut slices = BTreeSet::new();
             for (key, row) in &entries {
                 let (hour, kind, name_key, device) = key;
+                let seconds = base
+                    .as_ref()
+                    .map_or(row.seconds, |base| base.merged_seconds(row, name_key));
                 let stored = if replacement.is_some() {
                     existing.remove(key)
                 } else {
@@ -123,7 +224,9 @@ impl Ingest {
                     )?
                 };
                 match stored {
-                    Some((name, seconds)) if name == row.name && seconds == row.seconds => {
+                    Some((name, stored_seconds))
+                        if name == row.name && stored_seconds == seconds =>
+                    {
                         result.skipped += 1;
                         continue;
                     }
@@ -132,7 +235,7 @@ impl Ingest {
                 }
                 c.execute(
                     UPSERT_USAGE,
-                    params![hour, kind, name_key, device, row.name, row.seconds, at],
+                    params![hour, kind, name_key, device, row.name, seconds, at],
                 )?;
                 slices.insert((hour.clone(), (*kind).to_owned(), device.clone()));
                 changed.push(json!([hour, kind, name_key, device]));

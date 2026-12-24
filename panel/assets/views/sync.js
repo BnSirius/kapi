@@ -1,8 +1,8 @@
 import { L, locale } from '../i18n.js';
 import { ago } from '../format.js';
-import { el, text, heading, card, button, actions, field, empty, errorBox, confirmAction, more } from './ui.js';
+import { el, text, heading, card, button, actions, field, empty, errorBox, submit, explain, confirmAction, more } from './ui.js';
 import { leaveCard, leaveRequestsCard, pushCard } from './sync-leave.js';
-import { fingerprintBlock, groupFingerprint, messageBox, pasteField, run, explain, roleLabel } from './sync-text.js';
+import { fingerprintBlock, groupFingerprint, messageBox, pasteField, roleLabel } from './sync-text.js';
 import { connectComputer } from './connect-computer.js';
 
 const FOLDER_NOTE = L('Klasör yolu, kapi’yi çalıştıran bilgisayardadır; tarayıcıyı açtığın cihazdaki bir yol değildir. Tam (mutlak) bir yol yaz, örneğin /home/kullanıcı/Syncthing/kapi. Klasör yoksa oluşturulur.', 'The folder path is on the computer running kapi, not on the device where you opened the browser. Enter a full (absolute) path, for example /home/user/Syncthing/kapi. The folder is created if it doesn’t exist.');
@@ -142,23 +142,23 @@ export async function syncView(ctx) {
     relayHost.replaceChildren(...[isServer() ? relayCard(s?.relay) : null].filter(Boolean));
     if (!s?.enabled || mode === 'left') { statusCardHost.replaceChildren(); deviceHost.replaceChildren(); return; }
     const toggleError = errorBox();
-    const toggle = button(s.worker_on ? L('Eşitlemeyi durdur', 'Stop the worker') : L('Eşitlemeyi sürdür', 'Resume the worker'), () => run(toggle, toggleError, async () => {
+    const toggle = button(s.worker_on ? L('Eşitlemeyi durdur', 'Stop the worker') : L('Eşitlemeyi sürdür', 'Resume the worker'), () => submit(toggle, toggleError, async () => {
       await post(ctx, s.worker_on ? '/v1/sync/disable' : '/v1/sync/resume');
       await refresh();
       ctx.notify(s.worker_on ? L('Eşitleme bu cihazda durduruldu.', 'The sync worker was stopped on this device.') : L('Eşitleme sürdürüldü.', 'The sync worker was resumed.'));
-    }), s.worker_on ? 'secondary' : 'primary');
+    }, { explain }), s.worker_on ? 'secondary' : 'primary');
     const folder = el('input', { type: 'text', id: 'sync-folder', maxlength: 4096, autocomplete: 'off', spellcheck: 'false', value: s.folder || '' });
     const folderError = errorBox();
     const save = el('button', { type: 'submit', class: 'secondary' }, L('Klasörü değiştir', 'Change folder'));
     const folderForm = el('form', { onSubmit: event => {
       event.preventDefault();
-      return run(save, folderError, async () => {
+      return submit(save, folderError, async () => {
         const value = folder.value.trim();
         if (!value) { folder.setCustomValidity?.(L('Klasör yolunu yaz.', 'Enter the folder path.')); folder.reportValidity?.(); return; }
         await ctx.api('/v1/sync/folder', { method: 'PUT', body: { folder: value } });
         await refresh();
         ctx.notify(L('Senkron klasörü güncellendi.', 'Sync folder updated.'));
-      });
+      }, { explain });
     } }, field('sync-folder-field', L('Senkron klasörü', 'Sync folder'), folder, FOLDER_NOTE), actions(save), folderError);
     folder.addEventListener('input', () => folder.setCustomValidity?.(''));
     const queue = s.queue || {};
@@ -166,7 +166,7 @@ export async function syncView(ctx) {
     const health = syncHealth(s);
     const self = s.devices?.find(d => d.is_self);
     const badges = [el('span', { class: s.worker_on ? 'badge good' : 'badge warn' }, s.worker_on ? L('Eşitleme açık', 'Worker active') : L('Eşitleme durduruldu', 'Worker stopped')), el('span', { class: 'badge' }, s.owner ? L('Bu cihaz grubun sahibi', 'This device is the owner') : L('Bu cihaz üye', 'This device is a member'))];
-    const refreshButton = button(L('Şimdi yenile', 'Refresh now'), () => run(refreshButton, toggleError, async () => { await refresh(true); ctx.notify(L('Senkron durumu yenilendi.', 'Sync status refreshed.')); }));
+    const refreshButton = button(L('Şimdi yenile', 'Refresh now'), () => submit(refreshButton, toggleError, async () => { await refresh(true); ctx.notify(L('Senkron durumu yenilendi.', 'Sync status refreshed.')); }, { explain }));
     const jump = { resume: () => toggle.handlers?.click?.() ?? toggle.click?.(), requests: () => requestsHost.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), activitywatch: () => body.querySelector?.('.sync-aw')?.scrollIntoView?.({ behavior: 'smooth' }) };
     const actionLabel = { resume: L('Sürdür', 'Resume'), requests: L('Onaylara git', 'Go to approvals'), activitywatch: L('Kaynağı ver', 'Grant source') };
     const headline = { ok: L('Senkron sağlıklı', 'Sync is healthy'), warn: L('Dikkat gerekiyor', 'Needs attention'), bad: L('Senkron durdu', 'Sync is blocked') }[health.level];
@@ -248,13 +248,13 @@ export async function syncView(ctx) {
       const error = errorBox();
       const controls = [];
       if (s.owner && device.status === 'active' && !device.is_self) {
-        const make = button(L('Kapsül üret', 'Generate capsule'), () => run(make, error, async () => {
+        const make = button(L('Kapsül üret', 'Generate capsule'), () => submit(make, error, async () => {
           const result = await post(ctx, '/v1/sync/capsule', { device_id: device.device_id });
           if (alive()) capsuleBox.show(result.capsule);
-        }));
+        }, { explain }));
         const revoke = button(L('Cihazı iptal et', 'Revoke device'), () => {
           if (!alive()) return;
-          closeDialog = confirmAction({ title: L('Cihaz iptal edilsin mi?', 'Revoke this device?'), description: L(`“${text(device.name, 'Adsız cihaz')}” gruptan çıkarılır ve anahtar dönemi yenilenir. İptal edilen cihaz aynı kimlikle yeniden eklenemez ve elindeki eski veriyi geri almazsın. Kalan cihazlar için kapsül üretilecek; her birinde yapıştırman gerekir.`, `“${text(device.name, 'Unnamed device')}” is removed from the group and the key epoch is renewed. A revoked device can’t be re-added with the same ID and you don’t get back the old data it holds. Capsules are generated for the remaining devices; you need to paste them on each one.`), label: L('Cihazı iptal et', 'Revoke device'), notify: ctx.notify, action: async () => {
+          closeDialog = confirmAction({ title: L('Cihaz iptal edilsin mi?', 'Revoke this device?'), description: L(`“${text(device.name, 'Adsız cihaz')}” gruptan çıkarılır ve anahtar dönemi yenilenir. İptal edilen cihaz aynı kimlikle yeniden eklenemez ve elindeki eski veriyi geri almazsın. Kalan cihazlar için kapsül üretilecek; her birinde yapıştırman gerekir.`, `“${text(device.name, 'Unnamed device')}” is removed from the group and the key epoch is renewed. A revoked device can’t be re-added with the same ID and you don’t get back the old data it holds. Capsules are generated for the remaining devices; you need to paste them on each one.`), label: L('Cihazı iptal et', 'Revoke device'), notify: ctx.notify, explain, action: async () => {
             const result = await post(ctx, '/v1/sync/revoke', { device_id: device.device_id });
             if (!alive()) return;
             showRevocation(revocationHost, result);
@@ -292,20 +292,20 @@ export async function syncView(ctx) {
     const ownerFp = el('div', { class: 'stack' });
     const expiry = el('p', { class: 'hint', role: 'status' });
     const err1 = errorBox(), err2 = errorBox(), err3 = errorBox();
-    const create = button(L('Davet oluştur', 'Create invite'), () => run(create, err1, async () => {
+    const create = button(L('Davet oluştur', 'Create invite'), () => submit(create, err1, async () => {
       const result = await post(ctx, '/v1/sync/invite');
       if (!alive()) return;
       inviteBox.show(result.invite);
       ownerFp.replaceChildren(fingerprintBlock(L('Sahip parmak izi · yeni cihaz bunu yazmanı isteyecek; başka bir kanaldan (yüz yüze, telefon) ilet', 'Owner fingerprint · the new device will ask you to type it; pass it over another channel (in person, phone)'), result.owner_fingerprint));
       expiry.textContent = typeof result.expires_at === 'number' ? L(`Davet ${new Date(result.expires_at * 1000).toLocaleTimeString('tr-TR')} saatine kadar geçerli.`, `The invite is valid until ${new Date(result.expires_at * 1000).toLocaleTimeString(locale())}.`) : '';
       refreshQuiet();
-    }), 'primary');
+    }, { explain }), 'primary');
 
     const request = pasteField('pair-request', L('Yeni cihazdan gelen istek', 'Request from the new device'), L('Yeni cihazda “İsteği oluştur” adımının çıktısı.', 'Output of the “Create request” step on the new device.'));
     const info = el('div', { class: 'stack', hidden: true });
     const typed = el('input', { type: 'text', id: 'pair-typed', maxlength: 256, autocomplete: 'off', spellcheck: 'false', class: 'mono' });
     const offerBox = secret(L('Teklif', 'Offer'), L('Yeni cihazda “Teklifi yapıştır” alanına koy.', 'Put it into “Paste the offer” on the new device.'));
-    const open = button(L('İsteği aç', 'Open request'), () => run(open, err2, async () => {
+    const open = button(L('İsteği aç', 'Open request'), () => submit(open, err2, async () => {
       const value = request.read();
       if (!value) throw Object.assign(new Error(L('İstek boş.', 'The request is empty.')), { code: 'SYNC_INPUT' });
       const result = await post(ctx, '/v1/sync/request', { request: value });
@@ -321,16 +321,16 @@ export async function syncView(ctx) {
         actions(approve, reject));
       info.hidden = false;
       typed.focus?.();
-    }));
-    const approve = button(L('Parmak izi aynı: onayla', 'Fingerprint matches: approve'), () => run(approve, err2, async () => {
+    }, { explain }));
+    const approve = button(L('Parmak izi aynı: onayla', 'Fingerprint matches: approve'), () => submit(approve, err2, async () => {
       const result = await post(ctx, '/v1/sync/approve', { pair_id: pairId, fingerprint: typed.value.trim() });
       if (!alive()) return;
       typed.value = '';
       request.clear();
       offerBox.show(result.offer);
       refreshQuiet();
-    }), 'primary');
-    const reject = button(L('Reddet', 'Reject'), () => run(reject, err2, async () => {
+    }, { explain }), 'primary');
+    const reject = button(L('Reddet', 'Reject'), () => submit(reject, err2, async () => {
       await post(ctx, '/v1/sync/reject');
       if (!alive()) return;
       info.hidden = true;
@@ -338,11 +338,11 @@ export async function syncView(ctx) {
       pairId = null;
       ctx.notify(L('Eşleştirme reddedildi; bu davetle hiçbir cihaz eklenemez.', 'Pairing rejected; no device can be added with this invite.'));
       refreshQuiet();
-    }), 'danger-outline');
+    }, { explain }), 'danger-outline');
 
     const confirm = pasteField('pair-confirm', L('Yeni cihazdan gelen doğrulama', 'Confirmation from the new device'), L('Yeni cihazda “Doğrulamayı üret” adımının çıktısı.', 'Output of the “Generate confirmation” step on the new device.'));
     const completeBox = secret(L('Tamamlama', 'Completion'), L('Yeni cihazda “Tamamlamayı yapıştır” alanına koy.', 'Put it into “Paste the completion” on the new device.'));
-    const finalize = button(L('Cihazı gruba ekle', 'Add device to group'), () => run(finalize, err3, async () => {
+    const finalize = button(L('Cihazı gruba ekle', 'Add device to group'), () => submit(finalize, err3, async () => {
       const value = confirm.read();
       if (!value) throw Object.assign(new Error(L('Doğrulama boş.', 'The confirmation is empty.')), { code: 'SYNC_INPUT' });
       const result = await post(ctx, '/v1/sync/finalize', { confirm: value });
@@ -351,7 +351,7 @@ export async function syncView(ctx) {
       completeBox.show(result.complete);
       ctx.notify(L('Cihaz gruba eklendi. Tamamlama mesajını yeni cihaza ver.', 'Device added to the group. Give the completion message to the new device.'));
       refreshQuiet(true);
-    }), 'primary');
+    }, { explain }), 'primary');
 
     return card(L('İkinci cihaz ekle', 'Add a second device'), el('p', {}, L('Altı kopyala-yapıştır adımı; mesajları iki cihaz arasında sen taşırsın. Her iki cihazda da kapi çalışırken veri klasör üzerinden akar.', 'Six copy-paste steps; you carry the messages between the two devices. While kapi runs on both, data flows through the folder.')),
       el('ol', { class: 'pair-steps' },
@@ -377,7 +377,7 @@ export async function syncView(ctx) {
       ownFps.replaceChildren(el('p', { class: 'hint' }, L('Sahip cihaz bu değerleri gösterecek; ikisini karşılaştır. Onay için sahibe imza parmak izini yaz/oku.', 'The owner device will show these values; compare them. To approve, type/read the signing fingerprint to the owner.')), fingerprintBlock(L('Bu cihazın imza parmak izi', 'This device’s signing fingerprint'), result.sign_fingerprint), fingerprintBlock(L('Anahtar anlaşması parmak izi', 'Key agreement fingerprint'), result.kx_fingerprint));
     };
     if (pending?.state === 'requested' && typeof pending.request === 'string') showRequest(pending);
-    const begin = button(L('İsteği oluştur', 'Create request'), () => run(begin, err1, async () => {
+    const begin = button(L('İsteği oluştur', 'Create request'), () => submit(begin, err1, async () => {
       const value = invite.read();
       if (!value || !folder.value.trim() || !ownerFp.value.trim()) throw Object.assign(new Error(L('Alan boş.', 'The field is empty.')), { code: 'SYNC_INPUT' });
       const payload = { folder: folder.value.trim(), invite: value, fingerprint: ownerFp.value.trim() };
@@ -388,10 +388,10 @@ export async function syncView(ctx) {
       ownerFp.value = '';
       showRequest(result);
       refreshQuiet();
-    }), 'primary');
+    }, { explain }), 'primary');
     const offer = pasteField('join-offer', L('Sahip cihazdan gelen teklif', 'Offer from the owner device'), L('Sahip cihazda “Parmak izi aynı: onayla” çıktısı.', 'Output of “Fingerprint matches: approve” on the owner device.'));
     const confirmBox = secret(L('Doğrulama', 'Confirmation'), L('Sahip cihazda “Cihazı gruba ekle” alanına yapıştır.', 'Paste it into “Add device to group” on the owner device.'));
-    const confirm = button(L('Doğrulamayı üret', 'Generate confirmation'), () => run(confirm, err2, async () => {
+    const confirm = button(L('Doğrulamayı üret', 'Generate confirmation'), () => submit(confirm, err2, async () => {
       const value = offer.read();
       if (!value) throw Object.assign(new Error(L('Teklif boş.', 'The offer is empty.')), { code: 'SYNC_INPUT' });
       const result = await post(ctx, '/v1/sync/join-confirm', { offer: value });
@@ -399,9 +399,9 @@ export async function syncView(ctx) {
       offer.clear();
       confirmBox.show(result.confirm);
       refreshQuiet();
-    }), 'primary');
+    }, { explain }), 'primary');
     const complete = pasteField('join-complete', L('Sahip cihazdan gelen tamamlama', 'Completion from the owner device'), L('Sahip cihazda “Cihazı gruba ekle” çıktısı.', 'Output of “Add device to group” on the owner device.'));
-    const finish = button(L('Katılımı tamamla', 'Finish joining'), () => run(finish, err3, async () => {
+    const finish = button(L('Katılımı tamamla', 'Finish joining'), () => submit(finish, err3, async () => {
       const value = complete.read();
       if (!value) throw Object.assign(new Error(L('Tamamlama boş.', 'The completion is empty.')), { code: 'SYNC_INPUT' });
       const result = await post(ctx, '/v1/sync/join-finish', { complete: value });
@@ -409,7 +409,7 @@ export async function syncView(ctx) {
       complete.clear();
       ctx.notify(L(`Senkron grubuna katıldın (revizyon ${text(result.head_revision)}, anahtar dönemi ${text(result.key_epoch)}). Veri kapi çalışırken klasörden akar.`, `You joined the sync group (revision ${text(result.head_revision)}, key epoch ${text(result.key_epoch)}). Data flows through the folder while kapi runs.`));
       await refresh();
-    }), 'primary');
+    }, { explain }), 'primary');
     const waiting = pending ? el('p', { class: 'hint', role: 'status' }, pending.state === 'requested' ? L('Bu cihazın isteği oluşturuldu; sahipten teklifi bekliyorsun. İstek metni aşağıda yeniden gösterilir; süresi dolduysa sahipte yeni bir davet oluşturup baştan başla.', 'This device’s request was created; you’re waiting for the owner’s offer. The request text is shown again below; if it expired, create a new invite on the owner and start over.') : L('Doğrulama üretildi; sahipten tamamlama mesajını bekliyorsun.', 'Confirmation generated; you’re waiting for the owner’s completion message.')) : null;
     return card(L('Başka bir cihazın grubuna katıl', 'Join another device’s group'), el('p', {}, L('Bu cihaz ikinci cihaz olacaksa buradan başla. Önce sahip cihazın Senkron sayfasında davet oluştur. Bu kasa yalnız kendi kasasıyla eşleşmelidir; bir kasayı kopyalayıp ikinci cihaz yapma.', 'Start here if this will be the second device. First create an invite on the owner device’s Sync page. This vault must only pair with its own vault; don’t copy a vault to make a second device.')), waiting,
       el('ol', { class: 'pair-steps' },
@@ -422,7 +422,7 @@ export async function syncView(ctx) {
   function capsuleCard() {
     const capsule = pasteField('capsule-text', L('Anahtar kapsülü', 'Key capsule'), L('Sahip cihazda cihaz iptali sonrası veya cihaz satırından üretilen kapsül (10 dakika geçerli).', 'A capsule generated on the owner after revoking a device or from the device row (valid for 10 minutes).'));
     const error = errorBox();
-    const install = button(L('Kapsülü kur', 'Install capsule'), () => run(install, error, async () => {
+    const install = button(L('Kapsülü kur', 'Install capsule'), () => submit(install, error, async () => {
       const value = capsule.read();
       if (!value) throw Object.assign(new Error(L('Kapsül boş.', 'The capsule is empty.')), { code: 'SYNC_INPUT' });
       const result = await post(ctx, '/v1/sync/capsule-install', { capsule: value });
@@ -430,18 +430,18 @@ export async function syncView(ctx) {
       capsule.clear();
       ctx.notify(result.installed ? L(`Anahtar dönemi ${text(result.epoch)} kuruldu.`, `Key epoch ${text(result.epoch)} installed.`) : L(`Anahtar dönemi ${text(result.epoch)} zaten kuruluydu.`, `Key epoch ${text(result.epoch)} was already installed.`));
       refreshQuiet();
-    }), 'primary');
+    }, { explain }), 'primary');
     return card(L('Anahtar kapsülü kur', 'Install key capsule'), el('p', {}, L('Bir cihaz iptal edilince anahtar dönemi yenilenir. Yeni anahtar klasöre konmaz; kalan her cihaza sahipten kapsülle gelir. Kapsülü kurmayan cihaz yeni paket üretemez/okuyamaz.', 'When a device is revoked, the key epoch is renewed. The new key isn’t put in the folder; it reaches each remaining device from the owner in a capsule. A device without the capsule can’t produce/read new packages.')), capsule.node, actions(install), error);
   }
 
   function activityWatchCard() {
     const error = errorBox();
-    const grant = button(L('ActivityWatch kaynağını ver', 'Grant the ActivityWatch source'), () => run(grant, error, async () => {
+    const grant = button(L('ActivityWatch kaynağını ver', 'Grant the ActivityWatch source'), () => submit(grant, error, async () => {
       const result = await post(ctx, '/v1/sync/grant-activitywatch');
       if (!alive()) return;
       ctx.notify(L(`${text(result.granted, '0')} cihaza ActivityWatch kaynağı verildi.`, `ActivityWatch source granted to ${text(result.granted, '0')} devices.`));
       await refresh();
-    }), 'primary');
+    }, { explain }), 'primary');
     return el('section', { class: 'card sync-aw' }, el('h2', {}, L('ActivityWatch kaynağı eksik', 'ActivityWatch source missing')), el('p', {}, L(`${text(status.activitywatch_missing)} etkin cihazın kendi ActivityWatch kaynağı yok (ActivityWatch cihaza özgü hale gelmeden önce eşleşmiş eski grup). Sahip olarak tek bir kontrol revizyonuyla hepsine verebilirsin.`, `${text(status.activitywatch_missing)} active devices don’t have their own ActivityWatch source (an older group paired before ActivityWatch became per-device). As the owner you can grant it to all of them with one control revision.`)), actions(grant), error);
   }
 
@@ -453,7 +453,7 @@ export async function syncView(ctx) {
     const go = el('button', { type: 'submit', class: 'primary' }, L('Senkronu aç', 'Turn on sync'));
     const form = el('form', { onSubmit: event => {
       event.preventDefault();
-      return run(go, error, async () => {
+      return submit(go, error, async () => {
         if (!folder.value.trim() || !recovery.value.trim()) throw Object.assign(new Error(L('Alan boş.', 'The field is empty.')), { code: 'SYNC_INPUT' });
         const payload = { folder: folder.value.trim(), recovery_key: recovery.value.trim() };
         recovery.value = '';
@@ -462,7 +462,7 @@ export async function syncView(ctx) {
         if (!alive()) return;
         ctx.notify(L('Senkron açıldı; bu cihaz grubun sahibi. Geçmiş kapi çalışırken parça parça kuyruğa alınır.', 'Sync turned on; this device is the group owner. History is queued piece by piece while kapi runs.'));
         await refresh();
-      });
+      }, { explain });
     } }, field('enable-folder-field', L('Senkron klasörü', 'Sync folder'), folder, FOLDER_NOTE), field('enable-recovery-field', L('Kurtarma anahtarı', 'Recovery key'), recovery, L('Sahip anahtarı kurtarma anahtarınla sarılıdır; kurulumda bir kez gerekir ve kaydedilmez. Yanlış denemeler giriş denemeleri gibi sınırlanır.', 'The owner key is wrapped with your recovery key; it’s needed once during setup and isn’t saved. Wrong attempts are rate-limited like sign-in attempts.')), actions(go), error);
     return card(L('Bu cihaz sahip olsun (yeni grup)', 'Make this device the owner (new group)'), el('p', {}, L('Senkron kapalı başlar; sen açmadıkça kapi hiçbir klasör oluşturmaz, hiçbir şey yazmaz. Açtığında bu cihaz grubun sahibi olur, yeni cihazları sen eklersin ve iptal edersin. Kapi klasöre yalnız şifreli paketler ve imzalı kontrol belgeleri yazar.', 'Sync starts off; unless you turn it on, kapi creates no folder and writes nothing. When on, this device becomes the group owner; you add and revoke new devices. kapi only writes encrypted packages and signed control documents to the folder.')), form);
   }

@@ -20,16 +20,13 @@
 //! signing and shipping an ACK is transport work and not part of this module.
 use crate::clock::Clock;
 use crate::error::{Error, Result};
-use crate::stored_trust::StoredTrust;
-use crate::trust::{Check, DeviceStatus};
 use kapi_model::Utc;
-use kapi_store::sync_apply::{
-    self as apply, ApplyCtx, GenerationOwnerInfo, RemoteTrust, SourceInfo,
-};
+use kapi_store::stored_trust::{Check, DeviceStatus};
+use kapi_store::sync_apply::{self as apply, ApplyCtx};
 use kapi_store::sync_ledger::{
     self as ledger, AppliedPacket, PacketClass, ParkOutcome, PeerState, PendingLimits,
 };
-use kapi_store::{Conn, Database, Origin};
+use kapi_store::{Conn, Database, Origin, StoredTrust};
 use kapi_sync::model::{Body, Header, Record};
 use kapi_sync::packet::{packet_sha256, Frame};
 use std::sync::Arc;
@@ -126,33 +123,6 @@ pub struct Importer {
     probe: Option<ImportProbe>,
     /// K37: keep the bytes of every applied packet for the full-copy download (VDS only).
     relay: bool,
-}
-
-struct TrustAdapter<'a>(&'a StoredTrust);
-
-impl RemoteTrust for TrustAdapter<'_> {
-    fn source(&self, source_id: &str) -> Option<SourceInfo> {
-        self.0.source(source_id).map(|s| SourceInfo {
-            provider: s.provider,
-        })
-    }
-    fn generation_owner(&self, source_id: &str, generation: u64) -> Option<GenerationOwnerInfo> {
-        self.0
-            .generation_owner(source_id, generation)
-            .map(|o| GenerationOwnerInfo {
-                device_id: o.device_id,
-                last_seq: o.last_seq,
-            })
-    }
-    fn handoff_grant_from(&self, handoff_id: &str) -> Option<String> {
-        self.0.handoff_grant_from(handoff_id)
-    }
-    fn is_handoff_from_revoked(&self, handoff_id: &str) -> bool {
-        self.0
-            .handoff_grant_from(handoff_id)
-            .and_then(|from| self.0.device(&from))
-            .is_some_and(|d| d.status == DeviceStatus::Revoked)
-    }
 }
 
 fn receipt(author: &str, peer: &PeerState) -> Receipt {
@@ -570,8 +540,7 @@ impl Importer {
             }
             // 7. Apply every record, then the permanent bookkeeping, in this transaction.
             let now = self.clock.now();
-            let trust_adapter = TrustAdapter(trust);
-            let ctx = ApplyCtx::load(c, &header.device_id, now, &trust_adapter)?;
+            let ctx = ApplyCtx::load(c, &header.device_id, now, trust)?;
             for record in &opened.records {
                 apply::apply_record(c, &ctx, record)?;
             }

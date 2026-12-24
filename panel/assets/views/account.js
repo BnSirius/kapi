@@ -1,6 +1,5 @@
 import { L } from '../i18n.js';
-import { el, heading, card, button, actions, field, passwordField, check, errorBox, confirmAction, rich, recoveryTools } from './ui.js';
-import { run, explain } from './sync-text.js';
+import { el, heading, card, button, actions, field, passwordField, check, errorBox, submit, explain, confirmAction, rich, recoveryTools } from './ui.js';
 import { grantsCard } from './panel-grants.js';
 
 import { MIN_PASSWORD } from '../password-policy.js';
@@ -19,7 +18,7 @@ export async function accountView(ctx) {
   const change = el('button', { type: 'submit', class: 'primary' }, L('Parolayı değiştir', 'Change password'));
   const passwordForm = el('form', { onSubmit: event => {
     event.preventDefault();
-    return run(change, passwordError, async () => {
+    return submit(change, passwordError, async () => {
       if (!current.value) throw fail('ACCOUNT_CURRENT', L('Mevcut parolayı yaz.', 'Enter your current password.'));
       if ([...next.value].length < MIN_PASSWORD) throw fail('ACCOUNT_PASSWORD_SHORT', L('Yeni parola kısa.', 'The new password is too short.'));
       if (next.value !== again.value) throw fail('ACCOUNT_MISMATCH', L('Yeni parolalar eşleşmiyor.', 'The new passwords don’t match.'));
@@ -29,7 +28,7 @@ export async function accountView(ctx) {
       body.current = null;
       body.new = null;
       if (alive()) ctx.notify(L('Parola değiştirildi. Kurtarma anahtarın ve verin aynı kaldı; bir sonraki girişte yeni parolayı kullan.', 'Password changed. Your recovery key and data stay the same; use the new password next time you sign in.'));
-    });
+    }, { explain });
   } }, passwordField('account-current-field', L('Mevcut parola', 'Current password'), current), passwordField('account-new-field', L(`Yeni parola (en az ${MIN_PASSWORD} karakter)`, `New password (at least ${MIN_PASSWORD} characters)`), next, L('Parola yalnız bu kasanın anahtarını açar; veri yeniden şifrelenmez ve kurtarma anahtarı değişmez.', 'The password only unlocks this vault’s key; data isn’t re-encrypted and the recovery key doesn’t change.'), { linked: { 'account-again-field': again } }), passwordField('account-again-field', L('Yeni parola (tekrar)', 'New password (again)'), again, undefined, { toggle: false }), actions(change), passwordError);
 
   // ---- recovery key --------------------------------------------------------------------------------
@@ -62,7 +61,7 @@ export async function accountView(ctx) {
   rotate.addEventListener('click', () => {
     if (!alive() || rotate.disabled) return;
     if (!rotatePassword.value) { rotateError.textContent = L('Önce parolanı yaz.', 'Enter your password first.'); rotateError.hidden = false; return; }
-    closeDialog = confirmAction({ title: L('Kurtarma anahtarı yenilensin mi?', 'Renew the recovery key?'), description: L('Yeni bir kurtarma anahtarı üretilir ve bir kez gösterilir. Eski anahtar hemen çalışmaz hale gelir; yenisini kaydetmeden bu ekranı kapatma. Senkron sahip anahtarı da yeni anahtarla yeniden sarılır, senkron çalışmaya devam eder.', 'A new recovery key is generated and shown once. The old key stops working immediately; don’t close this screen before saving the new one. The sync owner key is re-wrapped with the new key, so sync keeps working.'), label: L('Yenile', 'Renew'), notify: ctx.notify, action: async () => {
+    closeDialog = confirmAction({ title: L('Kurtarma anahtarı yenilensin mi?', 'Renew the recovery key?'), description: L('Yeni bir kurtarma anahtarı üretilir ve bir kez gösterilir. Eski anahtar hemen çalışmaz hale gelir; yenisini kaydetmeden bu ekranı kapatma. Senkron sahip anahtarı da yeni anahtarla yeniden sarılır, senkron çalışmaya devam eder.', 'A new recovery key is generated and shown once. The old key stops working immediately; don’t close this screen before saving the new one. The sync owner key is re-wrapped with the new key, so sync keeps working.'), label: L('Yenile', 'Renew'), notify: ctx.notify, explain, action: async () => {
       rotate.disabled = true;
       rotateError.hidden = true;
       const body = { password: rotatePassword.value };
@@ -78,8 +77,6 @@ export async function accountView(ctx) {
         secretBox.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
         keyBox.focus();
         ctx.notify(L('Kurtarma anahtarı yenilendi. Yeni anahtarı şimdi kaydet.', 'Recovery key renewed. Save the new key now.'));
-      } catch (error) {
-        throw error.name === 'AbortError' ? error : new Error(explain(error));
       } finally { rotate.disabled = false; }
     } });
   });

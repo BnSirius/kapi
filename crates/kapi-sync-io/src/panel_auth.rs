@@ -10,7 +10,7 @@
 //! cannot be reused with another body (for instance another password or grant secret).
 //! Every refusal before the signature is proven is the same `401 SYNC_AUTH`.
 use crate::clock::Clock;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::https::{reject_of, DevicePermit, GlobalPermit, PushGate, Reject};
 use crate::pull::parse_header;
 use crate::stored_trust::StoredTrust;
@@ -164,7 +164,7 @@ pub fn authenticate_panel(
     let global = gate.admit_anonymous(client, now)?;
     let parsed = panel_header(clock, header)?;
     let trust = StoredTrust::load(db)
-        .map_err(|e| reject_of(&e))?
+        .map_err(|e| reject_of(&Error::from(e)))?
         .ok_or_else(|| Reject::new(409, "SYNC_NOT_ENABLED"))?;
     let me = db
         .read(kapi_store::device::device_id_in)

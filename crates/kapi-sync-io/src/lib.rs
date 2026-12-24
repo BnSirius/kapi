@@ -16,13 +16,11 @@ pub mod folder;
 pub mod https;
 pub mod importer;
 pub mod panel_auth;
+mod pinned_dir;
 pub mod probe;
 pub mod publisher;
 pub mod pull;
 pub mod receipt;
-pub mod relay;
-pub mod stored_trust;
-pub mod trust;
 pub mod worker;
 
 pub use clock::{Clock, SystemClock};
@@ -38,6 +36,7 @@ pub use https::{
 pub use importer::{
     ImportLimits, ImportPoint, ImportProbe, Importer, Outcome, Receipt, Wait, HANDOFF_WAIT_SECS,
 };
+pub use kapi_store::stored_trust;
 pub use panel_auth::{authenticate_panel, sign_panel_request, PanelCaller, PANEL_AUTH_HEADER};
 pub use probe::{Fault, NoProbe, Point, Probe};
 pub use publisher::{PublishOutcome, Publisher};
@@ -47,6 +46,13 @@ pub use pull::{
     PullReport, ReadPermit,
 };
 pub use receipt::ReceiptDoc;
-pub use stored_trust::StoredTrust;
-pub use trust::{Check, DeviceRole, DeviceStatus, DeviceTrust, GenerationOwner, SourceTrust};
+pub use stored_trust::{
+    Check, DeviceRole, DeviceStatus, DeviceTrust, GenerationOwner, SourceTrust, StoredTrust,
+};
 pub use worker::{SyncWorker, TickReport, WorkerConfig};
+
+/// Compatibility exports for callers of the original trust module.
+pub mod trust {
+    pub use crate::{Check, DeviceRole, DeviceStatus, DeviceTrust, GenerationOwner, SourceTrust};
+    pub use kapi_sync::control::MAX_CONTROL_BYTES;
+}
