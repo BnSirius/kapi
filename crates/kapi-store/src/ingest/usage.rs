@@ -81,11 +81,14 @@ impl Ingest {
                 }
                 accepted.push((row.key(), row));
             }
-            // Replacement keeps the last allowed row per key. Upsert processes input in order.
-            let wanted: BTreeMap<_, _> = if replacement.is_some() {
-                accepted.drain(..).collect()
+            let entries: Vec<_> = if replacement.is_some() {
+                accepted
+                    .into_iter()
+                    .collect::<BTreeMap<_, _>>()
+                    .into_iter()
+                    .collect()
             } else {
-                BTreeMap::new()
+                accepted
             };
 
             let mut existing = BTreeMap::new();
@@ -107,11 +110,7 @@ impl Ingest {
 
             let at = current.timestamp();
             let mut slices = BTreeSet::new();
-            for (key, row) in accepted
-                .iter()
-                .map(|(key, row)| (key, row))
-                .chain(wanted.iter())
-            {
+            for (key, row) in &entries {
                 let (hour, kind, name_key, device) = key;
                 let stored = if replacement.is_some() {
                     existing.remove(key)

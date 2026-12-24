@@ -51,8 +51,6 @@ pub use queue::{
     ensure_capacity_with, head, init_group, is_enabled, next_batch, register_source,
     source_version, status, SourceVersion,
 };
-#[allow(unused_imports)]
-pub(crate) use queue::{resolve_privacy_block, resolve_privacy_block_with};
 
 /// Protocol counters are `1…2^53-1` (§3.1).
 const MAX_SEQ: u64 = 9_007_199_254_740_991;
