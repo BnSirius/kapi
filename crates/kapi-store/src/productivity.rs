@@ -1,14 +1,17 @@
 //! Bounded, view-filtered snapshot reads with visible keyset cursors
-//! Snapshot *writes* (generations, replace) live in
-//! [`crate::ingest`].
+//! Snapshot writes extend [`Ingest`] to share its transactions and notifications.
+use crate::ingest::{matches_rules, value_error, Ingest};
 use crate::queries::ViewPolicy;
 use crate::sorted_json;
+use crate::sync_hooks::Emitter;
 use crate::views::View;
-use crate::{Database, Error, Result};
+use crate::{Conn, Database, Error, Result};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use kapi_model::{valid_day, ProductivityDay, ProductivityTask};
-use serde_json::Value;
+use kapi_model::{json_text, valid_day, ProductivityDay, ProductivityTask};
+use rusqlite::params;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 
 pub const ROW_BUDGET: usize = 20_000;
 pub const SQL_STEPS: i64 = 10_000_000;
@@ -165,4 +168,222 @@ pub fn snapshots(
             }
         })
     })
+}
+
+/// Cached daily aggregates must vanish immediately, even if the source never scans
+/// again. A malformed cached day cannot prevent a privacy action.
+pub(crate) fn prune_productivity_days(
+    c: &Conn<'_>,
+    start: &str,
+    end: Option<&str>,
+    sync: Option<&Emitter>,
+) -> Result<usize> {
+    let mut removed = 0;
+    let mut cursor = String::new();
+    loop {
+        let rows: Vec<(String, String)> = c.all(
+            "SELECT item_key, payload_json FROM source_snapshots \
+             WHERE source = ? AND kind = ? AND item_key > ? ORDER BY item_key LIMIT 256",
+            params!["superproductivity", "workday", cursor],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let Some(last) = rows.last() else { break };
+        cursor = last.0.clone();
+        for (key, payload) in &rows {
+            let overlaps = serde_json::from_str::<Value>(payload)
+                .ok()
+                .and_then(|v| ProductivityDay::from_value(&v).ok())
+                .and_then(|day| day.bounds().ok())
+                .map(|(day_start, day_end)| {
+                    day_end.timestamp().as_str() > start
+                        && end.is_none_or(|e| day_start.timestamp().as_str() < e)
+                })
+                .unwrap_or(true);
+            if overlaps {
+                let deleted = c.execute(
+                    "DELETE FROM source_snapshots WHERE source = ? AND kind = ? AND item_key = ?",
+                    params!["superproductivity", "workday", key],
+                )?;
+                removed += deleted;
+                if let (Some(sync), true) = (sync, deleted > 0) {
+                    // Workday keys are `task_id:day` (the day has no colon).
+                    if let Some((task_id, day)) = key.rsplit_once(':') {
+                        sync.sp_day_tombstone(c, task_id, day)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(removed)
+}
+
+/// `is_current` → false on every cached current task; returns affected rows.
+pub(crate) fn clear_current_task(c: &Conn<'_>) -> Result<usize> {
+    c.execute(
+        "UPDATE source_snapshots SET payload_json = \
+         json_set(payload_json, '$.is_current', json('false')) \
+         WHERE source = ? AND kind = ? AND json_extract(payload_json, '$.is_current') = 1",
+        ["superproductivity", "task"],
+    )
+}
+
+impl Ingest {
+    /// Atomically replace a fully validated source scan, preserving pauses.
+    pub fn replace_productivity(&self, tasks: &[Value], days: &[Value]) -> Result<bool> {
+        let bad = || value_error("Geçersiz çalışma snapshot'ı");
+        if tasks.len() > 5000 || days.len() > 20000 {
+            return Err(bad());
+        }
+        let mut parsed = Vec::new();
+        for item in tasks {
+            let mut task = ProductivityTask::from_value(item).map_err(|_| bad())?;
+            if task.is_parent {
+                task.time_estimate_ms = None;
+            }
+            parsed.push(task);
+        }
+        let mut parsed_days = Vec::new();
+        for item in days {
+            parsed_days.push(ProductivityDay::from_value(item).map_err(|_| bad())?);
+        }
+        let by_id: HashMap<&str, &ProductivityTask> =
+            parsed.iter().map(|t| (t.task_id.as_str(), t)).collect();
+        if by_id.len() != parsed.len() || parsed.iter().filter(|t| t.is_current).count() > 1 {
+            return Err(bad());
+        }
+        for task in &parsed {
+            match &task.parent_id {
+                None if task.parent_title.is_some() => return Err(bad()),
+                None => {}
+                Some(parent_id) => {
+                    let parent = by_id.get(parent_id.as_str()).ok_or_else(bad)?;
+                    if parent.parent_id.is_some()
+                        || !parent.is_parent
+                        || task.is_parent
+                        || task.parent_title.as_deref() != Some(parent.title.as_str())
+                    {
+                        return Err(bad());
+                    }
+                }
+            }
+        }
+        let mut keys = HashSet::new();
+        let now = self.now();
+        for day in &parsed_days {
+            let task = by_id.get(day.task_id.as_str()).ok_or_else(bad)?;
+            if !keys.insert((day.task_id.as_str(), day.day.as_str())) || task.is_parent {
+                return Err(bad());
+            }
+            if day.title != task.title
+                || day.project_id != task.project_id
+                || day.project_title != task.project_title
+                || day.parent_title != task.parent_title
+            {
+                return Err(bad());
+            }
+            if day.day_number().map_err(|_| bad())? > day.logical_today(now).map_err(|_| bad())? {
+                return Err(bad());
+            }
+        }
+        let stored = self.tx(|c| {
+            let sync = Emitter::open(c, self.now())?;
+            if self.paused(c, self.now())? {
+                return Ok(false);
+            }
+            let rules = Self::store_rules(c)?;
+            let blocked = Self::blocked_tasks(&rules, &parsed, &by_id)?;
+            c.execute(
+                "DELETE FROM source_snapshots WHERE source = ? AND kind IN (?, ?)",
+                params!["superproductivity", "task", "workday"],
+            )?;
+            let mut kept_days: Vec<&ProductivityDay> = Vec::new();
+            for task in parsed.iter().filter(|t| !blocked.contains(t.task_id.as_str())) {
+                c.execute(
+                    "INSERT INTO source_snapshots (source, kind, item_key, payload_json, generation) \
+                     VALUES (?, ?, ?, ?, ?)",
+                    params!["superproductivity", "task", task.task_id, json_text(&task.to_value())?, "current"],
+                )?;
+            }
+            for day in parsed_days.iter().filter(|d| !blocked.contains(d.task_id.as_str())) {
+                let (start, end) = day.bounds()?;
+                let overlaps = c
+                    .one(
+                        "SELECT 1 FROM pause_intervals WHERE started_at < ? \
+                         AND (ended_at IS NULL OR ended_at > ?) LIMIT 1",
+                        [end.timestamp(), start.timestamp()],
+                        |_| Ok(()),
+                    )?
+                    .is_some();
+                if overlaps {
+                    continue;
+                }
+                c.execute(
+                    "INSERT INTO source_snapshots (source, kind, item_key, payload_json, generation) \
+                     VALUES (?, ?, ?, ?, ?)",
+                    params![
+                        "superproductivity",
+                        "workday",
+                        format!("{}:{}", day.task_id, day.day),
+                        json_text(&day.to_value())?,
+                        "current"
+                    ],
+                )?;
+                kept_days.push(day);
+            }
+            if let Some(sync) = &sync {
+                let kept_tasks: Vec<ProductivityTask> = parsed
+                    .iter()
+                    .filter(|t| !blocked.contains(t.task_id.as_str()))
+                    .cloned()
+                    .collect();
+                let kept_days: Vec<ProductivityDay> = kept_days.into_iter().cloned().collect();
+                sync.sp_generation(c, &kept_tasks, &kept_days)?;
+            }
+            Ok(true)
+        })?;
+        if stored {
+            self.notify("source_data", vec![json!("superproductivity")]);
+        }
+        Ok(stored)
+    }
+
+    /// Tasks excluded by the never-store rules, including every descendant of a blocked parent.
+    pub(crate) fn blocked_tasks<'a>(
+        rules: &[(String, String)],
+        parsed: &'a [ProductivityTask],
+        by_id: &HashMap<&str, &ProductivityTask>,
+    ) -> Result<HashSet<&'a str>> {
+        let mut blocked: HashSet<&str> = parsed
+            .iter()
+            .filter(|t| {
+                let titles: Vec<String> = [
+                    Some(&t.title),
+                    t.project_title.as_ref(),
+                    t.parent_title.as_ref(),
+                ]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
+                matches_rules(rules, &[("title", titles)])
+            })
+            .map(|t| t.task_id.as_str())
+            .collect();
+        for task in parsed {
+            let mut ancestor = *by_id.get(task.task_id.as_str()).ok_or(Error::Invalid)?;
+            while let Some(parent_id) = &ancestor.parent_id {
+                if blocked.contains(parent_id.as_str()) {
+                    blocked.insert(task.task_id.as_str());
+                    break;
+                }
+                ancestor = by_id.get(parent_id.as_str()).ok_or(Error::Invalid)?;
+            }
+        }
+        Ok(blocked)
+    }
+
+    pub fn clear_productivity_current(&self) -> Result<()> {
+        self.database()
+            .transaction(|c| clear_current_task(c).map(|_| ()))
+    }
 }

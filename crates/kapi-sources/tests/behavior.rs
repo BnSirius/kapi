@@ -981,6 +981,57 @@ fn aw_usage_summary(store: &Storage) -> Value {
     summary(&store.db, &query, &view, &UsageOnly).unwrap()
 }
 
+#[test]
+fn usage_replacement_rejects_out_of_scope_rows_before_deleting() {
+    let store = storage(DEVICE);
+    let hour = kapi_model::Utc::from_civil(2026, 11, 15, 12, 0, 0, 0).unwrap();
+    let row = |hour, kind, device, name| {
+        kapi_model::UsageHour::from_value(&json!({
+            "hour": hour, "kind": kind, "device_id": device, "name": name, "seconds": 600
+        }))
+        .unwrap()
+    };
+    store
+        .ingest
+        .upsert_usage(&[row(hour, "app", DEVICE, "AppA")])
+        .unwrap();
+    let revision_sql = "SELECT revision FROM summary_revision WHERE id = 1";
+    let revision = count(&store, revision_sql);
+
+    for outside in [
+        row(
+            hour.checked_add_seconds(3600).unwrap(),
+            "app",
+            DEVICE,
+            "AppB",
+        ),
+        row(hour, "app", "other-device", "AppB"),
+        row(hour, "domain", DEVICE, "example.com"),
+    ] {
+        let rows = [row(hour, "app", DEVICE, "AppB"), outside];
+        assert!(matches!(
+            store
+                .ingest
+                .replace_usage_hour(hour, DEVICE, &["app"], &rows),
+            Err(kapi_store::Error::Value(_))
+        ));
+    }
+    assert_eq!(aw_usage_rows(&store), [("app".into(), "AppA".into(), 600)]);
+    assert_eq!(count(&store, revision_sql), revision);
+
+    let renamed = [row(hour, "app", DEVICE, "APPA")];
+    assert_eq!(store.ingest.upsert_usage(&renamed).unwrap().updated, 1);
+    assert_eq!(aw_usage_rows(&store), [("app".into(), "APPA".into(), 600)]);
+    assert_eq!(
+        store
+            .ingest
+            .replace_usage_hour(hour, DEVICE, &["app"], &renamed)
+            .unwrap()
+            .skipped,
+        1
+    );
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn activitywatch_rescan_removes_apps_and_updates_the_summary() {
     let (store, source, ctx) = aw_rescan_fixture(
@@ -1109,6 +1160,72 @@ async fn activitywatch_partial_hour_reenable_preserves_earlier_apps() {
             ("app".into(), "AppB".into(), 300),
         ]
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn activitywatch_partial_hour_reuses_baseline_until_finalized() {
+    let (store, source, ctx) = aw_rescan_fixture(
+        vec![
+            aw_hourly_response(&[("AppA", 600), ("AppC", 200)], &[("example.com", 3500)]),
+            aw_hourly_response(&[("AppA", 300)], &[("example.com", 200)]),
+            aw_hourly_response(&[("AppA", 300)], &[("example.com", 200)]),
+            aw_hourly_response(&[("AppA", 450)], &[("example.com", 200)]),
+            aw_hourly_response(&[("AppA", 500)], &[("example.com", 200)]),
+        ],
+        &[true],
+    );
+    source.poll(&ctx).await.unwrap();
+    let hour = kapi_model::Utc::from_civil(2026, 11, 15, 12, 0, 0, 0).unwrap();
+    let at = |seconds| hour.checked_add_seconds(seconds).unwrap();
+    store.set_time(at(1800));
+    let runner = runner(&store, ctx.transport.clone());
+    for enabled in [false, true] {
+        runner
+            .set_settings(
+                "activitywatch",
+                &json!({"enabled": enabled, "backfill_on_first_enable": "none", "hyprland_listener": false}),
+            )
+            .unwrap();
+    }
+    let ctx = context(&store, &runner, "activitywatch", ctx.transport.clone());
+    let key = kapi_sources::activitywatch::STATE_KEY;
+    let read_state = || store.db.read(|c| c.setting_json(key)).unwrap().unwrap();
+    let expected = |seconds| {
+        vec![
+            ("app".into(), "AppA".into(), seconds),
+            ("app".into(), "AppC".into(), 200),
+            ("domain".into(), "example.com".into(), 3600),
+        ]
+    };
+
+    store.set_time(at(2400));
+    source.poll(&ctx).await.unwrap();
+    assert_eq!(aw_usage_rows(&store), expected(900));
+    assert_eq!(
+        read_state()["partial_base"],
+        json!({"hour": hour.json(), "apps": {"appa": 600, "appc": 200},
+               "domains": {"example.com": 3500}})
+    );
+    let revision_sql = "SELECT revision FROM summary_revision WHERE id = 1";
+    let revision = count(&store, revision_sql);
+
+    store.set_time(at(2700));
+    source.poll(&ctx).await.unwrap();
+    assert_eq!(aw_usage_rows(&store), expected(900));
+    assert_eq!(count(&store, revision_sql), revision);
+
+    store.set_time(at(3000));
+    source.poll(&ctx).await.unwrap();
+    assert_eq!(aw_usage_rows(&store), expected(1050));
+
+    store.set_time(at(3600));
+    source.poll(&ctx).await.unwrap();
+    assert_eq!(aw_usage_rows(&store), expected(1100));
+    assert!(read_state().get("partial_base").is_none());
+
+    source.poll(&ctx).await.unwrap();
+    assert_eq!(aw_usage_rows(&store), expected(1100));
+    assert!(read_state().get("partial_base").is_none());
 }
 
 #[tokio::test(flavor = "current_thread")]
