@@ -42,7 +42,7 @@ medya, ayar, cihaz) **durum tutan** mock'tur (sayfa yenilenince başa döner); d
 | `kasa` | `hata` | `POST /v1/setup` 500 `SETUP_FAILED` |
 | `trakt` | `reddedildi` | Trakt cihaz akışı `expired` + `trakt_auth_denied` ile biter (varsayılan: 2. yoklamada `connected`) |
 
-Gezinti ipuçları: kısa parola reddi ve eşleşme denetimi istemcidedir (≥12 karakter); kurtarma anahtarı `KDTQ-7H2M-WX4P-9RJN-C6VB-ZY3E-5AFG` (onay için son 6 karakter: `3E-5AFG`; devam ekranında yenilenen anahtar `MN8C-…-7UKS`);
+Gezinti ipuçları: kısa parola reddi ve eşleşme denetimi istemcidedir (≥8 karakter); kurtarma anahtarı `KDTQ-7H2M-WX4P-9RJN-C6VB-ZY3E-5AFG` (onay için son 6 karakter: `3E-5AFG`; devam ekranında yenilenen anahtar `MN8C-…-7UKS`);
 Last.fm'de kullanıcı adı `hatali` "kullanıcı bulunamadı" verir; Trakt kodu `5AF3C0DE`. "Bitir"den ~1,5 sn sonra mock `dolu` senaryosuna geçer ve bekleme ekranı `/app/`'e gider.
 Onarım ekranı (`/app/kurulum/onarim`) harness'ta **yok** (`/v1/device/key` mock'ta yoktur; vitest'te yapay API ile sınanır).
 

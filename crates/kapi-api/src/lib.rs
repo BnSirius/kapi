@@ -58,7 +58,7 @@ pub mod wizard;
 pub mod wrapped_routes;
 
 /// Minimum vault password length in characters (single source of truth across API and CLI).
-pub const MIN_PASSWORD: usize = 12;
+pub use kapi_store::MIN_PASSWORD;
 
 pub use app::{Abort, App};
 pub use state::{AppState, Config, OpenFail};

@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-const NEW_PASSWORD: &str = "kurulum-parolasi-123";
+const NEW_PASSWORD: &str = "test-123";
 
 struct Fixture {
     server: CodedServer,
@@ -564,7 +564,7 @@ async fn the_setup_password_opens_the_lock_screen_byte_for_byte() {
         "cafe\u{301}-parolasi-123",
         "  bosluklu parola 123  ",
         "parola-\u{1F511}-uzun-123",
-        "kurulum-parolasi-123",
+        "test-123",
     ];
     for (index, password) in passwords.into_iter().enumerate() {
         for route in ["/v1/panel/login", "/v1/unlock"] {

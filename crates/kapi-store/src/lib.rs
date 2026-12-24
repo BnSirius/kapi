@@ -3,6 +3,9 @@
 //!
 //! The data model, the byte formats and the schema are the specification; the
 //! schema is shared byte-for-byte so either implementation can open the other's file.
+/// Minimum number of Unicode scalar values for a new vault password.
+pub const MIN_PASSWORD: usize = 8;
+
 mod database;
 pub mod device;
 pub mod export;
@@ -116,7 +119,9 @@ impl fmt::Display for Error {
             Self::Locked => "kapi kilitli",
             Self::Unlock => "Kasa açılamadı",
             Self::Invalid => "Geçersiz değer veya biçim",
-            Self::PasswordTooShort => "Parola en az 12 karakter olmalı",
+            Self::PasswordTooShort => {
+                return write!(f, "Parola en az {MIN_PASSWORD} karakter olmalı")
+            }
             Self::KeyfileExists => "Anahtar dosyası zaten var",
             Self::KeyfileRollback => "Anahtar dosyası eski bir sürüme döndürülmüş",
             Self::KeyfileFormat => "Anahtar dosyası farklı bir kapi sürümünün biçiminde",

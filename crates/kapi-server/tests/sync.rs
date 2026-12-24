@@ -274,7 +274,7 @@ fn password_and_recovery_key_commands_keep_sync_working() {
     assert_eq!((code, err.as_str()), (2, "Parola yanlış.\n"));
     let (code, _, err) = cli(&["password", "--data-dir", &a], &[PASSWORD, "kisa"]);
     assert_eq!(code, 2);
-    assert!(err.contains("en az 12"), "{err}");
+    assert!(err.contains("en az 8"), "{err}");
     let (code, _, err) = cli(
         &["password", "--data-dir", &a],
         &[PASSWORD, new, "baska-parola-12345"],

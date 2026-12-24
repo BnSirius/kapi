@@ -1,5 +1,6 @@
 import { L } from '../i18n.js';
 import { el, button, showError } from './ui.js';
+import { MIN_PASSWORD } from './setup.js';
 
 export const roleLabel = role => role === 'server' ? L('sunucu', 'server') : role === 'desktop' ? L('masaüstü', 'desktop') : String(role ?? '—');
 
@@ -58,7 +59,7 @@ const messages = {
   LEAVE_AUTO_FAILED: L('Bir üyenin ayrılması otomatik tamamlanamadı; kapi sonraki turda yeniden dener. Takılırsa sync sayfasından “şimdi tamamla” ya da “kapi sync leave-approve” komutuyla elle tamamla.', 'Completing a member’s departure automatically failed; kapi retries on the next round. If it stays stuck, use “Complete now” on the Sync page or the “kapi sync leave-approve” command.'),
   RECOVERY_WRONG: L('Kurtarma anahtarı yanlış.', 'Wrong recovery key.'),
   ACCOUNT_PASSWORD_WRONG: L('Parola yanlış.', 'Wrong password.'),
-  ACCOUNT_PASSWORD_SHORT: L('Yeni parola en az 12 karakter olmalı.', 'The new password must be at least 12 characters.'),
+  ACCOUNT_PASSWORD_SHORT: L(`Yeni parola en az ${MIN_PASSWORD} karakter olmalı.`, `The new password must be at least ${MIN_PASSWORD} characters.`),
   ACCOUNT_CURRENT: L('Mevcut parolayı yaz.', 'Enter your current password.'),
   ACCOUNT_MISMATCH: L('Yeni parolalar eşleşmiyor.', 'The new passwords don’t match.'),
   ACCOUNT_INPUT: L('Alanları kontrol et; çok uzun bir değer var.', 'Check the fields; a value is too long.'),

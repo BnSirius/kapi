@@ -558,7 +558,7 @@ taşınır; URL'ye, loga ve hata metnine girmez. Her yanıt genel `Cache-Control
 | `POST /v1/sync/capsule` | `device_id` (1 KiB) | `device_id, capsule` (güncel dönem). |
 | `POST /v1/sync/capsule-install` | `capsule` (16 KiB) | `epoch, installed`. |
 | `POST /v1/sync/grant-activitywatch` | `{}` | `granted` (eski gruplar için; owner değilse `PAIR_NOT_OWNER`). |
-| `POST /v1/account/password` | `current`, `new` (4 KiB) | `204`. `new` en az 12 karakter (`ACCOUNT_PASSWORD_SHORT`); yanlış mevcut parola `ACCOUNT_PASSWORD_WRONG` + unlock limiter. Veri anahtarı (DEK) ve kurtarma anahtarı değişmez; isteği yapan panel oturumu sürer, diğer tüm panel oturumları kapanır (API tokenları etkilenmez). |
+| `POST /v1/account/password` | `current`, `new` (4 KiB) | `204`. `new` en az 8 karakter (`ACCOUNT_PASSWORD_SHORT`); yanlış mevcut parola `ACCOUNT_PASSWORD_WRONG` + unlock limiter. Veri anahtarı (DEK) ve kurtarma anahtarı değişmez; isteği yapan panel oturumu sürer, diğer tüm panel oturumları kapanır (API tokenları etkilenmez). |
 | `POST /v1/account/recovery-key` | `password` (4 KiB) | `{"recovery_key"}` (**yalnız bir kez**). Tek işlemde sync owner kök tohumu yeniden sarılır ve anahtar dosyasındaki recovery slotu değişir; eski anahtar çalışmaz. |
 
 Kodlar: `PAIR_*`, `LEAVE_*`, `WAIT_CONTROL`, `CONTROL_DEVICE_NOT_ACTIVE` (store'dan), `SYNC_OFF` (409), `SYNC_INPUT`, `SYNC_FOLDER`,
@@ -1337,7 +1337,7 @@ Türkçe); geçersiz komut hatası `Geçersiz komut`. Parola **yalnız** gizli i
 | Komut | Seçenekler | Davranış |
 |---|---|---|
 | `kapi --version` | | `kapi <sürüm>` |
-| `kapi init --data-dir D` | | `D` doluysa hata; parola ≥12 karakter; kasa oluşturur; **kurtarma anahtarını bir kez** yazdırır |
+| `kapi init --data-dir D` | | `D` doluysa hata; parola ≥8 karakter; kasa oluşturur; **kurtarma anahtarını bir kez** yazdırır |
 | `kapi serve --data-dir D [--host 127.0.0.1] [--port 8765] [--unlock-with-device] [--no-tray] [--role server] [--allowed-host AD] [--trusted-proxy IP/CIDR] [--max-connections N] [--config kapi.toml]` | port 1–65535; `--role server` + `--unlock-with-device` yasak (K4, çıkış 2); `--max-connections` aşımı: `503` + `Retry-After: 5` + `Connection: close` (K2); loopback dışı host'ta uyarı | Rust sunucusu Tokio TCP dinleyicisini açar. `--demo` kipi henüz yoktur. |
 | `kapi device {enroll\|revoke\|status} --data-dir D` | parola istemi | Secret Service'e cihaz anahtarı kaydı/iptali/durum |
 | `kapi autostart {enable\|disable\|status} --data-dir D [--port 8765]` | | `~/.config/systemd/user/kapi.service` yazar, `systemctl --user` çağırır |
@@ -1367,7 +1367,7 @@ Systemd birimi: `ExecStart="<kapi>" serve --data-dir "<D>" --port <P>
 | Masaüstü adları | `$XDG_DATA_HOME`/`$XDG_DATA_DIRS`/`$LANG` (yalnız uygulama adı çözümü, activitywatch) | sources |
 | Hyprland | `$HYPRLAND_INSTANCE_SIGNATURE`, `$XDG_RUNTIME_DIR` (dinleyici; API değil) | activitywatch |
 | Grafik oturumu (tray) | `$WAYLAND_DISPLAY` veya `$DISPLAY` | desktop/tray |
-| Parola | ≥12 karakter (`init`); KDF parametreleri `DEFAULT_KDF_PARAMS` | cli, vault |
+| Parola | ≥8 karakter (`init`); KDF parametreleri `DEFAULT_KDF_PARAMS` | cli, vault |
 | Demo | Rust sunucusunda `--demo` kipi henüz yoktur | cli |
 | Paket sürümü | `Cargo.toml` sürümü (`kapi --version`) | cli |
 

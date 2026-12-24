@@ -216,7 +216,7 @@ Bekleyen kurulum yoksa komut açık bir mesajla sıfırdan farklı kodla çıkar
 (`docker compose logs kapi`, "kapi ilk kurulum modu …" satırının altındaki ABCD-EFGH-… kodu).
 
 1. Tarayıcıda `https://KAPI_DOMAIN/panel` adresini aç; giriş yerine **ilk kurulum** ekranı gelir.
-2. Kodu, kasa parolanı (en az 12 karakter, iki kez), isteğe bağlı cihaz adını ve saat dilimini (tarayıcıdan önerilir) gir.
+2. Kodu, kasa parolanı (en az 8 karakter, iki kez), isteğe bağlı cihaz adını ve saat dilimini (tarayıcıdan önerilir) gir.
 3. **Kurtarma anahtarı** bir kez gösterilir (sunucu saklamaz, günlüğe yazmaz). Parola yöneticine ya da kâğıda kaydet,
    "kaydettim" kutusunu işaretle ve devam et. Parola ve anahtar kaybolursa veri kurtarılamaz.
 4. Sunucu kilitli kalır (K4); panel kilit açma ekranına geçer, parolanı bir kez daha yazarak gir.
@@ -233,7 +233,7 @@ satırını silebilirsin (kasa varken zaten etkisizdir). Uçların davranışı 
 docker compose run --rm kapi init --data-dir /data
 ```
 
-Parolayı iki kez sorar (en az 12 karakter) ve **kurtarma anahtarını bir kez** gösterir. `init` komutu `KAPI_*`
+Parolayı iki kez sorar (en az 8 karakter) ve **kurtarma anahtarını bir kez** gösterir. `init` komutu `KAPI_*`
 değişkenlerine bakmaz; kasa oluştuktan sonra `up` ettiğinde `KAPI_SETUP` kasa olduğu için yok sayılır. Mevcut bir
 kasayı taşıyorsan `init` çalıştırma: kasa dizininin içeriğini `kapi-data` volume'una kopyala
 (`kapi_kapi-data`, sahibi uid `10001`) ve taşımadan önce yedeğini al; anahtar dosyası

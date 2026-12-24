@@ -703,7 +703,7 @@
         if (!body || typeof body !== 'object') return err(400, 'FIELD_TYPE', 'geçersiz istek');
         if (!exactKeys(body, ['password', 'device_name', 'timezone'])) return err(400, 'FIELD_UNKNOWN', 'geçersiz istek');
         if (typeof body.password !== 'string') return err(400, 'FIELD_TYPE', 'geçersiz istek');
-        if (Array.from(body.password).length < 12) return err(400, 'ACCOUNT_PASSWORD_SHORT', 'Parola çok kısa');
+        if (Array.from(body.password).length < 8) return err(400, 'ACCOUNT_PASSWORD_SHORT', 'Parola çok kısa');
         if (body.timezone !== undefined && !KEY_OK.test(body.timezone) && body.timezone !== 'UTC') return err(400, 'TIMEZONE_INVALID', 'Bilinmeyen saat dilimi.');
         if (wiz.createFails) return err(500, 'SETUP_FAILED', 'Kurulum tamamlanamadı; veri dizini izinlerini kontrol et.');
         wiz.phase = 'wizard'; wiz.ack = false; wiz.step = 'recovery'; wiz.deviceName = body.device_name || wiz.deviceName; wiz.timezone = body.timezone || 'UTC';

@@ -7,7 +7,7 @@ import { describeSetupError } from '../errors';
 import { Field, Frame, More, Notice, Spinner } from '../ui';
 
 /** Parola alt sınırı (sunucuyla aynı: `ACCOUNT_PASSWORD_SHORT`). */
-export const MIN_PASSWORD = 12;
+export const MIN_PASSWORD = 8;
 
 const defaultZone = (): string => {
   try {

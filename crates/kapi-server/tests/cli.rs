@@ -149,7 +149,7 @@ fn failures_are_fixed_messages_with_exit_code_two() {
     let (code, _, err) = cli(&["init", "--data-dir", d], &["kisa", "kisa"]);
     assert_eq!(
         (code, err.as_str()),
-        (2, "Parola en az 12 karakter olmalı.\n")
+        (2, "Parola en az 8 karakter olmalı.\n")
     );
     let (code, _, err) = cli(&["init", "--data-dir", d], &[PASSWORD, "baska-parola-123"]);
     assert_eq!((code, err.as_str()), (2, "Parolalar eşleşmiyor.\n"));

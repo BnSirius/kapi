@@ -314,7 +314,7 @@
     R('POST', '/v1/account/password', ({ body }) => {
       if (failing) return err(400, 'ACCOUNT_PASSWORD_WRONG', 'Parola yanlış.');
       if (!textOf(body?.current)) return err(400, 'ACCOUNT_INPUT', 'Alanlar geçersiz.');
-      if (textOf(body?.new).length < 12) return err(400, 'ACCOUNT_PASSWORD_SHORT', 'Parola kısa.');
+      if ([...textOf(body?.new)].length < 8) return err(400, 'ACCOUNT_PASSWORD_SHORT', 'Parola kısa.');
       return none();
     });
     R('POST', '/v1/account/recovery-key', ({ body }) => (failing || !textOf(body?.password) ? err(400, 'ACCOUNT_PASSWORD_WRONG', 'Parola yanlış.') : ok({ recovery_key: 'DENEME-ORNEK-KURTARMA-0000-1111-2222-3333' })));
@@ -545,7 +545,7 @@
         else if (gate.failures >= 5) gate.blockedUntil = Date.now() + Math.min(300000, 5000 * 2 ** (gate.failures - 5));
         return err(403, gate.voided ? 'SETUP_CODE_VOID' : 'SETUP_CODE_WRONG', 'Kurulum kodu yanlış.');
       }
-      if ([...String(body?.password ?? '')].length < 12) return err(400, 'ACCOUNT_PASSWORD_SHORT', 'Parola kısa.');
+      if ([...String(body?.password ?? '')].length < 8) return err(400, 'ACCOUNT_PASSWORD_SHORT', 'Parola kısa.');
       S.setup = { required: false };
       S.locked = true;
       S.setup.last = { device_name: body.device_name ?? null, timezone: body.timezone ?? null };

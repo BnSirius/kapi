@@ -703,11 +703,11 @@ async fn owner_can_reject_a_live_invite() {
 #[tokio::test(flavor = "multi_thread")]
 async fn password_change_is_validated_rate_limited_and_effective() {
     let node = Node::new(OWNER_DEVICE).await;
-    let new = "yeni-sentetik-parola-1";
+    let new = "yeni-123";
     let short = node
         .post(
             "/v1/account/password",
-            json!({"current": PASSWORD, "new": "kisa"}),
+            json!({"current": PASSWORD, "new": "1234567"}),
         )
         .await;
     assert_eq!(

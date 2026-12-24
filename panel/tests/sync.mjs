@@ -217,7 +217,7 @@ test('account: password rules run before the API, success wipes the fields, wron
   const form = walk(view.node).find(x => x.tag === 'form');
   const set = (cur, next, again) => { byId(view.node, 'account-current-field').value = cur; byId(view.node, 'account-new-field').value = next; byId(view.node, 'account-again-field').value = again; };
   set('eski', 'kisa', 'kisa'); form.handlers.submit({ preventDefault() {} }); await tick();
-  assert.equal(mine(f).length, 0); assert.match(view.node.textContent, /en az 12/);
+  assert.equal(mine(f).length, 0); assert.match(view.node.textContent, /en az 8/);
   set('eski-parola-12345', 'yeni-parola-12345', 'baska-parola-12345'); form.handlers.submit({ preventDefault() {} }); await tick();
   assert.equal(mine(f).length, 0); assert.match(view.node.textContent, /eşleşmiyor/);
   set('eski-parola-12345', 'yeni-parola-12345', 'yeni-parola-12345'); form.handlers.submit({ preventDefault() {} }); await tick();

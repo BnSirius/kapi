@@ -129,7 +129,7 @@ fn change_password_and_verify() {
 fn minimum_password_length() {
     let directory = tempfile::tempdir().unwrap();
     let (vault, recovery) = create(&directory.path().join("data"));
-    let short = "too-short";
+    let short = "şşşşşşş";
     let errors = [
         Vault::create(directory.path().join("other"), short, TEST_KDF)
             .err()
@@ -139,11 +139,16 @@ fn minimum_password_length() {
     ];
     for error in errors {
         assert!(matches!(error, Error::PasswordTooShort));
-        assert_eq!(error.to_string(), "Parola en az 12 karakter olmalı");
+        assert_eq!(error.to_string(), "Parola en az 8 karakter olmalı");
         assert!(!format!("{error:?} {error}").contains(short));
     }
-    // Twelve code points, not bytes: the reference len(str).
-    Vault::create(directory.path().join("unicode"), "şşşşşşşşşşşş", TEST_KDF).unwrap();
+    // Eight code points, not bytes: the reference len(str).
+    vault.change_password(PASSWORD, "abcdefgh").unwrap();
+    vault.lock();
+    vault.unlock_with_recovery(&recovery, "şşşşşşş🔑").unwrap();
+    vault.lock();
+    vault.unlock("şşşşşşş🔑").unwrap();
+    Vault::create(directory.path().join("unicode"), "şşşşşşş🔑", TEST_KDF).unwrap();
 }
 
 #[test]

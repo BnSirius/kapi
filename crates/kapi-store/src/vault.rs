@@ -110,7 +110,7 @@ fn decode(value: &Value) -> Result<Vec<u8>> {
         .map_err(|_| Error::Invalid)
 }
 fn validate_password(password: &str) -> Result<()> {
-    if password.chars().count() < 12 {
+    if password.chars().count() < crate::MIN_PASSWORD {
         return Err(Error::PasswordTooShort);
     }
     Ok(())

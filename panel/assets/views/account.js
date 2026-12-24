@@ -3,7 +3,7 @@ import { el, heading, card, button, actions, field, passwordField, check, errorB
 import { run, explain } from './sync-text.js';
 import { grantsCard } from './panel-grants.js';
 
-const MIN_PASSWORD = 12;
+import { MIN_PASSWORD } from './setup.js';
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
 export async function accountView(ctx) {
@@ -21,7 +21,7 @@ export async function accountView(ctx) {
     event.preventDefault();
     return run(change, passwordError, async () => {
       if (!current.value) throw fail('ACCOUNT_CURRENT', L('Mevcut parolayı yaz.', 'Enter your current password.'));
-      if (next.value.length < MIN_PASSWORD || [...next.value].length < MIN_PASSWORD) throw fail('ACCOUNT_PASSWORD_SHORT', L('Yeni parola kısa.', 'The new password is too short.'));
+      if ([...next.value].length < MIN_PASSWORD) throw fail('ACCOUNT_PASSWORD_SHORT', L('Yeni parola kısa.', 'The new password is too short.'));
       if (next.value !== again.value) throw fail('ACCOUNT_MISMATCH', L('Yeni parolalar eşleşmiyor.', 'The new passwords don’t match.'));
       const body = { current: current.value, new: next.value };
       wipePasswords();

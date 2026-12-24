@@ -144,7 +144,7 @@ describe('parola ekranı', () => {
     type(/^Parola \(en az/, 'kisa');
     type('Parola (tekrar)', 'kisa');
     click('Kasayı oluştur');
-    expect(await screen.findByText('En az 12 karakter olmalı.')).toBeTruthy();
+    expect(await screen.findByText('En az 8 karakter olmalı.')).toBeTruthy();
     type(/^Parola \(en az/, PASSWORD);
     type('Parola (tekrar)', PASSWORD + 'x');
     click('Kasayı oluştur');
@@ -582,10 +582,10 @@ describe('parola ve kurtarma: yeni davranışlar', () => {
     await heading('kapi’ye hoş geldin');
     click('Bu bilgisayara kur');
     await heading('Kasanın parolasını belirle');
-    expect(screen.getByTestId('pw-count').textContent).toBe('0 / 12 karakter');
-    type(/^Parola \(en az/, 'kisa-parola');
-    expect(screen.getByTestId('pw-count').textContent).toBe('11 / 12 karakter');
-    type(/^Parola \(en az/, PASSWORD);
+    expect(screen.getByTestId('pw-count').textContent).toBe('0 / 8 karakter');
+    type(/^Parola \(en az/, '1234567');
+    expect(screen.getByTestId('pw-count').textContent).toBe('7 / 8 karakter');
+    type(/^Parola \(en az/, '1234567🔑');
     expect(screen.getByTestId('pw-count').textContent).toMatch(/✓/);
     expect((screen.getByLabelText(/^Parola \(en az/) as HTMLInputElement).type).toBe('password');
     click('Parolayı göster');

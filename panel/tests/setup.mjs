@@ -8,7 +8,7 @@ const { setupView } = await import('../assets/views/setup.js');
 const { api, onSetupRequired } = await import('../assets/api.js');
 
 const CODE = 'ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-2345-6723';
-const PASSWORD = 'kurulum-parolasi-123';
+const PASSWORD = 'test-123';
 const headers = { get: () => 'deneme' };
 
 function setGlobal(t, name, value) {
@@ -80,7 +80,7 @@ test('mock: kurulum gerekli, diğer uçlar 503 SETUP_REQUIRED, başarıdan sonra
   reply = await call('POST', '/v1/setup', { code: 'yanlis', password: PASSWORD });
   assert.equal(reply.status, 403);
   assert.equal(reply.body.code, 'SETUP_CODE_WRONG');
-  reply = await call('POST', '/v1/setup', { code: CODE.toLowerCase().replaceAll('-', ' '), password: 'kisa' });
+  reply = await call('POST', '/v1/setup', { code: CODE.toLowerCase().replaceAll('-', ' '), password: '1234567' });
   assert.equal(reply.body.code, 'ACCOUNT_PASSWORD_SHORT');
   reply = await call('POST', '/v1/setup', { code: CODE, password: PASSWORD });
   assert.equal(reply.status, 200);
@@ -125,9 +125,9 @@ test('ekran: yanlış kod hatası, başarıda kurtarma anahtarı, onay kutusu ol
   fill(view, { code: '' });
   await submit(view);
   assert.match(errorText(view), /kurulum kodunu yaz/);
-  fill(view, { password: 'kisa' });
+  fill(view, { password: '1234567' });
   await submit(view);
-  assert.match(errorText(view), /en az 12 karakter/);
+  assert.match(errorText(view), /en az 8 karakter/);
   fill(view, { again: 'baska-bir-parola-1' });
   await submit(view);
   assert.match(errorText(view), /eşleşmiyor/);

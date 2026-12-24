@@ -44,7 +44,7 @@ describe('hata metinleri', () => {
   });
   it('diğer kodlar', () => {
     expect(describeSetupError(err(409, 'SETUP_NEEDS_DEVICE_KEY_ACK'))).toMatch(/onaylaman/);
-    expect(describeSetupError(err(400, 'ACCOUNT_PASSWORD_SHORT'))).toMatch(/12 karakter/);
+    expect(describeSetupError(err(400, 'ACCOUNT_PASSWORD_SHORT'))).toMatch(/8 karakter/);
     expect(describeSetupError(err(400, 'TIMEZONE_INVALID'))).toMatch(/saat dilimi/);
     expect(describeSetupError(err(409, 'SETUP_FAILED'))).toMatch(/başka yoldan/);
     expect(describeSetupError(err(500, 'SETUP_FAILED'))).toMatch(/izinlerini/);
