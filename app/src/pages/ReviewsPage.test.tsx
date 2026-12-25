@@ -64,8 +64,6 @@ function setupFetch(session: AppSession, initial: ReviewItem[] = SAMPLE_REVIEWS,
   nextCursor?: string | null;
   secondPage?: ReviewItem[];
   onList?: (url: URL) => Response | undefined;
-  onPut?: (url: URL, body: unknown) => Response | undefined;
-  onDelete?: (url: URL) => Response | undefined;
 } = {}) {
   const calls: RecordedCall[] = [];
   let store = [...initial];
@@ -114,8 +112,6 @@ function setupFetch(session: AppSession, initial: ReviewItem[] = SAMPLE_REVIEWS,
 
     const match = url.pathname.match(/^\/v1\/reviews\/(show|movie|game)\/([^/]+)$/);
     if (match && method === 'PUT') {
-      const override = opts.onPut?.(url, parsedBody);
-      if (override) return override;
       const kind = match[1] as ReviewItem['kind'];
       const itemKey = decodeURIComponent(match[2]!);
       const b = parsedBody as {
@@ -142,8 +138,6 @@ function setupFetch(session: AppSession, initial: ReviewItem[] = SAMPLE_REVIEWS,
     }
 
     if (match && method === 'DELETE') {
-      const override = opts.onDelete?.(url);
-      if (override) return override;
       const kind = match[1] as ReviewItem['kind'];
       const itemKey = decodeURIComponent(match[2]!);
       store = store.filter((r) => !(r.kind === kind && r.item_key === itemKey));
@@ -176,76 +170,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('ReviewsPage', () => {
-  it('sahip görünümünde yeni inceleme varsayılan olarak private eklenir ve doğrulama çalışır', async () => {
-    const calls = setupFetch(OWNER_SESSION, []);
+describe('ReviewsPage (Arşiv)', () => {
+  it('boş durumda ham item_key ekleme düğmesi yoktur; İzleme ve Oyunlar bağlantıları gösterilir', async () => {
+    setupFetch(OWNER_SESSION, []);
     mount();
 
     expect(await screen.findByText('Henüz inceleme yok', {}, T)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Yeni inceleme' }));
+    expect(screen.queryByRole('button', { name: 'Yeni inceleme' })).toBeNull();
+    expect(screen.queryByLabelText(/Öğe anahtarı/)).toBeNull();
 
-    const privateRadio = screen.getByRole('radio', { name: /Özel/ }) as HTMLInputElement;
-    expect(privateRadio.checked).toBe(true);
-
-    // Anahtar + başlık + en az bir puan/metin doğrulaması
-    fireEvent.change(screen.getByLabelText(/Öğe anahtarı/), { target: { value: 'bad/key' } });
-    fireEvent.change(screen.getByLabelText(/Başlık/), { target: { value: 'Yeni Oyun' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
-    expect(await screen.findByRole('alert', {}, T)).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toContain('A–Z, a–z, 0–9, -, _, ., ~, :');
-
-    // Boşluk ve Unicode içeren item_key değerleri istemcide reddedilmeli
-    fireEvent.change(screen.getByLabelText(/Öğe anahtarı/), { target: { value: 'elden ring' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
-    expect(screen.getByRole('alert').textContent).toContain('A–Z, a–z, 0–9, -, _, ., ~, :');
-
-    fireEvent.change(screen.getByLabelText(/Öğe anahtarı/), { target: { value: 'şövalye:1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
-    expect(screen.getByRole('alert').textContent).toContain('A–Z, a–z, 0–9, -, _, ., ~, :');
-    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
-
-    fireEvent.change(screen.getByLabelText(/Öğe anahtarı/), { target: { value: 'steam:440' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
-    expect(screen.getByRole('alert').textContent).toMatch(/puan veya inceleme metni/);
-
-    fireEvent.change(screen.getByLabelText(/^Tür$/), { target: { value: 'game' } });
-    fireEvent.change(screen.getByLabelText(/Puan/), { target: { value: '9' } });
-    fireEvent.change(screen.getByLabelText(/İnceleme metni/), { target: { value: 'Harika takım oyunu.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
-
-    await waitFor(() => {
-      const put = calls.find((c) => c.method === 'PUT' && c.url === '/v1/reviews/game/steam%3A440');
-      expect(put).toBeTruthy();
-      expect(put?.body).toEqual({
-        title: 'Yeni Oyun',
-        rating: 9,
-        body: 'Harika takım oyunu.',
-        spoiler: false,
-        visibility: 'private',
-      });
-    }, T);
-
-    expect(await screen.findByText('Yeni Oyun', {}, T)).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toContain('İnceleme kaydedildi.');
+    const watchLink = screen.getByRole('link', { name: 'İzleme' });
+    const gamesLink = screen.getByRole('link', { name: 'Oyunlar' });
+    expect(watchLink.getAttribute('href')).toBe('/izleme');
+    expect(gamesLink.getAttribute('href')).toBe('/oyunlar');
   });
 
-  it('mevcut incelemeyi düzenler, görünürlüğü private→public ve spoiler işaretini değiştirir', async () => {
+  it('arşiv özetini gösterir ve mevcut incelemeyi item_key alanı olmadan modalda düzenler', async () => {
     const calls = setupFetch(OWNER_SESSION);
     mount();
 
     expect(await screen.findByText('Kuzey Rüzgârı', {}, T)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Yeni inceleme' })).toBeNull();
+
+    const summary = screen.getByLabelText('Arşiv özeti');
+    expect(summary.textContent).toContain('3');
+    expect(summary.textContent).toContain('9');
+
     fireEvent.click(screen.getByRole('button', { name: 'Düzenle: Kuzey Rüzgârı' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'İncelemeyi düzenle' })).toBeTruthy();
+    expect(within(dialog).queryByLabelText(/Öğe anahtarı/)).toBeNull();
 
-    const kindSelect = screen.getByLabelText(/^Tür$/) as HTMLSelectElement;
-    const keyInput = screen.getByLabelText(/Öğe anahtarı/) as HTMLInputElement;
-    expect(kindSelect.disabled).toBe(true);
-    expect(keyInput.disabled).toBe(true);
-
-    fireEvent.change(screen.getByLabelText(/Başlık/), { target: { value: 'Kuzey Rüzgârı (Güncel)' } });
-    fireEvent.change(screen.getByLabelText(/^Puan \(1–10\)$/), { target: { value: '10' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: /spoiler içeriyor/i }));
-    fireEvent.click(screen.getByRole('radio', { name: /Herkese açık/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    fireEvent.change(within(dialog).getByLabelText(/Başlık/), { target: { value: 'Kuzey Rüzgârı (Güncel)' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '10 / 10' }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /spoiler içeriyor/i }));
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Herkese açık/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
 
     await waitFor(() => {
       const put = calls.find((c) => c.method === 'PUT' && c.url === '/v1/reviews/show/tmdb%3A100');
@@ -259,6 +219,7 @@ describe('ReviewsPage', () => {
     }, T);
 
     expect(await screen.findByText('Kuzey Rüzgârı (Güncel)', {}, T)).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('İnceleme güncellendi.');
   });
 
   it('spoiler işaretli metin varsayılan olarak gizlidir, tıklayınca açılır ve tekrar gizlenir', async () => {
@@ -307,25 +268,16 @@ describe('ReviewsPage', () => {
     await waitFor(() => expect(screen.queryByText('Portal 2')).toBeNull(), T);
   });
 
-  it('açık düzenleyici varken Escape yalnız silme onayını kapatır ve odak düzenle/sil düğmelerine döner', async () => {
+  it('düzenleme modalında Escape odağı Düzenle düğmesine geri verir', async () => {
     setupFetch(OWNER_SESSION);
     mount();
 
     expect(await screen.findByText('Kuzey Rüzgârı', {}, T)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Düzenle: Kuzey Rüzgârı' }));
-    const titleInput = screen.getByLabelText(/Başlık/) as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: 'Kaydedilmemiş taslak' } });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Sil: Portal 2' }));
-    expect(screen.getByRole('group', { name: 'Silme onayı: Portal 2' })).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
 
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('group', { name: 'Silme onayı: Portal 2' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sil: Portal 2' }));
-    expect((screen.getByLabelText(/Başlık/) as HTMLInputElement).value).toBe('Kaydedilmemiş taslak');
-
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('heading', { name: 'İncelemeyi düzenle' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Düzenle: Kuzey Rüzgârı' }));
   });
 
@@ -382,7 +334,6 @@ describe('ReviewsPage', () => {
 
     expect(await screen.findByText('Gece Treni', {}, T)).toBeTruthy();
     expect(screen.queryByText('Kuzey Rüzgârı')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Yeni inceleme' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Görünürlük filtresi' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Düzenle:/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Sil:/ })).toBeNull();
@@ -402,20 +353,19 @@ describe('ReviewsPage', () => {
     expect(await screen.findByText('Gece Treni', {}, T)).toBeTruthy();
   });
 
-  it('İngilizce dilde tüm başlık, filtre, düzenleyici ve spoiler metinleri çevrilir', async () => {
+  it('İngilizce dilde başlık, filtre, boş durum bağlantıları ve düzenleme modalı çevrilir', async () => {
     setLang('en');
-    setupFetch(OWNER_SESSION);
+    setupFetch(OWNER_SESSION, []);
     const { container } = mount();
 
     expect(await screen.findByRole('heading', { name: 'Reviews' }, T)).toBeTruthy();
+    expect(screen.getByText('No reviews yet')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Watching' }).getAttribute('href')).toBe('/izleme');
+    expect(screen.getByRole('link', { name: 'Games' }).getAttribute('href')).toBe('/oyunlar');
     expect(screen.getByRole('group', { name: 'Kind filter' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Visibility filter' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Highest rated' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Contains spoiler — click to reveal: Kuzey Rüzgârı/ })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'New review' }));
-    expect(screen.getByRole('heading', { name: 'New review' })).toBeTruthy();
-    expect((screen.getByRole('radio', { name: /Private/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole('button', { name: 'New review' })).toBeNull();
 
     // Sıfır satır içi stil / harici CDN / data URL denetimi (Lucide SVG xmlns hariç)
     expect(container.querySelectorAll('[style]').length).toBe(0);

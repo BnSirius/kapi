@@ -16,7 +16,7 @@ const config = (): SectionConfig => ({
   leaderLabel: L('Dönemin öne çıkan kitabı', 'Book of the period'),
   average: false,
   peakNoun: L('dönem', 'period'),
-  rankings: [{ kind: 'books', label: L('Kitaplar', 'Books'), visual: 'poster', ratio: '2:3', rank: 'count', countLabel: L('bitirme', 'finishes'), countOne: 'finish', split: true }],
+  rankings: [{ kind: 'books', label: L('Kitaplar', 'Books'), visual: 'poster', ratio: '2:3', rank: 'count', countLabel: L('bitirme', 'finishes'), countOne: 'finish', split: true, detailScope: 'event' }],
   stats: (d) => {
     const t = d.totals?.read;
     const p = d.comparison?.totals?.read;

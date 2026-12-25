@@ -196,3 +196,35 @@ h3.k-sechead__title { font-size: var(--fs-lg); font-weight: 700; }
 
 /* Wrapped parçası inerken tam ekran zemin (beyaz parlama olmasın). */
 .k-wrapped-fallback { position: fixed; inset: 0; background: var(--bg); }
+
+/* Açık modal varken arka plan kaydırmasını kilitle (satır içi style kullanmadan). */
+body.k-modal-open { overflow: hidden; }
+
+/* ---- Etkileşimli 1–10 puan seçici (MediaDetailModal & ReviewsPage) ---- */
+.k-rating-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.k-rating-pick__row { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.k-rating-pick__btn {
+  min-width: 34px; height: 34px; padding: 0 6px; border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text-2);
+  font-size: var(--fs-xs); font-weight: 700; cursor: pointer;
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
+}
+.k-rating-pick__btn:hover:not(:disabled) { background: var(--surface-3); color: var(--text); border-color: var(--accent); }
+.k-rating-pick__btn[data-filled='true'] {
+  background: color-mix(in srgb, var(--warn) 18%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--warn) 48%, var(--border));
+  color: var(--text);
+}
+.k-rating-pick__btn[aria-pressed='true'] {
+  background: var(--warn); border-color: var(--warn); color: var(--text-inverse); transform: translateY(-1px);
+}
+.k-rating-pick__btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.k-rating-pick__btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.k-rating-pick__clear {
+  display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 var(--s-2);
+  border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; color: var(--text-3);
+  border: 1px solid transparent; cursor: pointer;
+}
+.k-rating-pick__clear:hover:not(:disabled) { color: var(--text); background: var(--surface-2); border-color: var(--border); }
+.k-rating-pick__clear:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .k-rating-pick__btn { transition: none; } }

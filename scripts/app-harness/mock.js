@@ -527,6 +527,182 @@
       return { results, seed };
     }
 
+    function mediaEventDetail(eventId, scope) {
+      const m = catalog.movies.find(x => x.id === eventId);
+      if (m) {
+        const n = Number(m.id.slice(1));
+        const tmdbId = n % 5 !== 0 ? 8000 + n : null;
+        return {
+          event_id: eventId,
+          media_type: 'movie',
+          title: m.title,
+          subtitle: String(m.year),
+          image_event: m.id,
+          tmdb_id: tmdbId,
+          metadata: {
+            provider: 'tmdb',
+            overview: m.title + ' için yapay özet: kıyı kasabasında kesişen hikâyeleri ve sessiz bir gizemi takip eder.',
+            show_overview: null,
+            tagline: 'Her yolculuk geride bir iz bırakır.',
+            episode_name: null,
+            season: null,
+            episode: null,
+            release_year: m.year,
+            developer: null,
+            genres: ['Drama', 'Gizem'],
+            duration_s: m.dur,
+            seasons_count: null,
+            episodes_count: null,
+            author: null,
+            platform: null,
+            attribution: 'Veri kaynağı: yapay harness kataloğu',
+          },
+          history: {
+            count: 2,
+            total_seconds: m.dur * 2,
+            first_at: '2025-09-12T19:00:00Z',
+            last_at: '2025-10-18T21:15:00Z',
+            recent: [
+              { at: '2025-10-18T21:15:00Z', duration_s: m.dur, label: null },
+              { at: '2025-09-12T19:00:00Z', duration_s: m.dur, label: null },
+            ],
+          },
+          review_target: tmdbId ? { kind: 'movie', item_key: 'tmdb:' + tmdbId, title: m.title } : null,
+          review: null,
+        };
+      }
+      const s = catalog.shows.find(x => x.id === eventId);
+      if (s) {
+        const n = Number(s.id.slice(1));
+        const tmdbId = 7000 + n;
+        const isEpisode = scope === 'event';
+        const epName = s.episodes[0];
+        return {
+          event_id: eventId,
+          media_type: isEpisode ? 'episode' : 'show',
+          title: isEpisode ? epName : s.name,
+          subtitle: isEpisode ? s.name + ' · S01E01' : '1 sezon · ' + s.episodes.length + ' bölüm',
+          image_event: s.id,
+          tmdb_id: tmdbId,
+          metadata: {
+            provider: 'tmdb',
+            overview: isEpisode
+              ? epName + ' bölümü için yapay özet: ilk ipucu ortaya çıktığında dengeler değişir.'
+              : s.name + ' dizisi için yapay özet: küçük bir topluluğun sakladığı sırlar açığa çıkar.',
+            show_overview: isEpisode ? s.name + ' dizisi için yapay özet: küçük bir topluluğun sakladığı sırlar açığa çıkar.' : null,
+            tagline: 'Sessizliğin ardındaki gerçek.',
+            episode_name: isEpisode ? epName : null,
+            season: isEpisode ? 1 : null,
+            episode: isEpisode ? 1 : null,
+            release_year: 2022 + (n % 3),
+            developer: null,
+            genres: ['Drama', 'Gerilim'],
+            duration_s: isEpisode ? 2700 : null,
+            seasons_count: isEpisode ? null : 1,
+            episodes_count: isEpisode ? null : s.episodes.length,
+            author: null,
+            platform: null,
+            attribution: 'Veri kaynağı: yapay harness kataloğu',
+          },
+          history: {
+            count: isEpisode ? 1 : s.episodes.length,
+            total_seconds: isEpisode ? 2700 : s.episodes.length * 2700,
+            first_at: '2025-10-01T20:00:00Z',
+            last_at: '2025-10-22T20:45:00Z',
+            recent: s.episodes.slice(0, isEpisode ? 1 : s.episodes.length).map((e, i) => ({
+              at: '2025-10-' + pad(10 + i * 4) + 'T20:00:00Z',
+              duration_s: 2700,
+              label: 'S01E' + pad(i + 1) + ' · ' + e,
+            })),
+          },
+          review_target: { kind: 'show', item_key: 'tmdb:' + tmdbId, title: s.name },
+          review: null,
+        };
+      }
+      const g = catalog.games.find(x => x.id === eventId);
+      if (g) {
+        const n = Number(g.id.slice(1));
+        return {
+          event_id: eventId,
+          media_type: 'game',
+          title: g.name,
+          subtitle: 'Örnek Stüdyo',
+          image_event: g.id,
+          tmdb_id: null,
+          metadata: {
+            provider: 'igdb',
+            overview: g.name + ' için yapay özet: keşif, atmosfer ve taktiksel bulmacaları bir araya getirir.',
+            show_overview: null,
+            tagline: null,
+            episode_name: null,
+            season: null,
+            episode: null,
+            release_year: 2020 + (n % 5),
+            developer: 'Örnek Stüdyo',
+            genres: ['Macera', 'Bağımsız'],
+            duration_s: null,
+            seasons_count: null,
+            episodes_count: null,
+            author: null,
+            platform: 'PC',
+            attribution: 'Veri kaynağı: yapay harness kataloğu',
+          },
+          history: {
+            count: 4,
+            total_seconds: 14400,
+            first_at: '2025-08-05T18:00:00Z',
+            last_at: '2025-10-24T22:00:00Z',
+            recent: [
+              { at: '2025-10-24T22:00:00Z', duration_s: 5400, label: 'PC' },
+              { at: '2025-10-19T19:30:00Z', duration_s: 3600, label: 'PC' },
+            ],
+          },
+          review_target: { kind: 'game', item_key: 'igdb:' + (500 + n), title: g.name },
+          review: null,
+        };
+      }
+      const b = catalog.books.find(x => x.id === eventId);
+      if (b) {
+        const n = Number(b.id.slice(1));
+        return {
+          event_id: eventId,
+          media_type: 'book',
+          title: b.title,
+          subtitle: b.author,
+          image_event: b.id,
+          tmdb_id: null,
+          metadata: {
+            provider: 'hardcover',
+            overview: b.title + ' için yapay özet: zaman, hafıza ve yolculuk üzerine sakin bir roman.',
+            show_overview: null,
+            tagline: null,
+            episode_name: null,
+            season: null,
+            episode: null,
+            release_year: 2016 + (n % 8),
+            developer: null,
+            genres: ['Edebiyat'],
+            duration_s: null,
+            seasons_count: null,
+            episodes_count: null,
+            author: b.author,
+            platform: null,
+            attribution: 'Veri kaynağı: yapay harness kataloğu',
+          },
+          history: {
+            count: 1,
+            total_seconds: null,
+            first_at: '2025-10-14T16:00:00Z',
+            last_at: '2025-10-14T16:00:00Z',
+            recent: [{ at: '2025-10-14T16:00:00Z', duration_s: null, label: 'Bitirildi' }],
+          },
+          review_target: null,
+          review: null,
+        };
+      }
+      return null;
+    }
+
     // ---- yönlendirme ---------------------------------------------------------------------------
     const err = (status, code, detail, headers) => ({ status, body: { code, detail }, headers: headers || {} });
     const ok = body => ({ status: 200, body, headers: {} });
@@ -542,6 +718,15 @@
     }
 
     function compute(path, sp) {
+      const mdm = /^\/v1\/media\/events\/([^/]+)\/detail$/.exec(path);
+      if (mdm) {
+        for (const k of sp.keys()) if (k !== 'scope') return bad('Bilinmeyen sorgu parametresi: ' + k);
+        const scope = sp.get('scope');
+        if (scope !== null && scope !== 'event' && scope !== 'show') return bad('scope geçersiz');
+        if (scenario === 'hata') return err(502, 'UPSTREAM_ERROR', 'Ayrıntılar alınamadı.');
+        const detail = mediaEventDetail(decodeURIComponent(mdm[1]), scope || undefined);
+        return detail ? ok(detail) : err(404, 'NOT_FOUND', 'bulunamadı');
+      }
       const wm = /^\/v1\/wrapped\/([^/]*)(?:\/(day-parts|busiest-days|genres))?$/.exec(path);
       const allowed = path.indexOf('/v1/stats/detail/') === 0 ? ['period', 'limit', 'device_id', 'compare', 'tz'] : wm ? ['tz'] : ALLOWED[path];
       if (!allowed) return null;

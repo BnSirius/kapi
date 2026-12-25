@@ -1,15 +1,16 @@
 import { motion, useReducedMotion } from 'motion/react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStatsDetail, type StatsDetail } from '../../api';
 import {
-  AreaSeries, BarSeries, CountUp, EmptyState, ErrorState, Hero, Poster, SectionHeader, Skeleton, StatCard,
+  AreaSeries, BarSeries, CountUp, EmptyState, ErrorState, Hero, MediaDetailModal, Poster, SectionHeader, Skeleton, StatCard,
+  type MediaDetailTarget,
 } from '../../components';
 import { computeDelta, formatDelta, formatDuration, formatNumber } from '../../lib/format';
 import { compareLabelFor, periodDays } from '../../lib/period';
 import { metricValue, seriesPoints } from '../../lib/series';
 import { SOURCES } from '../../lib/sources';
 import { usePeriod, type PeriodState } from '../../shell/usePeriod';
-import { RankingBoard } from './Ranking';
+import { RankingBoard, type OpenDetailFn } from './Ranking';
 import {
   BUCKET_ADJ, BUCKET_NOUN, BUCKET_NOUNS, activity, bucketTitle, elapsedDays, hasData, peakRow, splitName, type SectionConfig, type Stat,
 } from './model';
@@ -55,11 +56,32 @@ function HeroStat({ stat, compareLabel }: { stat: Stat; compareLabel: string }) 
   );
 }
 
-function SectionHero({ config, detail, stats, period }: { config: SectionConfig; detail: StatsDetail; stats: Stat[]; period: PeriodState }) {
+function SectionHero({ config, detail, stats, period, onOpenDetail }: { config: SectionConfig; detail: StatsDetail; stats: Stat[]; period: PeriodState; onOpenDetail?: OpenDetailFn }) {
   const lead = config.rankings[0];
   const leader = lead ? detail.rankings[lead.kind]?.[0] : undefined;
   const Icon = config.icon;
   const name = leader && lead ? splitName(leader.name, lead.split) : null;
+  const canOpenLeader = Boolean(onOpenDetail && lead?.detailScope && leader?.image_event && name);
+  const mainContent = (
+    <>
+      {leader && lead && name && lead.visual === 'poster' && (
+        <div className="k-sec-hero__art" data-ratio={lead.ratio ?? '2:3'}>
+          <Poster title={name.title} source={config.source} ratio={lead.ratio ?? '2:3'} eventId={leader.image_event} hover={canOpenLeader} />
+        </div>
+      )}
+      <div className="k-sec-hero__text">
+        {leader && name ? (
+          <>
+            <p className="k-sec-hero__kicker">{config.leaderLabel}</p>
+            <h2 className="k-display k-sec-hero__title" title={leader.name}>{name.title}</h2>
+            {name.sub && <p className="k-sec-hero__sub">{name.sub}</p>}
+          </>
+        ) : (
+          <h2 className="k-display k-sec-hero__title">{config.title}</h2>
+        )}
+      </div>
+    </>
+  );
   return (
     <Hero source={config.source} size="lg" backdropEventId={lead?.visual === 'poster' ? leader?.image_event : undefined} className="k-sec-hero">
       <div className="k-sec-hero__top">
@@ -68,24 +90,18 @@ function SectionHero({ config, detail, stats, period }: { config: SectionConfig;
         </span>
         <span className="k-sec-hero__period">{period.label}</span>
       </div>
-      <div className="k-sec-hero__main">
-        {leader && lead && name && lead.visual === 'poster' && (
-          <div className="k-sec-hero__art" data-ratio={lead.ratio ?? '2:3'}>
-            <Poster title={name.title} source={config.source} ratio={lead.ratio ?? '2:3'} eventId={leader.image_event} hover={false} />
-          </div>
-        )}
-        <div className="k-sec-hero__text">
-          {leader && name ? (
-            <>
-              <p className="k-sec-hero__kicker">{config.leaderLabel}</p>
-              <h2 className="k-display k-sec-hero__title" title={leader.name}>{name.title}</h2>
-              {name.sub && <p className="k-sec-hero__sub">{name.sub}</p>}
-            </>
-          ) : (
-            <h2 className="k-display k-sec-hero__title">{config.title}</h2>
-          )}
-        </div>
-      </div>
+      {canOpenLeader ? (
+        <button
+          type="button"
+          className="k-sec-hero__main k-sec-hero__trigger"
+          aria-label={L(`Ayrıntılar: ${leader!.name}`, `Details: ${leader!.name}`)}
+          onClick={(e) => onOpenDetail!({ eventId: leader!.image_event!, scope: lead!.detailScope, fallbackTitle: name!.title, source: config.source }, e.currentTarget)}
+        >
+          {mainContent}
+        </button>
+      ) : (
+        <div className="k-sec-hero__main">{mainContent}</div>
+      )}
       <dl className="k-sec-hero__stats">
         {stats.slice(0, 3).map((s) => (
           <HeroStat key={s.label} stat={s} compareLabel={compareLabelFor(period.kind, detail.comparison?.partial)} />
@@ -227,6 +243,17 @@ export function SectionPage({ config }: { config: SectionConfig }) {
   const period = usePeriod();
   const params = useMemo(() => ({ period: period.key, compare: period.compare, limit: DETAIL_LIMIT }), [period.key, period.compare]);
   const q = useStatsDetail(config.section, params);
+  const [detailTarget, setDetailTarget] = useState<MediaDetailTarget | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const hasDetailModal = useMemo(() => config.rankings.some((r) => Boolean(r.detailScope)), [config.rankings]);
+
+  const openDetail = useCallback<OpenDetailFn>((target, triggerEl) => {
+    returnFocusRef.current = triggerEl;
+    setDetailTarget(target);
+  }, []);
+  const closeDetail = useCallback(() => {
+    setDetailTarget(null);
+  }, []);
 
   if (q.error && !q.data) {
     return (
@@ -254,7 +281,7 @@ export function SectionPage({ config }: { config: SectionConfig }) {
       ) : (
         <>
           <Reveal>
-            <SectionHero config={config} detail={detail} stats={stats} period={period} />
+            <SectionHero config={config} detail={detail} stats={stats} period={period} onOpenDetail={hasDetailModal ? openDetail : undefined} />
           </Reveal>
           <Reveal i={1}>
             <Kpis config={config} detail={detail} stats={stats} period={period} />
@@ -266,8 +293,15 @@ export function SectionPage({ config }: { config: SectionConfig }) {
         </>
       )}
       <Reveal i={3}>
-        <RankingBoard detail={detail} specs={config.rankings} source={config.source} periodLabel={period.label} />
+        <RankingBoard detail={detail} specs={config.rankings} source={config.source} periodLabel={period.label} onOpenDetail={hasDetailModal ? openDetail : undefined} />
       </Reveal>
+      {hasDetailModal && (
+        <MediaDetailModal
+          target={detailTarget}
+          returnFocusTo={returnFocusRef.current}
+          onClose={closeDetail}
+        />
+      )}
     </div>
   );
 }

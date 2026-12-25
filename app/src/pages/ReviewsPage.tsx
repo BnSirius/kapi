@@ -1,121 +1,52 @@
 import {
-  Check, Clapperboard, Eye, EyeOff, Gamepad2, Globe, Lock, MessageSquareQuote,
-  Pencil, Plus, Star, Trash2, TriangleAlert, Tv, X,
+  Check, Eye, EyeOff, Gamepad2, Globe, Lock, MessageSquareQuote,
+  Pencil, Star, Trash2, TriangleAlert, Tv, X,
 } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { Link } from 'react-router';
 import { deleteReview, listReviews, upsertReview } from '../api/endpoints';
-import { describeError, isApiError, isPasswordRequired } from '../api/errors';
+import { describeError } from '../api/errors';
 import { useSession } from '../api/hooks';
-import type { ReviewItem, ReviewKind, ReviewSort, ReviewVisibility } from '../api/types';
-import { EmptyState, ErrorState, Skeleton } from '../components';
-import { formatDateShort } from '../lib/format';
+import type { ReviewItem, ReviewKind, ReviewList, ReviewSort, ReviewVisibility } from '../api/types';
+import { EmptyState, ErrorState, RatingPicker, Skeleton } from '../components';
+import { formatDecimal, formatNumber } from '../lib/format';
 import { L } from '../lib/i18n';
+import {
+  formatReviewDate, formatReviewWriteError, MAX_REVIEW_BODY_CHARS, MAX_REVIEW_TITLE_CHARS,
+  reviewCharCount, reviewKindIcon, reviewKindLabel, reviewKindSource,
+  validateReviewBody, validateReviewTitle,
+} from '../lib/reviews';
 import './ReviewsPage.css';
 
 const PAGE_LIMIT = 50;
-const MAX_ITEM_KEY_CHARS = 128;
-const MAX_TITLE_CHARS = 200;
-const MAX_BODY_CHARS = 8000;
-const ITEM_KEY_RE = /^[A-Za-z0-9._~:-]{1,128}$/;
 
 type KindFilter = 'all' | ReviewKind;
 type VisibilityFilter = 'all' | ReviewVisibility;
 
 const reviewKey = (kind: ReviewKind, itemKey: string) => `${kind}:${itemKey}`;
-const kindSource = (kind: ReviewKind): 'watch' | 'games' => (kind === 'game' ? 'games' : 'watch');
-const kindLabel = (kind: ReviewKind): string => (
-  kind === 'show' ? L('Dizi', 'Show') : kind === 'movie' ? L('Film', 'Movie') : L('Oyun', 'Game')
-);
-const kindIcon = (kind: ReviewKind) => (kind === 'show' ? Tv : kind === 'movie' ? Clapperboard : Gamepad2);
-
-const charCount = (text: string) => [...text].length;
-
-function hasControlChar(text: string, allowNewlineTab: boolean): boolean {
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (allowNewlineTab && (code === 0x0a || code === 0x09)) continue;
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
-  }
-  return false;
-}
-
-function validateItemKey(raw: string): string | null {
-  if (raw === '.' || raw === '..' || !ITEM_KEY_RE.test(raw)) return null;
-  return raw;
-}
-
-function validateTitle(raw: string): string | null {
-  if (hasControlChar(raw, false)) return null;
-  const normalized = raw.split(/\s+/).filter(Boolean).join(' ');
-  const len = charCount(normalized);
-  return len >= 1 && len <= MAX_TITLE_CHARS ? normalized : null;
-}
-
-function validateBody(raw: string): string | null {
-  const normalized = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
-  if (hasControlChar(normalized, true) || charCount(normalized) > MAX_BODY_CHARS) return null;
-  return normalized;
-}
-
-function formatWriteError(err: unknown): string {
-  if (isPasswordRequired(err)) return describeError(err);
-  if (isApiError(err)) {
-    if (err.status === 403) {
-      return L('İncelemeleri yalnız sahip oturumu değiştirebilir.', 'Only the owner session can change reviews.');
-    }
-    if (err.status === 413) {
-      return L('İnceleme metni izin verilen sınırı aşıyor.', 'The review exceeds the allowed size limit.');
-    }
-    if (err.status === 400) {
-      return L(
-        'Bilgiler geçersiz. Anahtar, başlık ve en az bir puan ya da metin gerekli.',
-        'Invalid input. Item key, title, and at least a rating or review text are required.',
-      );
-    }
-  }
-  return describeError(err);
-}
 
 interface EditorState {
-  mode: 'create' | 'edit';
   kind: ReviewKind;
   itemKey: string;
   title: string;
-  rating: string;
+  rating: number | null;
   body: string;
   spoiler: boolean;
   visibility: ReviewVisibility;
 }
 
-const emptyEditor = (): EditorState => ({
-  mode: 'create',
-  kind: 'show',
-  itemKey: '',
-  title: '',
-  rating: '',
-  body: '',
-  spoiler: false,
-  visibility: 'private',
-});
-
 const editorFromItem = (item: ReviewItem): EditorState => ({
-  mode: 'edit',
   kind: item.kind,
   itemKey: item.item_key,
   title: item.title,
-  rating: item.rating === null ? '' : String(item.rating),
+  rating: item.rating,
   body: item.body,
   spoiler: item.spoiler,
   visibility: item.visibility,
 });
 
-function formatDateSafe(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return formatDateShort(d);
-}
-
-interface ReviewEditorProps {
+interface EditModalProps {
   value: EditorState;
   saving: boolean;
   error: string | null;
@@ -124,102 +55,65 @@ interface ReviewEditorProps {
   onCancel: () => void;
 }
 
-function ReviewEditor({ value, saving, error, onChange, onSubmit, onCancel }: ReviewEditorProps) {
+function ReviewEditModal({ value, saving, error, onChange, onSubmit, onCancel }: EditModalProps) {
   const headingId = useId();
-  const keyId = useId();
-  const kindId = useId();
-  const ratingId = useId();
   const titleId = useId();
   const bodyId = useId();
   const spoilerId = useId();
-  const keyInputRef = useRef<HTMLInputElement>(null);
+  const visName = useId();
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (value.mode === 'edit') titleInputRef.current?.focus();
-    else keyInputRef.current?.focus();
-  }, [value.mode]);
+    document.body.classList.add('k-modal-open');
+    titleInputRef.current?.focus();
+    return () => {
+      document.body.classList.remove('k-modal-open');
+    };
+  }, []);
 
-  const bodyLen = charCount(value.body);
-  const isEdit = value.mode === 'edit';
+  const KindIcon = reviewKindIcon(value.kind);
+  const bodyLen = reviewCharCount(value.body);
 
-  return (
-    <section className="rv-editor" aria-labelledby={headingId}>
-      <div className="rv-editor__head">
-        <h2 id={headingId} className="rv-editor__title">
-          {isEdit ? L('İncelemeyi düzenle', 'Edit review') : L('Yeni inceleme', 'New review')}
-        </h2>
-        <button
-          type="button"
-          className="k-iconbtn"
-          onClick={onCancel}
-          disabled={saving}
-          aria-label={L('Düzenleyiciyi kapat', 'Close editor')}
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
-      </div>
-
-      <form onSubmit={onSubmit} noValidate>
-        <div className="rv-form-grid">
-          <div className="rv-field">
-            <label className="rv-field__label" htmlFor={kindId}>
-              <span>{L('Tür', 'Kind')}</span>
-            </label>
-            <select
-              id={kindId}
-              className="rv-select"
-              value={value.kind}
-              disabled={isEdit || saving}
-              onChange={(e) => onChange({ ...value, kind: e.target.value as ReviewKind })}
-            >
-              <option value="show">{L('Dizi', 'Show')}</option>
-              <option value="movie">{L('Film', 'Movie')}</option>
-              <option value="game">{L('Oyun', 'Game')}</option>
-            </select>
+  return createPortal(
+    <div
+      className="rv-modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !saving) onCancel();
+      }}
+    >
+      <div
+        className="rv-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        data-source={reviewKindSource(value.kind)}
+      >
+        <div className="rv-editor__head">
+          <div className="rv-editor__heading-group">
+            <span className="rv-badge rv-badge--kind">
+              <KindIcon size={12} aria-hidden="true" />
+              {reviewKindLabel(value.kind)}
+            </span>
+            <h2 id={headingId} className="rv-editor__title">
+              {L('İncelemeyi düzenle', 'Edit review')}
+            </h2>
           </div>
+          <button
+            type="button"
+            className="k-iconbtn"
+            onClick={onCancel}
+            disabled={saving}
+            aria-label={L('Düzenleyiciyi kapat', 'Close editor')}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
 
+        <form className="rv-editor__form" onSubmit={onSubmit} noValidate>
           <div className="rv-field">
-            <label className="rv-field__label" htmlFor={keyId}>
-              <span>{L('Öğe anahtarı', 'Item key')}</span>
-              <span className="rv-field__count k-num">{charCount(value.itemKey)}/{MAX_ITEM_KEY_CHARS}</span>
-            </label>
-            <input
-              ref={keyInputRef}
-              id={keyId}
-              className="rv-input"
-              type="text"
-              value={value.itemKey}
-              disabled={isEdit || saving}
-              maxLength={MAX_ITEM_KEY_CHARS}
-              placeholder={L('ör. tmdb:550', 'e.g. tmdb:550')}
-              autoComplete="off"
-              onChange={(e) => onChange({ ...value, itemKey: e.target.value })}
-            />
-          </div>
-
-          <div className="rv-field">
-            <label className="rv-field__label" htmlFor={ratingId}>
-              <span>{L('Puan (1–10)', 'Rating (1–10)')}</span>
-            </label>
-            <select
-              id={ratingId}
-              className="rv-select"
-              value={value.rating}
-              disabled={saving}
-              onChange={(e) => onChange({ ...value, rating: e.target.value })}
-            >
-              <option value="">{L('Puan yok', 'No rating')}</option>
-              {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
-                <option key={n} value={String(n)}>{n} / 10</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="rv-field rv-field--wide">
             <label className="rv-field__label" htmlFor={titleId}>
               <span>{L('Başlık', 'Title')}</span>
-              <span className="rv-field__count k-num">{charCount(value.title)}/{MAX_TITLE_CHARS}</span>
+              <span className="rv-field__count k-num">{reviewCharCount(value.title)}/{MAX_REVIEW_TITLE_CHARS}</span>
             </label>
             <input
               ref={titleInputRef}
@@ -228,98 +122,108 @@ function ReviewEditor({ value, saving, error, onChange, onSubmit, onCancel }: Re
               type="text"
               value={value.title}
               disabled={saving}
-              maxLength={MAX_TITLE_CHARS}
+              maxLength={MAX_REVIEW_TITLE_CHARS}
               placeholder={L('Yapımın adı', 'Title of the show, movie, or game')}
               onChange={(e) => onChange({ ...value, title: e.target.value })}
             />
           </div>
-        </div>
 
-        <div className="rv-field">
-          <label className="rv-field__label" htmlFor={bodyId}>
-            <span>{L('İnceleme metni', 'Review text')}</span>
-            <span className="rv-field__count k-num">{bodyLen}/{MAX_BODY_CHARS}</span>
-          </label>
-          <textarea
-            id={bodyId}
-            className="rv-textarea"
-            value={value.body}
-            disabled={saving}
-            maxLength={MAX_BODY_CHARS}
-            placeholder={L('Kısa notlarını veya düşüncelerini yaz…', 'Write your notes or thoughts…')}
-            onChange={(e) => onChange({ ...value, body: e.target.value })}
-          />
-          <span className="rv-field__hint">
-            {L('En az bir puan veya inceleme metni girilmeli.', 'Enter at least a rating or review text.')}
-          </span>
-        </div>
-
-        <div className="rv-checks">
-          <label className="rv-check" htmlFor={spoilerId}>
-            <input
-              id={spoilerId}
-              type="checkbox"
-              checked={value.spoiler}
+          <div className="rv-field">
+            <span className="rv-field__label">{L('Puan (1–10)', 'Rating (1–10)')}</span>
+            <RatingPicker
+              value={value.rating}
               disabled={saving}
-              onChange={(e) => onChange({ ...value, spoiler: e.target.checked })}
+              onChange={(rating) => onChange({ ...value, rating })}
             />
-            <span>{L('Bu inceleme spoiler içeriyor', 'This review contains spoilers')}</span>
-          </label>
-
-          <fieldset className="rv-vis" disabled={saving}>
-            <legend>{L('Görünürlük', 'Visibility')}</legend>
-            <div className="rv-vis__opts">
-              <label className="rv-vis__opt" data-checked={value.visibility === 'private'}>
-                <input
-                  type="radio"
-                  name="rv-visibility"
-                  value="private"
-                  checked={value.visibility === 'private'}
-                  onChange={() => onChange({ ...value, visibility: 'private' })}
-                />
-                <Lock size={14} aria-hidden="true" />
-                <span>{L('Özel (yalnız ben)', 'Private (only me)')}</span>
-              </label>
-              <label className="rv-vis__opt" data-checked={value.visibility === 'public'}>
-                <input
-                  type="radio"
-                  name="rv-visibility"
-                  value="public"
-                  checked={value.visibility === 'public'}
-                  onChange={() => onChange({ ...value, visibility: 'public' })}
-                />
-                <Globe size={14} aria-hidden="true" />
-                <span>{L('Herkese açık', 'Public')}</span>
-              </label>
-            </div>
-            {value.visibility === 'public' && (
-              <span className="rv-field__hint">
-                {L(
-                  'Herkese açık vitrinde ve izinli görünümlerde gösterilir (gizleme kuralları uygulanır).',
-                  'Shown on the public showcase and allowed views (hide rules still apply).',
-                )}
-              </span>
-            )}
-          </fieldset>
-        </div>
-
-        {error && (
-          <div className="rv-form-err" role="alert">
-            <TriangleAlert size={16} aria-hidden="true" />
-            <span>{error}</span>
           </div>
-        )}
 
-        <div className="rv-editor__actions">
-          <button type="button" className="k-btn" onClick={onCancel} disabled={saving}>
-            {L('İptal', 'Cancel')}
-          </button>
-          <button type="submit" className="k-btn rv-save-btn" disabled={saving} aria-busy={saving}>
-            {saving ? L('Kaydediliyor…', 'Saving…') : L('Kaydet', 'Save')}
-          </button>
-        </div>
-      </form>
-    </section>
+          <div className="rv-field">
+            <label className="rv-field__label" htmlFor={bodyId}>
+              <span>{L('İnceleme metni', 'Review text')}</span>
+              <span className="rv-field__count k-num">{bodyLen}/{MAX_REVIEW_BODY_CHARS}</span>
+            </label>
+            <textarea
+              id={bodyId}
+              className="rv-textarea"
+              value={value.body}
+              disabled={saving}
+              maxLength={MAX_REVIEW_BODY_CHARS}
+              placeholder={L('Kısa notlarını veya düşüncelerini yaz…', 'Write your notes or thoughts…')}
+              onChange={(e) => onChange({ ...value, body: e.target.value })}
+            />
+            <span className="rv-field__hint">
+              {L('En az bir puan veya inceleme metni girilmeli.', 'Enter at least a rating or review text.')}
+            </span>
+          </div>
+
+          <div className="rv-checks">
+            <label className="rv-check" htmlFor={spoilerId}>
+              <input
+                id={spoilerId}
+                type="checkbox"
+                checked={value.spoiler}
+                disabled={saving}
+                onChange={(e) => onChange({ ...value, spoiler: e.target.checked })}
+              />
+              <span>{L('Bu inceleme spoiler içeriyor', 'This review contains spoilers')}</span>
+            </label>
+
+            <fieldset className="rv-vis" disabled={saving}>
+              <legend>{L('Görünürlük', 'Visibility')}</legend>
+              <div className="rv-vis__opts">
+                <label className="rv-vis__opt" data-checked={value.visibility === 'private'}>
+                  <input
+                    type="radio"
+                    name={visName}
+                    value="private"
+                    checked={value.visibility === 'private'}
+                    onChange={() => onChange({ ...value, visibility: 'private' })}
+                  />
+                  <Lock size={14} aria-hidden="true" />
+                  <span>{L('Özel (yalnız ben)', 'Private (only me)')}</span>
+                </label>
+                <label className="rv-vis__opt" data-checked={value.visibility === 'public'}>
+                  <input
+                    type="radio"
+                    name={visName}
+                    value="public"
+                    checked={value.visibility === 'public'}
+                    onChange={() => onChange({ ...value, visibility: 'public' })}
+                  />
+                  <Globe size={14} aria-hidden="true" />
+                  <span>{L('Herkese açık', 'Public')}</span>
+                </label>
+              </div>
+              {value.visibility === 'public' && (
+                <span className="rv-field__hint">
+                  {L(
+                    'Herkese açık vitrinde ve izinli görünümlerde gösterilir (gizleme kuralları uygulanır).',
+                    'Shown on the public showcase and allowed views (hide rules still apply).',
+                  )}
+                </span>
+              )}
+            </fieldset>
+          </div>
+
+          {error && (
+            <div className="rv-form-err" role="alert">
+              <TriangleAlert size={16} aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="rv-editor__actions">
+            <button type="button" className="k-btn" onClick={onCancel} disabled={saving}>
+              {L('İptal', 'Cancel')}
+            </button>
+            <button type="submit" className="k-btn rv-save-btn" disabled={saving} aria-busy={saving}>
+              {saving ? L('Kaydediliyor…', 'Saving…') : L('Kaydet', 'Save')}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -344,8 +248,8 @@ function ReviewCard({
   onToggleSpoiler, onEdit, onAskDelete, onCancelDelete, onConfirmDelete,
 }: ReviewCardProps) {
   const bodyId = useId();
-  const KindIcon = kindIcon(item.kind);
-  const dateText = formatDateSafe(item.updated_at);
+  const KindIcon = reviewKindIcon(item.kind);
+  const dateText = formatReviewDate(item.updated_at);
   const confirmRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -353,13 +257,13 @@ function ReviewCard({
   }, [confirmingDelete]);
 
   return (
-    <article className="rv-card" data-source={kindSource(item.kind)}>
+    <article className="rv-card" data-source={reviewKindSource(item.kind)}>
       <header className="rv-card__head">
         <div className="rv-card__intro">
           <div className="rv-card__meta">
             <span className="rv-badge rv-badge--kind">
               <KindIcon size={12} aria-hidden="true" />
-              {kindLabel(item.kind)}
+              {reviewKindLabel(item.kind)}
             </span>
             {canEdit && (
               <span className={`rv-badge ${item.visibility === 'public' ? 'rv-badge--public' : 'rv-badge--private'}`}>
@@ -421,7 +325,6 @@ function ReviewCard({
 
       {canEdit && (
         <footer className="rv-card__foot">
-          <span className="rv-card__key" title={item.item_key}>{item.item_key}</span>
           {confirmingDelete ? (
             <div className="rv-confirm" role="group" aria-label={L(`Silme onayı: ${item.title}`, `Confirm deletion: ${item.title}`)}>
               <span>{L('Silinsin mi?', 'Delete?')}</span>
@@ -499,10 +402,9 @@ export function ReviewsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const newBtnRef = useRef<HTMLButtonElement>(null);
   const editBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const deleteBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-  const pendingFocusRef = useRef<{ type: 'new' } | { type: 'edit' | 'delete'; key: string } | null>(null);
+  const pendingFocusRef = useRef<{ type: 'edit' | 'delete'; key: string } | null>(null);
   const reqSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const appendAbortRef = useRef<AbortController | null>(null);
@@ -538,7 +440,7 @@ export function ReviewsPage() {
     }
 
     try {
-      const page = await listReviews(
+      const page: ReviewList = await listReviews(
         {
           kind: kindFilter === 'all' ? undefined : kindFilter,
           visibility: effectiveVis === 'all' ? undefined : effectiveVis,
@@ -589,24 +491,14 @@ export function ReviewsPage() {
     const target = pendingFocusRef.current;
     if (!target) return;
     if (target.type === 'delete' && deleteTarget !== null) return;
-    if ((target.type === 'new' || target.type === 'edit') && editor !== null) return;
+    if (target.type === 'edit' && editor !== null) return;
     pendingFocusRef.current = null;
-    if (target.type === 'new') {
-      newBtnRef.current?.focus();
-    } else if (target.type === 'edit') {
+    if (target.type === 'edit') {
       editBtnRefs.current.get(target.key)?.focus();
     } else {
       deleteBtnRefs.current.get(target.key)?.focus();
     }
   }, [deleteTarget, editor]);
-
-  const openCreate = () => {
-    setActionError(null);
-    setStatusMessage(null);
-    setEditorError(null);
-    setDeleteTarget(null);
-    setEditor(emptyEditor());
-  };
 
   const openEdit = (item: ReviewItem) => {
     setActionError(null);
@@ -624,9 +516,7 @@ export function ReviewsPage() {
   }, [deleteTarget]);
 
   const closeEditor = useCallback(() => {
-    if (editor?.mode === 'create') {
-      pendingFocusRef.current = { type: 'new' };
-    } else if (editor?.mode === 'edit') {
+    if (editor) {
       pendingFocusRef.current = { type: 'edit', key: reviewKey(editor.kind, editor.itemKey) };
     }
     setEditor(null);
@@ -656,22 +546,13 @@ export function ReviewsPage() {
     e.preventDefault();
     if (!editor || saving) return;
 
-    const itemKey = validateItemKey(editor.itemKey.trim());
-    if (!itemKey) {
-      setEditorError(L(
-        'Geçerli bir öğe anahtarı gir (1–128 karakter; yalnız A–Z, a–z, 0–9, -, _, ., ~, : kullanılabilir).',
-        'Enter a valid item key (1–128 characters; only A–Z, a–z, 0–9, -, _, ., ~, : are allowed).',
-      ));
-      return;
-    }
-
-    const title = validateTitle(editor.title);
+    const title = validateReviewTitle(editor.title);
     if (!title) {
       setEditorError(L('Başlık 1–200 karakter arasında olmalı.', 'Title must be between 1 and 200 characters.'));
       return;
     }
 
-    const body = validateBody(editor.body);
+    const body = validateReviewBody(editor.body);
     if (body === null) {
       setEditorError(L(
         'İnceleme metni en fazla 8000 karakter olabilir ve geçersiz kontrol karakteri içeremez.',
@@ -680,13 +561,7 @@ export function ReviewsPage() {
       return;
     }
 
-    const rating = editor.rating === '' ? null : Number(editor.rating);
-    if (rating !== null && (!Number.isInteger(rating) || rating < 1 || rating > 10)) {
-      setEditorError(L('Puan 1 ile 10 arasında bir tam sayı olmalı.', 'Rating must be an integer between 1 and 10.'));
-      return;
-    }
-
-    if (rating === null && body.length === 0) {
+    if (editor.rating === null && body.length === 0) {
       setEditorError(L('En az bir puan veya inceleme metni girilmeli.', 'Enter at least a rating or review text.'));
       return;
     }
@@ -696,20 +571,19 @@ export function ReviewsPage() {
     setActionError(null);
     setStatusMessage(null);
     try {
-      await upsertReview(editor.kind, itemKey, {
+      await upsertReview(editor.kind, editor.itemKey, {
         title,
-        rating,
+        rating: editor.rating,
         body,
         spoiler: editor.spoiler,
         visibility: editor.visibility,
       });
-      const wasEdit = editor.mode === 'edit';
+      pendingFocusRef.current = { type: 'edit', key: reviewKey(editor.kind, editor.itemKey) };
       setEditor(null);
-      setStatusMessage(wasEdit ? L('İnceleme güncellendi.', 'Review updated.') : L('İnceleme kaydedildi.', 'Review saved.'));
+      setStatusMessage(L('İnceleme güncellendi.', 'Review updated.'));
       await fetchPage();
-      if (!wasEdit) newBtnRef.current?.focus();
     } catch (err) {
-      setEditorError(formatWriteError(err));
+      setEditorError(formatReviewWriteError(err));
     } finally {
       setSaving(false);
     }
@@ -734,7 +608,7 @@ export function ReviewsPage() {
       setStatusMessage(L(`"${item.title}" silindi.`, `Deleted "${item.title}".`));
       await fetchPage();
     } catch (err) {
-      setActionError(formatWriteError(err));
+      setActionError(formatReviewWriteError(err));
     } finally {
       setDeletingKey(null);
     }
@@ -749,6 +623,14 @@ export function ReviewsPage() {
     });
   };
 
+  const summary = useMemo(() => {
+    const rated = items.filter((it) => it.rating !== null);
+    const avg = rated.length > 0 ? rated.reduce((acc, it) => acc + (it.rating ?? 0), 0) / rated.length : null;
+    const publicCount = items.filter((it) => it.visibility === 'public').length;
+    const privateCount = items.length - publicCount;
+    return { total: items.length, avg, publicCount, privateCount };
+  }, [items]);
+
   const hasFilters = kindFilter !== 'all' || effectiveVis !== 'all';
 
   return (
@@ -759,26 +641,43 @@ export function ReviewsPage() {
           <p className="rv-head__sub">
             {canEdit
               ? L(
-                'Dizi, film ve oyun notların uçtan uca şifreli eşitlenir. Yeni incelemeler varsayılan olarak özeldir.',
-                'Your show, movie, and game notes sync end-to-end encrypted. New reviews default to private.',
+                'İzleme ve Oyunlar sayfalarından verdiğin tüm puan ve incelemelerin arşivi. Yeni inceleme eklemek için ilgili yapıma tıkla.',
+                'Archive of all ratings and reviews you wrote from Watching and Games. Click any title there to add a new review.',
               )
               : L(
-                'Bu görünümde izin verilen herkese açık dizi, film ve oyun incelemeleri.',
-                'Public show, movie, and game reviews allowed in this view.',
+                'Bu görünümde izin verilen herkese açık dizi, film ve oyun incelemelerinin arşivi.',
+                'Archive of public show, movie, and game reviews allowed in this view.',
               )}
           </p>
         </div>
-        {canEdit && (
-          <button
-            ref={newBtnRef}
-            type="button"
-            className="k-btn rv-new-btn"
-            aria-expanded={editor?.mode === 'create'}
-            onClick={openCreate}
-          >
-            <Plus size={16} aria-hidden="true" />
-            <span>{L('Yeni inceleme', 'New review')}</span>
-          </button>
+        {!loading && error === undefined && items.length > 0 && (
+          <div className="rv-summary" aria-label={L('Arşiv özeti', 'Archive summary')}>
+            <span className="rv-summary__pill">
+              <strong className="k-num">{formatNumber(summary.total)}{nextCursor ? '+' : ''}</strong>
+              <span>{L('kayıt', 'items')}</span>
+            </span>
+            {summary.avg !== null && (
+              <span className="rv-summary__pill">
+                <Star size={12} aria-hidden="true" />
+                <strong className="k-num">{formatDecimal(summary.avg)}</strong>
+                <span>{L('ort.', 'avg')}</span>
+              </span>
+            )}
+            {canEdit && (
+              <>
+                <span className="rv-summary__pill">
+                  <Lock size={12} aria-hidden="true" />
+                  <strong className="k-num">{formatNumber(summary.privateCount)}</strong>
+                  <span>{L('özel', 'private')}</span>
+                </span>
+                <span className="rv-summary__pill">
+                  <Globe size={12} aria-hidden="true" />
+                  <strong className="k-num">{formatNumber(summary.publicCount)}</strong>
+                  <span>{L('açık', 'public')}</span>
+                </span>
+              </>
+            )}
+          </div>
         )}
       </div>
 
@@ -797,8 +696,8 @@ export function ReviewsPage() {
       )}
 
       {canEdit && editor && (
-        <ReviewEditor
-          key={editor.mode === 'create' ? 'create' : `edit:${editor.kind}:${editor.itemKey}`}
+        <ReviewEditModal
+          key={`edit:${editor.kind}:${editor.itemKey}`}
           value={editor}
           saving={saving}
           error={editorError}
@@ -878,8 +777,23 @@ export function ReviewsPage() {
           description={hasFilters
             ? L('Farklı bir tür veya görünürlük seçmeyi dene.', 'Try selecting a different kind or visibility.')
             : canEdit
-              ? L('İlk dizi, film veya oyun notunu eklemek için "Yeni inceleme" düğmesini kullan.', 'Use "New review" to add your first show, movie, or game note.')
+              ? L(
+                'Puan vermek ve not eklemek için İzleme veya Oyunlar sayfasında herhangi bir dizi, film ya da oyuna tıkla.',
+                'Click any show, movie, or game on the Watching or Games page to rate and review it.',
+              )
               : L('Herkese açık olarak paylaşılan incelemeler burada görünür.', 'Reviews shared publicly will appear here.')}
+          action={!hasFilters && canEdit ? (
+            <div className="rv-empty-links">
+              <Link className="k-btn" to="/izleme">
+                <Tv size={15} aria-hidden="true" />
+                <span>{L('İzleme', 'Watching')}</span>
+              </Link>
+              <Link className="k-btn" to="/oyunlar">
+                <Gamepad2 size={15} aria-hidden="true" />
+                <span>{L('Oyunlar', 'Games')}</span>
+              </Link>
+            </div>
+          ) : undefined}
         />
       ) : (
         <>

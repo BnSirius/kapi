@@ -1,6 +1,6 @@
 import { getJson, writeJson, type Query } from './client';
 import type {
-  AppSession, CalendarResponse, FollowList, FollowState, ReviewItem, ReviewKind, ReviewList, ReviewPutBody, ReviewSort, ReviewVisibility, Wrapped, WrappedBusiestDays, WrappedDayParts, WrappedGenres, WrappedMonthly, ContinueResponse, DetailSection, NowState, RankingKind,
+  AppSession, CalendarResponse, FollowList, FollowState, MediaEventDetail, ReviewItem, ReviewKind, ReviewList, ReviewPutBody, ReviewSort, ReviewVisibility, Wrapped, WrappedBusiestDays, WrappedDayParts, WrappedGenres, WrappedMonthly, ContinueResponse, DetailSection, NowState, RankingKind,
   StatsDetail, StatsSeries, StatsSummary, StatsTop, SummaryResult, PeriodBucket, TitleList, UpdateStatus,
 } from './types';
 
@@ -162,3 +162,15 @@ export const upsertReview = (kind: ReviewKind, itemKey: string, body: ReviewPutB
 /** İncelemeyi LWW mezar taşıyla siler (`DELETE /v1/reviews/{kind}/{item_key}`, idempotent 204). */
 export const deleteReview = (kind: ReviewKind, itemKey: string, o: Sig = {}) =>
   writeJson<void>('DELETE', reviewPath(kind, itemKey), o);
+
+// ---- Medya ayrıntısı (/v1/media/events/{event_id}/detail) ----------------------------------
+
+/** Tekil medya olayının metadata, kişisel geçmiş ve inceleme bilgisini getirir. */
+export const getMediaEventDetail = (
+  eventId: string,
+  opts: Sig & { scope?: 'event' | 'show' } = {},
+) =>
+  getJson<MediaEventDetail>(`/v1/media/events/${encodeURIComponent(eventId)}/detail`, {
+    signal: opts.signal,
+    query: { scope: opts.scope },
+  });

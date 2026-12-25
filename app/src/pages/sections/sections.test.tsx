@@ -314,3 +314,43 @@ describe('İzle: takip düğmesi (tmdb_id)', () => {
     expect(urls.some((u) => u.includes('/v1/discover/follows'))).toBe(false);
   });
 });
+
+describe('Medya ayrıntı penceresi entegrasyonu', () => {
+  it('İzleme sayfasında dizi kartına tıklamak scope=show ile modalı açar; takip düğmesi modalı açmaz', async () => {
+    stubApi();
+    mount('/izleme');
+    await waitFor(() => expect(document.querySelector('.k-rankcard')).toBeTruthy(), { timeout: 5000 });
+    const card = document.querySelector('.k-rankcard')!;
+    const trigger = card.querySelector('button.k-rankcard__trigger') as HTMLButtonElement;
+    expect(trigger).toBeTruthy();
+    // FollowButton asla detail trigger button içinde olmamalı
+    expect(trigger.querySelector('.dc-follow')).toBeNull();
+
+    const followBtn = card.querySelector('button.dc-follow__btn') as HTMLButtonElement;
+    await waitFor(() => expect(followBtn.disabled).toBe(false));
+    fireEvent.click(followBtn);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', {}, { timeout: 4000 });
+    expect(dialog).toBeTruthy();
+    expect(urls.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=show'))).toBe(true);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('İzleme (Bölümler/Filmler), Oyunlar ve Kitaplar satırları scope=event ile modalı açar', async () => {
+    for (const path of ['/oyunlar', '/kitaplar']) {
+      cleanup();
+      clearQueryCache();
+      stubApi();
+      mount(path);
+      await waitFor(() => expect(document.querySelector('.k-rankcard__trigger')).toBeTruthy(), { timeout: 5000 });
+      fireEvent.click(document.querySelector('.k-rankcard__trigger')!);
+      await screen.findByRole('dialog', {}, { timeout: 4000 });
+      expect(urls.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=event'))).toBe(true);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+  });
+});

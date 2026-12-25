@@ -32,6 +32,8 @@ export interface RankSpec {
   split?: boolean;
   /** Satırda `tmdb_id` varsa takip düğmesi gösterilir (yalnız `movies`/`shows`). */
   follow?: 'movie' | 'show';
+  /** Satırda `image_event` varsa ayrıntı penceresini açar (`GET /v1/media/events/{id}/detail?scope=…`). */
+  detailScope?: 'event' | 'show';
 }
 
 /** Hero'daki büyük sayı. */

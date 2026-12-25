@@ -390,3 +390,59 @@ export interface ReviewPutBody {
   title: string;
   visibility?: ReviewVisibility;
 }
+
+// ---- Medya ayrıntısı (/v1/media/events/{event_id}/detail) ----------------------------------
+
+export type MediaDetailType = 'show' | 'movie' | 'episode' | 'game' | 'book';
+
+export interface MediaDetailMetadata {
+  provider: string | null;
+  overview: string | null;
+  show_overview: string | null;
+  tagline: string | null;
+  episode_name: string | null;
+  season: number | null;
+  episode: number | null;
+  release_year: number | null;
+  developer: string | null;
+  genres: string[];
+  duration_s: number | null;
+  seasons_count: number | null;
+  episodes_count: number | null;
+  author: string | null;
+  platform: string | null;
+  attribution: string | null;
+}
+
+export interface MediaDetailHistoryItem {
+  at: Timestamp;
+  duration_s: number | null;
+  label: string | null;
+}
+
+export interface MediaDetailHistory {
+  count: number;
+  total_seconds: number | null;
+  first_at: Timestamp | null;
+  last_at: Timestamp | null;
+  recent: MediaDetailHistoryItem[];
+}
+
+export interface MediaReviewTarget {
+  kind: ReviewKind;
+  item_key: string;
+  title: string;
+}
+
+export interface MediaEventDetail {
+  event_id: string;
+  media_type: MediaDetailType;
+  title: string;
+  subtitle: string | null;
+  image_event: string;
+  tmdb_id: number | null;
+  metadata: MediaDetailMetadata;
+  history: MediaDetailHistory;
+  review_target: MediaReviewTarget | null;
+  review: ReviewItem | null;
+}

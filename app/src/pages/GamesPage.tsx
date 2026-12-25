@@ -15,7 +15,7 @@ const config = (): SectionConfig => ({
   title: L('Oyunlar', 'Games'),
   leaderLabel: L('Dönemin en çok oynanan oyunu', 'Top game of the period'),
   rankings: [
-    { kind: 'games', label: L('Oyunlar', 'Games'), visual: 'poster', ratio: '16:9', rank: 'seconds', countLabel: L('oturum', 'sessions'), countOne: 'session', shelfWidth: 300 },
+    { kind: 'games', label: L('Oyunlar', 'Games'), visual: 'poster', ratio: '16:9', rank: 'seconds', countLabel: L('oturum', 'sessions'), countOne: 'session', shelfWidth: 300, detailScope: 'event' },
     { kind: 'achievements', label: L('Başarımlar', 'Achievements'), visual: 'poster', ratio: '16:9', rank: 'count', countLabel: L('başarım', 'achievements'), countOne: 'achievement', shelfWidth: 300 },
   ],
   stats: (d) => {
