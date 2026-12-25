@@ -45,6 +45,8 @@ Komutlar:
                                      --start, --end, --limit)
   mcp [seçenekler]                   Görünüme bağlı salt-okunur stdio MCP sunucusu (--url,
                                      --token-env, --token-file)
+  import --data-dir D                Geçmiş dışa aktarım dosyasını içe aktar (--format,
+                                     --input, --dry-run, --json)
   update check|apply                 Güncellemeleri denetle veya uygula (--data-dir, --config)
 ";
 

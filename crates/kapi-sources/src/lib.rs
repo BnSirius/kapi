@@ -15,6 +15,7 @@ pub mod hardcover;
 pub mod heroic;
 pub mod http;
 pub mod image_proxy;
+pub mod import;
 pub mod json;
 pub mod lastfm;
 pub mod listenbrainz;

@@ -39,6 +39,12 @@ string_enum!(Source {
     Lutris => "lutris",
     Activitywatch => "activitywatch",
     Superproductivity => "superproductivity",
+    ImportSpotify => "import_spotify",
+    ImportGoodreads => "import_goodreads",
+    ImportStorygraph => "import_storygraph",
+    ImportLetterboxd => "import_letterboxd",
+    ImportBackloggd => "import_backloggd",
+    ImportHltb => "import_hltb",
     Demo => "demo",
 });
 string_enum!(EventType {

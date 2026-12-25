@@ -22,6 +22,7 @@ pub(crate) enum Command {
     Export(PathBuf, ExportArgs),
     Mcp(McpArgs),
     Query(PathBuf, QueryArgs),
+    Import(PathBuf, ImportArgs),
     Account(PathBuf, AccountAction),
     Update {
         data_dir: Option<PathBuf>,
@@ -89,6 +90,14 @@ pub(crate) struct QueryArgs {
     pub(crate) start: Option<String>,
     pub(crate) end: Option<String>,
     pub(crate) limit: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ImportArgs {
+    pub(crate) format: Option<String>,
+    pub(crate) input: Option<PathBuf>,
+    pub(crate) dry_run: bool,
+    pub(crate) json: bool,
 }
 
 #[derive(Debug)]
@@ -212,6 +221,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, ()> {
         "export" => parse_export(rest),
         "mcp" => parse_mcp(rest),
         "query" => parse_query(rest),
+        "import" => parse_import(rest),
         "password" => Ok(Command::Account(
             data_dir_only(rest)?,
             AccountAction::Password,
@@ -443,6 +453,21 @@ fn parse_query(args: &[String]) -> Result<Command, ()> {
         Ok(())
     })?;
     Ok(Command::Query(dir, out))
+}
+
+fn parse_import(args: &[String]) -> Result<Command, ()> {
+    let mut out = ImportArgs::default();
+    let dir = with_data_dir(args, |flag, flags| {
+        match flag.name {
+            "--format" => out.format = Some(flags.value(&flag)?),
+            "--input" => out.input = Some(flags.path(&flag)?),
+            "--dry-run" if flag.inline.is_none() => out.dry_run = true,
+            "--json" if flag.inline.is_none() => out.json = true,
+            _ => return Err(()),
+        }
+        Ok(())
+    })?;
+    Ok(Command::Import(dir, out))
 }
 
 fn parse_sync(args: &[String]) -> Result<Command, ()> {

@@ -156,6 +156,11 @@ impl Ingest {
         let _ = catch_unwind(AssertUnwindSafe(|| callback(kind, &unique)));
     }
 
+    /// Whether `event` matches any of the supplied `store_rules`.
+    pub fn matches_event_rules(rules: &[(String, String)], event: &Event) -> bool {
+        matches_rules(rules, &Self::event_probe_of(event))
+    }
+
     pub(crate) fn event_probe_of(event: &Event) -> Probe {
         let mut titles = vec![event.title.clone()];
         titles.extend(event.subtitle.clone());

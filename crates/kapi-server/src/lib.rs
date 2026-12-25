@@ -14,6 +14,7 @@ mod config;
 mod doctor_cli;
 mod export_cli;
 pub mod host;
+mod import_cli;
 pub mod mcp_cli;
 mod query_cli;
 mod serve;
@@ -121,7 +122,7 @@ fn visible_line(prompt: &str) -> String {
 /// Opens the vault and database like every token/device command does; the vault is locked on drop.
 struct Opened {
     vault: Arc<Vault>,
-    db: Database,
+    db: Arc<Database>,
 }
 
 impl Drop for Opened {
@@ -149,10 +150,12 @@ fn open_with(data_dir: &Path, password: &str) -> Result<Opened, CliError> {
         ),
         _ => CliError::new(GENERIC),
     })?;
-    let db = Database::open(Arc::clone(&vault), data_dir.join("kapi.db")).map_err(|_| {
-        vault.lock();
-        CliError::new(GENERIC)
-    })?;
+    let db = Arc::new(
+        Database::open(Arc::clone(&vault), data_dir.join("kapi.db")).map_err(|_| {
+            vault.lock();
+            CliError::new(GENERIC)
+        })?,
+    );
     Ok(Opened { vault, db })
 }
 
@@ -313,6 +316,7 @@ pub fn run_with_extras(args: &[String], env: &mut Env, desktop: &Desktop, extras
         Command::Export(data_dir, args) => export_cli::run(&args, &data_dir, env),
         Command::Mcp(args) => mcp_cli::run(&args, env),
         Command::Query(data_dir, args) => query_cli::run(&args, &data_dir, env),
+        Command::Import(data_dir, args) => import_cli::run(&args, &data_dir, env),
         Command::Account(data_dir, action) => match action {
             AccountAction::Password => account_cli::password(&data_dir, env),
             AccountAction::RotateRecoveryKey => account_cli::rotate_recovery_key(&data_dir, env),
