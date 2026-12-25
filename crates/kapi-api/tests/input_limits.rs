@@ -11,8 +11,9 @@
 //! Rules under test (docs/API-SOZLESMESI.md, "Girdi kuralları (P.3)"): input errors are `400`
 //! with `BAD_JSON`, `FIELD_TYPE`, `FIELD_MISSING`, `FIELD_UNKNOWN`, `FIELD_INVALID`,
 //! `QUERY_INVALID` or `BAD_CONTENT_TYPE`; a body over the limit is `413`; a body on an endpoint
-//! that reads none is ignored; an unknown query parameter is ignored (the stats, discovery and
-//! image-proxy endpoints reject it on purpose); a repeated parameter reads as its last value.
+//! that reads none is ignored; an unknown query parameter is ignored (the stats, discovery,
+//! image-proxy, export and summary endpoints reject it on purpose); a repeated parameter reads as
+//! its last value.
 //! Synthetic vault only; no sockets.
 mod common;
 use axum::body::Body;
@@ -32,12 +33,15 @@ const TIMEZONE_INVALID: &str = "TIMEZONE_INVALID";
 const NOT_FOUND: &str = "NOT_FOUND";
 
 /// Endpoints that refuse an unknown query parameter on purpose (docs/ISTATISTIK-API.md,
-/// KESIF-API.md, GORSEL-PROXY.md); every other endpoint ignores it.
+/// KESIF-API.md, GORSEL-PROXY.md, `export_routes.rs`, `summary_routes.rs`); every other endpoint
+/// ignores it.
 fn rejects_unknown_query(template: &str) -> bool {
     template.starts_with("/v1/stats/")
         || template.starts_with("/v1/discover/")
         || template.starts_with("/v1/titles/")
         || template.starts_with("/v1/image/")
+        || template == "/v1/export"
+        || template == "/v1/summary"
 }
 
 fn schema_doc() -> Value {

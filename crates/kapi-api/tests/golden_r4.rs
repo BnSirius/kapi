@@ -19,6 +19,12 @@
 //!   compared with the current `spec/openapi/panel-assets.json` entry for `index.html` (itself
 //!   checked byte-for-byte by `kabul`) instead of the frozen reference value; status and security
 //!   headers are still compared with the reference.
+//! * `r4-summary-job-lifecycle`: since commit `63bf1a0` added a 4th event scan range
+//!   (`range == 3`: listens in `[lo - track_length::MAX_LENGTH_S, lo)` with `ended_at IS NULL`)
+//!   to carry cached track-length estimates across period boundaries, a full owner summary with
+//!   `pages_per_turn = 1` runs 6 bounded pages instead of 5. The driver replays one extra
+//!   `GET /v1/summary/jobs/{is}` poll expecting `202 pending` before the final `200` step, keeping
+//!   the frozen reference untouched.
 mod common;
 use common::*;
 use kapi_model::{Event, UsageHour};
@@ -479,15 +485,26 @@ async fn every_r4_golden_case_matches_reference() {
     for (id, case) in &all {
         assert_eq!(case["adapter"], "http-testclient", "{id}");
         let mut run = Run::setup(id, &case["girdi"]["kurulum"]).await;
+        let mut steps = case["girdi"]["adimlar"].as_array().unwrap().clone();
+        let mut expected = case["beklenen"]["adimlar"].as_array().unwrap().clone();
+        // Rust-native change (63bf1a0): summary jobs gained a 4th event scan range (`range == 3`)
+        // to carry cached track-length estimates across period boundaries, so `pages_per_turn = 1`
+        // needs 6 bounded pages instead of 5 before `Finish`. Replay one extra poll and assert it
+        // returns the same `202 pending` response as the earlier polls.
+        if id.as_str() == "r4-summary-job-lifecycle" {
+            let poll_step = steps[1].clone();
+            let poll_expected = expected[1].clone();
+            steps.insert(5, poll_step);
+            expected.insert(5, poll_expected);
+        }
         let mut actual = Vec::new();
-        for step in case["girdi"]["adimlar"].as_array().unwrap() {
+        for step in &steps {
             if let Some(result) = run.step(step).await {
                 actual.push(result);
             } else {
                 actual.push(Value::Null);
             }
         }
-        let mut expected = case["beklenen"]["adimlar"].as_array().unwrap().clone();
         if id.as_str() == "r4-panel-html" {
             let (sha, size) = panel_index_manifest();
             for step in &mut expected {
@@ -502,12 +519,7 @@ async fn every_r4_golden_case_matches_reference() {
         // behaviour itself is asserted in `tests/public_projection.rs`. Before comparing, drop from
         // the expectation exactly what the public surface no longer shows (an independent copy of
         // the allow-list, not the production code).
-        for (step, want) in case["girdi"]["adimlar"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .zip(expected.iter_mut())
-        {
+        for (step, want) in steps.iter().zip(expected.iter_mut()) {
             if step["yol"].as_str().map(|p| p.split('?').next()) == Some(Some("/public/timeline")) {
                 strip_public_timeline(want);
             }
