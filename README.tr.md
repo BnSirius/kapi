@@ -72,9 +72,11 @@ gönderilmez.
 
 **Gösterir**
 - Tek API; her token, hangi olay türlerini ve "şu an" alanlarını göreceğini belirleyen bir görünüme bağlıdır.
-- `/app` adresinde özet, Wrapped ve İncelemeler (`/app/incelemeler`, uçtan uca şifreli senkronlu ve spoiler
-  korumalı) uygulaması, `/panel` adresinde yönetim paneli; ikisi de ikiliye gömülüdür ve Türkçe ile İngilizce
-  dillerini destekler.
+- `/app` adresinde özet, Wrapped ve İncelemeler uygulaması (dizi, film, bölüm, oyun veya kitaplara tıklanınca
+  önbellekteki metadata/özet ve kişisel geçmişi gösteren detay penceresi ile elle `item_key` girmeden yerinde
+  1–10 puanlama ve inceleme düzenleme açılır; `/app/incelemeler` sayfası inceleme arşivi olarak gezinme,
+  filtreleme, düzenleme ve E2EE senkron + spoiler korumalı herkese açık görünürlük yönetimi sunar), `/panel`
+  adresinde yönetim paneli; ikisi de ikiliye gömülüdür ve Türkçe ile İngilizce dillerini destekler.
 - Görünüme bağlı salt-okunur CLI ve yapay zekâ arayüzleri: `kapi query` (yerel betikler ve günlük notlar için
   JSONL çıktısı) ve `kapi mcp` (stdio MCP sunucusu).
 - Tokensız public JSON uçları (`/public/*`, varsayılan kapalı) ve origin izin listesi, sıfır-CDN ve katı
@@ -135,7 +137,12 @@ target/release/kapi autostart enable --data-dir ~/kapi-data --port 8765
 ```
 
 Bu bir systemd kullanıcı birimi yazar (`kapi.service`, şablonu `packaging/systemd/` altında). Tepsiyi
-`kapi-tray autostart enable` ile ya da kendi masaüstü ortamından başlat.
+`kapi-tray autostart enable` ile ya da kendi masaüstü ortamından başlat. Çevrimdışı, salt-okunur kurulum
+denetimi (veri dizini izinleri, kasa dosyaları, masaüstü uygulaması ve otomatik başlatma durumu) için:
+
+```sh
+target/release/kapi doctor [--data-dir ~/kapi-data] [--json]
+```
 
 ### Sunucu (Docker)
 

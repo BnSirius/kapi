@@ -72,9 +72,11 @@ turn on.
 
 **Show**
 - One API; each token is bound to a view that decides which event types and "now" slots it can see.
-- Summary, Wrapped and Reviews web app at `/app` (including the `/app/incelemeler` Reviews page with E2EE
-  sync and spoiler guard), admin panel at `/panel`; both are embedded in the binary and support English and
-  Turkish.
+- Summary, Wrapped and Reviews web app at `/app` (clicking shows, movies, episodes, games or books opens a
+  detail modal with cached metadata/overview and personal history, plus in-place 1–10 rating and review editing
+  without manual `item_key` entry; `/app/incelemeler` serves as the review archive for browsing, filtering,
+  editing and managing public visibility with E2EE sync and spoiler guard), admin panel at `/panel`; both are
+  embedded in the binary and support English and Turkish.
 - View-scoped read-only CLI and AI interfaces: `kapi query` (JSONL output for local scripts and daily notes) and
   `kapi mcp` (stdio MCP server).
 - Public JSON endpoints (`/public/*`, no token, off by default) with an origin allowlist, a zero-CDN strict-CSP
@@ -136,7 +138,12 @@ target/release/kapi autostart enable --data-dir ~/kapi-data --port 8765
 ```
 
 This writes a systemd user unit (`kapi.service`, template in `packaging/systemd/`). Start the tray with
-`kapi-tray autostart enable` or from your compositor.
+`kapi-tray autostart enable` or from your compositor. To run an offline, read-only installation check (data
+directory permissions, vault files, desktop app and autostart status):
+
+```sh
+target/release/kapi doctor [--data-dir ~/kapi-data] [--json]
+```
 
 ### Server (Docker)
 

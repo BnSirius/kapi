@@ -282,6 +282,7 @@ ayrıntısı §5'te, gruplanmış ve test referanslıdır. OpenAPI'de **bulunmay
 | 18 | `GET /v1/summary/jobs/{id}` | B,C | read | token | — | 200 / 202 |
 | 19 | `DELETE /v1/summary/jobs/{id}` | B,C | read | token | — | 204 |
 | 20 | `GET /v1/media/events/{event_id}` | B,C | read | token | — | 200 |
+| 20a | `GET /v1/media/events/{event_id}/detail` | B,C | read | token | — | 200 |
 | 21 | `GET /v1/media/events/{event_id}/image` | B,C | read | token | — | 200 `image/jpeg` |
 | 22 | `GET /public/media/events/{event_id}` | P | — | public | — | 200 |
 | 23 | `GET /public/media/events/{event_id}/image` | P | — | public | — | 200 `image/jpeg` |
@@ -440,10 +441,11 @@ beyaz listeden süzülür: `listen` → `artist`, `album`; `watch` → `type`, `
 mantıksal ya da kısa metin listesi olmalıdır; bilinmeyen anahtar, hesap/kullanıcı adı, profil URL'si,
 sağlayıcı/iç kimlikler (`trakt_id`, `tmdb_id`, `hardcover_*`, `mbid`) ve ham yük düşer. Şema:
 OpenAPI `PublicEvent` / `PublicTimelinePage`. `GET /public/media/events/{id}` meta yanıtı da yalnız
-görüntüleme alanlarını (`status`, `provider`, `kind`, `genres`, `duration_s`, `duration_scope`,
-`image*`, `attribution`, `reason`, `image`) taşır; `poster_path`, `release_mbid` gibi sağlayıcı
-alanları düşer. `/v1/*` (owner ve kişisel görünümler) değişmedi. `/public/now` zaten yalnız yazılı
-slot alanlarını taşır.
+görüntüleme alanlarını (`status`, `provider`, `kind`, `genres`, `overview`, `show_overview`, `tagline`,
+`episode_name`, `seasons_count`, `episodes_count`, `release_year`, `developer`, `duration_s`,
+`duration_scope`, `image*`, `attribution`, `reason`, `image`) taşır; `poster_path`, `release_mbid`
+gibi sağlayıcı alanları düşer. `/v1/*` (owner ve kişisel görünümler) değişmedi. `/public/now` zaten
+yalnız yazılı slot alanlarını taşır.
 
 **`image_event` (yalnız `GET /v1/now`).** `listening`, `watching` ve `game` nesnelerine isteğe bağlı `image_event`
 (string) eklenir: slotla eşleşen, **görünümün izin verdiği** (`event_allowed`) en yeni kayıtlı olayın kimliği
@@ -1170,9 +1172,31 @@ Okuma uçları **asla ağa çıkmaz**; yalnızca önbelleği okur. Yönetim uçl
 * `GET /{v1|public}/media/events/{event_id}`: `event_id` ≤200 karakter. Sırayla: public+kilitli `404`;
   kimlik (`/v1`); olay yok/görünümde izinsiz/hedefi desteklenmeyen (`target_for`) → `404`; önbellek
   yok → `404`. `200` gövde: önbellek meta verisi (`{"status":"ready"|"not_found"|"unavailable",
-  "provider":"tmdb"|"musicbrainz","kind":…,"attribution":…,"reason":…}`; üstte ≤8 KiB) + görsel varsa
+  "provider":"tmdb"|"musicbrainz"|"igdb","kind":…,"attribution":…,"reason":…}`; üstte ≤8 KiB;
+  TMDB/IGDB önbelleği varsa isteğe bağlı görüntüleme alanları: `overview`, `show_overview`, `tagline`,
+  `episode_name`, `seasons_count`, `episodes_count`, `release_year`, `developer`) + görsel varsa
   `"image":{"url":"/v1|/public/media/events/<kodlanmış id>/image","content_type":"image/jpeg",
-  "width":int,"height":int}`.
+  "width":int,"height":int}`. `/public/media/events/{event_id}` yanıtı yalnızca görüntüleme alanlarını
+  (`project_media`) döndürür.
+* `GET /v1/media/events/{event_id}/detail[?scope=event|show]` (`B,C`, `read` scope, görünüme bağlı;
+  **ağa çıkmaz**): yalnız `scope` sorgu parametresini kabul eder (`event` varsayılan veya `show`;
+  bilinmeyen/geçersiz parametre → `400 QUERY_INVALID`). `event_id` >200 karakter, olay yok, görünümde
+  izinsiz (`!event_allowed`) veya desteklenmeyen olay türü (yalnız `watch`, `rating`, `game`, `read`
+  desteklenir) → `404`. `200` gövde (`MediaEventDetail`):
+  * `event_id`, `media_type` (`"show"|"movie"|"episode"|"game"|"book"`), `title`, `subtitle`,
+    `image_event` (`str|null`), `tmdb_id` (`int|null`).
+  * `metadata`: `provider`, `overview`, `show_overview`, `tagline`, `episode_name`, `season`,
+    `episode`, `release_year`, `developer`, `genres`, `duration_s`, `seasons_count`,
+    `episodes_count`, `author`, `platform`, `attribution` (önbellekteki TMDB/IGDB `media_cache`
+    verisi ile olay meta verisinden derlenir; `show` için gerekirse `show_overview` yedeğine,
+    `episode` için ana dizinin `overview` yedeğine düşer).
+  * `history`: görünümle süzülmüş kişisel geçmiş (`count`, `total_seconds`, `first_at`, `last_at`,
+    `recent`: en çok 10 `{at, duration_s, label}`).
+  * `review_target`: `show`/`movie`/`game` için kanonik `{kind, item_key, title}` (`tmdb:<id>`,
+    `steam:<id>`, `ra:<id>`, `heroic:<app_name>`, `lutris:<slug>` veya `title:<slug>-<hash8>`),
+    `book` için `null`.
+  * `review`: görünüme bağlı `ReviewItem` veya `null` (sahip/kısıtlı görünüm görünürlük ve gizleme
+    kurallarına uyar).
 * `GET …/image` → `200 image/jpeg` (önbellekteki bayt'lar; sunucu üst sınırı 512 KiB ve ≤4096×4096, ≤12 000 000 piksel; görsel yoksa `404`). Ek başlıklar:
   `Content-Security-Policy: default-src 'none'; sandbox`, `Content-Disposition: inline; filename="cover.jpg"`,
   `Cross-Origin-Resource-Policy: same-origin`.
