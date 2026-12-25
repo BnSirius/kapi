@@ -6,6 +6,7 @@ import { lastfmCard } from './lastfm.js';
 import { listenbrainzCard } from './listenbrainz.js';
 import { malojaCard, koitoCard } from './selfhosted.js';
 import { steamCard } from './steam.js';
+import { heroicCard, lutrisCard } from './local-games.js';
 import { hardcoverCard } from './hardcover.js';
 import { connectionTest } from './connection-test.js';
 import { sourceCardContext, HISTORY_RULES } from './source-card.js';
@@ -106,6 +107,8 @@ export async function sourcesView(ctx) {
   const maloja = sources.some(item => item.name === 'maloja') ? await build('maloja', 'ml-enabled', 'Maloja', L('Kendi Maloja sunucundaki dinleme geçmişini alır.', 'Fetches the listening history on your own Maloja server.'), malojaCard, null, ownChip) : null;
   const koito = sources.some(item => item.name === 'koito') ? await build('koito', 'ko-enabled', 'Koito', L('Kendi Koito sunucundaki dinleme geçmişini ve anlık şarkıyı alır.', 'Fetches the listening history and current track on your own Koito server.'), koitoCard, null, ownChip) : null;
   const steam = sources.some(item => item.name === 'steam') ? await build('steam', 'steam-enabled', 'Steam', L('Oyunlarını, oynama sürelerini ve başarımlarını alır.', 'Fetches your games, play time and achievements.'), steamCard) : null;
+  const heroic = !server && sources.some(item => item.name === 'heroic') ? await build('heroic', 'heroic-enabled', 'Heroic', L('Yerel Heroic oyun sürelerini salt okunur alır.', 'Reads local Heroic game play time read-only.'), heroicCard) : null;
+  const lutris = !server && sources.some(item => item.name === 'lutris') ? await build('lutris', 'lutris-enabled', 'Lutris', L('Yerel Lutris oyun sürelerini (Steam hariç) salt okunur alır.', 'Reads local Lutris game play time (excluding Steam) read-only.'), lutrisCard) : null;
   const hardcover = sources.some(item => item.name === 'hardcover') ? await build('hardcover', 'hc-enabled', 'Hardcover', L('Kitaplarını, okuma durumlarını ve bitirmelerini alır.', 'Fetches your books, reading statuses and finishes.'), hardcoverCard) : null;
   const trakt = sources.some(item => item.name === 'trakt') ? await build('trakt', 'trakt-enabled', 'Trakt', L('Dizi ve film izlemelerini, ilerlemeyi ve puanları alır.', 'Fetches your show and movie watches, progress and ratings.'), traktCard) : null;
   let superproductivity, media;
@@ -115,7 +118,7 @@ export async function sourcesView(ctx) {
     media = await mediaCards(root);
   } catch (error) {
     shells.forEach(shell => shell.dispose());
-    lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); hardcover?.dispose(); superproductivity?.dispose();
+    lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); heroic?.dispose(); lutris?.dispose(); hardcover?.dispose(); superproductivity?.dispose();
     throw error;
   }
   if (status.reason) awCard.append(el('p', { class: 'hint' }, reasonText(status.reason)));
@@ -128,7 +131,7 @@ export async function sourcesView(ctx) {
   const groupDefs = [
     [L('Müzik', 'Music'), ['listenbrainz', 'maloja', 'koito', 'lastfm'].map(name => byName[name])],
     [L('Dizi ve film', 'Shows and movies'), [byName.trakt]],
-    [L('Oyun', 'Games'), [byName.steam]],
+    [L('Oyun', 'Games'), [byName.steam, byName.heroic, byName.lutris]],
     [L('Kitap', 'Books'), [byName.hardcover]],
     [L('Kullanım ve çalışma', 'Usage and work'), server ? [] : [byName.activitywatch, byName.superproductivity]],
     [L('Zenginleştirme', 'Enrichment'), media.nodes],
@@ -161,7 +164,7 @@ export async function sourcesView(ctx) {
   search.addEventListener('input', apply);
   const toolbar = el('div', { class: 'source-toolbar' }, search, el('div', { class: 'segmented', role: 'group', 'aria-label': L('Durum filtresi', 'Status filter') }, ...chips));
   node.append(...(sources.some(item => item.server_role_disabled === true) ? [serverLockNote()] : []), toolbar, groupsBox, empty);
-  const originalDispose = () => { shells.forEach(shell => shell.dispose()); closeDialog(); lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); hardcover?.dispose(); superproductivity?.dispose(); media.dispose(); };
+  const originalDispose = () => { shells.forEach(shell => shell.dispose()); closeDialog(); lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); heroic?.dispose(); lutris?.dispose(); hardcover?.dispose(); superproductivity?.dispose(); media.dispose(); };
   groupsBox.addEventListener('sourcestate', apply);
   apply();
   return { node, dispose: originalDispose, update: state => shells.forEach(shell => shell.update(state?.status)) };

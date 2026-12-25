@@ -17,8 +17,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/format.js",
-      "sha256": "5f147de25a931e2dd9e9a30c9c48d49fb3be3363ea1b1b3e3e9d5eaef53a3a11",
-      "size": 2578,
+      "sha256": "863fe0d7cd55ece5e86f21c7cfce1ba410cafb4e4dc32f90210f1f06463178c5",
+      "size": 2614,
       "url": "/panel/assets/format.js"
     },
     {
@@ -142,6 +142,13 @@
     },
     {
       "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/local-games.js",
+      "sha256": "de190c32d8e3c57423b32ceb4801da868d62a2766f442dea6a5a40f3b5386f3d",
+      "size": 11958,
+      "url": "/panel/assets/views/local-games.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/login.js",
       "sha256": "ec5397ff98808e50fe62565998a950c4ceca2fb49e4b8e2808b784e13224d82c",
       "size": 3541,
@@ -185,8 +192,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/reasons.js",
-      "sha256": "8a5a0bb6e22ead6e4129d05920d6a6912345832c1267f9fc71c26dedf3473ff1",
-      "size": 10824,
+      "sha256": "6d1d770e5268448fb110f1d58fbe8f098523077d23071863ecfc7ff65d5c487f",
+      "size": 13091,
       "url": "/panel/assets/views/reasons.js"
     },
     {
@@ -213,15 +220,15 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/source-card.js",
-      "sha256": "6673e88b97a265410107ba43ef8882e976530e076faf04e3b846146d751af50a",
-      "size": 28339,
+      "sha256": "937bf0415a767cf6e8f19ff6766f5c50d4e409e24753a755da8ca1648579baac",
+      "size": 28373,
       "url": "/panel/assets/views/source-card.js"
     },
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sources.js",
-      "sha256": "bc09ede4557105bfe0976d18c70513646b6fd549c90987d2033c8923c715ea23",
-      "size": 18014,
+      "sha256": "72d634c02e723e1253c720fd7d4b0d5b2bb3c92037eff9b168c5df48704fa12d",
+      "size": 18708,
       "url": "/panel/assets/views/sources.js"
     },
     {

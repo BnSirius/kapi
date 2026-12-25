@@ -15,6 +15,8 @@ const fieldReasons = {
   selfhosted_api_key_invalid: L('API anahtarı geçersiz: boşluk içermeyen, görünür karakterlerden oluşmalı.', 'The API key is invalid: it must contain visible characters without spaces.'),
   steam_api_key_invalid: L('Steam API anahtarı geçersiz: 32 karakterlik bir kod olmalı (0–9 ve a–f).', 'The Steam API key is invalid: it must be a 32-character code (0–9 and a–f).'),
   steam_id_invalid: L('SteamID64 geçersiz: 7656119 ile başlayan 17 haneli bir sayı olmalı.', 'The SteamID64 is invalid: it must be a 17-digit number starting with 7656119.'),
+  heroic_config_dir_invalid: L('Heroic yapılandırma dizini geçersiz. Mutlak bir yol gir ya da otomatik algılama için boş bırak.', 'The Heroic config directory is invalid. Enter an absolute path or leave it empty for auto-detection.'),
+  lutris_db_path_invalid: L('Lutris veritabanı yolu geçersiz. pga.db için mutlak bir yol gir ya da otomatik algılama için boş bırak.', 'The Lutris database path is invalid. Enter an absolute path to pga.db or leave it empty for auto-detection.'),
   hardcover_token_invalid: L('Hardcover token’ı geçersiz. Hardcover hesap sayfasından kopyaladığın token’ı yapıştır.', 'The Hardcover token is invalid. Paste the token you copied from your Hardcover account page.'),
   superproductivity_url_invalid: L('Yerel API adresi geçersiz. Bu bilgisayarın adresi olmalı; örnek: http://127.0.0.1:3876', 'The local API address is invalid. It must be this computer’s address; example: http://127.0.0.1:3876'),
   superproductivity_token_invalid: L('Token geçersiz: boşluk içermeyen, görünür karakterlerden oluşmalı.', 'The token is invalid: it must contain visible characters without spaces.'),
@@ -52,6 +54,16 @@ const statusReasons = {
   superproductivity_http_error: L('Super Productivity isteği kabul etmedi. Adresi ve token’ı kontrol et.', 'Super Productivity didn’t accept the request. Check the address and token.'),
   superproductivity_invalid_response: L('Super Productivity yanıtı işlenemedi.', 'The Super Productivity response couldn’t be processed.'),
   superproductivity_error: L('Super Productivity verisi alınamadı. Daha sonra yeniden dene.', 'Couldn’t fetch Super Productivity data. Try again later.'),
+  heroic_dir_not_found: L('Heroic yapılandırma dizini bulunamadı. Heroic’in kurulu olduğundan emin ol ya da yolu elle gir.', 'Heroic config directory not found. Make sure Heroic is installed or enter the path manually.'),
+  heroic_timestamp_missing: L('Heroic oynama süresi dosyası (store/timestamp.json) bulunamadı. Heroic’te bir oyun başlatınca oluşur.', 'Heroic play-time file (store/timestamp.json) not found. It is created once a game is launched in Heroic.'),
+  heroic_invalid_data: L('Heroic verisi okunamadı ya da biçimi geçersiz.', 'Heroic data couldn’t be read or has an invalid format.'),
+  heroic_library_limit: L('Heroic kütüphanesi desteklenen 10.000 oyun sınırını aşıyor.', 'The Heroic library exceeds the supported 10,000-game limit.'),
+  heroic_error: L('Heroic verisi alınamadı. Daha sonra yeniden dene.', 'Couldn’t fetch Heroic data. Try again later.'),
+  lutris_db_not_found: L('Lutris veritabanı (pga.db) bulunamadı. Lutris’in kurulu olduğundan emin ol ya da yolu elle gir.', 'Lutris database (pga.db) not found. Make sure Lutris is installed or enter the path manually.'),
+  lutris_db_unreadable: L('Lutris veritabanı (pga.db) okunamadı. Dosya izinlerini kontrol et.', 'Couldn’t read the Lutris database (pga.db). Check the file permissions.'),
+  lutris_invalid_db: L('Lutris veritabanı geçersiz ya da beklenen oyun tablosunu içermiyor.', 'The Lutris database is invalid or doesn’t contain the expected games table.'),
+  lutris_library_limit: L('Lutris kütüphanesi desteklenen 10.000 oyun sınırını aşıyor.', 'The Lutris library exceeds the supported 10,000-game limit.'),
+  lutris_error: L('Lutris verisi alınamadı. Daha sonra yeniden dene.', 'Couldn’t fetch Lutris data. Try again later.'),
 };
 
 // Kaynağa özgü ortak gerekçeler (genel bakış gibi kartın dışında gösterilirken). Kartlar kendi daha ayrıntılı

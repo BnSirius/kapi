@@ -129,7 +129,7 @@ function sourceIcon(kind) {
   }
   return badge;
 }
-const SOURCE_KIND = { lastfm: 'music', listenbrainz: 'music', maloja: 'music', koito: 'music', musicbrainz: 'enrich', trakt: 'watch', tmdb: 'enrich', steam: 'games', hardcover: 'books', activitywatch: 'usage', superproductivity: 'work' };
+const SOURCE_KIND = { lastfm: 'music', listenbrainz: 'music', maloja: 'music', koito: 'music', musicbrainz: 'enrich', trakt: 'watch', tmdb: 'enrich', steam: 'games', heroic: 'games', lutris: 'games', hardcover: 'books', activitywatch: 'usage', superproductivity: 'work' };
 
 // Keep existing source forms, but coordinate their requests with the card switch.
 // `required`: kaynağın açılması için kayıtlı ayarlarda dolu olması gereken alanlar:

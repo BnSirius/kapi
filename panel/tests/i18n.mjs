@@ -359,16 +359,32 @@ test('sources view search folds using English locale and renders no Turkish char
   const { collect } = makeMiniDOM(t);
   const { sourcesView } = await import('../assets/views/sources.js');
   const routes = {
-    '/v1/sources': { sources: ['activitywatch', 'lastfm', 'listenbrainz'].map(name => ({ name, state: 'off', enabled: false })) },
+    '/v1/sources': { sources: ['activitywatch', 'lastfm', 'listenbrainz', 'heroic', 'lutris'].map(name => ({ name, state: 'off', enabled: false })) },
     '/v1/sources/activitywatch': { settings: { enabled: false, base_url: 'http://127.0.0.1:5600', poll_seconds: 5, hyprland_listener: true, browser_apps: [] }, status: { state: 'off' } },
     '/v1/sources/lastfm': { settings: { enabled: false, username: '', api_key_set: false, poll_seconds: 60 }, status: { state: 'off' } },
     '/v1/sources/listenbrainz': { settings: { enabled: false, username: '', user_agent: '', poll_seconds: 60 }, status: { state: 'off' } },
+    '/v1/sources/heroic': { settings: { enabled: false, config_dir: null, poll_seconds: 300 }, status: { state: 'off' } },
+    '/v1/sources/lutris': { settings: { enabled: false, db_path: null, poll_seconds: 300 }, status: { state: 'off' } },
     '/v1/media/config': { tmdb_enabled: false, tmdb_token_set: false, music_enabled: false, user_agent: '', auto_enabled: true },
   };
   const view = await sourcesView({ api: async path => routes[path] ?? {}, notify() {}, refreshOverview() {}, state: {}, signal: new AbortController().signal });
   t.after(() => view.dispose());
   const allText = collect(view.node).join(' ');
   assert.ok(!TURKISH_CHARS.test(allText), `Turkish leaked in sourcesView: ${allText.match(/.{0,25}[çğıöşüÇĞİÖŞÜ].{0,25}/)}`);
+
+  const { fieldReasonText, reasonText } = await import('../assets/views/reasons.js');
+  const { sourceLabel } = await import('../assets/format.js');
+  assert.equal(sourceLabel('heroic'), 'Heroic');
+  assert.equal(sourceLabel('lutris'), 'Lutris');
+  const localGameReasons = [
+    fieldReasonText('heroic_config_dir_invalid'),
+    fieldReasonText('lutris_db_path_invalid'),
+    ...[
+      'heroic_dir_not_found', 'heroic_timestamp_missing', 'heroic_invalid_data', 'heroic_library_limit', 'heroic_error',
+      'lutris_db_not_found', 'lutris_db_unreadable', 'lutris_invalid_db', 'lutris_library_limit', 'lutris_error',
+    ].map(code => reasonText(code)),
+  ].join(' ');
+  assert.ok(!TURKISH_CHARS.test(localGameReasons), `Turkish leaked in Heroic/Lutris reasons: ${localGameReasons}`);
 
   const search = view.node.querySelector('.source-search');
   search.value = 'musicbrainz';
