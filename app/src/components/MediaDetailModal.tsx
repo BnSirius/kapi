@@ -86,9 +86,13 @@ export function MediaDetailModal({ target, onClose, onReviewChanged, returnFocus
   const visName = useId();
   const spoilerBodyId = useId();
 
+  const dialogRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const deleteBtnRef = useRef<HTMLButtonElement>(null);
   const confirmDeleteRef = useRef<HTMLButtonElement>(null);
   const prevFocusRef = useRef<HTMLElement | null>(null);
+  const writeAbortRef = useRef<AbortController | null>(null);
+  const writeGenRef = useRef(0);
   const isOpen = target !== null;
 
   const syncReviewForm = useCallback((next: MediaEventDetail) => {
@@ -117,15 +121,44 @@ export function MediaDetailModal({ target, onClose, onReviewChanged, returnFocus
     };
   }, [isOpen, returnFocusTo]);
 
-  // Escape handler
+  const cancelConfirmDelete = useCallback(() => {
+    setConfirmingDelete(false);
+    requestAnimationFrame(() => {
+      if (deleteBtnRef.current?.isConnected) deleteBtnRef.current.focus();
+    });
+  }, []);
+
+  // Escape & Tab focus trap handler
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        const container = dialogRef.current;
+        if (!container) return;
+        const focusable = Array.from(
+          container.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !container.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !container.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
       if (e.key !== 'Escape') return;
       if (confirmingDelete) {
         if (deleting) return;
         e.preventDefault();
-        setConfirmingDelete(false);
+        cancelConfirmDelete();
         return;
       }
       if (!saving && !deleting) {
@@ -135,7 +168,21 @@ export function MediaDetailModal({ target, onClose, onReviewChanged, returnFocus
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [isOpen, confirmingDelete, saving, deleting, onClose]);
+  }, [isOpen, confirmingDelete, saving, deleting, onClose, cancelConfirmDelete]);
+
+  // Abort any in-flight write when target changes or modal unmounts
+  useEffect(() => {
+    writeGenRef.current += 1;
+    writeAbortRef.current?.abort();
+    writeAbortRef.current = null;
+    setSaving(false);
+    setDeleting(false);
+    return () => {
+      writeGenRef.current += 1;
+      writeAbortRef.current?.abort();
+      writeAbortRef.current = null;
+    };
+  }, [target]);
 
   useEffect(() => {
     if (confirmingDelete) confirmDeleteRef.current?.focus();
@@ -199,6 +246,10 @@ export function MediaDetailModal({ target, onClose, onReviewChanged, returnFocus
       return;
     }
 
+    const gen = ++writeGenRef.current;
+    writeAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    writeAbortRef.current = ctrl;
     setSaving(true);
     setFormError(null);
     setStatusMessage(null);
@@ -209,7 +260,8 @@ export function MediaDetailModal({ target, onClose, onReviewChanged, returnFocus
         body: normalizedBody,
         spoiler,
         visibility,
-      });
+      }, { signal: ctrl.signal });
+      if (ctrl.signal.aborted || writeGenRef.current !== gen) return;
       const updated: MediaEventDetail = { ...detail, review: saved };
       setDetail(updated);
       setBody(saved.body);
@@ -219,28 +271,41 @@ export function MediaDetailModal({ target, onClose, onReviewChanged, returnFocus
       setStatusMessage(L('İnceleme kaydedildi.', 'Review saved.'));
       onReviewChanged?.(updated);
     } catch (err) {
+      if (ctrl.signal.aborted || writeGenRef.current !== gen) return;
       setFormError(formatReviewWriteError(err));
     } finally {
-      setSaving(false);
+      if (writeGenRef.current === gen) {
+        writeAbortRef.current = null;
+        setSaving(false);
+      }
     }
   };
 
   const handleDelete = async () => {
     if (!detail || !reviewTarget || deleting || saving) return;
+    const gen = ++writeGenRef.current;
+    writeAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    writeAbortRef.current = ctrl;
     setDeleting(true);
     setFormError(null);
     setStatusMessage(null);
     try {
-      await deleteReview(reviewTarget.kind, reviewTarget.item_key);
+      await deleteReview(reviewTarget.kind, reviewTarget.item_key, { signal: ctrl.signal });
+      if (ctrl.signal.aborted || writeGenRef.current !== gen) return;
       const updated: MediaEventDetail = { ...detail, review: null };
       setDetail(updated);
       syncReviewForm(updated);
       setStatusMessage(L('İnceleme silindi.', 'Review deleted.'));
       onReviewChanged?.(updated);
     } catch (err) {
+      if (ctrl.signal.aborted || writeGenRef.current !== gen) return;
       setFormError(formatReviewWriteError(err));
     } finally {
-      setDeleting(false);
+      if (writeGenRef.current === gen) {
+        writeAbortRef.current = null;
+        setDeleting(false);
+      }
     }
   };
 
@@ -477,13 +542,14 @@ export function MediaDetailModal({ target, onClose, onReviewChanged, returnFocus
                     type="button"
                     className="k-btn k-btn--sm"
                     disabled={deleting}
-                    onClick={() => setConfirmingDelete(false)}
+                    onClick={cancelConfirmDelete}
                   >
                     {L('Vazgeç', 'Cancel')}
                   </button>
                 </div>
               ) : (
                 <button
+                  ref={deleteBtnRef}
                   type="button"
                   className="k-btn k-btn--sm mdm-danger-btn"
                   disabled={saving || deleting}
@@ -523,6 +589,7 @@ export function MediaDetailModal({ target, onClose, onReviewChanged, returnFocus
       }}
     >
       <div
+        ref={dialogRef}
         className="mdm-dialog"
         role="dialog"
         aria-modal="true"

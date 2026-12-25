@@ -161,4 +161,45 @@ pub(super) fn clean_display_text(value: Option<&Value>, max_chars: usize) -> Opt
     (!bounded.is_empty()).then(|| bounded.to_owned())
 }
 
+/// Leave headroom for `poster_path`, `cover_image_id`, `image_kind`, `image_scope`, and JSON overhead.
+const METADATA_SOFT_LIMIT_BYTES: usize = kapi_store::media::MAX_METADATA_BYTES - 512;
+
+/// Trim optional display fields so serialized `metadata_json` stays under `MAX_METADATA_BYTES`
+/// even for multi-byte UTF-8 text.
+pub(super) fn trim_metadata_to_budget(result: &mut Value) {
+    for key in ["show_overview", "overview", "tagline"] {
+        if kapi_model::json_text(result).is_ok_and(|s| s.len() <= METADATA_SOFT_LIMIT_BYTES) {
+            return;
+        }
+        let Some(text) = result.get(key).and_then(Value::as_str).map(str::to_owned) else {
+            continue;
+        };
+        let mut chars: Vec<char> = text.chars().collect();
+        while !chars.is_empty() {
+            let new_len = chars.len() / 2;
+            chars.truncate(new_len);
+            let candidate: String = chars.iter().collect();
+            let trimmed = candidate.trim_end();
+            if trimmed.is_empty() {
+                if let Some(obj) = result.as_object_mut() {
+                    obj.remove(key);
+                }
+                break;
+            }
+            result[key] = json!(trimmed);
+            if kapi_model::json_text(result).is_ok_and(|s| s.len() <= METADATA_SOFT_LIMIT_BYTES) {
+                return;
+            }
+        }
+    }
+    while !kapi_model::json_text(result).is_ok_and(|s| s.len() <= METADATA_SOFT_LIMIT_BYTES) {
+        let Some(arr) = result.get_mut("genres").and_then(Value::as_array_mut) else {
+            break;
+        };
+        if arr.pop().is_none() {
+            break;
+        }
+    }
+}
+
 type Outcome = (Value, Option<Sanitized>);

@@ -2,7 +2,10 @@
 //! and IGDB v4 Apicalypse queries.
 use super::network::Network;
 use super::tmdb::sanitize;
-use super::{clean_display_text, fail, genres, lock, MediaError, Outcome, Res, Target};
+use super::{
+    clean_display_text, fail, genres, lock, trim_metadata_to_budget, MediaError, Outcome, Res,
+    Target,
+};
 use crate::http::quote;
 use crate::net_policy::igdb_image_id_ok;
 use kapi_model::{normalize, py_strip, Utc, Zone};
@@ -249,6 +252,7 @@ pub(super) async fn igdb(
         "developer": developer(matched),
         "attribution": "Data provided by IGDB.",
     });
+    trim_metadata_to_budget(&mut result);
     let cover_id = match matched.get("cover").and_then(|c| c.get("image_id")) {
         None | Some(Value::Null) => None,
         Some(Value::String(s)) if s.is_empty() => None,

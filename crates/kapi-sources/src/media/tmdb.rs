@@ -1,15 +1,13 @@
 use super::network::Network;
 use super::{
-    clean_display_text, fail, genres, truthy, Outcome, Res, Target, DOWNLOAD_BYTES, IMAGE_BYTES,
+    clean_display_text, fail, genres, trim_metadata_to_budget, truthy, Outcome, Res, Target,
+    DOWNLOAD_BYTES, IMAGE_BYTES,
 };
 use crate::net_policy::tmdb_poster_file_ok;
-use kapi_store::media::MAX_METADATA_BYTES;
 use serde_json::{json, Value};
 
 const OVERVIEW_MAX_CHARS: usize = 1500;
 const SHORT_TEXT_MAX_CHARS: usize = 200;
-/// Leave headroom for `poster_path`, `image_kind`, `image_scope`, and JSON overhead.
-const METADATA_SOFT_LIMIT_BYTES: usize = MAX_METADATA_BYTES - 512;
 
 /// `(jpeg bytes, width, height)` of a sanitized image.
 pub type Sanitized = (Vec<u8>, i64, i64);
@@ -74,34 +72,6 @@ fn parse_release_year(value: Option<&Value>) -> Value {
 fn positive_count(value: Option<&Value>) -> Option<i64> {
     let n = value?.as_i64()?;
     (1..=10_000).contains(&n).then_some(n)
-}
-
-fn trim_metadata_to_budget(result: &mut Value) {
-    for key in ["show_overview", "overview"] {
-        if kapi_model::json_text(result).is_ok_and(|s| s.len() <= METADATA_SOFT_LIMIT_BYTES) {
-            return;
-        }
-        let Some(text) = result.get(key).and_then(Value::as_str).map(str::to_owned) else {
-            continue;
-        };
-        let mut chars: Vec<char> = text.chars().collect();
-        while !chars.is_empty() {
-            let new_len = chars.len() / 2;
-            chars.truncate(new_len);
-            let candidate: String = chars.iter().collect();
-            let trimmed = candidate.trim_end();
-            if trimmed.is_empty() {
-                if let Some(obj) = result.as_object_mut() {
-                    obj.remove(key);
-                }
-                break;
-            }
-            result[key] = json!(trimmed);
-            if kapi_model::json_text(result).is_ok_and(|s| s.len() <= METADATA_SOFT_LIMIT_BYTES) {
-                return;
-            }
-        }
-    }
 }
 
 pub(super) async fn tmdb(net: &mut Network<'_>, target: &Target) -> Res<Outcome> {
@@ -392,6 +362,6 @@ mod tests {
         });
         trim_metadata_to_budget(&mut meta);
         let encoded = kapi_model::json_text(&meta).unwrap();
-        assert!(encoded.len() <= MAX_METADATA_BYTES);
+        assert!(encoded.len() <= kapi_store::media::MAX_METADATA_BYTES);
     }
 }

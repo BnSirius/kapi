@@ -61,12 +61,37 @@ function ReviewEditModal({ value, saving, error, onChange, onSubmit, onCancel }:
   const bodyId = useId();
   const spoilerId = useId();
   const visName = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     document.body.classList.add('k-modal-open');
     titleInputRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const container = dialogRef.current;
+      if (!container) return;
+      const focusable = Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || !container.contains(document.activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !container.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
     return () => {
+      document.removeEventListener('keydown', onKey);
       document.body.classList.remove('k-modal-open');
     };
   }, []);
@@ -82,6 +107,7 @@ function ReviewEditModal({ value, saving, error, onChange, onSubmit, onCancel }:
       }}
     >
       <div
+        ref={dialogRef}
         className="rv-modal"
         role="dialog"
         aria-modal="true"
@@ -380,7 +406,7 @@ function ReviewCard({
 
 export function ReviewsPage() {
   const session = useSession();
-  const canEdit = session.data?.kind === 'owner' && session.data?.read_only !== true;
+  const canEdit = Boolean(session.data?.authenticated && session.data?.kind === 'owner' && session.data?.read_only !== true);
 
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [visFilter, setVisFilter] = useState<VisibilityFilter>('all');

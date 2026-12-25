@@ -439,7 +439,7 @@ export interface MediaEventDetail {
   media_type: MediaDetailType;
   title: string;
   subtitle: string | null;
-  image_event: string;
+  image_event: string | null;
   tmdb_id: number | null;
   metadata: MediaDetailMetadata;
   history: MediaDetailHistory;

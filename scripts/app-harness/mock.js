@@ -657,7 +657,7 @@
               { at: '2025-10-19T19:30:00Z', duration_s: 3600, label: 'PC' },
             ],
           },
-          review_target: { kind: 'game', item_key: 'igdb:' + (500 + n), title: g.name },
+          review_target: { kind: 'game', item_key: 'steam:' + (500 + n), title: g.name },
           review: null,
         };
       }

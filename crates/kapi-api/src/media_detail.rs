@@ -171,7 +171,17 @@ fn derive_review_target(
         }
     };
     let item_key = reviews::validate_item_key(&item_key).ok()?;
-    let title = reviews::validate_title(canonical_title).ok()?;
+    let sanitized_title: String = canonical_title
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(reviews::MAX_TITLE_CHARS)
+        .collect();
+    let title = reviews::validate_title(&sanitized_title).ok()?;
     Some(ReviewTarget {
         kind,
         item_key,
@@ -343,8 +353,13 @@ impl MatchSpec {
                     return false;
                 }
                 if let Some(id) = self.tmdb_id {
-                    let ev_id = pos_i64(meta.get("show_tmdb_id"), MAX_TMDB_ID)
-                        .or_else(|| pos_i64(meta.get("tmdb_id"), MAX_TMDB_ID));
+                    let ev_id = pos_i64(meta.get("show_tmdb_id"), MAX_TMDB_ID).or_else(|| {
+                        if ev_kind == Some("show") {
+                            pos_i64(meta.get("tmdb_id"), MAX_TMDB_ID)
+                        } else {
+                            None
+                        }
+                    });
                     ev_id == Some(id)
                 } else {
                     let ev_show = non_empty_str(meta.get("show")).or_else(|| {
