@@ -17,6 +17,7 @@ pub mod ownership;
 pub mod panel_grants;
 pub mod productivity;
 pub mod queries;
+pub mod reviews;
 pub mod schema;
 pub mod sorted_json;
 pub mod stats;

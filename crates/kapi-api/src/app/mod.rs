@@ -22,6 +22,7 @@ pub(crate) use table::{policy, route_policy, route_stage_gate, TABLE};
 
 use crate::cors;
 use crate::http::resolve_client;
+use crate::review_routes;
 use crate::scrobble;
 use crate::sessions::host_ok;
 use crate::state::{AppState, Config};
@@ -55,6 +56,7 @@ impl App {
         let path = percent_decode(request.uri().path(), false);
         let panel = path == "/panel" || path.starts_with("/panel/");
         let web_app = path == "/app" || path.starts_with("/app/");
+        let reviews_showcase = path == "/reviews" || path.starts_with("/reviews/");
         let matched = table::match_route(&method, &path);
         let mutation = matched.policy_mutation();
         let client = resolve_client(
@@ -121,6 +123,9 @@ impl App {
         }
         if web_app {
             webapp::app_headers(&mut response);
+        }
+        if reviews_showcase {
+            review_routes::showcase_headers(&mut response);
         }
         if mutation {
             // The mutation (including a vault lock) has ALREADY run. Drain earlier SSE writes

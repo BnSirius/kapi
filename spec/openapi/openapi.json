@@ -154,6 +154,55 @@
         "title": "ReleaseBody",
         "type": "object"
       },
+      "ReviewPutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Body",
+            "type": "string"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "maximum": 10,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "spoiler": {
+            "default": false,
+            "title": "Spoiler",
+            "type": "boolean"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "visibility": {
+            "default": "private",
+            "enum": [
+              "private",
+              "public"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "ReviewPutBody",
+        "type": "object"
+      },
       "RuleBody": {
         "additionalProperties": false,
         "properties": {
@@ -451,6 +500,22 @@
         "summary": "Current"
       }
     },
+    "/public/reviews": {
+      "get": {
+        "operationId": "public_reviews_public_reviews_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Public Reviews"
+      }
+    },
     "/public/timeline": {
       "get": {
         "operationId": "history_public_timeline_get",
@@ -663,6 +728,50 @@
           }
         },
         "summary": "Get Usage"
+      }
+    },
+    "/reviews": {
+      "get": {
+        "operationId": "showcase_reviews_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Reviews Showcase"
+      }
+    },
+    "/reviews/": {
+      "get": {
+        "operationId": "showcase_reviews_slash_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Reviews Showcase Slash"
+      }
+    },
+    "/reviews/app.js": {
+      "get": {
+        "operationId": "showcase_reviews_js_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Reviews Showcase JS"
+      }
+    },
+    "/reviews/style.css": {
+      "get": {
+        "operationId": "showcase_reviews_css_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Reviews Showcase CSS"
       }
     },
     "/v1/device": {
@@ -1278,6 +1387,131 @@
           }
         },
         "summary": "Resume"
+      }
+    },
+    "/v1/reviews": {
+      "get": {
+        "operationId": "list_reviews_v1_reviews_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Reviews"
+      }
+    },
+    "/v1/reviews/{kind}/{item_key}": {
+      "delete": {
+        "operationId": "delete_review_v1_reviews__kind___item_key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_key",
+            "required": true,
+            "schema": {
+              "title": "Item Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Delete Review"
+      },
+      "get": {
+        "operationId": "get_review_v1_reviews__kind___item_key__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_key",
+            "required": true,
+            "schema": {
+              "title": "Item Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Review"
+      },
+      "put": {
+        "operationId": "put_review_v1_reviews__kind___item_key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_key",
+            "required": true,
+            "schema": {
+              "title": "Item Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewPutBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Put Review"
       }
     },
     "/v1/rules": {

@@ -278,4 +278,11 @@ pub const MIGRATIONS: &[&[&str]] = &[
         r##"INSERT OR IGNORE INTO source_owners SELECT 'heroic', owner, 0 FROM source_owners WHERE source = 'activitywatch'"##,
         r##"INSERT OR IGNORE INTO source_owners SELECT 'lutris', owner, 0 FROM source_owners WHERE source = 'activitywatch'"##,
     ],
+    // Migration 28 (Rust-native, purely additive: one table and one index). Show, movie and game
+    // reviews & ratings with opt-in `public` visibility (default `private`) and LWW tombstones
+    // synchronized via sourceless `review.set` records.
+    &[
+        r##"CREATE TABLE IF NOT EXISTS reviews (kind TEXT NOT NULL CHECK (kind IN ('show', 'movie', 'game')), item_key TEXT NOT NULL, title TEXT NOT NULL, rating INTEGER CHECK (rating IS NULL OR rating BETWEEN 1 AND 10), body TEXT NOT NULL DEFAULT '', spoiler INTEGER NOT NULL DEFAULT 0 CHECK (spoiler IN (0, 1)), visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'public')), tombstone INTEGER NOT NULL DEFAULT 0 CHECK (tombstone IN (0, 1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, changed_at TEXT NOT NULL, by TEXT NOT NULL DEFAULT '', PRIMARY KEY (kind, item_key))"##,
+        r##"CREATE INDEX IF NOT EXISTS reviews_public_updated ON reviews (visibility, tombstone, updated_at DESC)"##,
+    ],
 ];

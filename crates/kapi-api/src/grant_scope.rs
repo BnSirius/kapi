@@ -51,6 +51,7 @@ mod tests {
             [
                 "DELETE /v1/discover/follows/{}/{}",
                 "DELETE /v1/media/tmdb/token",
+                "DELETE /v1/reviews/{}/{}",
                 "DELETE /v1/rules",
                 "DELETE /v1/sources/trakt/auth",
                 "DELETE /v1/summary/jobs/{}",
@@ -70,6 +71,7 @@ mod tests {
                 "PUT /v1/device",
                 "PUT /v1/discover/follows/{}/{}",
                 "PUT /v1/media/config",
+                "PUT /v1/reviews/{}/{}",
                 "PUT /v1/settings",
                 "PUT /v1/sources/{}",
                 "PUT /v1/update",

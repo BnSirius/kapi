@@ -29,7 +29,8 @@ pub use handoff::{
 pub use header::{Header, COMPRESSION_NONE, PROTOCOL_MAJOR, PROTOCOL_MINOR};
 pub use misc::{
     cutoff_to_value, parse_cutoff, Authorization, DeviceLeave, DeviceRename, FollowSet, Purge,
-    PurgeScope, Redacted, Target, Tombstone, VectorEntry, FOLLOW_TITLE_CHARS,
+    PurgeScope, Redacted, ReviewSet, Target, Tombstone, VectorEntry, FOLLOW_TITLE_CHARS,
+    REVIEW_BODY_CHARS, REVIEW_ITEM_KEY_CHARS, REVIEW_TITLE_CHARS,
 };
 pub use record::{
     record_type_meta, Body, Record, RecordTypeMeta, SourceScope, RECORD_TYPES, RECORD_TYPE_META,

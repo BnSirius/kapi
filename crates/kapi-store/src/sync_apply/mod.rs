@@ -182,6 +182,10 @@ fn dispatch(c: &Conn<'_>, ctx: &ApplyCtx<'_>, record: &Record) -> ApplyResult<Op
             crate::follows::apply_remote(c, set, ctx.author)?;
             return Ok(OpResult::Applied);
         }
+        Body::ReviewSet(set) => {
+            crate::reviews::merge(c, set, ctx.author)?;
+            return Ok(OpResult::Applied);
+        }
         Body::DeviceLeave(_) => {
             crate::sync_leave::note_left(c, ctx.author, record.seq, ctx.now)?;
             return Ok(OpResult::Applied);
@@ -230,9 +234,11 @@ fn dispatch(c: &Conn<'_>, ctx: &ApplyCtx<'_>, record: &Record) -> ApplyResult<Op
         }
         Body::HandoffChunk(b) => handoff::handoff_chunk(c, ctx, b),
         Body::SourceHandoff(b) => handoff::handoff(c, ctx, &sc, b),
-        Body::DeviceRename(_) | Body::DeviceLeave(_) | Body::FollowSet(_) | Body::Redacted(_) => {
-            Err(schema())
-        }
+        Body::DeviceRename(_)
+        | Body::DeviceLeave(_)
+        | Body::FollowSet(_)
+        | Body::ReviewSet(_)
+        | Body::Redacted(_) => Err(schema()),
     }
 }
 

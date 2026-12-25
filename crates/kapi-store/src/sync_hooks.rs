@@ -26,8 +26,8 @@ use kapi_model::{Event, ProductivityDay, ProductivityTask, UsageKind, Utc};
 use kapi_sync::canonical::cj;
 use kapi_sync::model::{
     validate_cursor, AbortReason, Authorization, Body, DeviceRename, EventPut, FollowSet,
-    HandoffChunk, Purge, PurgeScope, Record, SnapshotAbort, SnapshotBegin, SnapshotChunk,
-    SnapshotCommit, SnapshotItem, SnapshotItemKind, SourceHandoff, SourceScope,
+    HandoffChunk, Purge, PurgeScope, Record, ReviewSet, SnapshotAbort, SnapshotBegin,
+    SnapshotChunk, SnapshotCommit, SnapshotItem, SnapshotItemKind, SourceHandoff, SourceScope,
     SourceSnapshotFinish, SourceSnapshotPut, Target, Tombstone, UsageReplace, UsageRow,
     VectorEntry, EVENT_SOURCES, SNAPSHOT_CHUNK_BYTES, SNAPSHOT_CHUNK_ITEMS,
 };
@@ -625,6 +625,31 @@ impl Emitter {
             &NewRecord {
                 op_id: &op_id,
                 record_type: "follow.set",
+                version: 1,
+                source: None,
+                payload: &payload,
+                at: self.at,
+            },
+        )?;
+        Ok(())
+    }
+
+    /// `review.set` (§4.11): sourceless. `body` is the review's full state after a local change.
+    pub(crate) fn review_set(&self, c: &Conn<'_>, body: ReviewSet) -> Result<()> {
+        let op_id = outbox::new_op_id()?;
+        let record = Record {
+            seq: 1,
+            op_id: op_id.clone(),
+            source: None,
+            body: Body::ReviewSet(body),
+        };
+        Record::from_value(&record.to_value()).map_err(contract)?;
+        let payload = cj(&record.body.to_value()).map_err(contract)?;
+        outbox::append(
+            c,
+            &NewRecord {
+                op_id: &op_id,
+                record_type: "review.set",
                 version: 1,
                 source: None,
                 payload: &payload,

@@ -109,12 +109,28 @@ pub fn clear(c: &Conn<'_>) -> Result<()> {
 
 /// The watch-list read (K35): the one answer a local follow change makes stale at once.
 pub const FOLLOWS_PATH: &str = "/v1/discover/follows";
+/// The review reads: any local review write/delete makes cached `/v1/reviews*` answers stale.
+pub const REVIEWS_PREFIX: &str = "/v1/reviews";
 
 /// Drops the kept answers of [`FOLLOWS_PATH`] (any query).
 pub(crate) fn drop_follows(c: &Conn<'_>) -> Result<()> {
     c.execute(
         "DELETE FROM settings WHERE key LIKE ?1 AND json_extract(value_json, '$.p') = ?2",
         rusqlite::params![format!("{PREFIX}%"), FOLLOWS_PATH],
+    )?;
+    Ok(())
+}
+
+/// Drops the kept answers of `/v1/reviews` and `/v1/reviews/*` (any query).
+pub(crate) fn drop_reviews(c: &Conn<'_>) -> Result<()> {
+    c.execute(
+        "DELETE FROM settings WHERE key LIKE ?1 \
+         AND (json_extract(value_json, '$.p') = ?2 OR json_extract(value_json, '$.p') LIKE ?3)",
+        rusqlite::params![
+            format!("{PREFIX}%"),
+            REVIEWS_PREFIX,
+            format!("{REVIEWS_PREFIX}/%")
+        ],
     )?;
     Ok(())
 }

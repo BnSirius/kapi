@@ -81,9 +81,9 @@ impl Reader {
 
 fn path_ok(path: &str) -> bool {
     path.starts_with("/v1/")
-        && path
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~'))
+        && path.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~' | b':')
+        })
         && !path.contains("//")
         && !path.contains("/../")
         && !path.ends_with("/..")
@@ -238,7 +238,7 @@ fn plan_inner(state: &Arc<AppState>, ctx: &Ctx, req: PlanTarget<'_>) -> Option<(
         )
         .ok()?
         .live;
-        let (push, mode, keys, me, pending, tz) = live
+        let (push, mode, keys, me, pending_follows, pending_reviews, tz) = live
             .db
             .read(|c| {
                 Ok((
@@ -247,6 +247,7 @@ fn plan_inner(state: &Arc<AppState>, ctx: &Ctx, req: PlanTarget<'_>) -> Option<(
                     kapi_store::sync_control::device_keys(c)?,
                     kapi_store::device::device_id_in(c)?,
                     kapi_store::follows::has_pending(c)?,
+                    kapi_store::reviews::has_pending(c)?,
                     if want_tz {
                         c.setting_json("timezone")?
                     } else {
@@ -261,9 +262,17 @@ fn plan_inner(state: &Arc<AppState>, ctx: &Ctx, req: PlanTarget<'_>) -> Option<(
             }
             PlanTarget::Fixed(t) => t.to_owned(),
         };
+        let target_path = target.split('?').next().unwrap_or_default();
         // K35: a follow change of this computer that the VDS has not acknowledged yet is not in
         // the VDS's answer; the watch-list read is served locally until it is.
-        if pending && target.split('?').next() == Some(vds_cache::FOLLOWS_PATH) {
+        if pending_follows && target_path == vds_cache::FOLLOWS_PATH {
+            return None;
+        }
+        // Same for pending local review writes/deletes.
+        if pending_reviews
+            && (target_path == vds_cache::REVIEWS_PREFIX
+                || target_path.starts_with(&format!("{}/", vds_cache::REVIEWS_PREFIX)))
+        {
             return None;
         }
         let push = push?;

@@ -84,7 +84,8 @@ pub(super) async fn run(
 ) -> Result<Resp, Abort> {
     let (parts, body) = request.into_parts();
     let headers = parts.headers;
-    let public = path.starts_with("/public/");
+    let public =
+        path.starts_with("/public/") || path == "/reviews" || path.starts_with("/reviews/");
     // First-run setup gate (6.9 server coded setup, 7.4a desktop wizard): single owner in `first_run`.
     let stage = state.first_run();
     match stage.access(matched.stage()) {

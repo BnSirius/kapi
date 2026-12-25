@@ -12,6 +12,7 @@ use crate::http::{Ctx, Fail, R};
 use crate::image_routes as images;
 use crate::media_routes as media;
 use crate::panel;
+use crate::review_routes as reviews;
 use crate::scrobble;
 use crate::settings_routes as settings;
 use crate::setup;
@@ -237,6 +238,14 @@ pub(super) async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, row: &'static RoutePol
         DiscoverFollows => discover::list_follows(state, ctx).await,
         FollowPut => blocking(state, &ctx, discover::put_follow).await,
         FollowDelete => blocking(state, &ctx, discover::delete_follow).await,
+        ReviewsList => blocking(state, &ctx, reviews::list_reviews).await,
+        ReviewGet => blocking(state, &ctx, reviews::get_review).await,
+        ReviewPut => blocking(state, &ctx, reviews::put_review).await,
+        ReviewDelete => blocking(state, &ctx, reviews::delete_review).await,
+        PublicReviews => blocking(state, &ctx, reviews::public_reviews).await,
+        ReviewsPage | ReviewsPageSlash => blocking(state, &ctx, reviews::showcase_page).await,
+        ReviewsJs => blocking(state, &ctx, reviews::showcase_js).await,
+        ReviewsCss => blocking(state, &ctx, reviews::showcase_css).await,
         Title => discover::title(state, ctx).await,
         Productivity => blocking(state, &ctx, h::productivity).await,
         Worklog => blocking(state, &ctx, h::worklog).await,

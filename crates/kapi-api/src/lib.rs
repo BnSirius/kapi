@@ -31,6 +31,7 @@ pub mod pair_auto;
 pub mod pair_relay;
 pub mod panel;
 pub mod panel_grant;
+pub mod review_routes;
 pub mod role;
 pub mod runner;
 pub mod scrobble;

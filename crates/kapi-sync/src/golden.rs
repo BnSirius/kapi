@@ -699,3 +699,97 @@ fn follow_set_is_strict() {
     // a source scope on a sourceless type is a contract violation
     assert!(Record::from_value(&record(3, "follow.set", true, base())).is_err());
 }
+
+#[test]
+fn review_set_is_strict() {
+    let at = "2026-11-18T09:00:00.000000Z";
+    let ok = |body: Value| Record::from_value(&record(4, "review.set", false, body));
+    let base = || {
+        json!({
+            "kind": "game",
+            "item_key": "steam:1245620",
+            "title": "Örnek Oyun",
+            "rating": 9,
+            "body": "İlk paragraf.\n\nİkinci paragraf.",
+            "spoiler": false,
+            "visibility": "private",
+            "tombstone": false,
+            "created_at": at,
+            "updated_at": at,
+            "changed_at": at,
+        })
+    };
+    let parsed = ok(base()).unwrap();
+    assert_eq!(parsed.to_value()["body"], base());
+    assert!(parsed.source.is_none(), "review.set is sourceless");
+    // rating-only and body-only reviews are both valid; neither is rejected
+    let mut rating_only = base();
+    rating_only["body"] = json!("");
+    assert!(ok(rating_only).is_ok());
+    let mut body_only = base();
+    body_only["rating"] = Value::Null;
+    assert!(ok(body_only).is_ok());
+    let mut neither = base();
+    neither["rating"] = Value::Null;
+    neither["body"] = json!("");
+    assert!(ok(neither).is_err());
+    // tombstone must clear title, rating, body, spoiler and keep visibility private
+    let tomb = || {
+        json!({
+            "kind": "show",
+            "item_key": "tmdb:1399",
+            "title": "",
+            "rating": null,
+            "body": "",
+            "spoiler": false,
+            "visibility": "private",
+            "tombstone": true,
+            "created_at": at,
+            "updated_at": at,
+            "changed_at": at,
+        })
+    };
+    assert!(ok(tomb()).is_ok());
+    for (key, bad) in [
+        ("title", json!("Dizi")),
+        ("rating", json!(5)),
+        ("body", json!("not")),
+        ("spoiler", json!(true)),
+        ("visibility", json!("public")),
+    ] {
+        let mut v = tomb();
+        v[key] = bad.clone();
+        assert!(ok(v).is_err(), "tombstone {key}={bad}");
+    }
+    // bad fields
+    for (key, bad) in [
+        ("kind", json!("book")),
+        ("item_key", json!("")),
+        ("item_key", json!("a/b")),
+        ("item_key", json!("..")),
+        ("item_key", json!(" padded")),
+        ("item_key", json!("x".repeat(129))),
+        ("item_key", json!("a\nb")),
+        ("title", json!("")),
+        ("title", json!(" padded")),
+        ("title", json!("a\nb")),
+        ("title", json!("x".repeat(201))),
+        ("rating", json!(0)),
+        ("rating", json!(11)),
+        ("rating", json!(8.5)),
+        ("body", json!("x".repeat(8001))),
+        ("body", json!("a\x00b")),
+        ("spoiler", json!(1)),
+        ("visibility", json!("unlisted")),
+        ("tombstone", json!(0)),
+        ("changed_at", json!("2026-11-18T09:00:00Z")),
+    ] {
+        let mut v = base();
+        v[key] = bad.clone();
+        assert!(ok(v).is_err(), "{key}={bad}");
+    }
+    let mut extra = base();
+    extra["extra"] = json!(1);
+    assert!(ok(extra).is_err());
+    assert!(Record::from_value(&record(4, "review.set", true, base())).is_err());
+}

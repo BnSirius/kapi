@@ -2676,6 +2676,78 @@
         ],
         "type": "object"
       },
+      "PublicReviewItem": {
+        "additionalProperties": false,
+        "description": "Herkese açık inceleme projeksiyonu; `by`, `device_id` ve dahili alanlar asla dönmez.",
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "item_key": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReviewKind"
+          },
+          "rating": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "spoiler": {
+            "type": "boolean"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "body",
+          "created_at",
+          "item_key",
+          "kind",
+          "rating",
+          "spoiler",
+          "title",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "PublicReviewList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicReviewItem"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
       "PublicTimelinePage": {
         "additionalProperties": false,
         "properties": {
@@ -2773,6 +2845,132 @@
           "target"
         ],
         "type": "object"
+      },
+      "ReviewItem": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "item_key": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReviewKind"
+          },
+          "rating": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "spoiler": {
+            "type": "boolean"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/ReviewVisibility"
+          }
+        },
+        "required": [
+          "body",
+          "created_at",
+          "item_key",
+          "kind",
+          "rating",
+          "spoiler",
+          "title",
+          "updated_at",
+          "visibility"
+        ],
+        "type": "object"
+      },
+      "ReviewKind": {
+        "enum": [
+          "show",
+          "movie",
+          "game"
+        ],
+        "type": "string"
+      },
+      "ReviewList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "ReviewPutBody": {
+        "additionalProperties": false,
+        "description": "Dizi, film veya oyun incelemesi/puanı oluşturma veya güncelleme gövdesi. Varsayılan görünürlük kesinlikle `private`dır; `rating` ve `body` ikisi birden boş olamaz.",
+        "properties": {
+          "body": {
+            "default": "",
+            "maxLength": 8000,
+            "type": "string"
+          },
+          "rating": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "spoiler": {
+            "default": false,
+            "type": "boolean"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/ReviewVisibility",
+            "default": "private"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "ReviewVisibility": {
+        "enum": [
+          "private",
+          "public"
+        ],
+        "type": "string"
       },
       "Rule": {
         "additionalProperties": false,
@@ -6221,66 +6419,6 @@
         ],
         "type": "object"
       },
-      "TitleResult": {
-        "additionalProperties": false,
-        "description": "TMDB sonucundan kapi-sources `discover.rs` normalize eder; yalnız ilk yedi alan geçer (sağlayıcı yanıtı AYNEN geçmez), `followed`ı API ekler. Test: `kapi-sources/tests/discover.rs`.",
-        "properties": {
-          "followed": {
-            "description": "Başlık takip listesinde mi (7.2). Görünümün göremediği takip `false` görünür.",
-            "type": "boolean"
-          },
-          "genres": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 3,
-            "type": "array"
-          },
-          "kind": {
-            "enum": [
-              "movie",
-              "show"
-            ],
-            "type": "string"
-          },
-          "overview": {
-            "description": "Boşluklar tekleştirilmiş, 240 karaktere kesilmiş (kesilirse `…`); TMDB'de yoksa boş metin.",
-            "maxLength": 240,
-            "type": "string"
-          },
-          "poster_path": {
-            "description": "`/<alnum>.jpg|png` ya da `null` (güvensiz yol elenir).",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "title": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "tmdb_id": {
-            "type": "integer"
-          },
-          "year": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "followed",
-          "genres",
-          "kind",
-          "overview",
-          "poster_path",
-          "title",
-          "tmdb_id",
-          "year"
-        ],
-        "type": "object"
-      },
       "TitleMovieHistory": {
         "additionalProperties": false,
         "properties": {
@@ -6418,6 +6556,66 @@
           "release_date",
           "runtime_min",
           "status",
+          "title",
+          "tmdb_id",
+          "year"
+        ],
+        "type": "object"
+      },
+      "TitleResult": {
+        "additionalProperties": false,
+        "description": "TMDB sonucundan kapi-sources `discover.rs` normalize eder; yalnız ilk yedi alan geçer (sağlayıcı yanıtı AYNEN geçmez), `followed`ı API ekler. Test: `kapi-sources/tests/discover.rs`.",
+        "properties": {
+          "followed": {
+            "description": "Başlık takip listesinde mi (7.2). Görünümün göremediği takip `false` görünür.",
+            "type": "boolean"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "type": "string"
+          },
+          "overview": {
+            "description": "Boşluklar tekleştirilmiş, 240 karaktere kesilmiş (kesilirse `…`); TMDB'de yoksa boş metin.",
+            "maxLength": 240,
+            "type": "string"
+          },
+          "poster_path": {
+            "description": "`/<alnum>.jpg|png` ya da `null` (güvensiz yol elenir).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "tmdb_id": {
+            "type": "integer"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "followed",
+          "genres",
+          "kind",
+          "overview",
+          "poster_path",
           "title",
           "tmdb_id",
           "year"
@@ -9616,6 +9814,82 @@
         }
       }
     },
+    "/public/reviews": {
+      "get": {
+        "description": "Yalnız yerleşik `public` görünümü etkinse 200 döner (kapalıysa veya kasa kilitliyse 404). Yalnızca `visibility=public`, silinmemiş ve `public` görünümünün gizleme kurallarına (`title`/`show`/`game`) takılmayan incelemeleri döner.",
+        "operationId": "getPublicReviews",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReviewKind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "updated",
+              "enum": [
+                "updated",
+                "rating"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opak sayfalama imleci (`next_cursor`).",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicReviewList"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          }
+        },
+        "security": [],
+        "summary": "Herkese açık incelemeler (`public` görünüm).",
+        "x-kapi-auth": {
+          "note": "Kimlik yok; her zaman yerleşik `public` görünümü (varsayılan kapalı → 404).",
+          "principals": [
+            "none"
+          ],
+          "view": "public"
+        }
+      }
+    },
     "/public/timeline": {
       "get": {
         "operationId": "getPublicTimeline",
@@ -9830,6 +10104,138 @@
           ],
           "view": "public"
         }
+      }
+    },
+    "/reviews": {
+      "get": {
+        "operationId": "getReviewsShowcase",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "İnceleme vitrini HTML."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          }
+        },
+        "security": [],
+        "summary": "Herkese açık inceleme vitrini HTML sayfası (`public` görünüm kapılı).",
+        "x-kapi-auth": {
+          "note": "Kimlik yok; yerleşik `public` görünümü kapalıysa veya kasa kilitliyse 404. Katı `'self'` CSP ile sunulur.",
+          "principals": [
+            "none"
+          ],
+          "view": "public"
+        },
+        "x-kapi-host-checked": true
+      }
+    },
+    "/reviews/": {
+      "get": {
+        "operationId": "getReviewsShowcaseSlash",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "İnceleme vitrini HTML."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          }
+        },
+        "security": [],
+        "summary": "Herkese açık inceleme vitrini HTML sayfası (`/reviews` ile aynı).",
+        "x-kapi-auth": {
+          "note": "Kimlik yok; yerleşik `public` görünümü kapalıysa veya kasa kilitliyse 404. Katı `'self'` CSP ile sunulur.",
+          "principals": [
+            "none"
+          ],
+          "view": "public"
+        },
+        "x-kapi-host-checked": true
+      }
+    },
+    "/reviews/app.js": {
+      "get": {
+        "operationId": "getReviewsShowcaseJs",
+        "responses": {
+          "200": {
+            "content": {
+              "text/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "İnceleme vitrini JavaScript."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          }
+        },
+        "security": [],
+        "summary": "Herkese açık inceleme vitrini istemci betiği.",
+        "x-kapi-auth": {
+          "note": "Kimlik yok; yerleşik `public` görünümü kapalıysa veya kasa kilitliyse 404. Katı `'self'` CSP ile sunulur.",
+          "principals": [
+            "none"
+          ],
+          "view": "public"
+        },
+        "x-kapi-host-checked": true
+      }
+    },
+    "/reviews/style.css": {
+      "get": {
+        "operationId": "getReviewsShowcaseCss",
+        "responses": {
+          "200": {
+            "content": {
+              "text/css": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "İnceleme vitrini CSS."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          }
+        },
+        "security": [],
+        "summary": "Herkese açık inceleme vitrini stil dosyası.",
+        "x-kapi-auth": {
+          "note": "Kimlik yok; yerleşik `public` görünümü kapalıysa veya kasa kilitliyse 404. Katı `'self'` CSP ile sunulur.",
+          "principals": [
+            "none"
+          ],
+          "view": "public"
+        },
+        "x-kapi-host-checked": true
       }
     },
     "/v1/account/password": {
@@ -12767,6 +13173,353 @@
           "scope": "control"
         },
         "x-kapi-body-limit": 16384
+      }
+    },
+    "/v1/reviews": {
+      "get": {
+        "description": "Sahip görünümü tüm incelemeleri (`private` ve `public`) görür; kısıtlı görünümler yalnızca `visibility=public` ve görünüm gizleme kurallarının izin verdiği kayıtları görür (kısıtlı görünümde `visibility=private` isteği 403 döner).",
+        "operationId": "listReviews",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReviewKind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "visibility",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReviewVisibility"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_rating",
+            "required": false,
+            "schema": {
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "updated",
+              "enum": [
+                "updated",
+                "rating"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opak sayfalama imleci (`next_cursor`).",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewList"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "Dizi, film ve oyun incelemelerini listele.",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
+      }
+    },
+    "/v1/reviews/{kind}/{item_key}": {
+      "delete": {
+        "description": "İncelemeyi LWW mezar taşıyla siler (`tombstone=1`, `visibility=private`, gövde/puan temizlenir) ve aynı işlemde `review.set` senkron kaydı kuyruğa yazar. Idempotent.",
+        "operationId": "deleteReview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReviewKind"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Silindi."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "İncelemeyi sil (mezar taşı).",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı. `app-session` yalnızca parolasız yerel masaüstü oturumudur (`kind=local`, CSRF'li).",
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        }
+      },
+      "get": {
+        "description": "Tek inceleme detayı. Kısıtlı görünüm `private` veya gizleme kuralına takılan kayıtlara 404 alır.",
+        "operationId": "getReview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReviewKind"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewItem"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "Tek incelemeyi getir.",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
+      },
+      "put": {
+        "description": "İnceleme oluşturur veya günceller ve aynı SQLite işleminde `review.set` E2EE senkron kaydını kuyruğa yazar. `visibility` belirtilmezse kesinlikle `private` olur.",
+        "operationId": "putReview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReviewKind"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewPutBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewItem"
+                }
+              }
+            },
+            "description": "Kaydedildi."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "İnceleme oluştur veya güncelle.",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı. `app-session` yalnızca parolasız yerel masaüstü oturumudur (`kind=local`, CSRF'li).",
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        },
+        "x-kapi-body-limit": 32768
       }
     },
     "/v1/rules": {

@@ -217,6 +217,13 @@ pub const POLICY: &[Policy] = &[
         excluded: Excluded::Table("one-click panel login grants (digest of a secret)"),
     },
     Policy {
+        table: "reviews",
+        exported: &[],
+        excluded: Excluded::Table(
+            "show/movie/game reviews (not in export format v1; accessible via /v1/reviews)",
+        ),
+    },
+    Policy {
         table: "sync_baseline",
         exported: &[],
         excluded: Excluded::Table("sync state"),

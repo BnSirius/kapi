@@ -20,7 +20,7 @@ pub struct RecordTypeMeta {
 }
 
 /// Every v1 record type in canonical order with its metadata.
-pub const RECORD_TYPE_META: [RecordTypeMeta; 17] = [
+pub const RECORD_TYPE_META: [RecordTypeMeta; 18] = [
     RecordTypeMeta {
         name: "event.put",
         sourced: true,
@@ -120,6 +120,13 @@ pub const RECORD_TYPE_META: [RecordTypeMeta; 17] = [
         reserve: false,
         appendable: true,
     },
+    // Show/movie/game review & rating change; sourceless like `follow.set`.
+    RecordTypeMeta {
+        name: "review.set",
+        sourced: false,
+        reserve: false,
+        appendable: true,
+    },
     // Produced only by outbox redaction (§4.7).
     RecordTypeMeta {
         name: "redacted",
@@ -130,7 +137,7 @@ pub const RECORD_TYPE_META: [RecordTypeMeta; 17] = [
 ];
 
 /// Every v1 record type. Anything else is `UpgradeRequired`.
-pub const RECORD_TYPES: [&str; 17] = [
+pub const RECORD_TYPES: [&str; 18] = [
     "event.put",
     "usage.replace",
     "snapshot.begin",
@@ -147,6 +154,7 @@ pub const RECORD_TYPES: [&str; 17] = [
     "device.rename",
     "device.leave",
     "follow.set",
+    "review.set",
     "redacted",
 ];
 
@@ -180,6 +188,7 @@ pub enum Body {
     DeviceRename(DeviceRename),
     DeviceLeave(DeviceLeave),
     FollowSet(FollowSet),
+    ReviewSet(ReviewSet),
     Redacted(Redacted),
 }
 
@@ -202,11 +211,12 @@ impl Body {
             Self::DeviceRename(_) => "device.rename",
             Self::DeviceLeave(_) => "device.leave",
             Self::FollowSet(_) => "follow.set",
+            Self::ReviewSet(_) => "review.set",
             Self::Redacted(_) => "redacted",
         }
     }
 
-    /// `device.rename`, `device.leave`, `follow.set` and `redacted` carry no source scope; every other type
+    /// `device.rename`, `device.leave`, `follow.set`, `review.set` and `redacted` carry no source scope; every other type
     /// must.
     pub fn is_sourceless(&self) -> bool {
         !record_type_meta(self.type_name()).is_some_and(|m| m.sourced)
@@ -230,6 +240,7 @@ impl Body {
             Self::DeviceRename(b) => b.to_value(),
             Self::DeviceLeave(b) => b.to_value(),
             Self::FollowSet(b) => b.to_value(),
+            Self::ReviewSet(b) => b.to_value(),
             Self::Redacted(b) => b.to_value(),
         }
     }
@@ -256,6 +267,7 @@ impl Body {
             "device.rename" => Self::DeviceRename(DeviceRename::from_value(value)?),
             "device.leave" => Self::DeviceLeave(DeviceLeave::from_value(value)?),
             "follow.set" => Self::FollowSet(FollowSet::from_value(value)?),
+            "review.set" => Self::ReviewSet(ReviewSet::from_value(value)?),
             "redacted" => Self::Redacted(Redacted::from_value(value)?),
             _ => return Err(Error::UpgradeRequired),
         })
@@ -392,7 +404,7 @@ mod tests {
                 !meta.sourced,
                 matches!(
                     name,
-                    "device.rename" | "device.leave" | "follow.set" | "redacted"
+                    "device.rename" | "device.leave" | "follow.set" | "review.set" | "redacted"
                 )
             );
             assert_eq!(meta.appendable, name != "redacted");

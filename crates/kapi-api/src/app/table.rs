@@ -218,6 +218,16 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     get("/v1/discover/follows", DiscoverFollows, AUTH_READ_APP).vds_readable(),
     put("/v1/discover/follows/{}/{}", FollowPut, AUTH_OWNER_LOCAL).json_empty(1024),
     delete("/v1/discover/follows/{}/{}", FollowDelete, AUTH_OWNER_LOCAL),
+    // Show, movie and game reviews & ratings + opt-in public showcase
+    get("/v1/reviews", ReviewsList, AUTH_READ_APP).vds_readable(),
+    get("/v1/reviews/{}/{}", ReviewGet, AUTH_READ_APP).vds_readable(),
+    put("/v1/reviews/{}/{}", ReviewPut, AUTH_OWNER_LOCAL).json(32_768),
+    delete("/v1/reviews/{}/{}", ReviewDelete, AUTH_OWNER_LOCAL),
+    get("/public/reviews", PublicReviews, PUBLIC),
+    get("/reviews", ReviewsPage, PUBLIC),
+    get("/reviews/", ReviewsPageSlash, PUBLIC),
+    get("/reviews/app.js", ReviewsJs, PUBLIC),
+    get("/reviews/style.css", ReviewsCss, PUBLIC),
     // 7.0.2+ / yol haritası 6: TMDB metadata + caller's own history; no public route
     get("/v1/titles/{}/{}", Title, AUTH_READ_APP).vds_readable(),
     get("/v1/productivity", Productivity, AUTH_READ).vds_readable(),
@@ -458,8 +468,14 @@ fn openapi_path(pattern: &str) -> String {
                     Some("tokens" | "views" | "jobs" | "grants") => "id",
                     Some("pair") => "pair_id",
                     Some("events") => "event_id",
-                    Some("discover" | "follows" | "titles") => "kind",
-                    Some("{kind}") => "tmdb_id",
+                    Some("discover" | "follows" | "titles" | "reviews") => "kind",
+                    Some("{kind}") => {
+                        if out.len() >= 2 && out[out.len() - 2] == "reviews" {
+                            "item_key"
+                        } else {
+                            "tmdb_id"
+                        }
+                    }
                     Some("detail") => "section",
                     Some("wrapped") => "year",
                     Some("control") => "revision",

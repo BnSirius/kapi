@@ -294,6 +294,7 @@ fn precheck(trust: &StoredTrust, author: &str, records: &[Record]) -> Result<Opt
             Body::DeviceRename(_)
             | Body::DeviceLeave(_)
             | Body::FollowSet(_)
+            | Body::ReviewSet(_)
             | Body::Redacted(_) => {}
         }
     }

@@ -1,6 +1,6 @@
 //! `tombstone` and `purge` (§4.5), `device.rename` and `redacted` (§4.7), `device.leave` (§4.8),
-//! `follow.set` (§4.10).
-use super::field::{text_in, Obj};
+//! `follow.set` (§4.10), `review.set` (§4.11).
+use super::field::{text_in, uint_in, Obj};
 use super::source_snapshot::SNAPSHOT_KINDS;
 use crate::canonical::{is_uuid, parse_timestamp};
 use crate::error::{Error, Result};
@@ -364,6 +364,141 @@ impl FollowSet {
     pub fn to_value(&self) -> Value {
         json!({"kind": self.kind, "tmdb_id": self.tmdb_id, "state": self.state,
             "title": self.title, "added_at": self.added_at, "changed_at": self.changed_at})
+    }
+}
+
+/// Review field length bounds (characters); the same bounds as the store and HTTP routes.
+pub const REVIEW_ITEM_KEY_CHARS: usize = 128;
+pub const REVIEW_TITLE_CHARS: usize = 200;
+pub const REVIEW_BODY_CHARS: usize = 8000;
+
+/// One show/movie/game review & rating change (§4.11): the full current state of
+/// `(kind, item_key)` on the signer's device. Sourceless; the author is the packet signer.
+/// `tombstone: true` deletes the review across devices (clearing `title`, `rating`, `body`,
+/// `spoiler` and forcing `visibility: "private"`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewSet {
+    /// `show` | `movie` | `game`.
+    pub kind: String,
+    /// Canonical item identifier (1..=128 chars, no control chars, no `/` or `\`).
+    pub item_key: String,
+    /// Display title (1..=200 chars when live, empty on tombstone).
+    pub title: String,
+    /// Optional 1..=10 rating (`None` on tombstone).
+    pub rating: Option<u8>,
+    /// Review prose (0..=8000 chars, empty on tombstone).
+    pub body: String,
+    /// Spoiler warning flag (`false` on tombstone).
+    pub spoiler: bool,
+    /// `private` | `public` (`private` on tombstone).
+    pub visibility: String,
+    /// LWW deletion marker.
+    pub tombstone: bool,
+    /// UTC timestamp the review was created.
+    pub created_at: String,
+    /// UTC timestamp the review was last edited.
+    pub updated_at: String,
+    /// UTC timestamp of this change: the last-writer-wins key together with the author.
+    pub changed_at: String,
+}
+
+fn review_item_key_ok(key: &str) -> bool {
+    let chars = key.chars().count();
+    (1..=REVIEW_ITEM_KEY_CHARS).contains(&chars)
+        && key.trim() == key
+        && key != "."
+        && key != ".."
+        && !key.chars().any(|c| c.is_control() || c == '/' || c == '\\')
+}
+
+fn review_title_ok(title: &str) -> bool {
+    let chars = title.chars().count();
+    (1..=REVIEW_TITLE_CHARS).contains(&chars)
+        && !title.chars().any(char::is_control)
+        && title.split_whitespace().collect::<Vec<_>>().join(" ") == title
+}
+
+fn review_body_ok(body: &str) -> bool {
+    let chars = body.chars().count();
+    chars <= REVIEW_BODY_CHARS
+        && body.trim() == body
+        && !body
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t')
+}
+
+impl ReviewSet {
+    pub fn from_value(value: &Value) -> Result<Self> {
+        let mut o = Obj::new(value)?;
+        let kind = o.str("kind", 1, 8)?.to_owned();
+        let item_key = o.str("item_key", 1, REVIEW_ITEM_KEY_CHARS)?.to_owned();
+        let title = o.str("title", 0, REVIEW_TITLE_CHARS)?.to_owned();
+        let rating = match o.nullable("rating")? {
+            None => None,
+            Some(v) => Some(uint_in(v, 1, 10)? as u8),
+        };
+        let body = o.str("body", 0, REVIEW_BODY_CHARS)?.to_owned();
+        let spoiler = o.get("spoiler")?.as_bool().ok_or(Error::Schema)?;
+        let visibility = o.str("visibility", 1, 8)?.to_owned();
+        let tombstone = o.get("tombstone")?.as_bool().ok_or(Error::Schema)?;
+        let created_at = o.str("created_at", 1, 32)?.to_owned();
+        let updated_at = o.str("updated_at", 1, 32)?.to_owned();
+        let changed_at = o.str("changed_at", 1, 32)?.to_owned();
+        o.finish(Error::Schema)?;
+        parse_timestamp(&created_at)?;
+        parse_timestamp(&updated_at)?;
+        parse_timestamp(&changed_at)?;
+        let kind_ok = matches!(kind.as_str(), "show" | "movie" | "game");
+        let visibility_ok = matches!(visibility.as_str(), "private" | "public");
+        if !kind_ok || !visibility_ok || !review_item_key_ok(&item_key) {
+            return Err(Error::Schema);
+        }
+        if tombstone {
+            if !title.is_empty()
+                || rating.is_some()
+                || !body.is_empty()
+                || spoiler
+                || visibility != "private"
+            {
+                return Err(Error::Schema);
+            }
+        } else {
+            if !review_title_ok(&title)
+                || !review_body_ok(&body)
+                || (rating.is_none() && body.is_empty())
+            {
+                return Err(Error::Schema);
+            }
+        }
+        Ok(Self {
+            kind,
+            item_key,
+            title,
+            rating,
+            body,
+            spoiler,
+            visibility,
+            tombstone,
+            created_at,
+            updated_at,
+            changed_at,
+        })
+    }
+
+    pub fn to_value(&self) -> Value {
+        json!({
+            "kind": self.kind,
+            "item_key": self.item_key,
+            "title": self.title,
+            "rating": self.rating,
+            "body": self.body,
+            "spoiler": self.spoiler,
+            "visibility": self.visibility,
+            "tombstone": self.tombstone,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+            "changed_at": self.changed_at,
+        })
     }
 }
 

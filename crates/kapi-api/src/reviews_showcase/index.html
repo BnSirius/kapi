@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>İncelemeler — kapi</title>
+<link rel="stylesheet" href="/reviews/style.css">
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <p class="eyebrow" data-i18n="eyebrow">kapi · herkese açık vitrin</p>
+      <h1 data-i18n="heading">İncelemeler</h1>
+    </div>
+    <div class="controls" aria-label="Görünüm ayarları">
+      <button id="lang-btn" class="ghost-btn" type="button" aria-label="Dil değiştir">EN</button>
+      <button id="theme-btn" class="ghost-btn" type="button" aria-label="Tema değiştir">◐</button>
+    </div>
+  </header>
+
+  <section class="toolbar" aria-label="Filtre ve sıralama">
+    <div id="kind-tabs" class="tabs" role="tablist" aria-label="Tür filtresi">
+      <button class="tab is-active" type="button" role="tab" aria-selected="true" data-kind="" data-i18n="all">Tümü</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-kind="show" data-i18n="show">Diziler</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-kind="movie" data-i18n="movie">Filmler</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-kind="game" data-i18n="game">Oyunlar</button>
+    </div>
+
+    <label class="sort-wrap">
+      <span class="sr-only" data-i18n="sortLabel">Sıralama</span>
+      <select id="sort-select" class="sort-select">
+        <option value="updated" data-i18n="sortUpdated">En yeni</option>
+        <option value="rating" data-i18n="sortRating">En yüksek puan</option>
+      </select>
+    </label>
+  </section>
+
+  <main id="content" aria-live="polite">
+    <p id="status" class="status" data-i18n="loading">Yükleniyor…</p>
+    <div id="list" class="grid" hidden></div>
+    <div id="empty" class="empty" hidden>
+      <p class="empty-title" data-i18n="emptyTitle">Henüz herkese açık inceleme yok.</p>
+      <p class="empty-sub" data-i18n="emptySub">Yayınlanan dizi, film ve oyun incelemeleri burada görünür.</p>
+    </div>
+    <div id="more-wrap" class="more-wrap" hidden>
+      <button id="more-btn" class="more-btn" type="button" data-i18n="loadMore">Daha fazla yükle</button>
+    </div>
+  </main>
+</div>
+<script src="/reviews/app.js" defer></script>
+</body>
+</html>
