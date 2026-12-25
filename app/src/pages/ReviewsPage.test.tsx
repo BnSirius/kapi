@@ -192,6 +192,17 @@ describe('ReviewsPage', () => {
     fireEvent.change(screen.getByLabelText(/Başlık/), { target: { value: 'Yeni Oyun' } });
     fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
     expect(await screen.findByRole('alert', {}, T)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('A–Z, a–z, 0–9, -, _, ., ~, :');
+
+    // Boşluk ve Unicode içeren item_key değerleri istemcide reddedilmeli
+    fireEvent.change(screen.getByLabelText(/Öğe anahtarı/), { target: { value: 'elden ring' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    expect(screen.getByRole('alert').textContent).toContain('A–Z, a–z, 0–9, -, _, ., ~, :');
+
+    fireEvent.change(screen.getByLabelText(/Öğe anahtarı/), { target: { value: 'şövalye:1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    expect(screen.getByRole('alert').textContent).toContain('A–Z, a–z, 0–9, -, _, ., ~, :');
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
 
     fireEvent.change(screen.getByLabelText(/Öğe anahtarı/), { target: { value: 'steam:440' } });
     fireEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
@@ -279,7 +290,13 @@ describe('ReviewsPage', () => {
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('group', { name: 'Silme onayı: Portal 2' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sil: Portal 2' }));
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sil: Portal 2' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Silme onayı: Portal 2' })).getByRole('button', { name: 'Vazgeç' }));
+    expect(screen.queryByRole('group', { name: 'Silme onayı: Portal 2' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sil: Portal 2' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Sil: Portal 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Silmeyi onayla: Portal 2' }));
@@ -288,6 +305,28 @@ describe('ReviewsPage', () => {
       expect(calls.some((c) => c.method === 'DELETE' && c.url === '/v1/reviews/game/steam%3A620')).toBe(true);
     }, T);
     await waitFor(() => expect(screen.queryByText('Portal 2')).toBeNull(), T);
+  });
+
+  it('açık düzenleyici varken Escape yalnız silme onayını kapatır ve odak düzenle/sil düğmelerine döner', async () => {
+    setupFetch(OWNER_SESSION);
+    mount();
+
+    expect(await screen.findByText('Kuzey Rüzgârı', {}, T)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Düzenle: Kuzey Rüzgârı' }));
+    const titleInput = screen.getByLabelText(/Başlık/) as HTMLInputElement;
+    fireEvent.change(titleInput, { target: { value: 'Kaydedilmemiş taslak' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sil: Portal 2' }));
+    expect(screen.getByRole('group', { name: 'Silme onayı: Portal 2' })).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Silme onayı: Portal 2' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sil: Portal 2' }));
+    expect((screen.getByLabelText(/Başlık/) as HTMLInputElement).value).toBe('Kaydedilmemiş taslak');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('heading', { name: 'İncelemeyi düzenle' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Düzenle: Kuzey Rüzgârı' }));
   });
 
   it('tür filtresi, görünürlük filtresi, sıralama ve sayfalama API ile hizalı çalışır', async () => {

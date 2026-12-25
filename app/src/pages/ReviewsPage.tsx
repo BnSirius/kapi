@@ -16,6 +16,7 @@ const PAGE_LIMIT = 50;
 const MAX_ITEM_KEY_CHARS = 128;
 const MAX_TITLE_CHARS = 200;
 const MAX_BODY_CHARS = 8000;
+const ITEM_KEY_RE = /^[A-Za-z0-9._~:-]{1,128}$/;
 
 type KindFilter = 'all' | ReviewKind;
 type VisibilityFilter = 'all' | ReviewVisibility;
@@ -39,9 +40,7 @@ function hasControlChar(text: string, allowNewlineTab: boolean): boolean {
 }
 
 function validateItemKey(raw: string): string | null {
-  if (raw.length === 0 || charCount(raw) > MAX_ITEM_KEY_CHARS) return null;
-  if (raw.trim() !== raw || raw === '.' || raw === '..') return null;
-  if (raw.includes('/') || raw.includes('\\') || hasControlChar(raw, false)) return null;
+  if (raw === '.' || raw === '..' || !ITEM_KEY_RE.test(raw)) return null;
   return raw;
 }
 
@@ -140,17 +139,6 @@ function ReviewEditor({ value, saving, error, onChange, onSubmit, onCancel }: Re
     if (value.mode === 'edit') titleInputRef.current?.focus();
     else keyInputRef.current?.focus();
   }, [value.mode]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) {
-        e.preventDefault();
-        onCancel();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onCancel, saving]);
 
   const bodyLen = charCount(value.body);
   const isEdit = value.mode === 'edit';
@@ -341,6 +329,8 @@ interface ReviewCardProps {
   revealed: boolean;
   confirmingDelete: boolean;
   deleting: boolean;
+  editBtnRef: (el: HTMLButtonElement | null) => void;
+  deleteBtnRef: (el: HTMLButtonElement | null) => void;
   onToggleSpoiler: () => void;
   onEdit: () => void;
   onAskDelete: () => void;
@@ -350,6 +340,7 @@ interface ReviewCardProps {
 
 function ReviewCard({
   item, canEdit, revealed, confirmingDelete, deleting,
+  editBtnRef, deleteBtnRef,
   onToggleSpoiler, onEdit, onAskDelete, onCancelDelete, onConfirmDelete,
 }: ReviewCardProps) {
   const bodyId = useId();
@@ -360,18 +351,6 @@ function ReviewCard({
   useEffect(() => {
     if (confirmingDelete) confirmRef.current?.focus();
   }, [confirmingDelete]);
-
-  useEffect(() => {
-    if (!confirmingDelete || deleting) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCancelDelete();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [confirmingDelete, deleting, onCancelDelete]);
 
   return (
     <article className="rv-card" data-source={kindSource(item.kind)}>
@@ -469,6 +448,7 @@ function ReviewCard({
           ) : (
             <div className="rv-card__actions">
               <button
+                ref={editBtnRef}
                 type="button"
                 className="k-btn k-btn--sm"
                 aria-label={L(`Düzenle: ${item.title}`, `Edit: ${item.title}`)}
@@ -478,6 +458,7 @@ function ReviewCard({
                 <span>{L('Düzenle', 'Edit')}</span>
               </button>
               <button
+                ref={deleteBtnRef}
                 type="button"
                 className="k-btn k-btn--sm rv-danger-btn"
                 aria-label={L(`Sil: ${item.title}`, `Delete: ${item.title}`)}
@@ -519,8 +500,12 @@ export function ReviewsPage() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const newBtnRef = useRef<HTMLButtonElement>(null);
+  const editBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const deleteBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingFocusRef = useRef<{ type: 'new' } | { type: 'edit' | 'delete'; key: string } | null>(null);
   const reqSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const appendAbortRef = useRef<AbortController | null>(null);
 
   const effectiveVis: VisibilityFilter = canEdit ? visFilter : 'all';
 
@@ -534,9 +519,16 @@ export function ReviewsPage() {
 
   const fetchPage = useCallback(async (cursor?: string) => {
     const append = cursor !== undefined;
-    if (!append) abortRef.current?.abort();
+    if (append) {
+      appendAbortRef.current?.abort();
+    } else {
+      abortRef.current?.abort();
+      appendAbortRef.current?.abort();
+      appendAbortRef.current = null;
+    }
     const ctrl = new AbortController();
-    if (!append) abortRef.current = ctrl;
+    if (append) appendAbortRef.current = ctrl;
+    else abortRef.current = ctrl;
     const seq = ++reqSeqRef.current;
 
     if (append) setLoadingMore(true);
@@ -577,6 +569,7 @@ export function ReviewsPage() {
       if (append) setActionError(describeError(e));
       else setError(e);
     } finally {
+      if (append && appendAbortRef.current === ctrl) appendAbortRef.current = null;
       if (seq === reqSeqRef.current) {
         setLoading(false);
         setLoadingMore(false);
@@ -586,8 +579,26 @@ export function ReviewsPage() {
 
   useEffect(() => {
     void fetchPage();
-    return () => abortRef.current?.abort();
+    return () => {
+      abortRef.current?.abort();
+      appendAbortRef.current?.abort();
+    };
   }, [fetchPage]);
+
+  useEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    if (target.type === 'delete' && deleteTarget !== null) return;
+    if ((target.type === 'new' || target.type === 'edit') && editor !== null) return;
+    pendingFocusRef.current = null;
+    if (target.type === 'new') {
+      newBtnRef.current?.focus();
+    } else if (target.type === 'edit') {
+      editBtnRefs.current.get(target.key)?.focus();
+    } else {
+      deleteBtnRefs.current.get(target.key)?.focus();
+    }
+  }, [deleteTarget, editor]);
 
   const openCreate = () => {
     setActionError(null);
@@ -605,12 +616,41 @@ export function ReviewsPage() {
     setEditor(editorFromItem(item));
   };
 
+  const cancelDelete = useCallback(() => {
+    if (deleteTarget !== null) {
+      pendingFocusRef.current = { type: 'delete', key: deleteTarget };
+    }
+    setDeleteTarget(null);
+  }, [deleteTarget]);
+
   const closeEditor = useCallback(() => {
-    const wasCreate = editor?.mode === 'create';
+    if (editor?.mode === 'create') {
+      pendingFocusRef.current = { type: 'new' };
+    } else if (editor?.mode === 'edit') {
+      pendingFocusRef.current = { type: 'edit', key: reviewKey(editor.kind, editor.itemKey) };
+    }
     setEditor(null);
     setEditorError(null);
-    if (wasCreate) newBtnRef.current?.focus();
-  }, [editor?.mode]);
+  }, [editor]);
+
+  useEffect(() => {
+    if (deleteTarget === null && editor === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (deleteTarget !== null) {
+        if (deletingKey !== null) return;
+        e.preventDefault();
+        cancelDelete();
+        return;
+      }
+      if (editor !== null && !saving) {
+        e.preventDefault();
+        closeEditor();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [deleteTarget, deletingKey, editor, saving, cancelDelete, closeEditor]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -619,8 +659,8 @@ export function ReviewsPage() {
     const itemKey = validateItemKey(editor.itemKey.trim());
     if (!itemKey) {
       setEditorError(L(
-        'Geçerli bir öğe anahtarı gir (1–128 karakter; "/", "\\" ve kontrol karakteri içeremez).',
-        'Enter a valid item key (1–128 characters; no "/", "\\", or control characters).',
+        'Geçerli bir öğe anahtarı gir (1–128 karakter; yalnız A–Z, a–z, 0–9, -, _, ., ~, : kullanılabilir).',
+        'Enter a valid item key (1–128 characters; only A–Z, a–z, 0–9, -, _, ., ~, : are allowed).',
       ));
       return;
     }
@@ -676,6 +716,7 @@ export function ReviewsPage() {
   };
 
   const handleConfirmDelete = async (item: ReviewItem) => {
+    if (deletingKey !== null) return;
     const key = reviewKey(item.kind, item.item_key);
     setDeletingKey(key);
     setActionError(null);
@@ -853,13 +894,21 @@ export function ReviewsPage() {
                   revealed={revealedKeys.has(key)}
                   confirmingDelete={deleteTarget === key}
                   deleting={deletingKey === key}
+                  editBtnRef={(el) => {
+                    if (el) editBtnRefs.current.set(key, el);
+                    else editBtnRefs.current.delete(key);
+                  }}
+                  deleteBtnRef={(el) => {
+                    if (el) deleteBtnRefs.current.set(key, el);
+                    else deleteBtnRefs.current.delete(key);
+                  }}
                   onToggleSpoiler={() => toggleSpoiler(key)}
                   onEdit={() => openEdit(item)}
                   onAskDelete={() => {
                     setActionError(null);
                     setDeleteTarget(key);
                   }}
-                  onCancelDelete={() => setDeleteTarget(null)}
+                  onCancelDelete={cancelDelete}
                   onConfirmDelete={() => void handleConfirmDelete(item)}
                 />
               );
