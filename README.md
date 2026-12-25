@@ -54,14 +54,15 @@ turn on.
 
 **Collect**
 - Sources: ActivityWatch, Super Productivity, Heroic Games Launcher, Lutris, Last.fm, ListenBrainz, Maloja, Koito,
-  Trakt, Steam, Hardcover. All of them are off until you turn them on. Heroic and Lutris are read-only
-  local/desktop sources.
-- Scrobble intake: a ListenBrainz-compatible endpoint, so clients such as multi-scrobbler, Navidrome or Web
-  Scrobbler can send listens straight to kapi.
+  Trakt, Steam, RetroAchievements, Hardcover. All of them are off until you turn them on. Heroic and Lutris are
+  read-only local/desktop sources.
+- Scrobble intake: a ListenBrainz-compatible music endpoint (`scrobble`) and a game scrobble endpoint
+  (`POST /v1/games/scrobble` with the `kapi game-wrap` CLI wrapper), so music scrobblers and external game
+  launchers (Lutris, Heroic, Steam custom launch options) can push straight to kapi.
 - One-time history import (`kapi import`): offline importers for Spotify, Goodreads, StoryGraph, Letterboxd,
   Backloggd and HowLongToBeat export files.
-- Media enrichment: posters and metadata from TMDB, music metadata from MusicBrainz, album covers from the
-  Cover Art Archive with Last.fm as a fallback.
+- Media enrichment: posters and metadata from TMDB, game metadata and covers from IGDB, music metadata from
+  MusicBrainz, album covers from the Cover Art Archive with Last.fm as a fallback.
 
 **Keep**
 - Encrypted vault (SQLCipher). Your password and a recovery key protect it; nothing is stored in plain text.
@@ -71,12 +72,14 @@ turn on.
 
 **Show**
 - One API; each token is bound to a view that decides which event types and "now" slots it can see.
-- Summary and Wrapped web app at `/app`, admin panel at `/panel`; both are embedded in the binary and support
-  English and Turkish.
+- Summary, Wrapped and Reviews web app at `/app` (including the `/app/incelemeler` Reviews page with E2EE
+  sync and spoiler guard), admin panel at `/panel`; both are embedded in the binary and support English and
+  Turkish.
 - View-scoped read-only CLI and AI interfaces: `kapi query` (JSONL output for local scripts and daily notes) and
   `kapi mcp` (stdio MCP server).
-- Public JSON endpoints (`/public/*`, no token, off by default) with an origin allowlist, and an example site
-  card in `examples/site-karti/`.
+- Public JSON endpoints (`/public/*`, no token, off by default) with an origin allowlist, a zero-CDN strict-CSP
+  public reviews showcase at `/reviews` (also gated by the `public` view), and an example site card in
+  `examples/site-karti/`.
 - Desktop: system tray, systemd user service, XDG autostart and an optional Tauri window.
 
 ## Install
@@ -165,14 +168,36 @@ Enter the settings in the panel under Sources. Only one music source can be acti
 | Scrobble intake | Listens pushed by clients (ListenBrainz protocol) | A kapi token with the `scrobble.write` scope |
 | Trakt | Watch history and ratings | A Trakt application Client ID (create one at <https://app.trakt.tv/settings/apps/api/new>); you authorize with a device code |
 | Steam | Library, playtime, current game, achievements | Steam Web API key (<https://steamcommunity.com/dev>) and your SteamID64 |
+| RetroAchievements | Recently played games and earned achievements (cloud, transferable) | RetroAchievements username and Web API key |
 | Heroic | Local playtime and game library (Epic/Legendary, GOG, Amazon/Nile, Sideload; read-only, desktop only) | Heroic Games Launcher on the same machine (`store/timestamp.json` and store metadata; auto-detected under XDG/Flatpak or set via `config_dir` in `/v1/sources/heroic`) |
 | Lutris | Local playtime and game library, excluding `steam` runner (read-only, desktop only) | Lutris on the same machine (`pga.db` opened strictly read-only; auto-detected under XDG/Flatpak or set via `db_path` in `/v1/sources/lutris`) |
+| Game scrobble intake | Live `playing_now` status and exact game sessions pushed by launchers or `kapi game-wrap` | A kapi token with the `game_scrobble.write` scope |
 | Hardcover | Books and reading status | Hardcover API token (see <https://docs.hardcover.app/api/getting-started/>) |
-| Media enrichment | Posters, covers, metadata | Optional: TMDB read access token; a MusicBrainz User-Agent with a contact address; Last.fm key for cover fallback |
+| Media enrichment | Posters, covers, game & music metadata | Optional: TMDB read access token; IGDB Twitch `client_id` + `client_secret`; a MusicBrainz User-Agent with a contact address; Last.fm key for cover fallback |
 
 Heroic and Lutris are local/desktop-only sources: they cannot be transferred between devices and are disabled on
 `--role server` instances. Both compute estimated `game` span events from positive playtime deltas after a
-baseline.
+baseline. RetroAchievements and `game_scrobble` are transferable and eligible for server instances; `game_scrobble`
+can stay enabled alongside Steam or any other game source.
+
+### Game wrapper (`kapi game-wrap`)
+
+`kapi game-wrap` wraps an external game command (Lutris, Heroic, Steam custom launch options or shell scripts),
+announces `playing_now`, measures wall-clock duration, announces `stopped`, and submits an exact `session` event
+to `POST /v1/games/scrobble` when elapsed time reaches `--min-seconds`:
+
+```sh
+KAPI_GAME_TOKEN="kapi_..." target/release/kapi game-wrap \
+  --game "Hades II" [--platform Lutris] [--external-id <id>] \
+  [--url http://127.0.0.1:8765] [--token-env KAPI_GAME_TOKEN | --token-file <path>] \
+  [--min-seconds 30] [--dry-run] -- <command...>
+```
+
+- Tokens are never accepted as a CLI flag (`--token` is rejected); use `--token-env` (default `KAPI_GAME_TOKEN`)
+  or `--token-file` (regular file ≤ 4096 bytes; mutually exclusive with `--token-env`).
+- `--url` defaults to `http://127.0.0.1:8765` and allows loopback `http://` or remote `https://` only.
+- `--min-seconds` defaults to `30` (max `604800` / 7 days). Requests are best-effort with short timeouts and
+  never alter the wrapped command's exit code.
 
 ### One-time history import
 
@@ -204,7 +229,8 @@ target/release/kapi token create --data-dir ~/kapi-data --name demo --scope read
 curl -H "Authorization: Bearer kapi_..." http://127.0.0.1:8765/v1/now
 ```
 
-Scopes are `read`, `control`, `admin` and `scrobble.write`. Responses are filtered by the view bound to the
+Scopes are `read`, `control`, `admin`, `scrobble.write` and `game_scrobble.write` (the two `*.write` intake
+scopes are single-scope only and are not implied by `admin`). Responses are filtered by the view bound to the
 token. See [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md) for endpoints, errors and the event stream (the
 document is in Turkish); a machine readable schema is in `spec/openapi/kapi.json`.
 

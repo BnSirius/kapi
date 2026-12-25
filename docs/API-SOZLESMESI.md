@@ -120,16 +120,17 @@ Kurallar (`authorize`, bu sırayla):
 
 ### 2.2 Scope'lar
 
-`admin`, `read`, `control` ve `scrobble.write` (S.3, §5.8; `kapi-store` `tokens::SCOPES`). Token oluştururken
-sunucu yalnız bu dört değeri kabul eder (CLI `--scope`, `POST /v1/tokens`, panel). Eski `ingest` scope'u hiçbir
-ucu açmadığı için kaldırıldı (G4, K17); gerçek bir veri yazma ucu gelince yeniden eklenir.
+`admin`, `read`, `control`, `scrobble.write` (S.3, §5.8) ve `game_scrobble.write` (§5.8a; `kapi-store` `tokens::SCOPES`).
+Token oluştururken sunucu yalnız bu beş değeri kabul eder (CLI `--scope`, `POST /v1/tokens`, panel). Eski `ingest`
+scope'u hiçbir ucu açmadığı için kaldırıldı (G4, K17); gerçek bir veri yazma ucu gelince yeniden eklenir.
 
 | Scope | Açtığı uçlar |
 |---|---|
-| `read` | `/v1/now`, `/v1/timeline`, `/v1/usage`, `/v1/status`, `/v1/stream`, `/v1/productivity*`, `/v1/summary*`, `/v1/panel/overview`, `/v1/media/events/*` (GET), `/v1/image/events/*` (GET), `/v1/image/discover/*` (GET), `/v1/discover/*` (GET; takip listesi dahil), `/v1/titles/*` (GET) |
+| `read` | `/v1/now`, `/v1/timeline`, `/v1/usage`, `/v1/status`, `/v1/stream`, `/v1/productivity*`, `/v1/summary*`, `/v1/panel/overview`, `/v1/media/events/*` (GET), `/v1/image/events/*` (GET), `/v1/image/discover/*` (GET), `/v1/discover/*` (GET; takip listesi dahil), `/v1/titles/*` (GET), `/v1/reviews*` (GET) |
 | `control` | `/v1/lock`, `/v1/pause`, `/v1/resume`, `/v1/status` (yalnız bunlar; `read` değildir: `/v1/now` ve `/v1/stream` `403`) |
-| `admin` | yukarıdakilerin tümü + `/v1/sources*`, `/v1/tokens*`, `/v1/rules`, `/v1/views*`, `/v1/device`, `/v1/media` yönetimi |
+| `admin` | yukarıdakilerin tümü + `/v1/sources*`, `/v1/tokens*`, `/v1/rules`, `/v1/views*`, `/v1/device`, `/v1/media` yönetimi, `/v1/reviews/*` (`PUT`/`DELETE`) |
 | `scrobble.write` | yalnız `/apis/listenbrainz/1/*` (§5.8). **`admin` bunu kapsamaz** (`TokenInfo::has_explicit`) ve bu scope başka hiçbir ucu açmaz. Yalnız tek başına verilebilir: başka bir kapsamla birlikte oluşturma isteği reddedilir |
+| `game_scrobble.write` | yalnız `/v1/games/scrobble` ve `/v1/games/scrobble/validate` (§5.8a). **`admin` bunu kapsamaz** (`TokenInfo::has_explicit`) ve bu scope başka hiçbir ucu açmaz. Yalnız tek başına verilebilir: başka bir kapsamla birlikte oluşturma isteği reddedilir |
 
 ### 2.3 Görünüm (view) bağlama
 
@@ -212,7 +213,9 @@ Varsayılan: **CORS yok** (`OPTIONS` bugünkü gibi `405`; hiçbir yanıtta `Acc
 | `POST /v1/app/setup-login`, `POST /v1/setup/device-key`, `POST /v1/setup/finish`, `POST /v1/device/key`, `PUT /v1/update` | 256 |
 | `PUT /v1/setup/wizard` | 1 024 |
 | `PUT /v1/media/config` | 8 192 |
-| `POST /v1/media/tmdb/test`, `POST /v1/media/events/{id}/enrich` | 256 |
+| `POST /v1/media/tmdb/test`, `POST /v1/media/igdb/test`, `POST /v1/media/events/{id}/enrich` | 256 |
+| `PUT /v1/reviews/{kind}/{item_key}` | 65 536 (64 KiB) |
+| `POST /v1/sync/invite`, `POST /v1/sync/reject`, `POST /v1/sync/join-cancel` | 512 |
 | `POST /v1/pause`, `POST /v1/resume`, `PUT /v1/sources/{name}` | 16 384 |
 | `POST,DELETE /v1/tokens`, `POST,DELETE /v1/rules` | 16 384 |
 | `POST,PUT /v1/views`, `/v1/views/{id}`; `POST,DELETE /v1/views/{id}/rules` | 16 384 (`DELETE /v1/views/{id}` gövdesiz, sınır yok) |
@@ -221,6 +224,7 @@ Varsayılan: **CORS yok** (`OPTIONS` bugünkü gibi `405`; hiçbir yanıtta `Acc
 | `POST /v1/sources/{name}/release` | 1 024 |
 | `POST /v1/sources/{name}/claim` | 2 000 000 |
 | `POST /apis/listenbrainz/1/submit-listens` | 2 097 152 (2 MiB); `single`/`playing_now` için ayrıca 16 384, tek dinleme 10 240 (§5.8) |
+| `POST /v1/games/scrobble` | 262 144 (256 KiB; `import` en çok 100 oturum, §5.8a) |
 | Diğer (örn. `POST /v1/lock`, `POST /v1/sources/trakt/auth`, `DELETE /v1/tokens/{id}`) | sınır yok, gövde okunmaz/yok sayılır |
 
 ### 3.3 Hız sınırları ve eşzamanlılık
@@ -234,9 +238,10 @@ Varsayılan: **CORS yok** (`OPTIONS` bugünkü gibi `405`; hiçbir yanıtta `Acc
 | Görsel proxy: dış sunucuya eşzamanlı çekim | 4 (süreç geneli; önbellek isabeti hakkı harcamaz) | `429`/`Retry-After: 1` |
 | SSE `/v1/stream` | kimlik (token id veya oturum) başına 4 eşzamanlı | `429` (`Retry-After` yok) |
 | `POST /v1/sources/{name}/test` | kaynak adı başına 3 sn (süreç geneli, kimliğe bağlı değil) | `429` `Retry-After: 3` |
-| Medya işleri (`tmdb/test`, `enrich`) | patlama 4, 1/sn, eşzamanlı 1 (süreç geneli) | `429` `Retry-After: 1` |
+| Medya işleri (`tmdb/test`, `igdb/test`, `enrich`) | patlama 4, 1/sn, eşzamanlı 1 (süreç geneli) | `429` `Retry-After: 1` |
 | Özet çalışması | tek işçi (kuyruk yok); en çok 4 canlı iş | `429` `Retry-After: 1` |
 | `POST /apis/listenbrainz/1/submit-listens` (kimliği doğrulanmış) | patlama 30, 2/sn, eşzamanlı 4 (süreç geneli) | `429` `Retry-After: 1` (LB gövdesi) |
+| `POST /v1/games/scrobble` (kimliği doğrulanmış) | patlama 30, 2/sn, eşzamanlı 4 (süreç geneli); başarısız kimlik denemeleri için ayrı IP sınırlayıcısı | `429` `Retry-After: 1` |
 | Sorgu bütçesi (timeline/usage/özet/üretkenlik) | bkz. §5 | `422` |
 
 ### 3.4 Kilit davranışı özeti
@@ -542,12 +547,13 @@ taşınır; URL'ye, loga ve hata metnine girmez. Her yanıt genel `Cache-Control
 | `POST /v1/sync/enable` | `folder`, `recovery_key` (8 KiB) | Grup yoksa genesis (kurtarma anahtarı kanıtlanır; yanlışsa `RECOVERY_WRONG` + unlock limiter, 6.'da `429`); grup varsa yalnız klasörü ayarlayıp çalıştırıcıyı açar (anahtar gerekmez). Durum döner. |
 | `POST /v1/sync/resume`, `/disable` | `{}` (256) | Çalıştırıcıyı sürdür/durdur; durum döner. |
 | `PUT /v1/sync/folder` | `folder` (8 KiB) | Klasörü değiştirir (mutlak yol, sunucu makinesinde, `0700` oluşturulur). |
-| `POST /v1/sync/invite` | `url?` (512) | `invite`, `owner_fingerprint`, `expires_at` (unix sn); `url` verilmişse (panelin `location.origin` değeri) ek olarak `connect` (K59, aşağıda). |
+| `POST /v1/sync/invite` | `url?` (512) | `pair_id`, `invite`, `owner_fingerprint`, `expires_at` (unix sn); `url` verilmişse (panelin `location.origin` değeri) ek olarak `connect` (K59, aşağıda). |
 | `POST /v1/sync/request` | `request` (16 KiB) | `pair_id, device_id, device_name, sign_fingerprint, kx_fingerprint` (yalnız açar, yetki vermez). |
 | `POST /v1/sync/approve` | `pair_id`, `fingerprint` (1 KiB) | `offer`. Parmak izi yazılı olarak karşılaştırılır. |
-| `POST /v1/sync/reject` | `{}` | `204`; açık davet yoksa `409 PAIR_UNKNOWN`. |
+| `POST /v1/sync/reject` | `pair_id?` (512) | `204`; `pair_id` verilirse yalnız o eşleştirmeyi reddeder (eski `pair_id` yeni denemeye dokunmaz, `409 PAIR_UNKNOWN` / `PAIR_STATE` / `PAIR_EXPIRED`); verilmezse/null ise mevcut canlı daveti reddeder (`409 PAIR_UNKNOWN` yoksa). |
 | `POST /v1/sync/finalize` | `confirm` (380 KB) | `device_id, revision, complete`. |
-| `POST /v1/sync/join` | `folder?, name?` + (`invite`, `fingerprint`) **ya da** `connect` (380 KB) | `request, owner_fingerprint, sign_fingerprint, kx_fingerprint, folder`; `connect` ile ek olarak `auto: true` (K59). |
+| `POST /v1/sync/join` | `folder?, name?` + (`invite`, `fingerprint`) **ya da** `connect` (380 KB) | `pair_id`, `request, owner_fingerprint, sign_fingerprint, kx_fingerprint, folder`; `connect` ile ek olarak `auto: true` (K59). |
+| `POST /v1/sync/join-cancel` | `pair_id` (512, zorunlu) | `204`; katılan cihazdaki bekleyen (`requested`\|`confirmed`) eşleştirme denemesini `failed` yapar, geçici anahtarı ve `sync.join_url` ayarını siler (kurulum oturumuna da açık). Eski/uyuşmayan `pair_id` yeni denemeye dokunmaz ve `409` (`PAIR_UNKNOWN` / `PAIR_STATE` / `PAIR_NO_JOIN`) döner. |
 | `POST /v1/sync/join-confirm` | `offer` (380 KB) | `confirm`. |
 | `POST /v1/sync/join-finish` | `complete` (380 KB) | `head_revision, key_epoch, reconciled_sources`. |
 | `POST /v1/sync/join-step` | gövde yok ya da `{}` (256) | K59: otomatik katılımı bir adım ilerletir: `{"state": "waiting"}`, `{"state": "done", head_revision, key_epoch, reconciled_sources, push}` ya da `{"state": "failed", "code"}`. |
@@ -615,6 +621,40 @@ devir imleci boştur). Alma ucu yalnız kaynağın sahibi olan cihazda kabul ede
 (`Scrobbles are collected on another device.`). Senkron grubu `scrobble`'dan önce kurulmuşsa sahip cihazın worker'ı
 eksik kaynağın `initial` devrini otomatik verir.
 
+### 5.8a Oyun scrobble alma ucu (`game_scrobble`; Rust'a özgü)
+
+Harici oyun başlatıcıları (Lutris, Heroic, Steam özel başlatma seçenekleri), eklentiler veya `kapi game-wrap` CLI
+sarmalayıcısı canlı oyun durumunu ve kesin oyun oturumlarını doğrudan kapi'ye itebilsin diye sunulur.
+
+* **Kimlik:** `Authorization: Bearer <kapi token>` veya `Authorization: Token <kapi token>`. Token **açıkça**
+  `game_scrobble.write` taşımalıdır (`admin`, çerez, yerel kontrol belirteci ve diğer scope'lar kabul edilmez).
+  Token URL'de taşınmaz (`?token=` sorgusu `400 QUERY_INVALID` ile reddedilir). Bu scope'lu token diğer tüm API
+  uçlarında `403` alır. Başarısız kimlik denemeleri ayrı IP sınırlayıcısından geçer (`429`).
+* **Kaynak anahtarı:** `game_scrobble` adlı itme kaynağıdır (`TRANSFERABLE`, müzik kaynaklarından bağımsızdır; Steam
+  veya diğer oyun kaynaklarıyla birlikte açık kalabilir). Varsayılan **kapalı**: `PUT /v1/sources/game_scrobble
+  {"enabled":true}` (admin). Ayarlar: `enabled` (`false`), `now_ttl_seconds` (`60..=43200`, varsayılan `7200`),
+  `poll_seconds` (`15..=3600` kabul edilir ama etkisizdir). `POST /v1/games/scrobble` kaynağın etkin ve bu cihaza
+  ait (`ownership::is_local`) olmasını ister, aksi `403`.
+* **Kabul kapısı ve sınırlar:** gövde sınırı **262 144 bayt (256 KiB)**, `additionalProperties: false`; kimlik ve
+  kaynak kontrolü gövde okunmadan önce yapılır (`preauth`), kabul kovası patlama 30 / saniyede 2 / eşzamanlı 4 (`429`).
+
+| Uç | Gövde / Sorgu | Yanıt |
+|---|---|---|
+| `POST /v1/games/scrobble` | `kind`: `"playing_now"` \| `"stopped"` \| `"session"` \| `"import"` | `200 {"status": "ok"}` |
+| `GET /v1/games/scrobble/validate` | sorgu parametresi yasak | `200 {"valid": true, "enabled": bool, "source": "game_scrobble"}` |
+
+İstek biçimleri (`POST /v1/games/scrobble`):
+* **`playing_now`:** `game` (1–300 karakter metin; veya `null` ise temizler), isteğe bağlı `platform` (1–64),
+  `external_id` (1–128). `now_state.game` alanını `source: "game_scrobble"` ile doldurur ve `now_ttl_seconds`
+  (varsayılan 7200 sn) sonunda otomatik temizleyen süreç içi zamanlayıcı kurar.
+* **`stopped`:** ek alan yok; `source == "game_scrobble"` ise `now_state.game` alanını temizler.
+* **`session`:** `game` (1–300), `started_at` (saat dilimli ISO-8601 UTC, en çok +24 sa), `duration_s` (`1..=604800`,
+  en çok 7 gün), isteğe bağlı `platform` (1–64), `external_id` (1–128), `client` (1–64), `estimated` (`bool`, varsayılan
+  `false`), `session_id` (1–128). `kind="span"`, `type="game"`, `source="game_scrobble"` olayı yazar; `session_id`
+  varsa `dedup_key` `sha256(session_id)`, yoksa `sha256([normalize(game), started_at, duration_s, platform])` ile
+  tekilleştirilir.
+* **`import`:** `sessions` (1..=100 öğeli dizi; her öğe `session` gövdesinin `kind` dışındaki alanlarını taşır).
+
 ### 5.9 İstatistik uçları (7.0.1; Rust'a özgü)
 
 `/v1/stats/summary`, `/v1/stats/detail/{section}`, `/v1/stats/series`, `/v1/stats/top` (envanter satırları
@@ -635,7 +675,7 @@ ISTATISTIK-API.md.
 `GET /v1/image/events/{event_id}` (envanter satırı G1; OpenAPI'de yoktur, public karşılığı **yoktur**). Poster, albüm
 kapağı ve oyun görselini **kapi** çeker; istemci dış CDN'e hiç bağlanmaz. İstemci **URL veremez**: yalnız bir olay
 kimliği verir. Sunucu görsel referansını kendi kayıtlarından türetir (Steam olayının `meta.appid`'si; medya zenginleştirmesinin
-sakladığı TMDB `poster_path`'i, MusicBrainz `release_mbid`'i ya da `cover_source:"lastfm"` ise Last.fm albüm kapağı dosya adı) ve tek izinli URL'yi kendisi kurar. Sorgu parametresi kabul edilmez
+sakladığı TMDB `poster_path`'i, IGDB `cover_image_id`'si, MusicBrainz `release_mbid`'i ya da `cover_source:"lastfm"` ise Last.fm albüm kapağı dosya adı) ve tek izinli URL'yi kendisi kurar (`images.igdb.com` için `t_cover_big/<id>.jpg`; Steam olaylarında Steam `appid` önceliklidir). Sorgu parametresi kabul edilmez
 (`?url=…` dahil, yetkiden sonra `400`). Sıra: `read` yetkisi (`401/403`), görünüm (`event_allowed`: görünümün gizlediği,
 bulunmayan, `>200` karakterli ya da görseli türetilemeyen olay aynı `404`), dış çekim (mutex ve veritabanı dışında), politika bariyeri
 (`gated`: gönderimden hemen önce referans yeniden çözülür; çekim sırasında görünüm/token değişirse `404`).
@@ -682,8 +722,8 @@ token yoksa ya da TMDB yanıt vermezse geçmiş yine `200` döner (`metadata:nul
 owner panel oturumu (`kapi_session`) ya da görünüme bağlı `kapi_app` oturumu ister; oturumsuz sayfa `302 /app/giris`, oturumsuz dosya `401`.
 `POST /v1/app/login {"token"}` (≤ 4096 bayt, JSON): `read` yetkili token'ı bir kez oturuma çevirir (`204`, `kapi_app` HttpOnly +
 `kapi_app_csrf`, ikisi `SameSite=Strict`); geçersiz/yetkisiz token `401` (panelin giriş sınırlayıcısını paylaşır, `429`), yabancı `Origin`
-`403`, kilitliyken `503`. App oturumu yalnız `GET /v1/now`, `/v1/stats/*`, `/v1/wrapped/{year}` ve altındaki K19 uçları, `/v1/discover/*`, `/v1/titles/{kind}/{tmdb_id}`, `/v1/image/events/{id}`, `/v1/image/discover/{kind}/{tmdb_id}`, `/v1/summary`,
-`GET|DELETE /v1/summary/jobs/{id}` uçlarına erişir (diğerleri `403`; takip listesi yazımı `PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}` yalnız §5.12a'daki yerel oturuma açıktır, görünüme bağlı oturuma `403`), token iptali oturumu hemen kapatır. CSP, başlıklar, çerezler ve
+`403`, kilitliyken `503`. App oturumu yalnız `GET /v1/now`, `/v1/stats/*`, `/v1/wrapped/{year}` ve altındaki K19 uçları, `/v1/discover/*`, `/v1/titles/{kind}/{tmdb_id}`, `/v1/reviews`, `/v1/reviews/{kind}/{item_key}`, `/v1/image/events/{id}`, `/v1/image/discover/{kind}/{tmdb_id}`, `/v1/summary`,
+`GET|DELETE /v1/summary/jobs/{id}` uçlarına erişir (diğerleri `403`; takip listesi yazımı `PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}` ile inceleme yazımı `PUT|DELETE /v1/reviews/{kind}/{item_key}` yalnız §5.12a'daki yerel oturuma açıktır, görünüme bağlı oturuma `403`), token iptali oturumu hemen kapatır. `/app` içinde `/incelemeler` sayfası Türkçe/İngilizce inceleme listesi, E2EE sahip düzenleme formu ve spoiler koruması sunar. CSP, başlıklar, çerezler ve
 derleme çıktısının yeri: UYGULAMA-SUNUMU.md. Hash'li liste: [app-assets.json](../spec/openapi/app-assets.json).
 
 ### 5.12a Parolasız yerel giriş (7.3; Rust'a özgü, masaüstü rolü)
@@ -706,8 +746,8 @@ listesinde hiç yoksa her `/app` ucu gibi `400`.
   `303 Location: /app/` + `kapi_app` (HttpOnly) ve `kapi_app_csrf` çerezleri (`SameSite=Strict`, `Path=/`; https'te `__Host-` + `Secure`), `Cache-Control: no-store`,
   `Referrer-Policy: no-referrer`. Geçersiz/kullanılmış/süresi dolmuş/eksik/bozuk kod hep aynı yanıtı verir: `303 Location: /app/giris`, çerezsiz (ayırt edilemez).
 * **Oturum.** `/app` oturumuyla aynı çerez adı, boşta/mutlak süre (1 sa / 12 sa) ve CSRF kuralı; görünüm `owner`. Yalnız `/app`'in okuduğu
-  uçlara erişir (§5.12 listesi) ve **tek yazma işi** takip listesidir (7.2, K29): `PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}` CSRF'yle, parolasız;
-  merkezi kapı bu iki yola yalnız o yazım için `admin` yetkisi (owner görünümü) verir, başka hiçbir yola vermez. **Diğer her uç** (kaynaklar, token, görünümler, ayarlar, dışa aktarma, senkron, hesap/kurtarma anahtarı, kilit, `/v1/panel/*` …) tek merkezi kapıda
+  uçlara erişir (§5.12 listesi) ve **yazma işleri** takip listesi ile incelemelerdir: `PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}` ve `PUT|DELETE /v1/reviews/{kind}/{item_key}` CSRF'yle, parolasız;
+  merkezi kapı bu yollara yalnız o yazım için `admin` yetkisi (owner görünümü) verir, başka hiçbir yola vermez. **Diğer her uç** (kaynaklar, token, görünümler, ayarlar, dışa aktarma, senkron, hesap/kurtarma anahtarı, kilit, `/v1/panel/*` …) tek merkezi kapıda
   (`webapp::principal`) `403 {"code": "PASSWORD_REQUIRED"}` döner; panel (`/panel`) bu oturumu hiç kabul etmez (kendi parola girişi). Kilitleme ve parola değişikliği oturumu bitirir.
 * `GET /v1/app/session` açık oturumda `read_only` ekler: `{"authenticated": true, "kind": "local", "locked": false, "read_only": true}`
   (`kind`: `owner` → `read_only: false`; `view` ve `local` → `true`). Oturumsuzken `read_only` yoktur.
@@ -881,6 +921,44 @@ Oturumun kendi ömrü panel oturumuyla aynıdır (1 sa boşta / 12 sa mutlak).
 * `DELETE /v1/vds/panel-grant` → `204`: anahtar zinciri öğesi ve işaret silinir, VDS'e en iyi çabayla `grant-release` gider.
 * `GET /v1/vds` yanıtına `"panel_grant": bool` eklenir (kasadaki işaret; anahtar zincirine sorulmaz, sır yok).
 
+### 5.16 İncelemeler ve Herkese Açık Vitrin (`reviews`; Rust'a özgü)
+
+Dizi (`show`), film (`movie`) ve oyun (`game`) incelemeleri ile 1–10 puanları; varsayılan görünürlük **her zaman**
+`private`'dır, E2EE senkron (`review.set`) ile cihazlar arası eşlenir ve isteğe bağlı olarak `public` görünümü
+üzerinden herkese açık vitrinde (`/reviews`) yayımlanır.
+
+* **Yol parametreleri:** `kind` ∈ `{show, movie, game}`, `item_key` ASCII `[A-Za-z0-9._~:-]{1,128}` (`.` ve `..`
+  reddedilir). Geçersiz `kind` veya `item_key` → `404`.
+* **`GET /v1/reviews`** (`read`, bearer / owner-session / app-session; `vds_readable()`):
+  * Sorgu parametreleri (bilinmeyen veya yinelenen parametre `400 QUERY_INVALID`): `kind` (`show|movie|game`),
+    `visibility` (`private|public`; kısıtlı görünüm `visibility=private` isterse `403`), `min_rating` (`1..=10`),
+    `sort` (`updated` varsayılan | `rating`), `limit` (`1..=200`, varsayılan `50`), `cursor` (opak `next_cursor`).
+  * Sahip (`owner`) `private` ve `public` tüm canlı kayıtları görür; kısıtlı görünümler yalnız `visibility == "public"`
+    ve kendi `view_rules` (`title`, `show`, `game`) gizleme kurallarına takılmayan kayıtları görür.
+  * Yanıt: `200 {"items": [ReviewItem…], "next_cursor": str|null}` (`by`, `tombstone`, `changed_at` dönmez).
+* **`GET /v1/reviews/{kind}/{item_key}`** (`read`, `vds_readable()`, sorgu parametresi yasak): tek `ReviewItem`;
+  kısıtlı görünüm `private` veya gizleme kuralına takılan incelemeye `404` alır.
+* **`PUT /v1/reviews/{kind}/{item_key}`** (`admin` + `owner` görünümü; parolasız yerel masaüstü oturumu `kind=local`
+  CSRF ile yazabilir; gövde sınırı **65 536 bayt / 64 KiB**, `additionalProperties: false`):
+  * Gövde: `title` (zorunlu, boşluk normalleştirmesi sonrası 1–200 karakter, kontrol karakteri yok), `rating` (isteğe
+    bağlı `1..=10` veya `null`), `body` (isteğe bağlı, varsayılan `""`, ≤ 8000 karakter), `spoiler` (`bool`, varsayılan
+    `false`), `visibility` (`"private"` varsayılan | `"public"`). `rating` ve `body` ikisi birden boş olamaz (`400 FIELD_INVALID`).
+  * İşlem: yerel incelemeyi günceller, aynı SQLite işleminde `review.set` E2EE senkron kaydını kuyruğa yazar (LWW
+    `(changed_at, by)`; yerel yazım saatini her zaman mevcut kaydın sonrasına mühürler). Yanıt `200 ReviewItem`.
+* **`DELETE /v1/reviews/{kind}/{item_key}`** (`admin` + `owner` görünümü veya yerel masaüstü oturumu):
+  * Idempotent `204`; LWW mezar taşı (`tombstone=1`, `visibility="private"`, `title=""`, `body=""`, `rating=null`,
+    `spoiler=false`) yazar ve aynı işlemde `review.set` kaydını kuyruğa alır (eski uzak düzenlemeler silinmiş incelemeyi diriltemez).
+* **`GET /public/reviews`** (kimlik yok; yerleşik `public` görünümü kapalıysa veya kasa kilitliyse `404`):
+  * Sorgu (katı): `kind`, `sort` (`updated|rating`), `limit` (`1..=100`, varsayılan `50`), `cursor`.
+  * Yalnız `visibility == "public"`, mezar taşı olmayan ve `public` görünümünün `title`/`show`/`game` gizleme kurallarına
+    takılmayan kayıtları döner (`PublicReviewList`); `by`, `device_id`, `visibility`, `tombstone`, `changed_at` asla dönmez.
+* **Herkese açık vitrin (`GET /reviews`, `GET /reviews/`, `GET /reviews/app.js`, `GET /reviews/style.css`):**
+  * Kimlik yok; `public` görünümü kapalıysa veya kasa kilitliyse `404`.
+  * Sıfır-CDN, gömülü varlıklar ve katı CSP (`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';
+    connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`), `X-Frame-Options: DENY`,
+    `Cross-Origin-Resource-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`. Türkçe/İngilizce arayüz,
+    tür sekmeleri, sıralama, açık/koyu tema ve spoiler açma düğmesi sunar.
+
 ## 6. Hata kodu kataloğu
 
 ### 6.1 HTTP durumu → `detail` metni (`_DETAILS`)
@@ -923,6 +1001,7 @@ Oturumun kendi ömrü panel oturumuyla aynıdır (1 sa boşta / 12 sa mutlak).
   `maloja_*` / `koito_*` (kendi sunucun, §12.1): `unavailable|not_found|auth_required|rate_limited|http_error|invalid_response|page_limit|backfill_pending|settings_required` ve yalnız `maloja_invalid_key` (bağlantı testi);
   `trakt_auth_required|auth_denied|token_expired|rate_limited|unavailable|invalid_client`;
   `steam_credentials_missing|profile_private|profile_missing|library_unavailable|library_limit|achievements_unavailable|access_denied|backoff|http_error|invalid_response|unavailable`;
+  `retroachievements_credentials_missing|access_denied|rate_limited|http_error|invalid_response|unavailable|backoff|progress_pending|error`;
   `heroic_dir_not_found|timestamp_missing|invalid_data|library_limit|error`;
   `lutris_db_not_found|db_unreadable|invalid_db|library_limit|error`;
   `hardcover_auth_required|invalid_token|unavailable|rate_limited|sync_limit|graphql_error|invalid_response`;
@@ -1097,21 +1176,20 @@ Okuma uçları **asla ağa çıkmaz**; yalnızca önbelleği okur. Yönetim uçl
 * `GET …/image` → `200 image/jpeg` (önbellekteki bayt'lar; sunucu üst sınırı 512 KiB ve ≤4096×4096, ≤12 000 000 piksel; görsel yoksa `404`). Ek başlıklar:
   `Content-Security-Policy: default-src 'none'; sandbox`, `Content-Disposition: inline; filename="cover.jpg"`,
   `Cross-Origin-Resource-Policy: same-origin`.
-* `GET /v1/media/config` → `{"tmdb_enabled","music_enabled","user_agent","default_user_agent","tmdb_token_set","artist_image_supported":false,"auto_enabled":bool,"auto":{"last_round_at":float|null,"last_round_processed":int,"total_processed":int,"last_error":str|null,"last_results":{ready,ready_no_cover,not_found,unavailable:{<sebep>:int}},"total_results":{…},"last_rejected_host":str|null,"last_limited":{host,status,wait_seconds,at}|null}}`
-  (`auto*`: arka plan otomatik zenginleştirme, bkz. MEDYA.md; `PUT`'ta `auto_enabled` isteğe bağlı bool, eksikse mevcut seçim korunur).
-  `PUT /v1/media/config` gövde `MediaConfig` + `tmdb_token` (`str|null`, ≤4096): katı tipler; `music_enabled`
+* `GET /v1/media/config` → `{"tmdb_enabled","music_enabled","igdb_enabled","user_agent","default_user_agent","tmdb_token_set","igdb_configured","artist_image_supported":false,"auto_enabled":bool,"auto":{"last_round_at":float|null,"last_round_processed":int,"total_processed":int,"last_error":str|null,"last_results":{ready,ready_no_cover,not_found,unavailable:{<sebep>:int}},"total_results":{…},"last_rejected_host":str|null,"last_limited":{host,status,wait_seconds,at}|null}}`
+  (`auto*`: arka plan otomatik zenginleştirme, bkz. MEDYA.md; `PUT`'ta `auto_enabled` ve `igdb_enabled` isteğe bağlı bool'dur, eksikse mevcut seçim korunur).
+  `PUT /v1/media/config` gövde `MediaConfig` + `tmdb_token` (`str|null`, ≤4096) + `igdb_client_id` / `igdb_client_secret` (`str|null`, ≤256 ASCII alfanümerik/`_`/`-`): katı tipler; `music_enabled`
   iken `user_agent` boş olabilir (sunucu `default_user_agent` = `kapi/<sürüm> (https://github.com/BnSirius/kapi)` gönderir) ya da `^kapi/[0-9][A-Za-z0-9.\-]* \((?:https://[^\s()]+|[^\s()@]+@[^\s()@]+)\)$` biçiminde ve
-  ASCII olmalı; `tmdb_enabled` token yokken `400`. Yanıt güncel config. `DELETE /v1/media/tmdb/token` →
-  `204` (TMDB'yi kapatır ve sırrı siler).
-* `POST /v1/media/tmdb/test` gövde `{}` (başka alan `400`): token yoksa `409`; ağ çağrısı sonucu
-  `200 {"ok":bool}` veya `{"ok":false,"reason":<medya kodu>}`; `rate_limited` → `429`, diğer
-  `MediaError` → `409`.
+  ASCII olmalı; `tmdb_enabled` token yokken veya `igdb_enabled` IGDB kimlik bilgileri yokken `400`. Yanıt güncel config.
+  `DELETE /v1/media/tmdb/token` → `204` (TMDB'yi kapatır ve sırrı siler). `DELETE /v1/media/igdb/credentials` → `204` (IGDB'yi kapatır ve `media.igdb.client_id` ile `media.igdb.client_secret` sırlarını siler).
+* `POST /v1/media/tmdb/test` ve `POST /v1/media/igdb/test` gövde `{}` (başka alan `400`, ≤ 256 bayt): ilgili sır yoksa `409`; ağ çağrısı sonucu
+  `200 {"ok":bool}` veya `{"ok":false,"reason":<medya kodu>}`; `rate_limited` → `429`, diğer `MediaError` → `409`.
 * `POST /v1/media/events/{id}/enrich` gövde `{}`: yapılandırma değişmişse/duraklatılmışsa/özellik
   kapalıysa `409`; `rate_limited` → `429`; başarıda `200` önbellek meta verisi (görsel anahtarı yok);
   sağlayıcı hatası `200 {"status":"unavailable","provider","reason"[,"rejected_host"][,"limited_host","limited_status","retry_in"][,"cached"]}` (15 dk geri çekilme; `rejected_host` yalnız `unsafe_url`, yalnız host adı); `not_found` 7 gün sonra yeniden denenir.
 * Yanıtlar `MediaResponse` ile yazılır: yazmadan önce ve başlıktan sonra politika yeniden doğrulanır;
   doğrulama başarısızsa gövde `{"detail":…}` (401/403/503 dışında `bulunamadı` metni, **durum kodu
-  özgün** — bkz. G9). Dışa çıkan ağ: yalnız `https://api.themoviedb.org/3/…` ve MusicBrainz/Cover Art
+  özgün** — bkz. G9). Dışa çıkan ağ: yalnız `https://api.themoviedb.org/3/…`, Twitch/IGDB (`https://id.twitch.tv/oauth2/token`, `https://api.igdb.com/v4/games`, kapaklar için `https://images.igdb.com/igdb/image/upload/t_cover_big/<id>.jpg`) ve MusicBrainz/Cover Art
   (kesin ana bilgisayar/yol listesi, DNS sabitleme, proxy/çerez yok). Önbellek
   üst sınırları: 8192 kayıt, 128 MiB; dolunca en eski olayın kaydı yer açar.
 
@@ -1232,8 +1310,10 @@ bağlı kimlik** ister; aksi `403` (token `view != owner`).
 | koito | `enabled`, `base_url`, `api_key`, `poll_seconds`, `backfill_on_first_enable`, `backfill_days` (maloja ile aynı) | `base_url`, `api_key` |
 | trakt | `enabled`, `poll_seconds`(60; 30–600), `backfill_on_first_enable`(`none`; `none\|days\|all`), `backfill_days`(0; 1–36500 `days` iken); `client_id`, `client_secret` yazma-yalnız (≤512) | `client_id`, `client_secret` |
 | steam | `enabled`, `poll_seconds`(300; 60–3600), `api_key`, `steamid64` (yazma-yalnız) | `api_key`, `steamid64` |
+| retroachievements | `enabled`(false), `username`(""; ≤64 ASCII `[A-Za-z0-9_]`), `api_key`(yazma-yalnız; ≤128), `poll_seconds`(300; 60–86400) — bulut kaynağı, devredilebilir ve sunucu rolünde çalışabilir | `username`, `api_key` |
 | heroic | `enabled`(false), `config_dir`(null; mutlak yerel yol, `..` yok, ≤4096), `poll_seconds`(300; 30–86400) | `config_dir` |
 | lutris | `enabled`(false), `db_path`(null; mutlak yerel yol, `..` yok, ≤4096), `poll_seconds`(300; 30–86400) | `db_path` |
+| game_scrobble | `enabled`(false), `now_ttl_seconds`(7200; 60–43200), `poll_seconds`(15–3600 kabul edilir, etkisiz) — itme ucu ayarı, bkz. §5.8a; `test` yok | — |
 | hardcover | `enabled`, `poll_seconds`(60; 60–3600), `token` (yazma-yalnız) | `token` |
 | scrobble | `enabled`(false), `username`(`kapi`; 1–64) — alma ucu ayarı, bkz. §5.8; `test` yok; `replace_music_source` istek bayrağını kabul eder | — |
 | superproductivity | `enabled`, `base_url`(`http://127.0.0.1:3876`), `poll_seconds`(60; 15–3600), `timezone`(UTC; 1–128), `day_start_hour`(0; 0–23), `token` (yazma-yalnız) | `base_url`, `token` |
@@ -1245,9 +1325,9 @@ bağlı kimlik** ister; aksi `403` (token `view != owner`).
   `productivity` sinyali gider. Sahiplik denetimi yoktur.
 * **`POST /v1/sources/{ad}/test`** gövde: aday nesne (yok/boş = kayıtlı ayarlar; `test_fields` dışı anahtar
   `400`); zaman aşımı kaynağa özgü `round_timeout` (varsayılan 30 sn: activitywatch, lastfm, hardcover, trakt, heroic, lutris;
-  listenbrainz, maloja, koito 25; steam 60; superproductivity 25; aşılırsa `504`). Yanıt `200`, **her zaman** `{"ok":bool,"reason":kod|null,…}`
+  listenbrainz, maloja, koito 25; steam, retroachievements 60; superproductivity 25; aşılırsa `504`). Yanıt `200`, **her zaman** `{"ok":bool,"reason":kod|null,…}`
   ve kaynağa özgü ek alanlar: activitywatch `watchers:{ad:bool}`; lastfm `has_history`, `latest_at`,
-  `now_playing`; listenbrainz, maloja, koito `has_history`, `latest_at`; steam `library_visible`, `game_count`, `now_playing`;
+  `now_playing`; listenbrainz, maloja, koito, retroachievements `has_history`, `latest_at`; steam `library_visible`, `game_count`, `now_playing`;
   heroic, lutris `game_count`;
   trakt `client_ok`, `connected`, `connected_ok`, `secret_checked`; hardcover/superproductivity yalnız `ok`/`reason`.
   Hız sınırı 3 sn/kaynak (§3.3). Test, depoya hiçbir şey yazmaz.
@@ -1368,13 +1448,14 @@ Türkçe); geçersiz komut hatası `Geçersiz komut`. Parola **yalnız** gizli i
 | `kapi serve --data-dir D [--host 127.0.0.1] [--port 8765] [--unlock-with-device] [--no-tray] [--role server] [--allowed-host AD] [--trusted-proxy IP/CIDR] [--max-connections N] [--config kapi.toml]` | port 1–65535; `--role server` + `--unlock-with-device` yasak (K4, çıkış 2); `--max-connections` aşımı: `503` + `Retry-After: 5` + `Connection: close` (K2); loopback dışı host'ta uyarı | Rust sunucusu Tokio TCP dinleyicisini açar. `--demo` kipi henüz yoktur. |
 | `kapi device {enroll\|revoke\|status} --data-dir D` | parola istemi | Secret Service'e cihaz anahtarı kaydı/iptali/durum |
 | `kapi autostart {enable\|disable\|status} --data-dir D [--port 8765]` | | `~/.config/systemd/user/kapi.service` yazar, `systemctl --user` çağırır |
-| `kapi token create --data-dir D --name N --scope S…` | `S` ∈ admin/read/control/scrobble.write (tekrarlanabilir; scrobble.write yalnız tek başına) | token'ı **bir kez** yazdırır (`owner` görünümü) |
+| `kapi token create --data-dir D --name N --scope S…` | `S` ∈ admin/read/control/scrobble.write/game_scrobble.write (tekrarlanabilir; `scrobble.write` ve `game_scrobble.write` yalnız tek başına) | token'ı **bir kez** yazdırır (`owner` görünümü) |
 | `kapi token list --data-dir D` | | JSON (tek satır) liste (`HTTP /v1/tokens` ile aynı alanlar; zaman `str(datetime)` biçimi) |
 | `kapi token revoke NAME --data-dir D` | | ad veya id ile iptal |
 | `kapi export --data-dir D [--format ndjson\|csv] [--kind K] [--start T] [--end T] [--out FILE]` | sırlar dışarı çıkmaz (bkz. P.5) | akış olarak NDJSON veya tek tür CSV dışa aktarımı |
 | `kapi query --data-dir D --kind timeline\|usage\|now [--view V] [--type T] [--start S] [--end E] [--limit N]` | `--view` varsayılanı `owner` (bilinmeyen/devre dışı görünüm hata verir); `--limit` 1–1000 (varsayılan 100); `--type` yalnız `timeline` ile; `--start`/`--end` `now` ile kullanılamaz | gizli parola istemiyle kasayı açar; görünüme bağlı salt-okunur JSONL (satır başına bir JSON nesnesi) yazar |
 | `kapi mcp [--url URL] [--token-env VAR \| --token-file FILE]` | `--url` varsayılanı `http://127.0.0.1:8765` (yalnız loopback `http://` veya `https://`); `--token-env` varsayılanı `KAPI_MCP_TOKEN` (`--token-file` sembolik bağ reddeder, ≤4096 B; token CLI argümanı olarak alınmaz) | kasayı doğrudan açmaz; `read` token'ıyla HTTP `GET` üzerinden görünüme bağlı salt-okunur stdio JSON-RPC 2.0 MCP sunucusu çalıştırır (`kapi_status`, `kapi_now`, `kapi_timeline`, `kapi_summary`, `kapi_stats_top`, `kapi_wrapped`) |
 | `kapi import --data-dir D --format F --input FILE [--dry-run] [--json]` | `F` ∈ `spotify\|goodreads\|storygraph\|letterboxd\|backloggd\|hltb`; girdi ≤64 MiB ve ≤500.000 kayıt | çevrimdışı tek seferlik geçmiş içe aktarımı; `never-store` kurallarını ve `dedup_key` tekilleştirmesini uygular (idempotent; `--dry-run` yazmadan önizler) |
+| `kapi game-wrap --game AD [bayraklar] -- <komut...>` | `--game` (≤300, zorunlu), `--platform` (≤64), `--external-id` (≤128), `--url` (varsayılan `http://127.0.0.1:8765`; yalnız loopback `http://` veya `https://`), `--token-env` (varsayılan `KAPI_GAME_TOKEN`) \| `--token-file` (≤4096 B, normal dosya; `--token` reddedilir ve iki bayrak birlikte verilmez), `--min-seconds` (varsayılan `30`, 0–604800), `--dry-run` | sarmalanan oyun komutunu çalıştırmadan önce `playing_now`, bitince `stopped` ve süre ≥ `--min-seconds` ise `session` (`client: "kapi-game-wrap"`, `estimated: false`) gönderir (`POST /v1/games/scrobble`); alt komut çıkış kodunu korur (başlatılamazsa `127`, geçersiz argümanda `2`) |
 | `kapi update check [--data-dir D]` | `--data-dir` yalnız sonucun önbelleğe yazılacağı yeri seçer; kasa parolası istenmez | imzalı `latest.json`'u alır (ayar kapalıyken de), sürümü ve kuruluma göre komutu yazar; imza/ağ hatasında çıkış 2 |
 | `kapi update apply [--data-dir D]` | yalnız tar.gz kurulumu (`kapi.package-type` = `tarball`) | arşivi indirir, SHA-256'yı imzalı bildirimle doğrular, `kapi` (ve yanındaki `kapi-tray`) ikilisini atomik değiştirir; diğer kurulumlarda çıkış 2 |
 | `kapi` (argümansız) | | `<libexec>/kapi-app` varsa masaüstü uygulamasını başlatır; yoksa her zamanki kullanım hatası (çıkış 2) |

@@ -54,14 +54,15 @@ gönderilmez.
 
 **Toplar**
 - Kaynaklar: ActivityWatch, Super Productivity, Heroic Games Launcher, Lutris, Last.fm, ListenBrainz, Maloja,
-  Koito, Trakt, Steam, Hardcover. Hepsi sen açana kadar kapalıdır. Heroic ve Lutris salt-okunur yerel/masaüstü
-  kaynaklarıdır.
-- Scrobble alma: ListenBrainz uyumlu bir uç; multi-scrobbler, Navidrome, Web Scrobbler gibi istemciler
-  dinlemeleri doğrudan kapi'ye gönderebilir.
+  Koito, Trakt, Steam, RetroAchievements, Hardcover. Hepsi sen açana kadar kapalıdır. Heroic ve Lutris
+  salt-okunur yerel/masaüstü kaynaklarıdır.
+- Scrobble alma: ListenBrainz uyumlu müzik ucu (`scrobble`) ve oyun scrobble ucu (`POST /v1/games/scrobble`
+  + `kapi game-wrap` CLI sarmalayıcısı); müzik istemcileri ve harici oyun başlatıcıları (Lutris, Heroic, Steam
+  özel başlatma seçenekleri) doğrudan kapi'ye gönderim yapabilir.
 - Tek seferlik geçmiş içe aktarma (`kapi import`): Spotify, Goodreads, StoryGraph, Letterboxd, Backloggd ve
   HowLongToBeat dışa aktarım dosyaları için çevrimdışı içe aktarıcılar.
-- Medya zenginleştirme: TMDB'den afiş ve metadata, MusicBrainz'den müzik metadata'sı, Cover Art Archive'den
-  albüm kapağı; yedek olarak Last.fm.
+- Medya zenginleştirme: TMDB'den afiş ve metadata, IGDB'den oyun metadata'sı ve kapağı, MusicBrainz'den müzik
+  metadata'sı, Cover Art Archive'den albüm kapağı; yedek olarak Last.fm.
 
 **Saklar**
 - Şifreli kasa (SQLCipher). Parolan ve bir kurtarma anahtarı korur; düz metin saklanmaz.
@@ -71,11 +72,13 @@ gönderilmez.
 
 **Gösterir**
 - Tek API; her token, hangi olay türlerini ve "şu an" alanlarını göreceğini belirleyen bir görünüme bağlıdır.
-- `/app` adresinde özet ve Wrapped uygulaması, `/panel` adresinde yönetim paneli; ikisi de ikiliye gömülüdür ve
-  Türkçe ile İngilizce dillerini destekler.
+- `/app` adresinde özet, Wrapped ve İncelemeler (`/app/incelemeler`, uçtan uca şifreli senkronlu ve spoiler
+  korumalı) uygulaması, `/panel` adresinde yönetim paneli; ikisi de ikiliye gömülüdür ve Türkçe ile İngilizce
+  dillerini destekler.
 - Görünüme bağlı salt-okunur CLI ve yapay zekâ arayüzleri: `kapi query` (yerel betikler ve günlük notlar için
   JSONL çıktısı) ve `kapi mcp` (stdio MCP sunucusu).
-- Tokensız public JSON uçları (`/public/*`, varsayılan kapalı), origin izin listesi ve `examples/site-karti/`
+- Tokensız public JSON uçları (`/public/*`, varsayılan kapalı) ve origin izin listesi, sıfır-CDN ve katı
+  CSP'li herkese açık inceleme vitrini (`/reviews`, yine `public` görünümüne bağlı) ve `examples/site-karti/`
   altında örnek bir site kartı.
 - Masaüstü: sistem tepsisi, systemd kullanıcı servisi, XDG autostart ve isteğe bağlı Tauri penceresi.
 
@@ -164,14 +167,37 @@ Ayarları panelde Kaynaklar sayfasından gir. Aynı anda yalnız bir müzik kayn
 | Scrobble alma | İstemcilerin gönderdiği dinlemeler (ListenBrainz protokolü) | `scrobble.write` yetkili bir kapi token'ı |
 | Trakt | İzleme geçmişi ve puanlar | Trakt uygulama Client ID'si (<https://app.trakt.tv/settings/apps/api/new>); cihaz koduyla yetkilendirilir |
 | Steam | Kütüphane, oynama süresi, şu anki oyun, başarımlar | Steam Web API anahtarı (<https://steamcommunity.com/dev>) ve SteamID64 |
+| RetroAchievements | Son oynanan oyunlar ve kazanılan başarımlar (bulut, devredilebilir) | RetroAchievements kullanıcı adı ve Web API anahtarı |
 | Heroic | Yerel oynama süresi ve oyun kütüphanesi (Epic/Legendary, GOG, Amazon/Nile, Sideload; salt-okunur, yalnız masaüstü) | Aynı makinede Heroic Games Launcher (`store/timestamp.json` ve mağaza metadata'sı; XDG/Flatpak altında otomatik bulunur veya `/v1/sources/heroic` ile `config_dir` verilir) |
 | Lutris | `steam` runner'ı hariç yerel oynama süresi ve oyun kütüphanesi (salt-okunur, yalnız masaüstü) | Aynı makinede Lutris (`pga.db` kesinlikle salt-okunur açılır; XDG/Flatpak altında otomatik bulunur veya `/v1/sources/lutris` ile `db_path` verilir) |
+| Oyun scrobble alma | Başlatıcılar veya `kapi game-wrap` tarafından itilen canlı `playing_now` durumu ve kesin oyun oturumları | `game_scrobble.write` yetkili bir kapi token'ı |
 | Hardcover | Kitaplar ve okuma durumu | Hardcover API token'ı (bkz. <https://docs.hardcover.app/api/getting-started/>) |
-| Medya zenginleştirme | Afişler, kapaklar, metadata | İsteğe bağlı: TMDB okuma token'ı; iletişim adresli MusicBrainz User-Agent'ı; kapak yedeği için Last.fm anahtarı |
+| Medya zenginleştirme | Afişler, kapaklar, oyun ve müzik metadata'sı | İsteğe bağlı: TMDB okuma token'ı; IGDB Twitch `client_id` + `client_secret`; iletişim adresli MusicBrainz User-Agent'ı; kapak yedeği için Last.fm anahtarı |
 
 Heroic ve Lutris yerel/masaüstü kaynaklarıdır: cihazlar arasında devredilemezler ve `--role server`
 örneklerinde kapalıdırlar. İkisi de taban çizgisi (baseline) sonrası pozitif oynama süresi farklarından tahmini
-`game` olayları üretir.
+`game` olayları üretir. RetroAchievements ve `game_scrobble` devredilebilir kaynaklardır ve sunucu örneklerinde
+çalışabilir; `game_scrobble` Steam veya diğer oyun kaynaklarıyla birlikte açık kalabilir.
+
+### Oyun sarmalayıcısı (`kapi game-wrap`)
+
+`kapi game-wrap`, harici bir oyun komutunu (Lutris, Heroic, Steam özel başlatma seçenekleri veya kabuk betikleri)
+sarmalar; `playing_now` bildirir, duvar saati süresini ölçer, `stopped` bildirir ve geçen süre `--min-seconds`
+değerine ulaşırsa `POST /v1/games/scrobble` ucuna kesin bir `session` olayı gönderir:
+
+```sh
+KAPI_GAME_TOKEN="kapi_..." target/release/kapi game-wrap \
+  --game "Hades II" [--platform Lutris] [--external-id <id>] \
+  [--url http://127.0.0.1:8765] [--token-env KAPI_GAME_TOKEN | --token-file <dosya>] \
+  [--min-seconds 30] [--dry-run] -- <komut...>
+```
+
+- Token asla CLI bayrağı olarak kabul edilmez (`--token` reddedilir); `--token-env` (varsayılan `KAPI_GAME_TOKEN`)
+  veya `--token-file` (≤ 4096 bayt normal dosya; `--token-env` ile birlikte kullanılamaz) kullan.
+- `--url` varsayılanı `http://127.0.0.1:8765`'tir; yalnız loopback `http://` veya uzak `https://` adreslerine izin
+  verilir.
+- `--min-seconds` varsayılanı `30` (en çok `604800` / 7 gün). İstekler kısa zaman aşımlarıyla en iyi çaba
+  ilkesiyle gönderilir ve sarmalanan komutun çıkış kodunu asla değiştirmez.
 
 ### Tek seferlik geçmiş içe aktarma
 
@@ -203,9 +229,9 @@ target/release/kapi token create --data-dir ~/kapi-data --name demo --scope read
 curl -H "Authorization: Bearer kapi_..." http://127.0.0.1:8765/v1/now
 ```
 
-Yetkiler `read`, `control`, `admin` ve `scrobble.write`. Yanıtlar token'a bağlı görünüme göre süzülür. Uçlar,
-hatalar ve olay akışı için [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md); makine okunur şema
-`spec/openapi/kapi.json`.
+Yetkiler `read`, `control`, `admin`, `scrobble.write` ve `game_scrobble.write` (iki `*.write` alma kapsamı yalnız tek
+başına verilebilir ve `admin` tarafından kapsanmaz). Yanıtlar token'a bağlı görünüme göre süzülür. Uçlar, hatalar ve
+olay akışı için [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md); makine okunur şema `spec/openapi/kapi.json`.
 
 ### Sorgu CLI (JSONL)
 
