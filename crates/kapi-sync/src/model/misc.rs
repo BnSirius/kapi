@@ -403,12 +403,12 @@ pub struct ReviewSet {
 }
 
 fn review_item_key_ok(key: &str) -> bool {
-    let chars = key.chars().count();
-    (1..=REVIEW_ITEM_KEY_CHARS).contains(&chars)
-        && key.trim() == key
+    (1..=REVIEW_ITEM_KEY_CHARS).contains(&key.len())
         && key != "."
         && key != ".."
-        && !key.chars().any(|c| c.is_control() || c == '/' || c == '\\')
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b':'))
 }
 
 fn review_title_ok(title: &str) -> bool {

@@ -13519,7 +13519,7 @@
           "scope": "admin",
           "view": "owner"
         },
-        "x-kapi-body-limit": 32768
+        "x-kapi-body-limit": 65536
       }
     },
     "/v1/rules": {

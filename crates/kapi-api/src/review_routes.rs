@@ -164,25 +164,25 @@ fn map_query_err(err: StoreError) -> Fail {
 
 /// `GET /v1/reviews`
 pub fn list_reviews(state: S, ctx: &Ctx) -> R {
-    strict_query(
-        ctx,
-        &[
-            "kind",
-            "visibility",
-            "min_rating",
-            "sort",
-            "limit",
-            "cursor",
-        ],
-    )?;
-    let kind = parse_kind_param(ctx)?;
-    let visibility = parse_visibility_param(ctx)?;
-    let min_rating = parse_min_rating_param(ctx)?;
-    let sort = parse_sort_param(ctx)?;
-    let limit = parse_limit_param(ctx, MAX_LIMIT)?;
-    let cursor = ctx.query.get("cursor").map(str::to_owned);
     state.with_state(|| {
         let (live, _, view) = state.read_view(ctx)?;
+        strict_query(
+            ctx,
+            &[
+                "kind",
+                "visibility",
+                "min_rating",
+                "sort",
+                "limit",
+                "cursor",
+            ],
+        )?;
+        let kind = parse_kind_param(ctx)?;
+        let visibility = parse_visibility_param(ctx)?;
+        let min_rating = parse_min_rating_param(ctx)?;
+        let sort = parse_sort_param(ctx)?;
+        let limit = parse_limit_param(ctx, MAX_LIMIT)?;
+        let cursor = ctx.query.get("cursor").map(str::to_owned);
         if view.id != "owner" && visibility == Some(Visibility::Private) {
             return Err(Fail::new(403));
         }
@@ -212,9 +212,9 @@ pub fn list_reviews(state: S, ctx: &Ctx) -> R {
 
 /// `GET /v1/reviews/{kind}/{item_key}`
 pub fn get_review(state: S, ctx: &Ctx) -> R {
-    strict_query(ctx, &[])?;
     state.with_state(|| {
         let (live, _, view) = state.read_view(ctx)?;
+        strict_query(ctx, &[])?;
         let (kind, item_key) = review_target(ctx)?;
         let review = live
             .db
@@ -227,10 +227,10 @@ pub fn get_review(state: S, ctx: &Ctx) -> R {
 
 /// `PUT /v1/reviews/{kind}/{item_key}`
 pub fn put_review(state: S, ctx: &Ctx) -> R {
-    strict_query(ctx, &[])?;
-    let parsed = parse_put_body(ctx)?;
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
+        strict_query(ctx, &[])?;
+        let parsed = parse_put_body(ctx)?;
         let (kind, item_key) = review_target(ctx)?;
         let now = state.clock().timestamp();
         let input = UpsertInput {
@@ -255,9 +255,9 @@ pub fn put_review(state: S, ctx: &Ctx) -> R {
 
 /// `DELETE /v1/reviews/{kind}/{item_key}`
 pub fn delete_review(state: S, ctx: &Ctx) -> R {
-    strict_query(ctx, &[])?;
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
+        strict_query(ctx, &[])?;
         let (kind, item_key) = review_target(ctx)?;
         let now = state.clock().timestamp();
         live.db
@@ -269,13 +269,13 @@ pub fn delete_review(state: S, ctx: &Ctx) -> R {
 
 /// `GET /public/reviews`
 pub fn public_reviews(state: S, ctx: &Ctx) -> R {
-    strict_query(ctx, &["kind", "sort", "limit", "cursor"])?;
-    let kind = parse_kind_param(ctx)?;
-    let sort = parse_sort_param(ctx)?;
-    let limit = parse_limit_param(ctx, MAX_PUBLIC_LIMIT)?;
-    let cursor = ctx.query.get("cursor").map(str::to_owned);
     state.with_state(|| {
         let (live, _, _) = state.read_view(ctx)?;
+        strict_query(ctx, &["kind", "sort", "limit", "cursor"])?;
+        let kind = parse_kind_param(ctx)?;
+        let sort = parse_sort_param(ctx)?;
+        let limit = parse_limit_param(ctx, MAX_PUBLIC_LIMIT)?;
+        let cursor = ctx.query.get("cursor").map(str::to_owned);
         let filter = ListFilter {
             kind,
             visibility: Some(Visibility::Public),

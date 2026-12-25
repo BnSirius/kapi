@@ -329,7 +329,7 @@ fn body_limits_follow_the_contract_table() {
         ("DELETE", "/v1/discover/follows/show/1", None),
         ("GET", "/v1/reviews", None),
         ("GET", "/v1/reviews/show/tmdb:1399", None),
-        ("PUT", "/v1/reviews/show/tmdb:1399", Some(32_768)),
+        ("PUT", "/v1/reviews/show/tmdb:1399", Some(65_536)),
         ("DELETE", "/v1/reviews/show/tmdb:1399", None),
         ("GET", "/public/reviews", None),
         ("GET", "/reviews", None),

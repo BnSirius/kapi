@@ -218,12 +218,12 @@ pub struct ListPage {
 // ---- validation & normalization ------------------------------------------------------------
 
 pub fn validate_item_key(key: &str) -> Result<String> {
-    let chars = key.chars().count();
-    if !(1..=MAX_ITEM_KEY_CHARS).contains(&chars)
-        || key.trim() != key
+    if !(1..=MAX_ITEM_KEY_CHARS).contains(&key.len())
         || key == "."
         || key == ".."
-        || key.chars().any(|c| c.is_control() || c == '/' || c == '\\')
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b':'))
     {
         return Err(Error::Value("Geçersiz inceleme anahtarı".into()));
     }

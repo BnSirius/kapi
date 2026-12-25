@@ -672,3 +672,62 @@ async fn e2ee_review_set_round_trip_syncs_visibility_lww_and_tombstone_to_vds() 
     assert_eq!(pub_reply.status, 200);
     assert_eq!(pub_reply.json()["items"].as_array().unwrap().len(), 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn review_gates_precede_query_validation_and_limits() {
+    let app = World::new();
+    app.unlock().await;
+    let tokens = app.tokens();
+    let owner_admin = tokens.admin.as_str();
+    let owner_read = tokens.read.as_str();
+
+    // 1. Built-in public view is disabled by default: bad query must still return 404 (no vault state leak).
+    let pub_bad = app.send("GET", "/public/reviews?kind=bad", &[], None).await;
+    assert_eq!(pub_bad.status, 404);
+    let pub_extra = app.send("GET", "/public/reviews?x=1", &[], None).await;
+    assert_eq!(pub_extra.status, 404);
+
+    // 2. Unauthenticated / non-owner calls with invalid body or query must fail auth/owner gate before 400.
+    let unauth_put = app
+        .send("PUT", "/v1/reviews/movie/tmdb:1", &[], Some(json!({})))
+        .await;
+    assert_eq!(unauth_put.status, 401);
+
+    let unauth_list = app.send("GET", "/v1/reviews?kind=bad", &[], None).await;
+    assert_eq!(unauth_list.status, 401);
+
+    // Read-only token calling PUT with invalid body gets 403/404 from auth/owner gate, never 400.
+    let readonly_put = app
+        .send(
+            "PUT",
+            "/v1/reviews/movie/tmdb:1",
+            &[("Authorization", owner_read)],
+            Some(json!({})),
+        )
+        .await;
+    assert_ne!(readonly_put.status, 400);
+
+    // 3. Multi-byte UTF-8 title (200 chars) + body (8000 chars) exceeds 32 KiB and succeeds under 64 KiB limit.
+    let long_title = "🎬".repeat(200);
+    let long_body = "🎬".repeat(8000);
+    let ok_put = app
+        .send(
+            "PUT",
+            "/v1/reviews/movie/tmdb:999",
+            &[("Authorization", owner_admin)],
+            Some(json!({ "title": long_title, "body": long_body })),
+        )
+        .await;
+    assert_eq!(ok_put.status, 200);
+
+    // 4. Non-ASCII or whitespace item_key is rejected consistently with VDS read path_ok.
+    let bad_key = app
+        .send(
+            "PUT",
+            "/v1/reviews/movie/bad%20key",
+            &[("Authorization", owner_admin)],
+            Some(json!({ "title": "Bad Key" })),
+        )
+        .await;
+    assert_eq!(bad_key.status, 400);
+}
