@@ -181,6 +181,7 @@ fn join_local(state: S, ctx: &Ctx) -> Result<Joined, Fail> {
             .transaction(|c| pairing::join_set_url(c, auto.as_ref().map(|link| link.url.as_str())))
             .map_err(sh::sync_fail)?;
         let mut out = json!({
+            "pair_id": started.pair_id,
             "request": started.request, "owner_fingerprint": started.owner_fingerprint,
             "sign_fingerprint": started.sign_fingerprint, "kx_fingerprint": started.kx_fingerprint,
             "folder": path,
@@ -295,12 +296,24 @@ fn step(state: &str, code: Option<&str>) -> Value {
     }
 }
 
-/// A protocol failure ends the join: it must not stay "pending" forever.
-async fn failed(state: S<'_>, ctx: &C, code: &'static str) -> R {
-    blocking(state, ctx, |state, ctx| {
+/// A protocol failure ends the join bound to `pair_id`: it must not stay "pending" forever,
+/// and a late failure must never touch a newer join attempt.
+async fn failed(state: S<'_>, ctx: &C, pair_id: String, code: &'static str) -> R {
+    blocking(state, ctx, move |state, ctx| {
         state.with_state(|| {
             let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
-            pairing::join_mark_failed(&live.db).map_err(sh::sync_fail)
+            match pairing::join_cancel(&live.db, &pair_id) {
+                Ok(()) => Ok(()),
+                Err(kapi_store::Error::Value(code))
+                    if matches!(
+                        code.as_str(),
+                        "PAIR_NO_JOIN" | "PAIR_UNKNOWN" | "PAIR_STATE"
+                    ) =>
+                {
+                    Ok(())
+                }
+                Err(other) => Err(sh::sync_fail(other)),
+            }
         })
     })
     .await?;
@@ -379,7 +392,7 @@ pub async fn join_step(state: S<'_>, ctx: C) -> R {
         }
         // the invite's ten minutes ran out before the owner approved
         "requested" if pending.request.is_none() => {
-            return failed(state, &ctx, "PAIR_EXPIRED").await;
+            return failed(state, &ctx, pending.pair_id, "PAIR_EXPIRED").await;
         }
         "requested" | "confirmed" => {}
         _ => return ok(&step("failed", Some("PAIR_STATE"))),
@@ -401,18 +414,20 @@ pub async fn join_step(state: S<'_>, ctx: C) -> R {
                 let again = link.call(REQUEST_PATH.to_owned(), Some(body)).await?;
                 return match again.status {
                     202 => ok(&step("waiting", None)),
-                    404 => failed(state, &ctx, codes::PAIR_UNKNOWN).await,
+                    404 => failed(state, &ctx, pending.pair_id, codes::PAIR_UNKNOWN).await,
                     _ => Err(unexpected(&again)),
                 };
             }
-            return failed(state, &ctx, codes::PAIR_UNKNOWN).await;
+            return failed(state, &ctx, pending.pair_id, codes::PAIR_UNKNOWN).await;
         }
         _ => return Err(unexpected(&got)),
     }
     let text = |key: &str| got.body.get(key).and_then(Value::as_str).map(str::to_owned);
     let complete = match got.body.get("state").and_then(Value::as_str) {
         Some("requested") => return ok(&step("waiting", None)),
-        Some("rejected") => return failed(state, &ctx, codes::PAIR_REJECTED).await,
+        Some("rejected") => {
+            return failed(state, &ctx, pending.pair_id, codes::PAIR_REJECTED).await
+        }
         Some("approved") => {
             let Some(offer) = text("offer") else {
                 return Err(unavailable());
@@ -423,14 +438,14 @@ pub async fn join_step(state: S<'_>, ctx: C) -> R {
             .await?;
             let confirm = match confirm {
                 Ok(confirm) => confirm,
-                Err(code) => return failed(state, &ctx, code).await,
+                Err(code) => return failed(state, &ctx, pending.pair_id, code).await,
             };
             let body = serde_json::to_vec(&json!({"pair_id": pending.pair_id, "confirm": confirm}))
                 .map_err(|_| Fail::new(500))?;
             let sent = link.call(CONFIRM_PATH.to_owned(), Some(body)).await?;
             match sent.status {
                 200 => {}
-                404 => return failed(state, &ctx, codes::PAIR_UNKNOWN).await,
+                404 => return failed(state, &ctx, pending.pair_id, codes::PAIR_UNKNOWN).await,
                 _ => return Err(unexpected(&sent)),
             }
             let Some(complete) = sent.body.get("complete").and_then(Value::as_str) else {
@@ -445,7 +460,7 @@ pub async fn join_step(state: S<'_>, ctx: C) -> R {
             };
             complete
         }
-        Some("done") => return failed(state, &ctx, "PAIR_STATE").await,
+        Some("done") => return failed(state, &ctx, pending.pair_id, "PAIR_STATE").await,
         _ => return Err(unavailable()),
     };
     let done = blocking(state, &ctx, move |state, ctx| {
@@ -454,6 +469,6 @@ pub async fn join_step(state: S<'_>, ctx: C) -> R {
     .await?;
     match done {
         Ok(body) => ok(&body),
-        Err(code) => failed(state, &ctx, code).await,
+        Err(code) => failed(state, &ctx, pending.pair_id, code).await,
     }
 }

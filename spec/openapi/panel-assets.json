@@ -87,8 +87,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/connect-computer.js",
-      "sha256": "8dfdca7f7a0c396d0d2dd4ecd20a5704f4f71c4e3495c0f18af5d0b60072eedd",
-      "size": 14000,
+      "sha256": "e0d02a6b7a5609d30ccc8010b21fe116d718611366bb5d79fb77fe43ba496e4a",
+      "size": 15899,
       "url": "/panel/assets/views/connect-computer.js"
     },
     {
@@ -276,8 +276,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sync.js",
-      "sha256": "3dafe6d803c3b920fb622916a228a311128e47f2106288e460737ae10d5f0304",
-      "size": 51512,
+      "sha256": "07d2db0ce1c9f45d12a0df2394cdf2b44f36329dba93c7a2e722338c5d8fbd9b",
+      "size": 57291,
       "url": "/panel/assets/views/sync.js"
     },
     {

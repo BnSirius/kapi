@@ -41,16 +41,38 @@ export function connectPhase(status, memory = {}) {
  * `api`: kapsamlı istemci (path, options). `poll()` bir yoklama turunu hemen çalıştırır (testler için).
  */
 export function connectComputer({ api, signal, origin = () => globalThis.location?.origin, onConnected = () => {}, pollMs = POLL_MS } = {}) {
-  let disposed = false, status = null, invite = null, timer = null, polling = false, signature = '';
+  let disposed = false, status = null, invite = null, timer = null, polling = false, signature = '', attemptSeq = 0, cancelController = null;
   const memory = { approved: false, expired: false };
   const boxes = [];
   const alive = () => !disposed && !signal?.aborted;
+  const abortCancel = () => { cancelController?.abort(); cancelController = null; };
   const host = el('div', { class: 'stack wz-connect' });
   const note = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const secret = (label, hint) => { const box = messageBox(label, hint); boxes.push(box); return box; };
   const wipe = () => { for (const box of boxes) box.wipe(); boxes.length = 0; };
 
   const post = (path, body = {}) => api(path, { method: 'POST', body });
+  const cancelPairing = (targetPairId, btn, error, doneNote) => submit(btn, error, async () => {
+    abortCancel();
+    const mySeq = attemptSeq;
+    const controller = new AbortController();
+    cancelController = controller;
+    try {
+      await api('/v1/sync/reject', { method: 'POST', body: targetPairId ? { pair_id: targetPairId } : {}, signal: controller.signal });
+    } catch (err) {
+      if (err?.name === 'AbortError' || !alive() || mySeq !== attemptSeq) return;
+      throw err;
+    } finally {
+      if (cancelController === controller) cancelController = null;
+    }
+    if (!alive() || mySeq !== attemptSeq) return;
+    invite = null;
+    memory.approved = false;
+    memory.expired = false;
+    wipe();
+    note.textContent = doneNote;
+    await pollOnce();
+  }, { explain });
   const devices = () => (Array.isArray(status?.devices) ? status.devices.filter(item => item && item.is_self !== true && item.status === 'active') : []);
   const deviceList = () => (devices().length
     ? el('div', {}, el('p', { class: 'eyebrow' }, L('Bağlı bilgisayarlar', 'Connected computers')), el('ul', { class: 'wz-devices' }, devices().map(item => el('li', {}, el('strong', {}, text(item.name, L('Adsız cihaz', 'Unnamed device'))), ' ', el('span', { class: 'badge good' }, L('bağlı', 'connected'))))))
@@ -83,13 +105,19 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
   function idle(reason) {
     const error = errorBox();
     const create = button(invite ? L('Yeni kod oluştur', 'Create a new code') : L('Bağlantı kodu oluştur', 'Create a connection code'), () => submit(create, error, async () => {
-      if (reason === 'stale') await post('/v1/sync/reject');
+      if (reason === 'stale') {
+        const stalePairId = status?.pairing?.pair_id;
+        await post('/v1/sync/reject', stalePairId ? { pair_id: stalePairId } : {});
+      }
       const result = await post('/v1/sync/invite', { url: origin() });
       if (!alive()) return;
+      abortCancel();
+      attemptSeq++;
       memory.approved = false;
       memory.expired = false;
+      note.textContent = '';
       wipe();
-      invite = { connect: result?.connect, expires_at: result?.expires_at, owner_fingerprint: result?.owner_fingerprint };
+      invite = { pair_id: result?.pair_id, connect: result?.connect, expires_at: result?.expires_at, owner_fingerprint: result?.owner_fingerprint };
       status = await api('/v1/sync/status');
       render(true);
     }, { explain }), 'primary');
@@ -105,6 +133,9 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
     const box = secret(L('Bağlantı kodu', 'Connection code'), L('Gizli kod içerir; yalnız kendi bilgisayarına ver. 10 dakika geçerli, tek kullanımlık.', 'Contains a secret code; give it only to your own computer. Valid for 10 minutes, single use.'));
     box.show(invite.connect);
     const owner = pairing?.owner_fingerprint ?? invite?.owner_fingerprint;
+    const error = errorBox();
+    const targetPairId = pairing?.pair_id ?? invite?.pair_id;
+    const cancel = button(L('Eşleştirmeyi iptal et', 'Cancel pairing'), () => cancelPairing(targetPairId, cancel, error, L('Eşleştirme iptal edildi; bu kodla artık bağlanılamaz.', 'Pairing cancelled; this code can no longer be used.')), 'danger-outline');
     return [
       el('ol', { class: 'wz-howto' },
         el('li', {}, L('Bilgisayarında kapi uygulamasını aç; uygulamada VDS sayfasında “Bağlan”a bas (ilk kurulumdaysan “VDS’ye bağla”yı seç).', 'On your computer open the kapi app; on its Server page press “Connect” (if you’re in first-time setup, choose “Connect to your server”).')),
@@ -114,6 +145,7 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
       owner ? fingerprintBlock(FINGERPRINT_NAMES.server(), owner) : null,
       typeof invite.expires_at === 'number' ? el('p', { class: 'hint' }, L(`Davet ${new Date(invite.expires_at * 1000).toLocaleTimeString('tr-TR')} saatine kadar geçerli.`, `The invite is valid until ${new Date(invite.expires_at * 1000).toLocaleTimeString('en-US')}.`)) : null,
       el('p', { class: 'wz-wait', role: 'status' }, L('Bilgisayarın isteği bekleniyor…', 'Waiting for your computer’s request…')),
+      error, actions(cancel),
     ];
   }
 
@@ -125,14 +157,7 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
       memory.approved = true;
       await pollOnce();
     }, { explain }), 'primary');
-    const reject = button(L('Reddet', 'Reject'), () => submit(reject, error, async () => {
-      await post('/v1/sync/reject');
-      if (!alive()) return;
-      invite = null;
-      memory.approved = false;
-      await pollOnce();
-      note.textContent = L('İstek reddedildi; bu kodla artık bağlanılamaz.', 'The request was rejected; this code can no longer be used.');
-    }, { explain }), 'danger-outline');
+    const reject = button(L('Reddet', 'Reject'), () => cancelPairing(pairing.pair_id, reject, error, L('İstek reddedildi; bu kodla artık bağlanılamaz.', 'The request was rejected; this code can no longer be used.')), 'danger-outline');
     return [
       el('p', { class: 'wz-lead2' }, L(`“${text(pairing.device_name, L('Adsız cihaz', 'Unnamed device'))}” bağlanmak istiyor.`, `“${text(pairing.device_name, L('Adsız cihaz', 'Unnamed device'))}” wants to connect.`)),
       el('div', { class: 'wz-compare' },
@@ -140,6 +165,20 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
         fingerprintBlock(FINGERPRINT_NAMES.server(), pairing.owner_fingerprint)),
       el('p', { class: 'hint' }, L('Bilgisayarının ekranında da aynı iki parmak izi yazıyor mu? Aynıysa onayla; farklıysa hemen reddet: kodu başkası kullanmış olabilir.', 'Does your computer’s screen show the same two fingerprints? If so, approve; if they differ, reject right away: someone else may have used the code.')),
       error, actions(approve, reject),
+    ];
+  }
+
+  function approved(pairing) {
+    const error = errorBox();
+    const targetPairId = pairing?.pair_id ?? invite?.pair_id;
+    const cancel = targetPairId
+      ? button(L('Eşleştirmeyi iptal et', 'Cancel pairing'), () => cancelPairing(targetPairId, cancel, error, L('Eşleştirme iptal edildi; bu kodla artık bağlanılamaz.', 'Pairing cancelled; this code can no longer be used.')), 'danger-outline')
+      : null;
+    return [
+      el('p', { class: 'wz-wait', role: 'status' }, L('Onaylandı. Bilgisayar bağlantıyı tamamlıyor…', 'Approved. Your computer is finishing the connection…')),
+      el('p', { class: 'hint' }, L('Birkaç saniye sürer; bilgisayardaki uygulama açık kalmalı.', 'This takes a few seconds; keep the app open on your computer.')),
+      cancel ? error : null,
+      cancel ? actions(cancel) : null,
     ];
   }
 
@@ -154,7 +193,7 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
       expired: () => idle('expired'),
       waiting: () => waiting(pairing),
       review: () => review(pairing),
-      approved: () => [el('p', { class: 'wz-wait', role: 'status' }, L('Onaylandı. Bilgisayar bağlantıyı tamamlıyor…', 'Approved. Your computer is finishing the connection…')), el('p', { class: 'hint' }, L('Birkaç saniye sürer; bilgisayardaki uygulama açık kalmalı.', 'This takes a few seconds; keep the app open on your computer.'))],
+      approved: () => approved(pairing),
       connected: () => [el('p', { class: 'wz-done', role: 'status' }, L('Bilgisayar bağlandı. Veri artık bu sunucuya gönderilecek.', 'The computer is connected. Its data will now be sent to this server.')), deviceList(), actions(button(L('Başka bir bilgisayar bağla', 'Connect another computer'), () => { memory.approved = false; invite = null; status = { ...status, pairing: null }; render(true); }))],
     })[phase]();
     return { phase, parts: parts.filter(Boolean) };
@@ -203,6 +242,6 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
       host.replaceChildren(failure);
     }
   })();
-  const dispose = () => { disposed = true; clearInterval(timer); timer = null; wipe(); };
+  const dispose = () => { disposed = true; abortCancel(); clearInterval(timer); timer = null; wipe(); };
   return { node: host, ready, poll, dispose, get phase() { return connectPhase(status, memory); }, get devices() { return devices(); } };
 }

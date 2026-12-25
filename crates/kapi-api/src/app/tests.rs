@@ -485,6 +485,7 @@ fn app_session_gate_sets_are_pinned() {
         "POST /v1/sources/trakt/auth",
         "POST /v1/sources/{}/test",
         "POST /v1/sync/join",
+        "POST /v1/sync/join-cancel",
         "POST /v1/sync/join-confirm",
         "POST /v1/sync/join-finish",
         "POST /v1/sync/join-step",

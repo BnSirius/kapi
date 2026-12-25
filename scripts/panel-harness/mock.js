@@ -462,7 +462,7 @@
     R('POST', '/v1/sync/invite', ({ body }) => {
       const gate = needOwner();
       if (gate) return gate;
-      const out = { expires_at: unix(now + 600000), invite: 'KAPI-DAVET-DENEME-' + hex(31).slice(0, 40), owner_fingerprint: S.sync.fingerprint };
+      const out = { pair_id: 'pair-deneme-1', expires_at: unix(now + 600000), invite: 'KAPI-DAVET-DENEME-' + hex(31).slice(0, 40), owner_fingerprint: S.sync.fingerprint };
       if (textOf(body?.url)) {
         // K59: `url` verilmişse tek satır bağlantı kodu da döner ve davet açık kalır (yapay; gerçek sır yok).
         out.connect = 'kapi-connect-v1:DENEME-' + hex(33).slice(0, 48);
@@ -473,9 +473,22 @@
     });
     R('POST', '/v1/sync/request', () => needOwner() || ok({ device_id: OTHER2, device_name: 'Yeni cihaz', kx_fingerprint: DEVICE_KX_FP, pair_id: 'pair-deneme-1', sign_fingerprint: DEVICE_SIGN_FP }));
     R('POST', '/v1/sync/approve', ({ body }) => needOwner() || (S.sync.pairing?.state === 'requested' ? (body?.pair_id === S.sync.pairing.pair_id && body?.fingerprint === S.sync.pairing.device_fingerprint ? ((S.sync.pairing.state = 'approved'), (S.pairSim.approvedAt = S.pairSim.polls), none()) : err(409, 'PAIR_MISMATCH', 'Parmak izi eşleşmedi.')) : textOf(body?.fingerprint) ? ok({ offer: 'TEKLIF-DENEME-' + hex(43).slice(0, 40) }) : err(409, 'PAIR_MISMATCH', 'Parmak izi eşleşmedi.')));
-    R('POST', '/v1/sync/reject', () => needOwner() || ((S.sync.pairing = null), none()));
+    R('POST', '/v1/sync/reject', ({ body }) => {
+      const gate = needOwner(); if (gate) return gate;
+      if (!S.sync.pairing) return err(409, 'PAIR_UNKNOWN', 'Açık eşleştirme yok.');
+      if (body?.pair_id && body.pair_id !== S.sync.pairing.pair_id) return err(409, 'PAIR_UNKNOWN', 'Açık eşleştirme yok.');
+      S.sync.pairing = null;
+      return none();
+    });
     R('POST', '/v1/sync/finalize', () => needOwner() || ok({ complete: 'TAMAMLAMA-DENEME-' + hex(44).slice(0, 40), device_id: OTHER2, revision: (S.sync.control_revision || 1) + 1 }));
-    R('POST', '/v1/sync/join', ({ body }) => (syncOn() ? err(409, 'PAIR_ALREADY_GROUPED', 'Bu kasa zaten bir senkron grubunda.') : ok({ folder: textOf(body?.folder), kx_fingerprint: hex(51), owner_fingerprint: hex(52), request: 'ISTEK-DENEME-' + hex(53).slice(0, 40), sign_fingerprint: hex(54) })));
+    R('POST', '/v1/sync/join', ({ body }) => (syncOn() ? err(409, 'PAIR_ALREADY_GROUPED', 'Bu kasa zaten bir senkron grubunda.') : ok({ pair_id: 'pair-join-1', folder: textOf(body?.folder), kx_fingerprint: hex(51), owner_fingerprint: hex(52), request: 'ISTEK-DENEME-' + hex(53).slice(0, 40), sign_fingerprint: hex(54) })));
+    R('POST', '/v1/sync/join-cancel', ({ body }) => {
+      if (!textOf(body?.pair_id)) return err(400, 'FIELD_MISSING', 'pair_id gerekli.');
+      if (!S.sync.join) return err(409, 'PAIR_NO_JOIN', 'Bekleyen katılım yok.');
+      if (body.pair_id !== S.sync.join.pair_id) return err(409, 'PAIR_UNKNOWN', 'Bekleyen katılım uyuşmuyor.');
+      S.sync.join = null;
+      return none();
+    });
     R('POST', '/v1/sync/join-confirm', () => ok({ confirm: 'DOGRULAMA-DENEME-' + hex(55).slice(0, 40) }));
     R('POST', '/v1/sync/join-finish', () => ok({ head_revision: 8, key_epoch: 2, reconciled_sources: [] }));
     R('POST', '/v1/sync/capsule', ({ body }) => needOwner() || ok({ capsule: 'KAPSUL-DENEME-' + hex(61).slice(0, 40), device_id: textOf(body?.device_id) }));

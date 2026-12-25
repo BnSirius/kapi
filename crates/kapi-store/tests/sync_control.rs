@@ -1422,3 +1422,112 @@ fn desktop_founded_group_keeps_superproductivity_with_founder_on_join() {
         json!(DEVICE)
     );
 }
+
+#[test]
+fn pairing_cancel_never_touches_a_newer_attempt() {
+    use kapi_store::sync_pairing as pairing;
+
+    let owner = setup();
+    owner.genesis();
+    let joiner = setup_for(PEER);
+
+    // Owner side: cancel invite A, create invite B, stale reject of A leaves B live.
+    let inv_a = pairing::owner_create_invite(&owner.db, now()).unwrap();
+    pairing::owner_reject(&owner.db, &inv_a.pair_id, now()).unwrap();
+    let inv_b = pairing::owner_create_invite(&owner.db, now()).unwrap();
+    assert_ne!(inv_a.pair_id, inv_b.pair_id);
+    assert_eq!(
+        pairing::owner_reject(&owner.db, &inv_a.pair_id, now())
+            .unwrap_err()
+            .to_string(),
+        Error::Value("PAIR_STATE".into()).to_string()
+    );
+    assert_eq!(
+        pairing::owner_reject(&owner.db, "no-such-pair", now())
+            .unwrap_err()
+            .to_string(),
+        Error::Value("PAIR_UNKNOWN".into()).to_string()
+    );
+    assert_eq!(
+        owner
+            .db
+            .read(|c| pairing::owner_live_pair(c, now()))
+            .unwrap(),
+        Some((inv_b.pair_id.clone(), "open".into()))
+    );
+
+    // Joiner side: start join A, cancel A, start join B, stale cancel of A leaves B intact.
+    let started_a = pairing::join_begin(
+        &joiner.db,
+        &inv_a.text,
+        &inv_a.owner_fingerprint,
+        "Dizüstü",
+        now(),
+    )
+    .unwrap();
+    assert_eq!(started_a.pair_id, inv_a.pair_id);
+    pairing::join_cancel(&joiner.db, &started_a.pair_id).unwrap();
+    assert_eq!(
+        joiner
+            .db
+            .read(pairing::join_status)
+            .unwrap()
+            .map(|(s, _)| s),
+        Some("failed".into())
+    );
+    assert_eq!(
+        pairing::join_cancel(&joiner.db, &started_a.pair_id)
+            .unwrap_err()
+            .to_string(),
+        Error::Value("PAIR_STATE".into()).to_string()
+    );
+
+    let started_b = pairing::join_begin(
+        &joiner.db,
+        &inv_b.text,
+        &inv_b.owner_fingerprint,
+        "Dizüstü",
+        now(),
+    )
+    .unwrap();
+    assert_eq!(started_b.pair_id, inv_b.pair_id);
+    assert_eq!(
+        pairing::join_cancel(&joiner.db, &started_a.pair_id)
+            .unwrap_err()
+            .to_string(),
+        Error::Value("PAIR_UNKNOWN".into()).to_string()
+    );
+    assert_eq!(
+        joiner.db.read(pairing::join_pending_info).unwrap(),
+        Some((inv_b.pair_id.clone(), "requested".into(), 0))
+    );
+
+    // Move B to confirmed and verify explicit cancel works in confirmed state too.
+    let info = pairing::owner_open_request(&owner.db, &started_b.request, now()).unwrap();
+    let offer = pairing::owner_approve(
+        &owner.db,
+        &info.pair_id,
+        &started_b.sign_fingerprint,
+        true,
+        now(),
+    )
+    .unwrap();
+    pairing::join_confirm(&joiner.db, &offer, now()).unwrap();
+    assert_eq!(
+        joiner
+            .db
+            .read(pairing::join_pending_info)
+            .unwrap()
+            .map(|(p, s, _)| (p, s)),
+        Some((inv_b.pair_id.clone(), "confirmed".into()))
+    );
+    pairing::join_cancel(&joiner.db, &inv_b.pair_id).unwrap();
+    assert_eq!(
+        joiner
+            .db
+            .read(pairing::join_status)
+            .unwrap()
+            .map(|(s, _)| s),
+        Some("failed".into())
+    );
+}

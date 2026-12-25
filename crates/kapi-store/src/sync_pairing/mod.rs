@@ -36,9 +36,9 @@ pub use epoch::{
     owner_revoke_with_capsules, revoke_device, EpochInstall, ExportKey, Revocation,
 };
 pub use joiner::{
-    join_abort, join_auto, join_begin, join_confirm, join_finish, join_mark_failed,
-    join_request_again, join_server_device, join_set_url, join_status, joined_info, JoinStarted,
-    Joined,
+    join_abort, join_auto, join_begin, join_cancel, join_confirm, join_finish, join_mark_failed,
+    join_pending_info, join_request_again, join_server_device, join_set_url, join_status,
+    joined_info, JoinStarted, Joined,
 };
 pub use owner::{
     owner_approve, owner_create_invite, owner_finalize, owner_live_pair, owner_live_view,

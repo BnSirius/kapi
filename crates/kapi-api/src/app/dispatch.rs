@@ -263,6 +263,7 @@ pub(super) async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, row: &'static RoutePol
         SyncReject => blocking(state, &ctx, sr::reject).await,
         SyncFinalize => blocking(state, &ctx, sr::finalize).await,
         SyncJoin => crate::pair_auto::join(state, ctx).await,
+        SyncJoinCancel => blocking(state, &ctx, sr::join_cancel).await,
         SyncJoinConfirm => blocking(state, &ctx, sr::join_confirm).await,
         SyncJoinFinish => blocking(state, &ctx, sr::join_finish).await,
         SyncJoinStep => crate::pair_auto::join_step(state, ctx).await,

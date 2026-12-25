@@ -241,6 +241,7 @@ async fn every_route_needs_the_owner_session_and_csrf() {
             "/v1/sync/join",
             json!({"folder": "/x", "invite": "x", "fingerprint": "x"}),
         ),
+        ("POST", "/v1/sync/join-cancel", json!({"pair_id": "x"})),
         ("POST", "/v1/sync/join-confirm", json!({"offer": "x"})),
         ("POST", "/v1/sync/join-finish", json!({"complete": "x"})),
         ("POST", "/v1/sync/revoke", json!({"device_id": "x"})),
@@ -698,6 +699,140 @@ async fn owner_can_reject_a_live_invite() {
         Value::Null
     );
     owner.ok("/v1/sync/invite", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_reject_and_join_cancel_bind_to_pair_id() {
+    let owner = Node::new(OWNER_DEVICE).await;
+    let joiner = Node::new(JOINER_DEVICE).await;
+    owner.enable().await;
+
+    // Owner: invite A, cancel A with pair_id, invite B, stale reject A never touches B.
+    let inv_a = owner.ok("/v1/sync/invite", json!({})).await;
+    let pair_a = inv_a["pair_id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        owner
+            .post("/v1/sync/reject", json!({"pair_id": pair_a}))
+            .await
+            .status,
+        204
+    );
+    let inv_b = owner.ok("/v1/sync/invite", json!({})).await;
+    let pair_b = inv_b["pair_id"].as_str().unwrap().to_owned();
+    assert_ne!(pair_a, pair_b);
+
+    let stale_owner = owner
+        .post("/v1/sync/reject", json!({"pair_id": pair_a}))
+        .await;
+    assert_eq!(
+        (stale_owner.status, stale_owner.json()["code"].clone()),
+        (409, json!("PAIR_STATE"))
+    );
+    let unknown_owner = owner
+        .post("/v1/sync/reject", json!({"pair_id": "unknown-pair-id"}))
+        .await;
+    assert_eq!(
+        (unknown_owner.status, unknown_owner.json()["code"].clone()),
+        (409, json!("PAIR_UNKNOWN"))
+    );
+    assert_eq!(
+        owner.call("GET", "/v1/sync/status", None).await.json()["pairing"]["pair_id"],
+        json!(pair_b)
+    );
+
+    // Joiner: missing pair_id refused.
+    let missing = joiner.post("/v1/sync/join-cancel", json!({})).await;
+    assert_eq!(
+        (missing.status, missing.json()["code"].clone()),
+        (400, json!("FIELD_MISSING"))
+    );
+
+    // Joiner: start A, cancel A, start B, stale cancel A never touches B.
+    let started_a = joiner
+        .ok(
+            "/v1/sync/join",
+            json!({
+                "folder": joiner.folder(),
+                "invite": inv_a["invite"],
+                "fingerprint": inv_a["owner_fingerprint"],
+                "name": "Dizüstü"
+            }),
+        )
+        .await;
+    assert_eq!(started_a["pair_id"], json!(pair_a));
+    assert_eq!(
+        joiner.call("GET", "/v1/sync/status", None).await.json()["join"]["pair_id"],
+        json!(pair_a)
+    );
+    assert_eq!(
+        joiner
+            .post("/v1/sync/join-cancel", json!({"pair_id": pair_a}))
+            .await
+            .status,
+        204
+    );
+    assert_eq!(
+        joiner.call("GET", "/v1/sync/status", None).await.json()["join"],
+        Value::Null
+    );
+    let repeat_a = joiner
+        .post("/v1/sync/join-cancel", json!({"pair_id": pair_a}))
+        .await;
+    assert_eq!(
+        (repeat_a.status, repeat_a.json()["code"].clone()),
+        (409, json!("PAIR_STATE"))
+    );
+
+    let started_b = joiner
+        .ok(
+            "/v1/sync/join",
+            json!({
+                "folder": joiner.folder(),
+                "invite": inv_b["invite"],
+                "fingerprint": inv_b["owner_fingerprint"],
+                "name": "Dizüstü"
+            }),
+        )
+        .await;
+    assert_eq!(started_b["pair_id"], json!(pair_b));
+    let stale_join = joiner
+        .post("/v1/sync/join-cancel", json!({"pair_id": pair_a}))
+        .await;
+    assert_eq!(
+        (stale_join.status, stale_join.json()["code"].clone()),
+        (409, json!("PAIR_UNKNOWN"))
+    );
+    let live_join = joiner.call("GET", "/v1/sync/status", None).await.json()["join"].clone();
+    assert_eq!(live_join["pair_id"], json!(pair_b));
+    assert_eq!(live_join["state"], json!("requested"));
+
+    // Move B to confirmed and cancel it explicitly.
+    let info = owner
+        .ok("/v1/sync/request", json!({"request": started_b["request"]}))
+        .await;
+    let offer = owner
+        .ok(
+            "/v1/sync/approve",
+            json!({"pair_id": info["pair_id"], "fingerprint": started_b["sign_fingerprint"]}),
+        )
+        .await;
+    joiner
+        .ok("/v1/sync/join-confirm", json!({"offer": offer["offer"]}))
+        .await;
+    let confirmed = joiner.call("GET", "/v1/sync/status", None).await.json()["join"].clone();
+    assert_eq!(confirmed["pair_id"], json!(pair_b));
+    assert_eq!(confirmed["state"], json!("confirmed"));
+    assert_eq!(
+        joiner
+            .post("/v1/sync/join-cancel", json!({"pair_id": pair_b}))
+            .await
+            .status,
+        204
+    );
+    assert_eq!(
+        joiner.call("GET", "/v1/sync/status", None).await.json()["join"],
+        Value::Null
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

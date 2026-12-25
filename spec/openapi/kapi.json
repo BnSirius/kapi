@@ -5284,6 +5284,9 @@
           },
           "owner_fingerprint": {
             "type": "string"
+          },
+          "pair_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -5331,6 +5334,19 @@
         },
         "type": "object"
       },
+      "SyncJoinCancelBody": {
+        "additionalProperties": false,
+        "description": "Katılan cihazın bekleyen eşleştirme denemesini `pair_id` ile iptal etmesi. Eski `pair_id` yeni denemeye dokunmaz (`409 PAIR_UNKNOWN`).",
+        "properties": {
+          "pair_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pair_id"
+        ],
+        "type": "object"
+      },
       "SyncJoinPending": {
         "additionalProperties": false,
         "description": "`request` ve parmak izleri yalnız `state: requested` iken ve davet süresi dolmamışken vardır.",
@@ -5342,6 +5358,9 @@
             "type": "string"
           },
           "owner_fingerprint": {
+            "type": "string"
+          },
+          "pair_id": {
             "type": "string"
           },
           "request": {
@@ -5376,6 +5395,9 @@
             "type": "string"
           },
           "owner_fingerprint": {
+            "type": "string"
+          },
+          "pair_id": {
             "type": "string"
           },
           "request": {
@@ -17659,6 +17681,69 @@
         "x-kapi-body-limit": 380000
       }
     },
+    "/v1/sync/join-cancel": {
+      "post": {
+        "operationId": "cancelSyncJoin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncJoinCancelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Başarılı, gövde yok."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "setupSession": []
+          }
+        ],
+        "summary": "Bekleyen katılım denemesini iptal et (katılan cihaz).",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı. `setup-session`: masaüstü sihirbazı (7.6, \"bu bilgisayarı bağla\"); yalnız bu uçlar: durum, `join`, `join-cancel`, `join-confirm`, `join-finish`, `join-step`, `PUT push-target`.",
+          "principals": [
+            "bearer",
+            "owner-session",
+            "setup-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        },
+        "x-kapi-body-limit": 512
+      }
+    },
     "/v1/sync/join-confirm": {
       "post": {
         "operationId": "confirmSyncJoin",
@@ -18534,7 +18619,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SyncEmptyBody"
+                "additionalProperties": false,
+                "description": "`pair_id` verilirse yalnız o eşleştirme iptal edilir (eski `pair_id` yeni denemeye dokunmaz, `409`). Verilmezse mevcut canlı davet reddedilir.",
+                "properties": {
+                  "pair_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
               }
             }
           },
@@ -18583,7 +18678,7 @@
           "scope": "admin",
           "view": "owner"
         },
-        "x-kapi-body-limit": 256
+        "x-kapi-body-limit": 512
       }
     },
     "/v1/sync/request": {

@@ -1086,6 +1086,7 @@ mod setup_vds_tests {
         for (method, path) in [
             ("GET", "/v1/sync/status"),
             ("POST", "/v1/sync/join"),
+            ("POST", "/v1/sync/join-cancel"),
             ("POST", "/v1/sync/join-confirm"),
             ("POST", "/v1/sync/join-finish"),
             ("POST", "/v1/sync/join-step"),

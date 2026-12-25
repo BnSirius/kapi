@@ -113,6 +113,7 @@ fn join_row_live(c: &Conn<'_>, now: Utc) -> Step<JoinRow> {
 /// `sign_fingerprint` before the owner approves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JoinStarted {
+    pub pair_id: String,
     pub request: String,
     pub request_sha256: String,
     pub owner_fingerprint: String,
@@ -208,6 +209,7 @@ pub fn join_begin(
         )?;
         put_key(c, JOIN_EPH, eph.bytes(), now)?;
         ok(JoinStarted {
+            pair_id: invite.fields.pair_id,
             request: armor(ArmorKind::Request, &request_bytes),
             request_sha256,
             owner_fingerprint: fingerprint,
@@ -443,12 +445,18 @@ pub fn join_request_again(c: &Conn<'_>, now: Utc) -> Result<Option<JoinStarted>>
         return Ok(None);
     };
     Ok(Some(JoinStarted {
+        pair_id: row.pair_id,
         request: armor(ArmorKind::Request, &bytes),
         request_sha256: row.request_sha256,
         owner_fingerprint: sha256_hex(&row.owner_pk),
         sign_fingerprint: sha256_hex(&keys.sign_pk()),
         kx_fingerprint: sha256_hex(&keys.kx_pk()),
     }))
+}
+
+/// `(pair_id, state, attempts)` of the pending join row, if any.
+pub fn join_pending_info(c: &Conn<'_>) -> Result<Option<(String, String, i64)>> {
+    Ok(load_join(c)?.map(|row| (row.pair_id, row.state, row.attempts)))
 }
 
 /// State of the pending join (`requested`, `confirmed`, `installed`, `failed`) and attempts.
@@ -489,6 +497,32 @@ pub fn join_abort(db: &Database, request_sha256: &str) -> Result<()> {
             [request_sha256],
         )?;
         if deleted != 0 {
+            delete_key(c, JOIN_EPH)?;
+            c.put_setting_json(JOIN_URL_KEY, &serde_json::Value::Null)?;
+        }
+        ok(())
+    })
+}
+
+/// Explicitly cancel a pending join (`requested` or `confirmed`) bound to `pair_id`.
+/// Never touches a newer attempt with a different `pair_id` or an already installed join.
+pub fn join_cancel(db: &Database, pair_id: &str) -> Result<()> {
+    run(db, |c| {
+        let Some(row) = load_join(c)? else {
+            return rej("PAIR_NO_JOIN");
+        };
+        if row.pair_id != pair_id {
+            return rej("PAIR_UNKNOWN");
+        }
+        if !matches!(row.state.as_str(), "requested" | "confirmed") {
+            return rej("PAIR_STATE");
+        }
+        let changed = c.execute(
+            "UPDATE sync_pair_join SET state = 'failed' WHERE id = 1 AND pair_id = ? \
+             AND state IN ('requested', 'confirmed')",
+            [pair_id],
+        )?;
+        if changed != 0 {
             delete_key(c, JOIN_EPH)?;
             c.put_setting_json(JOIN_URL_KEY, &serde_json::Value::Null)?;
         }

@@ -490,3 +490,67 @@ test('app shell replaces all static Turkish index.html text when English is acti
     credit.textContent, metaDesc.getAttribute('content'),
   ].join(' ')));
 });
+
+test('sync pairing waiting cards show Cancel pairing in English without Turkish leakage', async t => {
+  store.set('kapi.lang', 'en');
+  const { collect } = makeMiniDOM(t);
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { value: { addEventListener() {}, removeEventListener() {} }, configurable: true, writable: true });
+  t.after(() => oldWindow ? Object.defineProperty(globalThis, 'window', oldWindow) : delete globalThis.window);
+  const { syncView } = await import('../assets/views/sync.js');
+  const { connectComputer } = await import('../assets/views/connect-computer.js');
+  const FP = 'ab'.repeat(32);
+
+  const ownerView = await syncView({
+    signal: new AbortController().signal,
+    notify() {},
+    refreshOverview() {},
+    api: async () => ({
+      enabled: true, worker_on: true, folder: '/srv/kapi', fingerprint: FP, device_id: 'own', owner: true,
+      control_revision: 2, key_epoch: 1, devices: [{ device_id: 'own', name: 'Desktop', role: 'desktop', status: 'active', is_self: true, fingerprint: FP }],
+      queue: { head: 1, sealed_through: 1, published_through: 1, records: 0, bytes: 0, privacy_blocked: false },
+      worker: { scan_at: 1763500000, applied_total: 0, error: null }, waits: {}, halted: [], fork_revision: null,
+      baseline: [], activitywatch_missing: 0, join: null,
+      pairing: { pair_id: 'p-en', state: 'open', attempts: 0, owner_fingerprint: FP },
+    }),
+  });
+  t.after(() => ownerView.dispose());
+  const ownerText = collect(ownerView.node).join(' ');
+  assert.ok(ownerText.includes('Cancel pairing'), ownerText);
+  assert.ok(!TURKISH_CHARS.test(ownerText), ownerText);
+
+  const joinView = await syncView({
+    signal: new AbortController().signal,
+    notify() {},
+    refreshOverview() {},
+    api: async () => ({
+      enabled: false, folder: null, pairing: null,
+      join: { pair_id: 'j-en', state: 'requested', attempts: 0, request: 'REQ-EN', owner_fingerprint: FP, sign_fingerprint: 'cd'.repeat(32), kx_fingerprint: 'ef'.repeat(32) },
+    }),
+  });
+  t.after(() => joinView.dispose());
+  const joinText = collect(joinView.node).join(' ');
+  assert.ok(joinText.includes('Cancel pairing'), joinText);
+  assert.ok(!TURKISH_CHARS.test(joinText), joinText);
+
+  const connect = connectComputer({
+    signal: new AbortController().signal,
+    origin: () => 'https://server.example',
+    pollMs: 3600000,
+    api: async path => path === '/v1/sync/invite'
+      ? { pair_id: 'c-en', connect: 'kapi-connect-v1:TEST', expires_at: 1763500600, owner_fingerprint: FP }
+      : { enabled: true, owner: true, devices: [], pairing: { pair_id: 'c-en', state: 'open', attempts: 0, owner_fingerprint: FP } },
+  });
+  t.after(() => connect.dispose());
+  await connect.ready;
+  // Find and trigger "Create a connection code" button.
+  const findBtn = (node, label) => node.tag === 'BUTTON' && node.textContent === label ? node : (node.children || []).map(c => findBtn(c, label)).find(Boolean);
+  const createBtn = findBtn(connect.node, 'Create a connection code');
+  assert.ok(createBtn);
+  createBtn.handlers?.click?.();
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  const connectText = collect(connect.node).join(' ');
+  assert.ok(connectText.includes('Cancel pairing'), connectText);
+  assert.ok(!TURKISH_CHARS.test(connectText), connectText);
+});

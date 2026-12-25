@@ -52,14 +52,14 @@ fn status_json(live: &Live, at: Utc, role: &'static str) -> Result<Value, Fail> 
             let leave_json = leave_status_json(c)?;
             let left_group = leave::has_left(c)?;
             let live_pair = pairing::owner_live_view(c, at)?;
-            let join =
-                pairing::join_status(c)?.filter(|(s, _)| s == "requested" || s == "confirmed");
+            let join = pairing::join_pending_info(c)?
+                .filter(|(_, s, _)| s == "requested" || s == "confirmed");
             let missing = if status.as_ref().is_some_and(|s| s.owner) {
                 control::devices_without_activitywatch(c)?.len()
             } else {
                 0
             };
-            let join_request = if join.as_ref().is_some_and(|(s, _)| s == "requested") {
+            let join_request = if join.as_ref().is_some_and(|(_, s, _)| s == "requested") {
                 pairing::join_request_again(c, at)?
             } else {
                 None
@@ -76,7 +76,7 @@ fn status_json(live: &Live, at: Utc, role: &'static str) -> Result<Value, Fail> 
         })
         .map_err(dbf)?;
     let folder = live.db.read(sync_state::folder).map_err(dbf)?;
-    let pending = |(state, attempts): (String, i64)| json!({"state": state, "attempts": attempts});
+    let pending = |(pair_id, state, attempts): (String, String, i64)| json!({"pair_id": pair_id, "state": state, "attempts": attempts});
     let mut join = join.map(pending);
     if let (Some(Value::Object(map)), Some(again)) = (join.as_mut(), join_request) {
         // Re-shown for a joiner that left the page (public keys only, sealed to the owner).
@@ -501,6 +501,7 @@ pub fn invite(state: S, ctx: &Ctx) -> R {
         require_on(&live)?;
         let invite = pairing::owner_create_invite(&live.db, now(state)).map_err(sync_fail)?;
         let mut out = json!({
+            "pair_id": invite.pair_id,
             "invite": invite.text.as_str(),
             "owner_fingerprint": invite.owner_fingerprint,
             "expires_at": invite.expires_at,
@@ -543,20 +544,44 @@ pub fn approve(state: S, ctx: &Ctx) -> R {
     })
 }
 
+fn pair_cancel_fail(error: StoreError) -> Fail {
+    match &error {
+        StoreError::Value(code)
+            if matches!(
+                code.as_str(),
+                "PAIR_UNKNOWN" | "PAIR_NO_JOIN" | "PAIR_STATE" | "PAIR_EXPIRED"
+            ) =>
+        {
+            Fail::coded(409, codes::passthrough(code))
+        }
+        _ => sync_fail(error),
+    }
+}
+
 pub fn reject(state: S, ctx: &Ctx) -> R {
-    object(ctx, &[])?;
+    let body = object(ctx, &["pair_id"])?;
+    let pair_id = match body.get("pair_id") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(text(&body, "pair_id", MAX_SHORT)?),
+    };
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
         require_on(&live)?;
         let at = now(state);
-        let pending = live
-            .db
-            .read(|c| pairing::owner_live_pair(c, at))
-            .map_err(sync_fail)?;
-        let Some((pair_id, _)) = pending else {
-            return Err(Fail::coded(409, codes::PAIR_UNKNOWN));
+        let pair_id = match pair_id {
+            Some(pair_id) => pair_id,
+            None => {
+                let pending = live
+                    .db
+                    .read(|c| pairing::owner_live_pair(c, at))
+                    .map_err(sync_fail)?;
+                let Some((pair_id, _)) = pending else {
+                    return Err(Fail::coded(409, codes::PAIR_UNKNOWN));
+                };
+                pair_id
+            }
         };
-        pairing::owner_reject(&live.db, &pair_id, at).map_err(sync_fail)?;
+        pairing::owner_reject(&live.db, &pair_id, at).map_err(pair_cancel_fail)?;
         no_content()
     })
 }
@@ -616,10 +641,21 @@ pub fn join(state: S, ctx: &Ctx) -> R {
             None => None,
         };
         ok(&json!({
+            "pair_id": started.pair_id,
             "request": started.request, "owner_fingerprint": started.owner_fingerprint,
             "sign_fingerprint": started.sign_fingerprint, "kx_fingerprint": started.kx_fingerprint,
             "folder": path,
         }))
+    })
+}
+
+pub fn join_cancel(state: S, ctx: &Ctx) -> R {
+    let body = object(ctx, &["pair_id"])?;
+    let pair_id = text(&body, "pair_id", MAX_SHORT)?;
+    state.with_state(|| {
+        let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
+        pairing::join_cancel(&live.db, &pair_id).map_err(pair_cancel_fail)?;
+        no_content()
     })
 }
 

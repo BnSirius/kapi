@@ -258,13 +258,16 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
         .json(1024),
     post("/v1/sync/reject", SyncReject, AUTH_OWNER)
         .pw()
-        .json(256),
+        .json(512),
     post("/v1/sync/finalize", SyncFinalize, AUTH_OWNER)
         .pw()
         .json(380_000),
     post("/v1/sync/join", SyncJoin, AUTH_OWNER_SETUP)
         .pw()
         .json(380_000),
+    post("/v1/sync/join-cancel", SyncJoinCancel, AUTH_OWNER_SETUP)
+        .pw()
+        .json(512),
     post("/v1/sync/join-confirm", SyncJoinConfirm, AUTH_OWNER_SETUP)
         .pw()
         .json(380_000),

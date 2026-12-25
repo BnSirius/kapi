@@ -549,3 +549,104 @@ test('ui.submit and confirmAction format errors via optional explain and sync-te
   }, { explain: ui.explain });
   assert.equal(err.hidden, true);
 });
+
+test('owner waiting card offers explicit cancel with pair_id and ignores stale cancel response', async t => {
+  let inviteNo = 0;
+  let releaseFirstReject;
+  const firstReject = new Promise(resolve => { releaseFirstReject = resolve; });
+  const f = setup(t, async (path, options) => {
+    if (path === '/v1/sync/status') return ownerStatus({ pairing: { pair_id: 'p-old', state: 'open', attempts: 0, owner_fingerprint: FP } });
+    if (path === '/v1/sync/invite') {
+      inviteNo++;
+      return { pair_id: inviteNo === 1 ? 'p-new' : 'p-next', invite: `INV-${inviteNo}`, owner_fingerprint: FP, expires_at: 1763500600 };
+    }
+    if (path === '/v1/sync/reject') {
+      if (options.body?.pair_id === 'p-old') {
+        await firstReject;
+        throw Object.assign(new Error('conflict'), { code: 'PAIR_STATE' });
+      }
+      return null;
+    }
+    return ownerStatus();
+  });
+  const view = await syncView(f.ctx);
+  t.after(view.dispose);
+  assert.equal(buttons(view.node, 'Eşleştirmeyi iptal et').length, 1);
+
+  // Start cancel for p-old (in flight), then start a new invite p-new before p-old resolves.
+  click(view.node, 'Eşleştirmeyi iptal et');
+  await Promise.resolve();
+  const rejectCall = f.calls.find(c => c.path === '/v1/sync/reject');
+  assert.deepEqual(rejectCall.body, { pair_id: 'p-old' });
+
+  click(view.node, 'Davet oluştur');
+  await tick();
+  assert.ok(walk(view.node).some(x => x.tag === 'textarea' && x.value === 'INV-1'));
+
+  // Release the stale reject failure for p-old: it must NOT touch p-new's UI or show an error.
+  releaseFirstReject();
+  await tick();
+  assert.ok(walk(view.node).some(x => x.tag === 'textarea' && x.value === 'INV-1'));
+  assert.doesNotMatch(view.node.textContent, /adım sırasını kontrol et/);
+
+  // Cancelling p-new sends pair_id: 'p-new'.
+  click(view.node, 'Eşleştirmeyi iptal et');
+  await tick();
+  const rejectNew = f.calls.filter(c => c.path === '/v1/sync/reject').at(-1);
+  assert.deepEqual(rejectNew.body, { pair_id: 'p-new' });
+  assert.match(f.notes.at(-1).message, /Eşleştirme iptal edildi/);
+});
+
+test('joiner waiting card offers explicit cancel in requested/confirmed and ignores stale cancel response', async t => {
+  let joinNo = 0;
+  let releaseOldCancel;
+  const oldCancel = new Promise(resolve => { releaseOldCancel = resolve; });
+  const f = setup(t, async (path, options) => {
+    if (path === '/v1/sync/status') return { enabled: false, folder: null, pairing: null, join: { pair_id: 'j-old', state: 'requested', attempts: 0, request: 'REQ-OLD', owner_fingerprint: FP, sign_fingerprint: 'cd'.repeat(32), kx_fingerprint: 'ef'.repeat(32) } };
+    if (path === '/v1/sync/join') {
+      joinNo++;
+      return { pair_id: `j-${joinNo}`, request: `REQ-${joinNo}`, owner_fingerprint: FP, sign_fingerprint: 'cd'.repeat(32), kx_fingerprint: 'ef'.repeat(32) };
+    }
+    if (path === '/v1/sync/join-confirm') return { confirm: 'CONF-1' };
+    if (path === '/v1/sync/join-cancel') {
+      if (options.body?.pair_id === 'j-old') {
+        await oldCancel;
+        throw Object.assign(new Error('conflict'), { code: 'PAIR_UNKNOWN' });
+      }
+      return null;
+    }
+    return null;
+  });
+  const view = await syncView(f.ctx);
+  t.after(view.dispose);
+  assert.equal(buttons(view.node, 'Eşleştirmeyi iptal et').length, 1);
+
+  // Start cancel for j-old, start new join j-1 while cancel is in flight.
+  click(view.node, 'Eşleştirmeyi iptal et');
+  await Promise.resolve();
+  assert.deepEqual(f.calls.find(c => c.path === '/v1/sync/join-cancel').body, { pair_id: 'j-old' });
+
+  byId(view.node, 'join-folder-field').value = '/srv/j';
+  byId(view.node, 'join-invite').value = 'INV-NEW';
+  byId(view.node, 'join-owner-fp-field').value = 'ABAB';
+  click(view.node, 'İsteği oluştur');
+  await tick();
+  assert.ok(walk(view.node).some(x => x.tag === 'textarea' && x.value === 'REQ-1'));
+
+  // Release stale cancel for j-old: j-1 must stay untouched.
+  releaseOldCancel();
+  await tick();
+  assert.ok(walk(view.node).some(x => x.tag === 'textarea' && x.value === 'REQ-1'));
+  assert.doesNotMatch(view.node.textContent, /açık bir eşleştirme yok/);
+
+  // Advance to confirmed, verify cancel button still works and sends pair_id: 'j-1'.
+  byId(view.node, 'join-offer').value = 'OFF-1';
+  click(view.node, 'Doğrulamayı üret');
+  await tick();
+  assert.equal(buttons(view.node, 'Eşleştirmeyi iptal et').length, 1);
+  click(view.node, 'Eşleştirmeyi iptal et');
+  await tick();
+  const lastCancel = f.calls.filter(c => c.path === '/v1/sync/join-cancel').at(-1);
+  assert.deepEqual(lastCancel.body, { pair_id: 'j-1' });
+  assert.match(f.notes.at(-1).message, /Eşleştirme iptal edildi/);
+});

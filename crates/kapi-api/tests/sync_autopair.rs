@@ -847,3 +847,57 @@ async fn autopair_still_binds_legacy_desktop_founded_vds_group() {
     assert_eq!(done["push"]["url"], ORIGIN);
     assert_eq!(done["push"]["server_device_id"], VDS_DEVICE);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stale_reject_and_join_cancel_preserve_the_new_autopair_attempt() {
+    let rig = rig().await;
+    let inv_a = rig.vds.ok("/v1/sync/invite", json!({"url": ORIGIN})).await;
+    let pair_a = inv_a["pair_id"].as_str().unwrap().to_owned();
+    let started_a = rig
+        .pc
+        .ok("/v1/sync/join", json!({"connect": inv_a["connect"]}))
+        .await;
+    assert_eq!(started_a["pair_id"], json!(pair_a));
+
+    assert_eq!(
+        rig.vds
+            .post("/v1/sync/reject", json!({"pair_id": pair_a}))
+            .await
+            .status,
+        204
+    );
+    assert_eq!(
+        rig.pc
+            .post("/v1/sync/join-cancel", json!({"pair_id": pair_a}))
+            .await
+            .status,
+        204
+    );
+
+    let inv_b = rig.vds.ok("/v1/sync/invite", json!({"url": ORIGIN})).await;
+    let pair_b = inv_b["pair_id"].as_str().unwrap().to_owned();
+    assert_ne!(pair_a, pair_b);
+    let started_b = rig
+        .pc
+        .ok("/v1/sync/join", json!({"connect": inv_b["connect"]}))
+        .await;
+    assert_eq!(started_b["pair_id"], json!(pair_b));
+
+    let stale_owner = rig
+        .vds
+        .post("/v1/sync/reject", json!({"pair_id": pair_a}))
+        .await;
+    assert_eq!(stale_owner.status, 409);
+    let stale_join = rig
+        .pc
+        .post("/v1/sync/join-cancel", json!({"pair_id": pair_a}))
+        .await;
+    assert_eq!(stale_join.status, 409);
+
+    assert_eq!(rig.vds.status().await["pairing"]["pair_id"], json!(pair_b));
+    assert_eq!(rig.pc.status().await["join"]["pair_id"], json!(pair_b));
+    assert_eq!(
+        rig.pc.empty_post("/v1/sync/join-step").await.json()["state"],
+        "waiting"
+    );
+}

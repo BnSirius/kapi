@@ -131,6 +131,7 @@ pub(crate) enum Route {
     SyncReject,
     SyncFinalize,
     SyncJoin,
+    SyncJoinCancel,
     SyncJoinConfirm,
     SyncJoinFinish,
     // K59 automatic pairing: the joiner's poll, the VDS's anonymous relay, the panel wizard memory
