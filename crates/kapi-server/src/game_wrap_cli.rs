@@ -18,7 +18,8 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_URL: &str = "http://127.0.0.1:8765";
@@ -155,12 +156,92 @@ fn resolve_token(
         .filter(|value| !value.is_empty()))
 }
 
-fn run_child_process(command: &[String]) -> Option<(i32, Duration)> {
-    let (program, rest) = command.split_first()?;
-    let started = Instant::now();
-    let status = ProcessCommand::new(program).args(rest).status().ok()?;
-    let elapsed = started.elapsed();
-    let code = status.code().unwrap_or_else(|| {
+#[cfg(unix)]
+static SIGNAL_GUARD_LOCK: Mutex<()> = Mutex::new(());
+/// Positive: published child PID to forward signals to.
+/// Negative: `-sig` received before the child PID was published.
+/// Zero: idle.
+#[cfg(unix)]
+static CHILD_SIGNAL_STATE: AtomicI32 = AtomicI32::new(0);
+
+#[cfg(unix)]
+extern "C" fn forward_signal(sig: libc::c_int) {
+    let mut current = CHILD_SIGNAL_STATE.load(Ordering::SeqCst);
+    loop {
+        if current > 0 {
+            unsafe {
+                libc::kill(current, sig);
+            }
+            break;
+        }
+        match CHILD_SIGNAL_STATE.compare_exchange_weak(
+            current,
+            -sig,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => break,
+            Err(next) => current = next,
+        }
+    }
+}
+
+#[cfg(unix)]
+struct SignalGuard {
+    _lock: std::sync::MutexGuard<'static, ()>,
+    prev_int: libc::sigaction,
+    prev_term: libc::sigaction,
+}
+
+#[cfg(unix)]
+impl SignalGuard {
+    fn install() -> Self {
+        let lock = SIGNAL_GUARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        CHILD_SIGNAL_STATE.store(0, Ordering::SeqCst);
+        let mut prev_int: libc::sigaction = unsafe { std::mem::zeroed() };
+        let mut prev_term: libc::sigaction = unsafe { std::mem::zeroed() };
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = forward_signal as *const () as libc::sighandler_t;
+            libc::sigemptyset(&mut action.sa_mask);
+            action.sa_flags = 0;
+            libc::sigaction(libc::SIGINT, &action, &mut prev_int);
+            libc::sigaction(libc::SIGTERM, &action, &mut prev_term);
+        }
+        Self {
+            _lock: lock,
+            prev_int,
+            prev_term,
+        }
+    }
+
+    fn attach(&self, child_pid: u32) {
+        if let Ok(pid) = i32::try_from(child_pid) {
+            if pid > 0 {
+                let prev = CHILD_SIGNAL_STATE.swap(pid, Ordering::SeqCst);
+                if prev < 0 {
+                    unsafe {
+                        libc::kill(pid, -prev);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for SignalGuard {
+    fn drop(&mut self) {
+        CHILD_SIGNAL_STATE.store(0, Ordering::SeqCst);
+        unsafe {
+            libc::sigaction(libc::SIGINT, &self.prev_int, std::ptr::null_mut());
+            libc::sigaction(libc::SIGTERM, &self.prev_term, std::ptr::null_mut());
+        }
+    }
+}
+
+fn exit_code_from_status(status: std::process::ExitStatus) -> i32 {
+    status.code().unwrap_or_else(|| {
         #[cfg(unix)]
         {
             use std::os::unix::process::ExitStatusExt;
@@ -170,8 +251,28 @@ fn run_child_process(command: &[String]) -> Option<(i32, Duration)> {
         {
             1
         }
-    });
-    Some((code, elapsed))
+    })
+}
+
+fn run_child_process(command: &[String], token_env: &str) -> Option<(i32, Duration)> {
+    let (program, rest) = command.split_first()?;
+    let mut cmd = ProcessCommand::new(program);
+    cmd.args(rest);
+    if !token_env.is_empty() {
+        cmd.env_remove(token_env);
+    }
+    let started = Instant::now();
+    #[cfg(unix)]
+    let status = {
+        let guard = SignalGuard::install();
+        let mut child = cmd.spawn().ok()?;
+        guard.attach(child.id());
+        child.wait().ok()?
+    };
+    #[cfg(not(unix))]
+    let status = cmd.status().ok()?;
+    let elapsed = started.elapsed();
+    Some((exit_code_from_status(status), elapsed))
 }
 
 fn playing_now_payload(args: &GameWrapArgs) -> Value {
@@ -299,7 +400,8 @@ pub(crate) fn run(args: &GameWrapArgs, env: &mut Env) -> i32 {
         None => &noop,
     };
     let get_env = |name: &str| std::env::var(name).ok();
-    run_with_hooks(args, env, sender, &get_env, &Utc::now, &run_child_process)
+    let runner = |cmd: &[String]| run_child_process(cmd, &args.token_env);
+    run_with_hooks(args, env, sender, &get_env, &Utc::now, &runner)
 }
 
 #[cfg(test)]
@@ -536,13 +638,14 @@ mod tests {
         args.min_seconds = 0;
         args.command = vec!["/bin/sh".into(), "-c".into(), "exit 17".into()];
         let mut env = test_env();
+        let runner = |cmd: &[String]| run_child_process(cmd, &args.token_env);
         let code = run_with_hooks(
             &args,
             &mut env,
             &sender,
             &|_| Some("kapi_real_child".into()),
             &fixed_clock,
-            &run_child_process,
+            &runner,
         );
         assert_eq!(code, 17);
         let calls = sender.calls.borrow();

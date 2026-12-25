@@ -333,15 +333,31 @@ async fn playing_now_stopped_null_clear_and_ttl_expiry() {
     assert_eq!(now.json()["game"]["platform"], "Lutris");
     assert_eq!(event_count(&world), 0);
 
-    // Explicit `stopped` clears the slot immediately.
+    // Explicit `stopped` clears the slot immediately and cancels the timer handle.
+    assert!(world
+        .app
+        .state
+        .game_scrobble
+        .now_timer
+        .lock()
+        .unwrap()
+        .is_some());
     let reply = post_game(&world, &tok, json!({"kind": "stopped"})).await;
     assert_eq!(reply.status, 200);
+    assert!(world
+        .app
+        .state
+        .game_scrobble
+        .now_timer
+        .lock()
+        .unwrap()
+        .is_none());
     let now = world
         .send("GET", "/v1/now", &[("authorization", &read)], None)
         .await;
     assert_eq!(now.json()["game"], Value::Null);
 
-    // `playing_now` with `game: null` also clears the slot.
+    // `playing_now` with `game: null` also clears the slot and cancels the timer handle.
     assert_eq!(
         post_game(
             &world,
@@ -352,18 +368,34 @@ async fn playing_now_stopped_null_clear_and_ttl_expiry() {
         .status,
         200
     );
+    assert!(world
+        .app
+        .state
+        .game_scrobble
+        .now_timer
+        .lock()
+        .unwrap()
+        .is_some());
     assert_eq!(
         post_game(&world, &tok, json!({"kind": "playing_now", "game": null}))
             .await
             .status,
         200
     );
+    assert!(world
+        .app
+        .state
+        .game_scrobble
+        .now_timer
+        .lock()
+        .unwrap()
+        .is_none());
     let now = world
         .send("GET", "/v1/now", &[("authorization", &read)], None)
         .await;
     assert_eq!(now.json()["game"], Value::Null);
 
-    // Generation timer clears `playing_now` automatically after TTL; a newer call supersedes the old timer.
+    // AbortHandle timer clears `playing_now` automatically after TTL; a newer call aborts the old timer.
     assert_eq!(
         post_game(
             &world,
@@ -374,6 +406,15 @@ async fn playing_now_stopped_null_clear_and_ttl_expiry() {
         .status,
         200
     );
+    let first_handle = world
+        .app
+        .state
+        .game_scrobble
+        .now_timer
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("first timer armed");
     tokio::time::sleep(Duration::from_millis(55)).await;
     assert_eq!(
         post_game(
@@ -385,18 +426,27 @@ async fn playing_now_stopped_null_clear_and_ttl_expiry() {
         .status,
         200
     );
+    assert!(first_handle.is_finished(), "previous timer must be aborted");
     // Past First's 90ms TTL, Second must still be alive.
     tokio::time::sleep(Duration::from_millis(55)).await;
     let now = world
         .send("GET", "/v1/now", &[("authorization", &read)], None)
         .await;
     assert_eq!(now.json()["game"]["name"], "Second");
-    // Past Second's TTL, the slot clears.
+    // Past Second's TTL, the slot clears and the timer handle is cleared.
     tokio::time::sleep(Duration::from_millis(80)).await;
     let now = world
         .send("GET", "/v1/now", &[("authorization", &read)], None)
         .await;
     assert_eq!(now.json()["game"], Value::Null);
+    assert!(world
+        .app
+        .state
+        .game_scrobble
+        .now_timer
+        .lock()
+        .unwrap()
+        .is_none());
 
     // `stopped` never clears another source's (`steam`) game slot.
     world
@@ -664,4 +714,239 @@ async fn rejects_bad_dates_durations_extra_fields_and_oversized_body() {
         .unwrap();
     assert_eq!(resp.status().as_u16(), 413);
     assert_eq!(event_count(&world), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn historical_pause_interval_blocks_late_session_and_import() {
+    let world = World::new();
+    world.unlock().await;
+    enable(&world, json!({"enabled": true}));
+    let tokens = world.tokens();
+    let tok = bearer(&create_scoped_token(
+        &world,
+        "late-import",
+        &["game_scrobble.write"],
+    ));
+
+    // Clock starts at 2026-11-15T12:30:00Z. Pause for 10 min -> [12:30:00Z, 12:40:00Z).
+    assert_eq!(
+        world
+            .send(
+                "POST",
+                "/v1/pause",
+                &[("authorization", &tokens.control)],
+                Some(json!({"minutes": 10})),
+            )
+            .await
+            .status,
+        204
+    );
+    // Advance past the pause and explicitly resume.
+    world.advance(1800);
+    assert_eq!(
+        world
+            .send(
+                "POST",
+                "/v1/resume",
+                &[("authorization", &tokens.control)],
+                None,
+            )
+            .await
+            .status,
+        204
+    );
+
+    // Late `session` completely inside the historical pause is blocked.
+    assert_eq!(
+        post_game(
+            &world,
+            &tok,
+            json!({
+                "kind": "session",
+                "game": "Inside Pause",
+                "started_at": "2026-11-15T12:32:00Z",
+                "duration_s": 300,
+            }),
+        )
+        .await
+        .status,
+        200
+    );
+    // Late `session` starting before and overlapping into the pause is blocked.
+    assert_eq!(
+        post_game(
+            &world,
+            &tok,
+            json!({
+                "kind": "session",
+                "game": "Overlapping Pause",
+                "started_at": "2026-11-15T12:25:00Z",
+                "duration_s": 600,
+            }),
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(event_count(&world), 0);
+
+    // Late `import` batch drops overlapping item and stores non-overlapping item.
+    assert_eq!(
+        post_game(
+            &world,
+            &tok,
+            json!({
+                "kind": "import",
+                "sessions": [
+                    {
+                        "game": "Batch Paused",
+                        "started_at": "2026-11-15T12:35:00Z",
+                        "duration_s": 600,
+                    },
+                    {
+                        "game": "After Pause",
+                        "started_at": "2026-11-15T12:40:00Z",
+                        "duration_s": 300,
+                    },
+                ],
+            }),
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(event_count(&world), 1);
+
+    let timeline = world
+        .send(
+            "GET",
+            "/v1/timeline?type=game",
+            &[("authorization", &tokens.read)],
+            None,
+        )
+        .await;
+    let items = timeline.json()["items"].as_array().unwrap().clone();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["title"], "After Pause");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn preserve_existing_meta_works_with_session_id_platform_and_batch_import() {
+    let world = World::new();
+    world.unlock().await;
+    enable(&world, json!({"enabled": true}));
+    let tokens = world.tokens();
+    let tok = bearer(&create_scoped_token(
+        &world,
+        "meta-preserve",
+        &["game_scrobble.write"],
+    ));
+
+    // Initial session with session_id sets platform, external_id, client.
+    assert_eq!(
+        post_game(
+            &world,
+            &tok,
+            json!({
+                "kind": "session",
+                "game": "Tunic",
+                "started_at": "2026-11-15T10:00:00Z",
+                "duration_s": 600,
+                "platform": "Lutris",
+                "external_id": "lutris-42",
+                "client": "kapi-game-wrap",
+                "session_id": "sess-meta-1",
+            }),
+        )
+        .await
+        .status,
+        200
+    );
+    // Update with same session_id omitting platform, external_id, client preserves all three.
+    assert_eq!(
+        post_game(
+            &world,
+            &tok,
+            json!({
+                "kind": "session",
+                "game": "Tunic",
+                "started_at": "2026-11-15T10:00:00Z",
+                "duration_s": 1200,
+                "session_id": "sess-meta-1",
+            }),
+        )
+        .await
+        .status,
+        200
+    );
+
+    // Same-batch import merges non-null meta from earlier item with the same dedup_key.
+    assert_eq!(
+        post_game(
+            &world,
+            &tok,
+            json!({
+                "kind": "import",
+                "sessions": [
+                    {
+                        "game": "Outer Wilds",
+                        "started_at": "2026-11-14T21:00:00Z",
+                        "duration_s": 300,
+                        "platform": "Heroic",
+                        "external_id": "gog-77",
+                        "client": "playnite",
+                        "session_id": "sess-batch-1",
+                    },
+                    {
+                        "game": "Outer Wilds",
+                        "started_at": "2026-11-14T21:00:00Z",
+                        "duration_s": 900,
+                        "session_id": "sess-batch-1",
+                    },
+                    // Also combines DB-stored meta (platform, client) with batch-updated external_id.
+                    {
+                        "game": "Tunic",
+                        "started_at": "2026-11-15T10:00:00Z",
+                        "duration_s": 1300,
+                        "external_id": "lutris-42-updated",
+                        "session_id": "sess-meta-1",
+                    },
+                    {
+                        "game": "Tunic",
+                        "started_at": "2026-11-15T10:00:00Z",
+                        "duration_s": 1500,
+                        "session_id": "sess-meta-1",
+                    },
+                ],
+            }),
+        )
+        .await
+        .status,
+        200
+    );
+    assert_eq!(event_count(&world), 2);
+
+    let timeline = world
+        .send(
+            "GET",
+            "/v1/timeline?type=game",
+            &[("authorization", &tokens.read)],
+            None,
+        )
+        .await;
+    assert_eq!(timeline.status, 200);
+    let items = timeline.json()["items"].as_array().unwrap().clone();
+    assert_eq!(items.len(), 2);
+
+    let tunic = items.iter().find(|i| i["title"] == "Tunic").unwrap();
+    assert_eq!(tunic["duration_s"], 1500);
+    assert_eq!(tunic["meta"]["platform"], "Lutris");
+    assert_eq!(tunic["meta"]["external_id"], "lutris-42-updated");
+    assert_eq!(tunic["meta"]["client"], "kapi-game-wrap");
+
+    let ow = items.iter().find(|i| i["title"] == "Outer Wilds").unwrap();
+    assert_eq!(ow["duration_s"], 900);
+    assert_eq!(ow["meta"]["platform"], "Heroic");
+    assert_eq!(ow["meta"]["external_id"], "gog-77");
+    assert_eq!(ow["meta"]["client"], "playnite");
 }

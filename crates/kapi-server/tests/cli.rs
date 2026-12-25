@@ -840,3 +840,156 @@ fn game_wrap_cli_enforces_security_flags_and_preserves_exit_code() {
         assert_eq!(cli(&bad, &[]).0, 2, "{bad:?}");
     }
 }
+
+#[test]
+fn game_wrap_scrubs_token_env_from_child_process() {
+    let bin = env!("CARGO_BIN_EXE_kapi");
+    // Default token env var (`KAPI_GAME_TOKEN`) must not leak into the child process.
+    let status = std::process::Command::new(bin)
+        .env("KAPI_GAME_TOKEN", "kapi_secret_default")
+        .env("KAPI_KEEP_OTHER_ENV", "still_here")
+        .args([
+            "game-wrap",
+            "--game",
+            "EnvTest",
+            "--dry-run",
+            "--",
+            "/bin/sh",
+            "-c",
+            "test -z \"${KAPI_GAME_TOKEN+x}\" && test \"$KAPI_KEEP_OTHER_ENV\" = still_here",
+        ])
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(0));
+
+    // Custom `--token-env` must also be stripped from the child process environment.
+    let status = std::process::Command::new(bin)
+        .env("CUSTOM_GAME_TOKEN", "kapi_secret_custom")
+        .env("KAPI_KEEP_OTHER_ENV", "still_here")
+        .args([
+            "game-wrap",
+            "--game",
+            "EnvTestCustom",
+            "--token-env",
+            "CUSTOM_GAME_TOKEN",
+            "--dry-run",
+            "--",
+            "/bin/sh",
+            "-c",
+            "test -z \"${CUSTOM_GAME_TOKEN+x}\" && test \"$KAPI_KEEP_OTHER_ENV\" = still_here",
+        ])
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn game_wrap_forwards_sigterm_to_child_and_sends_stopped_and_session() {
+    use std::io::{BufRead, BufReader, Read, Write as _};
+    use std::net::TcpListener;
+    use std::process::{Command, Stdio};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let received: Arc<Mutex<Vec<(String, serde_json::Value)>>> = Arc::default();
+    let store = Arc::clone(&received);
+
+    let server = std::thread::spawn(move || {
+        for stream in listener.incoming().take(3) {
+            let Ok(mut stream) = stream else { break };
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let mut header_end = None;
+            let mut content_len = 0usize;
+            while let Ok(n) = stream.read(&mut chunk) {
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if header_end.is_none() {
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let end = pos + 4;
+                        header_end = Some(end);
+                        let head = String::from_utf8_lossy(&buf[..pos]);
+                        for line in head.lines() {
+                            if let Some((k, v)) = line.split_once(':') {
+                                if k.eq_ignore_ascii_case("content-length") {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(end) = header_end {
+                    if buf.len() >= end + content_len {
+                        let head = String::from_utf8_lossy(&buf[..end]).to_string();
+                        let auth = head
+                            .lines()
+                            .find_map(|l| {
+                                let (k, v) = l.split_once(':')?;
+                                k.eq_ignore_ascii_case("authorization")
+                                    .then(|| v.trim().to_owned())
+                            })
+                            .unwrap_or_default();
+                        let body = &buf[end..end + content_len];
+                        if let Ok(json) = serde_json::from_slice::<serde_json::Value>(body) {
+                            store.lock().unwrap().push((auth, json));
+                        }
+                        let resp = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}";
+                        let _ = stream.write_all(resp);
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let bin = env!("CARGO_BIN_EXE_kapi");
+    let mut child = Command::new(bin)
+        .env("KAPI_GAME_TOKEN", "kapi_sig_tok")
+        .args([
+            "game-wrap",
+            "--game",
+            "SigGame",
+            "--url",
+            &format!("http://127.0.0.1:{port}"),
+            "--min-seconds",
+            "0",
+            "--",
+            "/bin/sh",
+            "-c",
+            // Verify token env is absent even on the real non-dry-run path, install TERM trap, wait.
+            "test -z \"${KAPI_GAME_TOKEN+x}\" || exit 99; trap 'exit 42' TERM; echo ready; while true; do sleep 1; done",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+    let mut ready_line = String::new();
+    reader.read_line(&mut ready_line).unwrap();
+    assert_eq!(ready_line.trim(), "ready");
+
+    let pid = i32::try_from(child.id()).unwrap();
+    unsafe {
+        libc::kill(pid, libc::SIGTERM);
+    }
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(42));
+    server.join().unwrap();
+
+    let events = received.lock().unwrap();
+    assert_eq!(events.len(), 3, "{events:?}");
+    for (auth, _) in events.iter() {
+        assert_eq!(auth, "Bearer kapi_sig_tok");
+    }
+    assert_eq!(events[0].1["kind"], "playing_now");
+    assert_eq!(events[0].1["game"], "SigGame");
+    assert_eq!(events[1].1["kind"], "stopped");
+    assert_eq!(events[2].1["kind"], "session");
+    assert_eq!(events[2].1["game"], "SigGame");
+    assert!(events[2].1["duration_s"].as_u64().unwrap() >= 1);
+}

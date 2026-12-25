@@ -24,9 +24,11 @@ use kapi_store::ownership;
 use kapi_store::tokens::{TokenInfo, GAME_SCROBBLE_WRITE};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::task::AbortHandle;
 
 /// Game scrobble intake admission limits and optional `playing_now` TTL override (for tests).
 #[derive(Clone, Debug)]
@@ -46,11 +48,12 @@ impl Default for GameScrobbleConfig {
     }
 }
 
-/// Game scrobble failed-auth limiter, admission gate and `playing_now` timer generation.
+/// Game scrobble failed-auth limiter, admission gate and `playing_now` timer state.
 pub struct GameScrobbleState {
     pub limiter: UnlockLimiter,
     pub gate: Admission,
     pub now_gen: AtomicU64,
+    pub now_timer: Mutex<Option<AbortHandle>>,
 }
 
 impl GameScrobbleState {
@@ -59,6 +62,26 @@ impl GameScrobbleState {
             limiter: UnlockLimiter::default(),
             gate: Admission::new(cfg.burst, cfg.rate, 4),
             now_gen: AtomicU64::new(0),
+            now_timer: Mutex::new(None),
+        }
+    }
+
+    /// Cancels any sleeping `playing_now` expiry task and stores `handle` (if any).
+    pub fn replace_timer(&self, handle: Option<AbortHandle>) {
+        let mut slot = self.now_timer.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(prev) = slot.take() {
+            prev.abort();
+        }
+        *slot = handle;
+    }
+}
+
+impl Drop for GameScrobbleState {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = self.now_timer.lock() {
+            if let Some(prev) = slot.take() {
+                prev.abort();
+            }
         }
     }
 }
@@ -474,6 +497,18 @@ fn session_event(device: &str, session: &GameSession) -> Result<Event, Fail> {
     Event::from_value(&value).map_err(|_| Fail::field_invalid())
 }
 
+const PRESERVED_META_KEYS: &[&str] = &["platform", "external_id", "client"];
+
+fn merge_missing_meta(target: &mut Map<String, Value>, fallback: &Map<String, Value>) {
+    for key in PRESERVED_META_KEYS {
+        if matches!(target.get(*key), None | Some(Value::Null)) {
+            if let Some(prev) = fallback.get(*key).filter(|v| !v.is_null()) {
+                target.insert((*key).to_owned(), prev.clone());
+            }
+        }
+    }
+}
+
 fn preserve_existing_meta(live: &crate::state::Live, event: &mut Event) -> Result<(), Fail> {
     let existing = live
         .db
@@ -491,13 +526,7 @@ fn preserve_existing_meta(live: &crate::state::Live, event: &mut Event) -> Resul
     let Ok(Value::Object(stored)) = serde_json::from_str::<Value>(&raw) else {
         return Ok(());
     };
-    for key in ["external_id", "client"] {
-        if matches!(event.meta.get(key), None | Some(Value::Null)) {
-            if let Some(prev) = stored.get(key).filter(|v| !v.is_null()) {
-                event.meta.insert(key.to_owned(), prev.clone());
-            }
-        }
-    }
+    merge_missing_meta(&mut event.meta, &stored);
     Ok(())
 }
 
@@ -523,6 +552,7 @@ fn submit_blocking(state: S, ctx: &Ctx) -> Result<Option<Armed>, Fail> {
                     .now_ttl
                     .unwrap_or_else(|| Duration::from_secs(intake.now_ttl_seconds as u64));
                 let generation = state.game_scrobble.now_gen.fetch_add(1, Ordering::SeqCst) + 1;
+                state.game_scrobble.replace_timer(None);
                 let mut payload = json!({
                     "name": pn.game,
                     "since": now.json(),
@@ -538,6 +568,7 @@ fn submit_blocking(state: S, ctx: &Ctx) -> Result<Option<Armed>, Fail> {
             }
             Submission::PlayingNow(None) | Submission::Stopped => {
                 state.game_scrobble.now_gen.fetch_add(1, Ordering::SeqCst);
+                state.game_scrobble.replace_timer(None);
                 live.ingest
                     .clear_now_if_source("game", SOURCE)
                     .map_err(dbf)?;
@@ -546,11 +577,14 @@ fn submit_blocking(state: S, ctx: &Ctx) -> Result<Option<Armed>, Fail> {
             Submission::Sessions(sessions) => {
                 let device = kapi_store::device::device_id(&live.db).map_err(dbf)?;
                 let mut events = Vec::with_capacity(sessions.len());
+                let mut batch_meta: HashMap<String, Map<String, Value>> = HashMap::new();
                 for session in &sessions {
                     let mut event = session_event(&device, session)?;
-                    if session.session_id.is_none() {
-                        preserve_existing_meta(&live, &mut event)?;
+                    if let Some(prev) = batch_meta.get(&event.dedup_key) {
+                        merge_missing_meta(&mut event.meta, prev);
                     }
+                    preserve_existing_meta(&live, &mut event)?;
+                    batch_meta.insert(event.dedup_key.clone(), event.meta.clone());
                     events.push(event);
                 }
                 live.ingest.submit_events(&events).map_err(dbf)?;
@@ -580,20 +614,39 @@ pub async fn preauth(state: S<'_>, ctx: &Arc<Ctx>) -> Result<AdmissionGuard, Fai
 pub async fn submit(state: S<'_>, ctx: Arc<Ctx>) -> R {
     let armed = blocking(state, &ctx, submit_blocking).await?;
     if let Some(Armed { generation, ttl }) = armed {
-        let state = Arc::clone(state);
-        tokio::spawn(async move {
+        let task_state = Arc::clone(state);
+        let handle = tokio::spawn(async move {
             tokio::time::sleep(ttl).await;
             let _ = crate::vault_session::blocking(move || {
-                state.with_state(|| {
-                    if state.game_scrobble.now_gen.load(Ordering::SeqCst) == generation {
-                        if let Some(live) = state.live() {
+                task_state.with_state(|| {
+                    if task_state.game_scrobble.now_gen.load(Ordering::SeqCst) == generation {
+                        if let Some(live) = task_state.live() {
                             let _ = live.ingest.clear_now_if_source("game", SOURCE);
                         }
+                        let mut slot = task_state
+                            .game_scrobble
+                            .now_timer
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        *slot = None;
                     }
                 });
             })
             .await;
         });
+        let abort = handle.abort_handle();
+        let mut slot = state
+            .game_scrobble
+            .now_timer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if state.game_scrobble.now_gen.load(Ordering::SeqCst) == generation {
+            if let Some(prev) = slot.replace(abort) {
+                prev.abort();
+            }
+        } else {
+            abort.abort();
+        }
     }
     ok(&json!({"status": "ok"}))
 }

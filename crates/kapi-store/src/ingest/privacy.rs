@@ -114,17 +114,30 @@ impl Ingest {
     }
 
     /// Storage policy for one event: more than 24 h in the future, an instant inside a
-    /// historical pause, or a never-store rule (artist/title/show/game paths).
+    /// historical pause, a span overlapping a historical pause, or a never-store rule
+    /// (artist/title/show/game paths).
     pub(crate) fn event_blocked(
         c: &Conn<'_>,
         rules: &[(String, String)],
         event: &Event,
         now: Utc,
     ) -> Result<bool> {
-        let future = event.started_at.micros_since(now) > 24 * HOUR_MICROS;
-        Ok(future
-            || (event.kind == EventKind::Instant && Self::moment_paused_in(c, event.started_at)?)
-            || matches_rules(rules, &Self::event_probe_of(event)))
+        if event.started_at.micros_since(now) > 24 * HOUR_MICROS {
+            return Ok(true);
+        }
+        let paused = match event.kind {
+            EventKind::Instant => Self::moment_paused_in(c, event.started_at)?,
+            EventKind::Span => match event
+                .ended_at()
+                .map_err(|_| value_error("Geçersiz olay zamanı"))?
+            {
+                Some(ended_at) if ended_at > event.started_at => {
+                    Self::interval_paused(c, event.started_at, ended_at)?
+                }
+                _ => Self::moment_paused_in(c, event.started_at)?,
+            },
+        };
+        Ok(paused || matches_rules(rules, &Self::event_probe_of(event)))
     }
 
     /// A never-store rule matches a general snapshot payload.
