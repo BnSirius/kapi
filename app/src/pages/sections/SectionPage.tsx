@@ -62,26 +62,6 @@ function SectionHero({ config, detail, stats, period, onOpenDetail }: { config: 
   const Icon = config.icon;
   const name = leader && lead ? splitName(leader.name, lead.split) : null;
   const canOpenLeader = Boolean(onOpenDetail && lead?.detailScope && leader?.image_event && name);
-  const mainContent = (
-    <>
-      {leader && lead && name && lead.visual === 'poster' && (
-        <div className="k-sec-hero__art" data-ratio={lead.ratio ?? '2:3'}>
-          <Poster title={name.title} source={config.source} ratio={lead.ratio ?? '2:3'} eventId={leader.image_event} hover={canOpenLeader} />
-        </div>
-      )}
-      <div className="k-sec-hero__text">
-        {leader && name ? (
-          <>
-            <p className="k-sec-hero__kicker">{config.leaderLabel}</p>
-            <h2 className="k-display k-sec-hero__title" title={leader.name}>{name.title}</h2>
-            {name.sub && <p className="k-sec-hero__sub">{name.sub}</p>}
-          </>
-        ) : (
-          <h2 className="k-display k-sec-hero__title">{config.title}</h2>
-        )}
-      </div>
-    </>
-  );
   return (
     <Hero source={config.source} size="lg" backdropEventId={lead?.visual === 'poster' ? leader?.image_event : undefined} className="k-sec-hero">
       <div className="k-sec-hero__top">
@@ -90,18 +70,35 @@ function SectionHero({ config, detail, stats, period, onOpenDetail }: { config: 
         </span>
         <span className="k-sec-hero__period">{period.label}</span>
       </div>
-      {canOpenLeader ? (
-        <button
-          type="button"
-          className="k-sec-hero__main k-sec-hero__trigger"
-          aria-label={L(`Ayrıntılar: ${leader!.name}`, `Details: ${leader!.name}`)}
-          onClick={(e) => onOpenDetail!({ eventId: leader!.image_event!, scope: lead!.detailScope, fallbackTitle: name!.title, source: config.source }, e.currentTarget)}
-        >
-          {mainContent}
-        </button>
-      ) : (
-        <div className="k-sec-hero__main">{mainContent}</div>
-      )}
+      <div className={canOpenLeader ? 'k-sec-hero__main k-sec-hero__main--interactive' : 'k-sec-hero__main'}>
+        {leader && lead && name && lead.visual === 'poster' && (
+          <div className="k-sec-hero__art" data-ratio={lead.ratio ?? '2:3'}>
+            <Poster title={name.title} source={config.source} ratio={lead.ratio ?? '2:3'} eventId={leader.image_event} hover={canOpenLeader} />
+          </div>
+        )}
+        <div className="k-sec-hero__text">
+          {leader && name ? (
+            <>
+              <p className="k-sec-hero__kicker">{config.leaderLabel}</p>
+              <h2 className="k-display k-sec-hero__title" title={leader.name}>
+                {canOpenLeader ? (
+                  <button
+                    type="button"
+                    className="k-sec-hero__trigger"
+                    aria-label={L(`Ayrıntılar: ${leader.name}`, `Details: ${leader.name}`)}
+                    onClick={(e) => onOpenDetail!({ eventId: leader.image_event!, scope: lead!.detailScope, fallbackTitle: name.title, source: config.source }, e.currentTarget)}
+                  >
+                    {name.title}
+                  </button>
+                ) : name.title}
+              </h2>
+              {name.sub && <p className="k-sec-hero__sub">{name.sub}</p>}
+            </>
+          ) : (
+            <h2 className="k-display k-sec-hero__title">{config.title}</h2>
+          )}
+        </div>
+      </div>
       <dl className="k-sec-hero__stats">
         {stats.slice(0, 3).map((s) => (
           <HeroStat key={s.label} stat={s} compareLabel={compareLabelFor(period.kind, detail.comparison?.partial)} />

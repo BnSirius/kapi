@@ -55,16 +55,28 @@ export function rankMeta(row: RankingRow, unit: string, unitOne?: string): strin
 }
 
 /** Raf kartı: poster (görsel kimliği varsa görsel, yoksa degrade + baş harf), sıra numarası, ad ve alt metin. */
-export function RankCard({ row, rank, source, ratio = '2:3', unit, unitOne }: {
+export function RankCard({ row, rank, source, ratio = '2:3', unit, unitOne, onOpen }: {
   row: RankingRow; rank: number; source: SourceKey; ratio?: PosterRatio; unit: string; unitOne?: string;
+  onOpen?: (trigger: HTMLElement) => void;
 }) {
   return (
-    <article className="ov-rank" data-source={source}>
+    <article className={onOpen ? 'ov-rank ov-rank--interactive' : 'ov-rank'} data-source={source}>
       <div className="ov-rank__art">
         <Poster eventId={row.image_event} title={row.name} source={source} ratio={ratio} />
         <span className="ov-rank__no k-num" aria-hidden="true">{rankLabel(rank)}</span>
       </div>
-      <h3 className="ov-rank__name" title={row.name}>{row.name}</h3>
+      <h3 className="ov-rank__name" title={row.name}>
+        {onOpen ? (
+          <button
+            type="button"
+            className="ov-rank__btn"
+            aria-label={L(`Ayrıntılar: ${row.name}`, `Details: ${row.name}`)}
+            onClick={(e) => onOpen(e.currentTarget)}
+          >
+            {row.name}
+          </button>
+        ) : row.name}
+      </h3>
       <p className="ov-rank__meta k-num">{rankMeta(row, unit, unitOne)}</p>
     </article>
   );

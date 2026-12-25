@@ -323,6 +323,13 @@ describe('Medya ayrıntı penceresi entegrasyonu', () => {
     const card = document.querySelector('.k-rankcard')!;
     const trigger = card.querySelector('button.k-rankcard__trigger') as HTMLButtonElement;
     expect(trigger).toBeTruthy();
+    expect(trigger.closest('h3')).toBeTruthy();
+    expect(trigger.querySelector('div, h3, p')).toBeNull();
+    const heroTrigger = document.querySelector('button.k-sec-hero__trigger') as HTMLButtonElement | null;
+    if (heroTrigger) {
+      expect(heroTrigger.closest('h2')).toBeTruthy();
+      expect(heroTrigger.querySelector('div, h2, p')).toBeNull();
+    }
     // FollowButton asla detail trigger button içinde olmamalı
     expect(trigger.querySelector('.dc-follow')).toBeNull();
 

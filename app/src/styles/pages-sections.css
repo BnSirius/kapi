@@ -9,7 +9,7 @@
 .k-sec-hero__top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; }
 .k-sec-hero__eyebrow { display: inline-flex; align-items: center; gap: var(--s-2); }
 .k-sec-hero__period { font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); padding: 4px 12px; border-radius: var(--r-pill); background: var(--glass); border: 1px solid var(--border); }
-.k-sec-hero__main { display: flex; align-items: flex-end; gap: var(--s-6); min-width: 0; }
+.k-sec-hero__main { position: relative; display: flex; align-items: flex-end; gap: var(--s-6); min-width: 0; }
 .k-sec-hero__art { flex: 0 0 auto; width: clamp(96px, 16vw, 190px); }
 .k-sec-hero__art[data-ratio='16:9'] { width: clamp(150px, 26vw, 320px); }
 .k-sec-hero__art .k-poster { box-shadow: var(--shadow-lg); }
@@ -47,7 +47,7 @@
 .k-rank__skel { display: flex; flex-direction: column; gap: var(--s-4); }
 
 /* Raf kartı */
-.k-rankcard { display: flex; flex-direction: column; gap: var(--s-2); animation: k-sec-in var(--dur-3) var(--ease) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.k-rankcard { position: relative; display: flex; flex-direction: column; gap: var(--s-2); animation: k-sec-in var(--dur-3) var(--ease) both; animation-delay: calc(var(--i, 0) * 60ms); }
 .k-rankcard__art { position: relative; }
 .k-rankcard__n {
   position: absolute; left: 10px; bottom: 2px; z-index: 2; pointer-events: none;
@@ -114,22 +114,32 @@
 }
 
 /* İzle: sıralama satırındaki takip düğmesi (7.2 FollowButton'ı; satır düzenini bozmaz). */
-.k-rank__follow, .k-rankcard .k-rank__follow { margin-top: var(--s-1); position: relative; z-index: 1; align-self: flex-start; }
+.k-rank__follow, .k-rankcard .k-rank__follow { margin-top: var(--s-1); position: relative; z-index: 2; align-self: flex-start; }
 
-/* Medya ayrıntı tetikleyicileri: FollowButton'ı asla içine almadan tıklanabilir kart/satır/hero. */
+/* Medya ayrıntı tetikleyicileri: FollowButton'ı asla içine almadan ve başlık/blok sarmalamadan tıklanabilir kart/satır/hero. */
+.k-sec-hero__main--interactive { cursor: pointer; border-radius: var(--r-md); }
 .k-sec-hero__trigger {
-  width: 100%; text-align: left; cursor: pointer; border-radius: var(--r-md);
-  transition: opacity var(--dur-1) var(--ease);
+  display: inline; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer;
 }
-.k-sec-hero__trigger:hover .k-sec-hero__title { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--src, var(--accent)) 70%, transparent); text-underline-offset: 6px; }
-.k-sec-hero__trigger:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; }
+.k-sec-hero__trigger::after { content: ''; position: absolute; inset: 0; z-index: 1; }
+.k-sec-hero__main--interactive:hover .k-sec-hero__title { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--src, var(--accent)) 70%, transparent); text-underline-offset: 6px; }
+.k-sec-hero__trigger:focus-visible { outline: none; }
+.k-sec-hero__main--interactive:has(.k-sec-hero__trigger:focus-visible) {
+  outline: 2px solid var(--focus); outline-offset: 6px; border-radius: var(--r-md);
+}
 
+.k-rankcard--interactive { cursor: pointer; border-radius: var(--r-md); }
 .k-rankcard__trigger {
-  display: flex; flex-direction: column; gap: var(--s-2); width: 100%; text-align: left;
-  cursor: pointer; border-radius: var(--r-md);
+  display: inline; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer;
 }
-.k-rankcard__trigger:hover .k-rankcard__title { color: var(--src, var(--accent)); }
-.k-rankcard__trigger:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.k-rankcard__trigger::after { content: ''; position: absolute; inset: 0; z-index: 1; }
+.k-rankcard--interactive:hover .k-rankcard__title { color: var(--src, var(--accent)); }
+.k-rankcard__trigger:focus-visible { outline: none; }
+.k-rankcard--interactive:has(.k-rankcard__trigger:focus-visible) {
+  outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--r-md);
+}
 
 .k-rank__row--interactive { cursor: pointer; }
 .k-rank__trigger {

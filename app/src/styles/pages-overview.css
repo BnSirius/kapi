@@ -82,7 +82,18 @@
 .ov-kpi:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
 /* ---- Raf kartları ---- */
-.ov-rank { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.ov-rank { position: relative; display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.ov-rank--interactive { cursor: pointer; border-radius: var(--r-md); }
+.ov-rank__btn {
+  display: inline; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer;
+}
+.ov-rank__btn::after { content: ''; position: absolute; inset: 0; z-index: 1; }
+.ov-rank__btn:focus-visible { outline: none; }
+.ov-rank--interactive:hover .ov-rank__name { color: var(--src, var(--accent)); }
+.ov-rank--interactive:has(.ov-rank__btn:focus-visible) {
+  outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--r-md);
+}
 .ov-rank__art { position: relative; }
 .ov-rank__no {
   position: absolute; left: var(--s-2); top: var(--s-2); z-index: 2; padding: 2px 8px; border-radius: var(--r-pill);
