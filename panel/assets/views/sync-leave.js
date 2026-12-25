@@ -127,7 +127,7 @@ export function leaveRequestsCard(h, status) {
 export function pushCard(h, status) {
   const push = status.push;
   const error = errorBox();
-  const url = el('input', { type: 'url', maxlength: 512, autocomplete: 'off', spellcheck: 'false', inputmode: 'url', placeholder: 'https://sunucu.example' });
+  const url = el('input', { type: 'url', maxlength: 512, autocomplete: 'off', spellcheck: 'false', inputmode: 'url', placeholder: L('https://sunucu.example', 'https://server.example') });
   const server = el('input', { type: 'text', maxlength: 64, autocomplete: 'off', spellcheck: 'false', class: 'mono' });
   if (push?.url) url.value = push.url;
   const save = el('button', { type: 'submit', class: 'primary' }, push ? L('Hedefi güncelle', 'Update target') : L('Hedefi ayarla', 'Set target'));

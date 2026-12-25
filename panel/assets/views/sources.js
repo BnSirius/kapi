@@ -1,4 +1,4 @@
-import { L } from '../i18n.js';
+import { L, locale } from '../i18n.js';
 import { superproductivityCard } from './superproductivity.js';
 import { traktCard } from './trakt.js';
 import { stateLabel } from '../format.js';
@@ -143,7 +143,7 @@ export async function sourcesView(ctx) {
   const search = el('input', { type: 'search', class: 'source-search', placeholder: L('Kaynak ara…', 'Search sources…'), 'aria-label': L('Kaynak ara', 'Search sources'), autocomplete: 'off' });
   const empty = el('p', { class: 'empty', role: 'status', hidden: true }, L('Eşleşen kaynak yok.', 'No matching source.'));
   const chips = [['all', L('Tümü', 'All')], ['on', L('Açık', 'On')], ['off', L('Kapalı', 'Off')]].map(([value, label]) => el('button', { type: 'button', 'aria-pressed': String(value === filter), onClick: () => { filter = value; apply(); } }, label));
-  const fold = value => String(value ?? '').toLocaleLowerCase('tr');
+  const fold = value => String(value ?? '').toLocaleLowerCase(locale());
   function apply() {
     const term = fold(search.value).trim();
     let visible = 0;

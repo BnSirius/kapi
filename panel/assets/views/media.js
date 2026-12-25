@@ -1,4 +1,4 @@
-import { L } from '../i18n.js';
+import { L, locale } from '../i18n.js';
 import { el, card, button, actions, check, field, errorBox, confirmAction, more, extLink } from './ui.js';
 import { knownReason } from './reasons.js';
 import { sourceCardContext } from './source-card.js';
@@ -7,7 +7,7 @@ const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,200}$/.t
 const eventPath = id => `/v1/media/events/${encodeURIComponent(id)}`;
 const reasonLabel = code => knownReason(code);
 const USER_AGENT_PATTERN = /^kapi\/[0-9][A-Za-z0-9.-]* \((?:https:\/\/[^\s()]+|[^\s()@]+@[^\s()@]+)\)$/;
-const USER_AGENT_FALLBACK = 'kapi/<sürüm> (https://github.com/BnSirius/kapi)';
+const USER_AGENT_FALLBACK = L('kapi/<sürüm> (https://github.com/BnSirius/kapi)', 'kapi/<version> (https://github.com/BnSirius/kapi)');
 const userAgentOk = value => value === '' || (/^[\x20-\x7e]*$/.test(value) && USER_AGENT_PATTERN.test(value));
 const userAgentMessage = () => L('User-Agent biçimi geçersiz: kapi/<sürüm> (https://adres) veya kapi/<sürüm> (e-posta), parantez içinde boşluk yok.', 'Invalid User-Agent format: kapi/<version> (https://address) or kapi/<version> (email), no spaces inside the parentheses.');
 const userAgentFailure = () => Object.assign(new Error(userAgentMessage()), { userMessage: userAgentMessage() });
@@ -75,7 +75,7 @@ function autoCard(ctx, initial, serialize, broadcast) {
   const info = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const error = errorBox();
   const node = el('section', { class: 'card' }, el('h3', {}, L('Otomatik zenginleştirme', 'Automatic enrichment')), toggle.node, info, error);
-  const when = seconds => new Date(seconds * 1000).toLocaleString();
+  const when = seconds => new Date(seconds * 1000).toLocaleString(locale());
   function render(config) {
     current = config;
     const on = config?.auto_enabled !== false;

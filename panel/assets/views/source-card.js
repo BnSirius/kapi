@@ -2,7 +2,7 @@ import { L } from '../i18n.js';
 import { date } from '../format.js';
 import { ApiError } from '../api.js';
 import { el, errorBox, showDialog, button, actions } from './ui.js';
-import { ownershipControls } from './ownership.js';
+import { ownershipControls, ownerPhrase } from './ownership.js';
 import { fieldReasonText, reasonText } from './reasons.js';
 
 // ---- Tek kullanımlık geçmiş çekme (K17): backfill_on_first_enable + backfill_days -----------------
@@ -180,8 +180,13 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
     if (serverRole) return serverRole.synced ? L('Sunucu rolünde toplanmaz — veriler masaüstünden senkronla gelir.', 'Not collected in the server role — data arrives from the desktop via sync.') : L('Kapalı: sunucu rolünde toplanmaz ve masaüstünden senkronla gelen veri yok.', 'Off: not collected in the server role and no data arrives from the desktop via sync.');
     const collector = ownership?.collector;
     if (ownership?.owner === null) return L('Kaynak devredilmeyi bekliyor; bu cihaz toplamıyor.', 'The source is waiting for handover; this device isn’t collecting.');
-    if (collector && collector.is_self === false && collector.name) return L(`Bu kaynağı şu an ${collector.name} topluyor; bu cihaz toplamıyor.`, `${collector.name} is collecting this source right now; this device isn’t collecting.`);
-    return L(`Bu kaynak ${ownership?.owner_label ?? 'başka bir cihazda'} toplanıyor; bu cihaz toplamıyor.`, `This source is collected ${ownership?.owner_label ?? 'on another device'}; this device isn’t collecting.`);
+    if (collector && collector.is_self === false && collector.name) {
+      if (collector.device_id === 'server' && collector.name === 'Sunucu') {
+        return L(`Bu kaynağı şu an ${collector.name} topluyor; bu cihaz toplamıyor.`, 'The server is collecting this source right now; this device isn’t collecting.');
+      }
+      return L(`Bu kaynağı şu an ${collector.name} topluyor; bu cihaz toplamıyor.`, `${collector.name} is collecting this source right now; this device isn’t collecting.`);
+    }
+    return L(`Bu kaynak ${ownership?.owner_label ?? 'başka bir cihazda'} toplanıyor; bu cihaz toplamıyor.`, `This source is collected ${ownerPhrase(ownership)}; this device isn’t collecting.`);
   }
   function renderElsewhere() {
     if (!node || !body) return;

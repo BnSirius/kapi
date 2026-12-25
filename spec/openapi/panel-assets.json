@@ -136,8 +136,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/listenbrainz.js",
-      "sha256": "ea33a4455641d069de95dab5c5f080eb77d2cf99d1f26ebc32b31e02c504480f",
-      "size": 9728,
+      "sha256": "05724311436a80f3496027d7cb5b36c00c6431386f4a7ce2cd4ace34c767dd6e",
+      "size": 9784,
       "url": "/panel/assets/views/listenbrainz.js"
     },
     {
@@ -150,8 +150,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/media.js",
-      "sha256": "c7ca7e4482754ead72eb0b1ca8ade35f502de259cde7ed989d5ee57648b33605",
-      "size": 29343,
+      "sha256": "05a1bc23a42bd6e6c1611d0611310b5e36662692c7748fcf888e63f1638353b2",
+      "size": 29415,
       "url": "/panel/assets/views/media.js"
     },
     {
@@ -164,8 +164,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/ownership.js",
-      "sha256": "6f92836d3d1bbbfc48d94ac2be00dd0fcaf6da043d2f6ce49147fa4b8004f730",
-      "size": 3580,
+      "sha256": "2819e18ca5326b17e1a2a555c83e20440ac8e5043f7e29ab9e30888e0c2df15f",
+      "size": 5004,
       "url": "/panel/assets/views/ownership.js"
     },
     {
@@ -213,15 +213,15 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/source-card.js",
-      "sha256": "86ed04384b7e6fb22537bdad29add28eea6146890154f4e8d310e4ff5ab0eb3b",
-      "size": 28076,
+      "sha256": "6673e88b97a265410107ba43ef8882e976530e076faf04e3b846146d751af50a",
+      "size": 28339,
       "url": "/panel/assets/views/source-card.js"
     },
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sources.js",
-      "sha256": "8c10853a4f402eb09548c4b3ecaeb1f65f22a56590818780acd572471b95b2f2",
-      "size": 18002,
+      "sha256": "bc09ede4557105bfe0976d18c70513646b6fd549c90987d2033c8923c715ea23",
+      "size": 18014,
       "url": "/panel/assets/views/sources.js"
     },
     {
@@ -255,8 +255,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sync-leave.js",
-      "sha256": "cffc14ee29fa9be933aefc6505359baed0952d5d953545a046f066359f7dbb70",
-      "size": 15494,
+      "sha256": "6ad5f9b80bf2bded61bb5c9f24a6af2f87c19af5f112f5388427bfc6fa157ada",
+      "size": 15523,
       "url": "/panel/assets/views/sync-leave.js"
     },
     {

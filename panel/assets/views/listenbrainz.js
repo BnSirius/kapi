@@ -20,7 +20,7 @@ const reasons = {
   listenbrainz_no_listens: L('Bağlantı çalışıyor; dinleme kaydı bulunamadı.', 'The connection works; no listens found.'),
   listenbrainz_no_history: L('Bağlantı çalışıyor; dinleme kaydı bulunamadı.', 'The connection works; no listens found.'),
 };
-const DEFAULT_AGENT = 'kapi/<sürüm> (https://github.com/BnSirius/kapi)';
+const DEFAULT_AGENT = L('kapi/<sürüm> (https://github.com/BnSirius/kapi)', 'kapi/<version> (https://github.com/BnSirius/kapi)');
 const failureText = error => ({ 400: fieldReasonText(error.reason) ?? L('Ayarları kontrol et.', 'Check the settings.'), 401: L('Oturum sona erdi. Yeniden giriş yap.', 'Your session has ended. Sign in again.'), 403: L('İşlem doğrulanamadı. Sayfayı yenile.', 'The action couldn’t be verified. Refresh the page.'), 429: L('Çok fazla deneme. Biraz bekleyip yeniden dene.', 'Too many attempts. Wait a moment and try again.'), 503: L('kapi kilitli. Yeniden giriş yap.', 'kapi is locked. Sign in again.') })[error.status] ?? L('İşlem tamamlanamadı. Yeniden dene.', 'The action couldn’t be completed. Try again.');
 
 export async function listenbrainzCard(ctx) {

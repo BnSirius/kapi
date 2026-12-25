@@ -159,3 +159,318 @@ test('accent radios focus the checked colour, wrap and return focus on Escape', 
   assert.equal(menu.hidden, true);
   assert.equal(toggle.attrs['aria-expanded'], 'false');
 });
+
+const TURKISH_CHARS = /[çğıöşüÇĞİÖŞÜ]/;
+
+function makeMiniDOM(t) {
+  class MiniElement {
+    constructor(tag = 'div') {
+      this.tag = tag.toUpperCase();
+      this.children = [];
+      this.attrs = {};
+      this.dataset = {};
+      this.handlers = {};
+      this.style = { setProperty() {}, removeProperty() {}, getPropertyValue: () => '' };
+      this.classList = { toggle() {}, add() {}, remove() {}, contains: () => false };
+      this.value = '';
+      this.checked = false;
+      this.disabled = false;
+      this.hidden = false;
+      this.open = false;
+    }
+    get className() { return this.attrs.class || ''; }
+    set className(value) { this.attrs.class = value; }
+    get id() { return this.attrs.id || ''; }
+    set id(value) { this.attrs.id = value; }
+    get placeholder() { return this.attrs.placeholder || ''; }
+    set placeholder(value) { this.attrs.placeholder = value; }
+    get href() { return this.attrs.href || ''; }
+    set href(value) { this.attrs.href = value; }
+    get hash() { return this.href.startsWith('#') ? this.href : ''; }
+    get textContent() { return this._text ?? this.children.map(child => child.textContent ?? '').join(''); }
+    set textContent(value) { this._text = String(value); this.children = []; }
+    setAttribute(name, value) { this.attrs[name] = String(value); if (name === 'hidden') this.hidden = true; }
+    getAttribute(name) { return Object.hasOwn(this.attrs, name) ? this.attrs[name] : null; }
+    removeAttribute(name) { delete this.attrs[name]; if (name === 'hidden') this.hidden = false; }
+    append(...nodes) { for (const node of nodes) this.children.push(typeof node === 'string' ? Object.assign(new MiniElement('#text'), { _text: node }) : node); }
+    insertBefore(node) { this.children.unshift(node); }
+    replaceChildren(...nodes) { this._text = undefined; this.children = nodes.map(node => typeof node === 'string' ? Object.assign(new MiniElement('#text'), { _text: node }) : node); }
+    before() {}
+    remove() {}
+    focus() {}
+    select() {}
+    dispatchEvent() { return true; }
+    addEventListener(name, handler) {
+      const prev = this.handlers[name];
+      this.handlers[name] = prev ? event => { prev(event); handler(event); } : handler;
+    }
+    removeEventListener() {}
+    contains(node) { return node === this || this.children.some(child => child.contains?.(node)); }
+    closest() { return null; }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+    querySelectorAll(selector) {
+      const out = [];
+      const match = node => {
+        if (!node || node.tag === '#TEXT') return false;
+        if (selector.startsWith('#')) return node.id === selector.slice(1);
+        if (selector.startsWith('.')) return node.className.split(/\s+/).includes(selector.slice(1));
+        return node.tag === selector.toUpperCase();
+      };
+      const walk = node => {
+        for (const child of node.children || []) {
+          if (match(child)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+  }
+  const body = new MiniElement('body');
+  const doc = Object.assign(new MiniElement('#document'), {
+    body,
+    documentElement: new MiniElement('html'),
+    title: '',
+    cookie: '',
+    hidden: false,
+    getElementById: id => body.querySelector(`#${id}`),
+    createElement: tag => new MiniElement(tag),
+    createTextNode: text => Object.assign(new MiniElement('#text'), { _text: String(text) }),
+  });
+  const saved = { Node: globalThis.Node, Element: globalThis.Element, document: globalThis.document, window: globalThis.window };
+  Object.defineProperty(globalThis, 'Node', { value: MiniElement, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'Element', { value: MiniElement, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'document', { value: doc, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'window', { value: new MiniElement('window'), configurable: true, writable: true });
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete globalThis[key];
+      else Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+    }
+  });
+  const collect = (node, { skipHidden = false } = {}) => {
+    if (!node || (skipHidden && node.hidden)) return [];
+    const items = [];
+    if (node._text) items.push(node._text);
+    for (const attr of ['placeholder', 'title', 'aria-label']) {
+      if (node.attrs?.[attr]) items.push(node.attrs[attr]);
+    }
+    for (const child of node.children || []) items.push(...collect(child, { skipHidden }));
+    return items;
+  };
+  return { MiniElement, doc, body, collect };
+}
+
+test('all panel asset modules load cleanly in English mode', async () => {
+  store.set('kapi.lang', 'en');
+  const { readdirSync } = await import('node:fs');
+  const { join, relative } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const assetsDir = fileURLToPath(new URL('../assets', import.meta.url));
+  const files = [];
+  const walk = dir => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.js') && entry.name !== 'app.js' && entry.name !== 'theme.js') files.push(full);
+    }
+  };
+  walk(assetsDir);
+  assert.ok(files.length > 30, `expected panel asset modules, found ${files.length}`);
+  for (const file of files.sort()) {
+    await import(pathToFileURL(file).href);
+    assert.ok(relative(assetsDir, file));
+  }
+});
+
+test('ownership labels and source-card collector text translate server Turkish strings in English mode', async t => {
+  store.set('kapi.lang', 'en');
+  const { MiniElement, collect } = makeMiniDOM(t);
+  const { ownerLabel, ownerPhrase, ownershipControls } = await import('../assets/views/ownership.js');
+  assert.equal(ownerLabel({ owner: null, owner_label: 'Devredilmeyi bekliyor', local: false }), 'Waiting for handover');
+  assert.equal(ownerLabel({ owner: 'self', owner_label: 'Bu cihazda toplanıyor', local: true }), 'Collected on this device');
+  assert.equal(ownerLabel({ owner: 'server', owner_label: 'Sunucuda', local: false }), 'On the server');
+  assert.equal(ownerLabel({ owner: 'peer', owner_label: 'Laptop cihazında', local: false }), 'On Laptop');
+  assert.equal(ownerPhrase({ owner: null, owner_label: 'Devredilmeyi bekliyor', local: false }), 'waiting for handover');
+  assert.equal(ownerPhrase({ owner: 'server', owner_label: 'Sunucuda', local: false }), 'on the server');
+  assert.equal(ownerPhrase({ owner: 'peer', owner_label: 'Laptop cihazında', local: false }), 'on Laptop');
+  assert.equal(ownerPhrase({}), 'on another device');
+
+  const controls = ownershipControls({ notify() {}, api: async () => ({}) }, 'lastfm', { local: false, owner: 'server', owner_label: 'Sunucuda' }, () => {});
+  t.after(() => controls.dispose());
+  const text = collect(controls.node).join(' ');
+  assert.ok(controls.node.textContent.includes('Collected by: On the server'), controls.node.textContent);
+  assert.ok(!TURKISH_CHARS.test(text), text);
+
+  const { sourceCardContext } = await import('../assets/views/source-card.js');
+  for (const [ownership, expected] of [
+    [{ owner: 'server', local: false, owner_label: 'Sunucuda', collector: { device_id: 'server', name: 'Sunucu', is_self: false } }, 'The server is collecting this source right now; this device isn’t collecting.'],
+    [{ owner: 'server', local: false, owner_label: 'Sunucuda' }, 'This source is collected on the server; this device isn’t collecting.'],
+    [{ owner: 'peer', local: false, owner_label: 'Laptop cihazında' }, 'This source is collected on Laptop; this device isn’t collecting.'],
+    [{ owner: null, local: false, owner_label: 'Devredilmeyi bekliyor' }, 'The source is waiting for handover; this device isn’t collecting.'],
+  ]) {
+    const shell = sourceCardContext({ api: async () => ({ settings: { enabled: false }, status: { state: 'off' }, ownership }), notify() {}, state: {} }, { name: 'lastfm' });
+    await shell.ctx.api('/v1/sources/lastfm');
+    const body = new MiniElement('section');
+    const toggleInput = Object.assign(new MiniElement('input'), { id: 'lf-enabled' });
+    body.append(toggleInput);
+    const wrapped = shell.wrap(body, { title: 'Last.fm', description: 'Music source', enabledId: 'lf-enabled' });
+    t.after(() => shell.dispose());
+    const note = wrapped.querySelector('.source-card-collector');
+    assert.equal(note.textContent, expected);
+    assert.ok(!TURKISH_CHARS.test(collect(wrapped).join(' ')), collect(wrapped).join(' '));
+  }
+});
+
+test('source cards and push settings use English placeholders and leak no Turkish characters', async t => {
+  store.set('kapi.lang', 'en');
+  const { collect } = makeMiniDOM(t);
+  const { listenbrainzCard } = await import('../assets/views/listenbrainz.js');
+  const lb = await listenbrainzCard({
+    api: async () => ({ settings: { enabled: false, username: '', user_agent: '', poll_seconds: 60 }, status: { state: 'off' } }),
+    notify() {},
+    signal: new AbortController().signal,
+  });
+  t.after(() => lb.dispose());
+  const lbText = collect(lb.node).join(' ');
+  assert.ok(lbText.includes('kapi/<version> (https://github.com/BnSirius/kapi)'), lbText);
+  assert.ok(!TURKISH_CHARS.test(lbText), lbText);
+
+  const { mediaCards } = await import('../assets/views/media.js');
+  const media = await mediaCards({
+    api: async () => ({ tmdb_enabled: false, tmdb_token_set: false, music_enabled: false, user_agent: '', auto_enabled: true }),
+    notify() {},
+    signal: new AbortController().signal,
+  });
+  t.after(() => media.dispose());
+  const mediaText = media.nodes.flatMap(node => collect(node)).join(' ');
+  assert.ok(mediaText.includes('kapi/<version> (https://github.com/BnSirius/kapi)'), mediaText);
+  assert.ok(!TURKISH_CHARS.test(mediaText), mediaText);
+
+  const { pushCard } = await import('../assets/views/sync-leave.js');
+  const push = pushCard({ api: async () => ({}), alive: () => true, refresh: async () => {}, notify() {}, setDialog() {} }, {});
+  const pushText = collect(push).join(' ');
+  assert.ok(pushText.includes('https://server.example'), pushText);
+  assert.ok(!TURKISH_CHARS.test(pushText), pushText);
+});
+
+test('sources view search folds using English locale and renders no Turkish characters', async t => {
+  store.set('kapi.lang', 'en');
+  const { collect } = makeMiniDOM(t);
+  const { sourcesView } = await import('../assets/views/sources.js');
+  const routes = {
+    '/v1/sources': { sources: ['activitywatch', 'lastfm', 'listenbrainz'].map(name => ({ name, state: 'off', enabled: false })) },
+    '/v1/sources/activitywatch': { settings: { enabled: false, base_url: 'http://127.0.0.1:5600', poll_seconds: 5, hyprland_listener: true, browser_apps: [] }, status: { state: 'off' } },
+    '/v1/sources/lastfm': { settings: { enabled: false, username: '', api_key_set: false, poll_seconds: 60 }, status: { state: 'off' } },
+    '/v1/sources/listenbrainz': { settings: { enabled: false, username: '', user_agent: '', poll_seconds: 60 }, status: { state: 'off' } },
+    '/v1/media/config': { tmdb_enabled: false, tmdb_token_set: false, music_enabled: false, user_agent: '', auto_enabled: true },
+  };
+  const view = await sourcesView({ api: async path => routes[path] ?? {}, notify() {}, refreshOverview() {}, state: {}, signal: new AbortController().signal });
+  t.after(() => view.dispose());
+  const allText = collect(view.node).join(' ');
+  assert.ok(!TURKISH_CHARS.test(allText), `Turkish leaked in sourcesView: ${allText.match(/.{0,25}[çğıöşüÇĞİÖŞÜ].{0,25}/)}`);
+
+  const search = view.node.querySelector('.source-search');
+  search.value = 'musicbrainz';
+  search.handlers.input();
+  const cards = view.node.querySelectorAll('.source-card');
+  const visible = cards.filter(card => !card.hidden).map(card => card.querySelector('.source-card-name')?.textContent);
+  assert.ok(visible.some(name => name?.includes('MusicBrainz')), `expected MusicBrainz match, got ${visible}`);
+});
+
+test('app shell replaces all static Turkish index.html text when English is active', async t => {
+  store.set('kapi.lang', 'en');
+  const { MiniElement, doc, body } = makeMiniDOM(t);
+  const bySelector = new Map();
+  const register = (selector, node) => { bySelector.set(selector, node); return node; };
+  const skip = register('.skip', Object.assign(new MiniElement('a'), { className: 'skip' }));
+  skip.textContent = 'İçeriğe geç';
+  const rail = register('.rail', Object.assign(new MiniElement('aside'), { className: 'rail' }));
+  rail.setAttribute('aria-label', 'Panel araçları');
+  const brand = register('.brand', Object.assign(new MiniElement('a'), { className: 'brand' }));
+  brand.setAttribute('aria-label', 'kapi genel bakış');
+  const nav = register('#navigation', Object.assign(new MiniElement('nav'), { id: 'navigation' }));
+  nav.setAttribute('aria-label', 'Ana gezinme');
+  const navLinks = [
+    ['genel', 'Genel bakış'], ['bugun', 'Bugün'], ['ozetler', 'Özetler'], ['kaynaklar', 'Kaynaklar'],
+    ['gorunumler', 'Görünümler'], ['gizlilik', 'Gizlilik'], ['tokenlar', 'Token’lar'], ['senkron', 'Senkron'],
+    ['hesap', 'Hesap'], ['veri', 'Veri'], ['guncelleme', 'Güncelleme'],
+  ].map(([route, label]) => {
+    const link = Object.assign(new MiniElement('a'), { href: `#/${route}` });
+    const span = new MiniElement('span'); span.textContent = label; link.append(span); nav.append(link);
+    return link;
+  });
+  const paletteSpan = register('#palette-open span', new MiniElement('span'));
+  paletteSpan.textContent = 'Ara veya git…';
+  const connection = register('#connection', Object.assign(new MiniElement('span'), { id: 'connection' }));
+  connection.textContent = 'Bağlanıyor';
+  const themeLabel = register('#theme-label', Object.assign(new MiniElement('span'), { id: 'theme-label' }));
+  themeLabel.textContent = 'Görünüm';
+  const themeChoices = ['system', 'light', 'dark'].map(choice => register(`[data-theme-choice="${choice}"]`, new MiniElement('button')));
+  const openApp = register('#open-app', Object.assign(new MiniElement('a'), { id: 'open-app' }));
+  const openAppSpan = register('#open-app span', new MiniElement('span'));
+  openAppSpan.textContent = 'Uygulama';
+  const logout = register('#logout', Object.assign(new MiniElement('button'), { id: 'logout' }));
+  const logoutSpan = register('#logout span', new MiniElement('span'));
+  logoutSpan.textContent = 'Oturumu kapat';
+  const content = register('#content', Object.assign(new MiniElement('main'), { id: 'content' }));
+  const loading = register('#content .loading', Object.assign(new MiniElement('p'), { className: 'loading' }));
+  loading.textContent = 'kapi durumu alınıyor…';
+  const notice = register('#notice', Object.assign(new MiniElement('p'), { id: 'notice' }));
+  const footerSpan = register('.footer span', new MiniElement('span'));
+  footerSpan.textContent = 'kapi / özel alan';
+  const version = register('#version', Object.assign(new MiniElement('span'), { id: 'version' }));
+  version.textContent = 'Oturumla korunan erişim';
+  const credit = register('#credit', Object.assign(new MiniElement('span'), { id: 'credit' }));
+  const author = Object.assign(new MiniElement('a'), { className: 'credit-link' }); author.textContent = 'BnSirius';
+  const heart = Object.assign(new MiniElement('span'), { className: 'heart' });
+  const love = register('#credit .heart-love', Object.assign(new MiniElement('span'), { className: 'heart-love' })); love.textContent = 'sevgi';
+  heart.append(love); credit.append(author, heart);
+  const pageTitle = register('#page-title', Object.assign(new MiniElement('span'), { id: 'page-title' }));
+  pageTitle.textContent = 'Kontrol paneli';
+  const metaDesc = register('meta[name="description"]', new MiniElement('meta'));
+  metaDesc.setAttribute('content', 'kapi kişisel veri ve gizlilik ayarları.');
+  const tools = register('.topbar-tools', new MiniElement('div'));
+  body.append(skip, rail, brand, nav, connection, themeLabel, openApp, logout, content, notice, footerSpan, version, credit, pageTitle, tools);
+
+  doc.getElementById = id => bySelector.get(`#${id}`) ?? null;
+  doc.querySelector = selector => bySelector.get(selector) ?? null;
+  doc.querySelectorAll = selector => selector === 'a[href^="#/"]' ? navLinks : [];
+  nav.querySelectorAll = selector => selector === 'a[href^="#/"]' || selector === 'a' ? navLinks : [];
+
+  const prevFetch = globalThis.fetch;
+  const prevLocation = globalThis.location;
+  globalThis.fetch = async () => new Response(null, { status: 404 });
+  globalThis.location = { hash: '#/genel', reload() {} };
+  t.after(() => { globalThis.fetch = prevFetch; globalThis.location = prevLocation; });
+
+  await import(`../assets/app.js?shell-en=${Date.now()}`);
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(skip.textContent, 'Skip to content');
+  assert.equal(rail.getAttribute('aria-label'), 'Panel tools');
+  assert.equal(brand.getAttribute('aria-label'), 'kapi overview');
+  assert.equal(nav.getAttribute('aria-label'), 'Main navigation');
+  assert.deepEqual(navLinks.map(link => link.children[0].textContent), ['Overview', 'Today', 'Recaps', 'Sources', 'Views', 'Privacy', 'Tokens', 'Sync', 'Account', 'Data', 'Updates']);
+  assert.equal(paletteSpan.textContent, 'Search or go…');
+  assert.equal(themeLabel.textContent, 'Appearance');
+  assert.equal(themeChoices[0].getAttribute('aria-label'), 'System theme');
+  assert.equal(themeChoices[1].getAttribute('aria-label'), 'Light theme (day)');
+  assert.equal(themeChoices[2].getAttribute('aria-label'), 'Dark theme (night)');
+  assert.equal(openAppSpan.textContent, 'App');
+  assert.equal(openApp.getAttribute('title'), 'Go to the kapi app');
+  assert.equal(logoutSpan.textContent, 'Sign out');
+  assert.equal(logout.getAttribute('title'), 'Sign out');
+  assert.equal(footerSpan.textContent, 'kapi / private space');
+  assert.equal(version.textContent, 'Session-protected access');
+  assert.equal(love.textContent, 'love');
+  assert.equal(credit.textContent, 'Made by BnSirius with love');
+  assert.equal(metaDesc.getAttribute('content'), 'kapi personal data and privacy settings.');
+  assert.ok(!TURKISH_CHARS.test([
+    skip.textContent, rail.getAttribute('aria-label'), brand.getAttribute('aria-label'), nav.getAttribute('aria-label'),
+    ...navLinks.map(link => link.children[0].textContent), paletteSpan.textContent, themeLabel.textContent,
+    ...themeChoices.map(b => b.getAttribute('aria-label')), openAppSpan.textContent, openApp.getAttribute('title'),
+    logoutSpan.textContent, logout.getAttribute('title'), footerSpan.textContent, version.textContent,
+    credit.textContent, metaDesc.getAttribute('content'),
+  ].join(' ')));
+});
