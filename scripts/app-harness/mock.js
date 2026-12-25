@@ -775,12 +775,14 @@
       }
       if (path === '/v1/media/config') {
         if (method === 'PUT') {
-          if (!exactKeys(body, ['auto_enabled', 'music_enabled', 'tmdb_enabled', 'tmdb_token', 'user_agent'])) return err(400, 'FIELD_INVALID', 'geçersiz istek');
+          if (!exactKeys(body, ['auto_enabled', 'igdb_client_id', 'igdb_client_secret', 'igdb_enabled', 'music_enabled', 'tmdb_enabled', 'tmdb_token', 'user_agent'])) return err(400, 'FIELD_INVALID', 'geçersiz istek');
           wiz.tmdb.enabled = body.tmdb_enabled === true; wiz.media.music_enabled = body.music_enabled === true; wiz.media.user_agent = body.user_agent || '';
           if (body.auto_enabled !== undefined) wiz.media.auto_enabled = body.auto_enabled;
+          if (typeof body.igdb_enabled === 'boolean') wiz.media.igdb_enabled = body.igdb_enabled;
+          if (typeof body.igdb_client_id === 'string' && body.igdb_client_id && typeof body.igdb_client_secret === 'string' && body.igdb_client_secret) wiz.media.igdb_configured = true;
           if (typeof body.tmdb_token === 'string' && body.tmdb_token) wiz.tmdb.token = true; else if (body.tmdb_token === null) wiz.tmdb.token = false;
         }
-        return ok({ artist_image_supported: true, auto: { last_error: null, last_limited: null, last_rejected_host: null, last_results: { not_found: 0, ready: 0, ready_no_cover: 0, unavailable: {} }, last_round_at: null, last_round_processed: 0, total_processed: 0, total_results: { not_found: 0, ready: 0, ready_no_cover: 0, unavailable: {} } }, auto_enabled: wiz.media.auto_enabled, default_user_agent: 'kapi/0.1.0 (https://github.com/BnSirius/kapi)', music_enabled: wiz.media.music_enabled, tmdb_enabled: wiz.tmdb.enabled, tmdb_token_set: wiz.tmdb.token, user_agent: wiz.media.user_agent });
+        return ok({ artist_image_supported: true, auto: { last_error: null, last_limited: null, last_rejected_host: null, last_results: { not_found: 0, ready: 0, ready_no_cover: 0, unavailable: {} }, last_round_at: null, last_round_processed: 0, total_processed: 0, total_results: { not_found: 0, ready: 0, ready_no_cover: 0, unavailable: {} } }, auto_enabled: wiz.media.auto_enabled, default_user_agent: 'kapi/0.1.0 (https://github.com/BnSirius/kapi)', igdb_configured: !!wiz.media.igdb_configured, igdb_enabled: !!wiz.media.igdb_enabled, music_enabled: wiz.media.music_enabled, tmdb_enabled: wiz.tmdb.enabled, tmdb_token_set: wiz.tmdb.token, user_agent: wiz.media.user_agent });
       }
       if (path === '/v1/media/tmdb/test') return wiz.tmdb.token ? ok({ ok: true }) : ok({ ok: false, reason: 'upstream_error' });
       if (path === '/v1/settings') {
