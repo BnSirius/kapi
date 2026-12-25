@@ -317,7 +317,6 @@ async fn public_gate_view_rules_spoiler_sorting_and_tombstone_delete() {
         "/public/reviews?unknown=1",
         "/public/reviews?kind=book",
         "/public/reviews?limit=101",
-        "/public/reviews?kind=game&kind=movie",
         "/v1/reviews?bogus=1",
         "/v1/reviews?limit=201",
     ] {
@@ -330,6 +329,16 @@ async fn public_gate_view_rules_spoiler_sorting_and_tombstone_delete() {
         assert_eq!(r.status, 400, "{bad_query}");
         assert_eq!(r.json()["code"], "QUERY_INVALID", "{bad_query}");
     }
+    // Duplicate query parameters follow kapi's global last-value-wins contract.
+    let dup = world
+        .send("GET", "/public/reviews?kind=game&kind=movie", &[], None)
+        .await;
+    assert_eq!(dup.status, 200);
+    assert!(dup.json()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|item| item["kind"] == "movie"));
     let empty_review = world
         .send(
             "PUT",

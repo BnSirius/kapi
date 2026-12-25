@@ -327,7 +327,7 @@ fn cloud_sources_move_to_the_server_without_secrets_and_totals_stay_equal() {
 
     let applied = migration::apply(&owner.db, Some(S), Utc::now()).unwrap();
     assert_eq!(applied.waiting, None);
-    assert_eq!(applied.moved.len(), 7, "{applied:?}");
+    assert_eq!(applied.moved.len(), 8, "{applied:?}");
     assert!(!applied.moved.contains(&"activitywatch".to_owned()));
     assert!(!applied.moved.contains(&"superproductivity".to_owned()));
     // Released here: no owner, collection off, nothing left of the cursor on this side.
@@ -347,12 +347,12 @@ fn cloud_sources_move_to_the_server_without_secrets_and_totals_stay_equal() {
 
     // Handoff records and the grant reach the server; its worker aligns and installs cursors.
     let mut ws = worker(&server, &wire);
-    drive(&mut w, 12, || server.count("sync_handoffs") == 7);
+    drive(&mut w, 12, || server.count("sync_handoffs") == 8);
     ws.tick();
     let taken = ownership::ownership(&server.db, "lastfm").unwrap();
     assert_eq!(taken["owner"], S, "{taken}");
     assert_eq!(taken["generation"], 1);
-    assert_eq!(server.count("sync_handoffs WHERE status = 'consumed'"), 7);
+    assert_eq!(server.count("sync_handoffs WHERE status = 'consumed'"), 8);
     // Secrets never travelled: the cursor did, the credentials did not -> reconnect.
     let described = ownership::describe(&server.db, "lastfm").unwrap();
     assert_eq!(described["needs_reconnect"], true, "{described}");
@@ -458,8 +458,8 @@ fn a_different_account_configured_on_the_server_never_wedges_the_handoffs() {
         &json!({"enabled": false, "username": "baska-hesap"}),
     );
     let applied = migration::apply(&owner.db, Some(S), Utc::now()).unwrap();
-    assert_eq!(applied.moved.len(), 7, "{applied:?}");
-    drive(&mut w, 12, || server.count("sync_handoffs") == 7);
+    assert_eq!(applied.moved.len(), 8, "{applied:?}");
+    drive(&mut w, 12, || server.count("sync_handoffs") == 8);
 
     let mut ws = worker(&server, &wire);
     let report = ws.tick();
@@ -469,7 +469,7 @@ fn a_different_account_configured_on_the_server_never_wedges_the_handoffs() {
     );
     assert_eq!(
         server.count("sync_handoffs WHERE status = 'consumed'"),
-        7,
+        8,
         "every handoff is consumed, the mismatching one included"
     );
     for source in [
@@ -477,6 +477,7 @@ fn a_different_account_configured_on_the_server_never_wedges_the_handoffs() {
         "listenbrainz",
         "trakt",
         "steam",
+        "retroachievements",
         "hardcover",
         "maloja",
         "koito",
@@ -514,7 +515,7 @@ fn a_failing_source_is_skipped_and_the_next_run_retries_only_it() {
         )
         .unwrap();
     let first = migration::apply(&owner.db, Some(S), Utc::now()).unwrap();
-    assert_eq!(first.moved.len(), 6, "{first:?}");
+    assert_eq!(first.moved.len(), 7, "{first:?}");
     assert!(!first.moved.contains(&"maloja".to_owned()));
     assert_eq!(first.failed, vec![("maloja".to_owned(), "DATABASE")]);
     assert!(first.already.is_empty());
@@ -538,7 +539,7 @@ fn a_failing_source_is_skipped_and_the_next_run_retries_only_it() {
     // Still failing: only maloja is tried, finished ones are reported as already done.
     let second = migration::apply(&owner.db, Some(S), Utc::now()).unwrap();
     assert!(second.moved.is_empty(), "{second:?}");
-    assert_eq!(second.already.len(), 6, "{second:?}");
+    assert_eq!(second.already.len(), 7, "{second:?}");
     assert_eq!(second.failed.len(), 1);
     // Cause removed: the third run moves just that source.
     owner.db.execute("DROP TRIGGER fail_maloja", []).unwrap();

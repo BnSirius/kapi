@@ -1092,16 +1092,15 @@ async fn vds_status_reports_two_author_copy_progress_without_network_or_member_i
 
     let rig = rig().await;
     let contract = common::contract::Contract::load();
-    let put = rig
-        .b
-        .send(
-            "PUT",
-            "/v1/vds/read-mode",
-            &[("Authorization", &rig.admin)],
-            Some(json!({"read_mode": "full"})),
-        )
-        .await;
-    assert_eq!(put.status, 200);
+    // Switch read mode in storage directly so no background copy worker races with the
+    // synthetic `STATUS_KEY` fixture written below.
+    rig.b
+        .live()
+        .db
+        .transaction(|c| {
+            kapi_store::vds_read_mode::set(c, kapi_store::vds_read_mode::ReadMode::Full)
+        })
+        .unwrap();
 
     // 1. Before any copy round has recorded heads: unknown progress, zero network calls.
     let reply = rig.get(&rig.read, "/v1/vds").await;

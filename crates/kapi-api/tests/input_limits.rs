@@ -40,6 +40,8 @@ fn rejects_unknown_query(template: &str) -> bool {
         || template.starts_with("/v1/discover/")
         || template.starts_with("/v1/titles/")
         || template.starts_with("/v1/image/")
+        || template.starts_with("/v1/reviews")
+        || template == "/public/reviews"
         || template == "/v1/export"
         || template == "/v1/summary"
 }
@@ -298,6 +300,7 @@ struct Fixture {
     /// `Bearer` token with admin + read + control on the owner view.
     bearer: String,
     lb: String,
+    game_scrobble: String,
 }
 
 impl Fixture {
@@ -306,9 +309,9 @@ impl Fixture {
         world.app.state.identity.start();
         world.unlock().await;
         world.seed();
-        let (all, lb) = {
+        let (all, lb, gs) = {
             let live = world.live();
-            // The public view and the scrobble intake are switched on so their routes are
+            // The public view and the scrobble intakes are switched on so their routes are
             // exercised, not just answered with "off".
             let views = world.app.state.views(&live);
             views
@@ -323,7 +326,10 @@ impl Fixture {
                 )
                 .unwrap();
             live.db
-                .transaction(|c| c.put_setting_json("source:scrobble", &json!({"enabled": true})))
+                .transaction(|c| {
+                    c.put_setting_json("source:scrobble", &json!({"enabled": true}))?;
+                    c.put_setting_json("source:game_scrobble", &json!({"enabled": true}))
+                })
                 .unwrap();
             let store = world.app.state.tokens(&live);
             let all = store
@@ -332,17 +338,23 @@ impl Fixture {
             let lb = store
                 .create_token("limits-lb", &["scrobble.write"], "owner")
                 .unwrap();
-            (all, lb)
+            let gs = store
+                .create_token("limits-gs", &["game_scrobble.write"], "owner")
+                .unwrap();
+            (all, lb, gs)
         };
         Self {
             world,
             bearer: format!("Bearer {all}"),
             lb: format!("Token {lb}"),
+            game_scrobble: format!("Bearer {gs}"),
         }
     }
     fn auth_for(&self, op: &Op) -> Option<String> {
         if op.family() == Family::Lb {
             Some(self.lb.clone())
+        } else if op.template.starts_with("/v1/games/scrobble") {
+            Some(self.game_scrobble.clone())
         } else if op.principals.iter().any(|p| p == "bearer") {
             Some(self.bearer.clone())
         } else if op.principals.iter().any(|p| p == "local-control") {
@@ -386,7 +398,8 @@ fn default_path_value(op: &Op, name: &str, schema: &Value) -> String {
         // 7.2 watch list & title detail: a real title reference, so the query rules are reached
         "kind"
             if op.template.starts_with("/v1/discover/follows/")
-                || op.template.starts_with("/v1/titles/") =>
+                || op.template.starts_with("/v1/titles/")
+                || op.template.starts_with("/v1/reviews/") =>
         {
             "show".to_owned()
         }

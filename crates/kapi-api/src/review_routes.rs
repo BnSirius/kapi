@@ -27,7 +27,6 @@ use kapi_store::reviews::{
 };
 use kapi_store::Error as StoreError;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 
 /// Strict CSP for the embedded public reviews showcase: zero CDN, zero inline script/style.
 pub const SHOWCASE_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
@@ -50,14 +49,7 @@ pub fn showcase_headers(response: &mut Resp) {
 }
 
 fn strict_query(ctx: &Ctx, allowed: &[&str]) -> Result<(), Fail> {
-    ctx.query.only(allowed)?;
-    let mut seen = HashSet::new();
-    for (name, _) in &ctx.query.0 {
-        if !seen.insert(name.as_str()) {
-            return Err(Fail::query_invalid());
-        }
-    }
-    Ok(())
+    ctx.query.only(allowed)
 }
 
 fn parse_kind_param(ctx: &Ctx) -> Result<Option<Kind>, Fail> {

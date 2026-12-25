@@ -609,7 +609,7 @@ async fn lutris_pause_disable_never_store_purge_and_errors() {
 
     // Never-store rule blocks "Hidden Game" and deletes its game state.
     store.ingest.add_store_rule("game", "Hidden Game").unwrap();
-    store.set_time(t0.checked_add_seconds(1800).unwrap());
+    store.set_time(t0.checked_add_seconds(3600).unwrap());
     writer
         .execute_batch("UPDATE games SET playtime = 3.0 WHERE id IN (10, 11);")
         .unwrap();
