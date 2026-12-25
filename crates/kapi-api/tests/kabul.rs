@@ -948,6 +948,7 @@ struct FakeMedia {
     hold: std::sync::atomic::AtomicBool,
     inside: AtomicUsize,
     committed: AtomicUsize,
+    igdb_token_cleared: AtomicUsize,
 }
 
 impl FakeMedia {
@@ -960,6 +961,9 @@ impl FakeMedia {
 }
 
 impl kapi_api::runner::MediaBackend for FakeMedia {
+    fn clear_igdb_token(&self) {
+        self.igdb_token_cleared.fetch_add(1, Ordering::SeqCst);
+    }
     fn plan_test(
         &self,
         _: &kapi_store::Database,
@@ -1244,6 +1248,173 @@ async fn igdb_config_test_and_delete_credentials_endpoints() {
             .status,
         409
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn media_auth_gates_run_before_body_validation_and_igdb_token_clears_on_change_delete_and_lock(
+) {
+    let media = Arc::new(FakeMedia::default());
+    let shared = Arc::clone(&media);
+    let world = World::with(Options {
+        configure: Some(Box::new(move |config| {
+            config.media.backend = Some(shared as Arc<dyn kapi_api::runner::MediaBackend>)
+        })),
+        ..Options::default()
+    });
+    world.unlock().await;
+    let t = world.tokens();
+    let admin = auth(&t.admin);
+    let read = auth(&t.read);
+    let restricted = format!(
+        "Bearer {}",
+        world
+            .app
+            .state
+            .tokens(&world.live())
+            .create_token("ra-media", &["admin"], &t.private_view)
+            .unwrap()
+    );
+    let restricted_hdr = auth(&restricted);
+
+    // Unauthenticated (401), read-scope (403), and restricted-view admin (404) never see 400
+    // for invalid JSON or unexpected fields on PUT /v1/media/config or POST /v1/media/igdb/test.
+    for (method, path) in [("PUT", "/v1/media/config"), ("POST", "/v1/media/igdb/test")] {
+        for (label, headers, expected) in [
+            ("unauth", &[][..], 401),
+            ("read", &read[..], 403),
+            ("restricted_admin", &restricted_hdr[..], 404),
+        ] {
+            let (raw_reply, _) = common::send_app(
+                &world.app,
+                method,
+                path,
+                "127.0.0.1",
+                headers,
+                Some(b"{not-json"),
+                Some("application/json"),
+            )
+            .await
+            .unwrap();
+            assert_eq!(raw_reply.status, expected, "{method} {path} raw {label}");
+            assert_eq!(
+                world
+                    .send(method, path, headers, Some(json!({"unexpected": 1})))
+                    .await
+                    .status,
+                expected,
+                "{method} {path} unexpected {label}"
+            );
+        }
+    }
+
+    // Owner admin still gets 400 on invalid fields.
+    assert_eq!(
+        world
+            .send(
+                "PUT",
+                "/v1/media/config",
+                &admin,
+                Some(json!({"unexpected": 1}))
+            )
+            .await
+            .status,
+        400
+    );
+    assert_eq!(
+        world
+            .send("POST", "/v1/media/igdb/test", &admin, Some(json!({"x": 1})))
+            .await
+            .status,
+        400
+    );
+
+    // IGDB token cache is cleared when credentials change, on delete, and on vault lock.
+    assert_eq!(media.igdb_token_cleared.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        world
+            .send(
+                "PUT",
+                "/v1/media/config",
+                &admin,
+                Some(json!({
+                    "tmdb_enabled": false,
+                    "music_enabled": false,
+                    "user_agent": "",
+                    "igdb_enabled": true,
+                    "igdb_client_id": "synthetic_igdb_id_1",
+                    "igdb_client_secret": "synthetic_igdb_secret_1",
+                }))
+            )
+            .await
+            .status,
+        200
+    );
+    assert_eq!(media.igdb_token_cleared.load(Ordering::SeqCst), 1);
+
+    // Updating non-IGDB settings leaves the token cache intact.
+    assert_eq!(
+        world
+            .send(
+                "PUT",
+                "/v1/media/config",
+                &admin,
+                Some(json!({
+                    "tmdb_enabled": false,
+                    "music_enabled": false,
+                    "user_agent": "kapi/1.0 (https://example.invalid/contact)",
+                }))
+            )
+            .await
+            .status,
+        200
+    );
+    assert_eq!(media.igdb_token_cleared.load(Ordering::SeqCst), 1);
+
+    // Changing only igdb_client_secret clears the token cache.
+    assert_eq!(
+        world
+            .send(
+                "PUT",
+                "/v1/media/config",
+                &admin,
+                Some(json!({
+                    "tmdb_enabled": false,
+                    "music_enabled": false,
+                    "user_agent": "",
+                    "igdb_client_secret": "synthetic_igdb_secret_2",
+                }))
+            )
+            .await
+            .status,
+        200
+    );
+    assert_eq!(media.igdb_token_cleared.load(Ordering::SeqCst), 2);
+
+    // Deleting IGDB credentials clears the token cache atomically with config & secrets.
+    assert_eq!(
+        world
+            .send("DELETE", "/v1/media/igdb/credentials", &admin, None)
+            .await
+            .status,
+        204
+    );
+    assert_eq!(media.igdb_token_cleared.load(Ordering::SeqCst), 3);
+    let after_del = world
+        .send("GET", "/v1/media/config", &admin, None)
+        .await
+        .json();
+    assert_eq!(after_del["igdb_enabled"], false);
+    assert_eq!(after_del["igdb_configured"], false);
+
+    // Locking the vault clears any cached IGDB token from RAM.
+    assert_eq!(
+        world
+            .send("POST", "/v1/lock", &auth(&t.control), None)
+            .await
+            .status,
+        204
+    );
+    assert_eq!(media.igdb_token_cleared.load(Ordering::SeqCst), 4);
 }
 
 async fn wait_inside(media: &FakeMedia, count: usize) {

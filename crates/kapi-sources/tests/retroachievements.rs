@@ -510,3 +510,125 @@ async fn ownership_handoff_transfers_baselines_without_secrets_and_server_may_ow
     assert_eq!(events(&b).len(), 1);
     assert_eq!(events(&b)[0].title, "Mega Man X");
 }
+
+#[tokio::test]
+async fn rebaseline_after_disable_silently_advances_achievement_baseline() {
+    let store = storage(DEVICE);
+    let progress_calls = Arc::new(Mutex::new(0usize));
+    let calls_ref = progress_calls.clone();
+    let stage = Arc::new(Mutex::new(0u8));
+    let stage_ref = stage.clone();
+
+    let transport: Arc<dyn kapi_sources::Transport> = Func::new(move |req, _| {
+        let cur = *stage_ref.lock().unwrap();
+        match req.url.path() {
+            "/API/API_GetUserRecentlyPlayedGames.php" => {
+                if cur == 0 {
+                    (
+                        200,
+                        json!([{
+                            "GameID": 55,
+                            "Title": "Super Metroid",
+                            "ConsoleName": "SNES",
+                            "LastPlayed": "2026-11-15 12:00:00",
+                            "NumAchieved": 1,
+                            "NumPossibleAchievements": 40
+                        }]),
+                    )
+                } else {
+                    (
+                        200,
+                        json!([{
+                            "GameID": 55,
+                            "Title": "Super Metroid",
+                            "ConsoleName": "SNES",
+                            "LastPlayed": "2026-11-15 14:00:00",
+                            "NumAchieved": 3,
+                            "NumPossibleAchievements": 40
+                        }]),
+                    )
+                }
+            }
+            "/API/API_GetGameInfoAndUserProgress.php" => {
+                *calls_ref.lock().unwrap() += 1;
+                (
+                    200,
+                    json!({
+                        "ID": 55,
+                        "Achievements": {
+                            "1": {"ID": 1, "Title": "Crateria", "Points": 5, "DateEarned": "2026-11-15 11:55:00"}
+                        }
+                    }),
+                )
+            }
+            other => panic!("unexpected {other}"),
+        }
+    });
+
+    let runner = configure_ra(&store, transport.clone());
+    let source = RetroAchievements::new();
+    let ctx = make_ctx(
+        &store,
+        transport.clone(),
+        runner.settings("retroachievements").unwrap(),
+        Arc::default(),
+    );
+
+    // Initial poll records 1 play event + 1 achievement event.
+    run_round(&source, &ctx).await.unwrap();
+    assert_eq!(*progress_calls.lock().unwrap(), 1);
+    assert_eq!(events(&store).len(), 2);
+
+    // Disable and re-enable (configure sets rebaseline = true in STATE_KEY).
+    runner
+        .set_settings(
+            "retroachievements",
+            &json!({"enabled": false, "username": "Retro_Hero", "poll_seconds": 300}),
+        )
+        .unwrap();
+    let state_after_disable = store
+        .db
+        .read(|c| c.setting_json(STATE_KEY))
+        .unwrap()
+        .unwrap();
+    assert_eq!(state_after_disable["rebaseline"], true);
+    runner
+        .set_settings(
+            "retroachievements",
+            &json!({"enabled": true, "username": "Retro_Hero", "poll_seconds": 300}),
+        )
+        .unwrap();
+
+    // Advance both last_played and num_achieved while disabled.
+    *stage.lock().unwrap() = 1;
+    store.set_time(Utc::from_civil(2026, 11, 15, 14, 10, 0, 0).unwrap());
+    let ctx2 = make_ctx(
+        &store,
+        transport,
+        runner.settings("retroachievements").unwrap(),
+        Arc::default(),
+    );
+    run_round(&source, &ctx2).await.unwrap();
+
+    // Neither play nor achievements earned while disabled are recorded or fetched.
+    assert_eq!(*progress_calls.lock().unwrap(), 1);
+    assert_eq!(events(&store).len(), 2);
+    let game_state = store
+        .db
+        .read(|c| c.setting_json(&format!("{GAME_PREFIX}{:010}", 55)))
+        .unwrap()
+        .unwrap();
+    assert_eq!(game_state["num_achieved"], 3);
+    assert_eq!(game_state["achievements_synced"], 3);
+    let state_after_rebaseline = store
+        .db
+        .read(|c| c.setting_json(STATE_KEY))
+        .unwrap()
+        .unwrap();
+    assert_eq!(state_after_rebaseline["rebaseline"], false);
+
+    // Next normal poll sees no pending achievements and makes no progress call.
+    run_round(&source, &ctx2).await.unwrap();
+    assert_eq!(*progress_calls.lock().unwrap(), 1);
+    assert_eq!(events(&store).len(), 2);
+}

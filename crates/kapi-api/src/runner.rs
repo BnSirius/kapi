@@ -191,11 +191,13 @@ pub enum MediaPlan {
     Fetch(MediaTask),
 }
 
-/// Network side of media (TMDB/MusicBrainz): reads never use it. Each job has three
+/// Network side of media (TMDB/MusicBrainz/IGDB): reads never use it. Each job has three
 /// phases so the API mutex is never held over the network:
 /// `plan_*` (inputs read under the lock) → `fetch_*` (async, no lock, no database) →
 /// `commit_enrich` (under the lock, after the caller re-verified the exact event).
 pub trait MediaBackend: Send + Sync {
+    /// Drop any cached IGDB OAuth access token from memory (default: no-op).
+    fn clear_igdb_token(&self) {}
     fn plan_test(&self, db: &Database) -> Result<MediaTestTask, MediaFail>;
     fn fetch_test(&self, task: MediaTestTask) -> BoxFuture<'_, Result<Value, MediaFail>>;
     fn plan_igdb_test(&self, _db: &Database) -> Result<MediaTestTask, MediaFail> {

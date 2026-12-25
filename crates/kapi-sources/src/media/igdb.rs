@@ -101,7 +101,13 @@ async fn query_games(
             Ok(None) => return Ok(Vec::new()),
             Ok(_) => return fail("invalid_response"),
             Err(MediaError("unauthorized")) if from_cache && attempt == 0 => {
-                *lock(&net.service.igdb_token) = None;
+                let mut cached = lock(&net.service.igdb_token);
+                if cached
+                    .as_ref()
+                    .is_some_and(|entry| entry.access_token == token)
+                {
+                    *cached = None;
+                }
                 continue;
             }
             Err(other) => return Err(other),
@@ -261,4 +267,151 @@ pub(super) async fn igdb(
     result["image_kind"] = json!("cover");
     result["image_scope"] = json!("game");
     Ok((result, Some(image)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{Body, BoxFuture, Headers, Request, Response, Transport, TransportError};
+    use crate::media::{Clocks, MediaService, NoCodec};
+    use std::sync::{Arc, Mutex};
+
+    struct MemBody(Option<Vec<u8>>);
+    impl Body for MemBody {
+        fn next_chunk(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, TransportError>> {
+            let chunk = self.0.take();
+            Box::pin(async move { Ok(chunk) })
+        }
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    struct SwapOnAuthFail {
+        service_slot: Mutex<Option<Arc<MediaService>>>,
+        igdb_calls: Mutex<usize>,
+        swap_to_new: bool,
+        fail_status: u16,
+    }
+
+    impl Transport for SwapOnAuthFail {
+        fn send(&self, request: Request) -> BoxFuture<'_, Result<Response, TransportError>> {
+            let host = request.url.host_str().unwrap_or("").to_owned();
+            let auth = request.headers.get("authorization");
+            let mut calls = self.igdb_calls.lock().unwrap();
+            let (status, body) = if host == "id.twitch.tv" {
+                (
+                    200,
+                    br#"{"access_token":"tok_refreshed","expires_in":3600}"#.to_vec(),
+                )
+            } else {
+                *calls += 1;
+                if *calls == 1 {
+                    if self.swap_to_new {
+                        if let Some(svc) = self.service_slot.lock().unwrap().as_ref() {
+                            *lock(&svc.igdb_token) = Some(CachedIgdbToken {
+                                credentials_hash: credentials_hash("cid", "csec"),
+                                access_token: "tok_new".into(),
+                                expires_at: 5000.0,
+                            });
+                        }
+                    }
+                    (self.fail_status, Vec::new())
+                } else {
+                    let expected = if self.swap_to_new {
+                        "Bearer tok_new"
+                    } else {
+                        "Bearer tok_refreshed"
+                    };
+                    assert_eq!(auth.as_deref(), Some(expected));
+                    (200, br#"[{"id":1}]"#.to_vec())
+                }
+            };
+            Box::pin(async move {
+                Ok(Response {
+                    status,
+                    headers: Headers::from_pairs([("content-type", "application/json")]),
+                    body: Box::new(MemBody(Some(body))),
+                })
+            })
+        }
+    }
+
+    fn test_clocks() -> Clocks {
+        Clocks {
+            unix: Arc::new(|| 1_700_000_000.0),
+            monotonic: Arc::new(|| 1000.0),
+            sleep: Arc::new(|_| Box::pin(async {})),
+        }
+    }
+
+    #[tokio::test]
+    async fn unauthorized_retry_only_clears_matching_cached_token() {
+        for status in [401u16, 403u16] {
+            // Case 1: cache was concurrently updated to tok_new -> keep tok_new, retry with it.
+            let tr_swap = Arc::new(SwapOnAuthFail {
+                service_slot: Mutex::new(None),
+                igdb_calls: Mutex::new(0),
+                swap_to_new: true,
+                fail_status: status,
+            });
+            let svc_swap = Arc::new(MediaService::with(
+                tr_swap.clone(),
+                Arc::new(NoCodec),
+                test_clocks(),
+            ));
+            *tr_swap.service_slot.lock().unwrap() = Some(Arc::clone(&svc_swap));
+            *lock(&svc_swap.igdb_token) = Some(CachedIgdbToken {
+                credentials_hash: credentials_hash("cid", "csec"),
+                access_token: "tok_old".into(),
+                expires_at: 5000.0,
+            });
+            let mut net = svc_swap
+                .network_with("kapi/test".into(), None, None)
+                .unwrap();
+            let items = query_games(&mut net, "cid", "csec", "fields id; limit 1;")
+                .await
+                .unwrap();
+            assert_eq!(items.len(), 1);
+            assert_eq!(
+                lock(&svc_swap.igdb_token)
+                    .as_ref()
+                    .map(|c| c.access_token.as_str()),
+                Some("tok_new"),
+                "non-matching token must stay cached on {status}"
+            );
+
+            // Case 2: cache still holds tok_old -> clear it and fetch tok_refreshed.
+            let tr_same = Arc::new(SwapOnAuthFail {
+                service_slot: Mutex::new(None),
+                igdb_calls: Mutex::new(0),
+                swap_to_new: false,
+                fail_status: status,
+            });
+            let svc_same = Arc::new(MediaService::with(
+                tr_same,
+                Arc::new(NoCodec),
+                test_clocks(),
+            ));
+            *lock(&svc_same.igdb_token) = Some(CachedIgdbToken {
+                credentials_hash: credentials_hash("cid", "csec"),
+                access_token: "tok_old".into(),
+                expires_at: 5000.0,
+            });
+            let mut net = svc_same
+                .network_with("kapi/test".into(), None, None)
+                .unwrap();
+            let items = query_games(&mut net, "cid", "csec", "fields id; limit 1;")
+                .await
+                .unwrap();
+            assert_eq!(items.len(), 1);
+            assert_eq!(
+                lock(&svc_same.igdb_token)
+                    .as_ref()
+                    .map(|c| c.access_token.as_str()),
+                Some("tok_refreshed"),
+                "matching token must be cleared and refreshed on {status}"
+            );
+        }
+    }
 }

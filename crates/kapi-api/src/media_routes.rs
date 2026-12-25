@@ -1,5 +1,4 @@
 //! Media metadata/image reads, TMDB/MusicBrainz configuration, and enrichment jobs.
-use crate::auth_routes::preauthorize;
 use crate::bridge::{kview, KView};
 use crate::handlers::{no_content, ok, S};
 use crate::http::{object, Ctx, Fail, R};
@@ -265,58 +264,59 @@ pub fn get_media_config(state: S<'_>, ctx: &Ctx) -> R {
 }
 
 pub fn put_media_config(state: S<'_>, ctx: &Ctx) -> R {
-    let body = object(
-        ctx,
-        &[
-            "tmdb_enabled",
-            "music_enabled",
-            "user_agent",
-            "tmdb_token",
-            "auto_enabled",
-            "igdb_enabled",
-            "igdb_client_id",
-            "igdb_client_secret",
-        ],
-    )?;
-    let flag = |key: &str| match body.get(key) {
-        None => Ok(false),
-        Some(Value::Bool(b)) => Ok(*b),
-        _ => Err(Fail::field_type()),
-    };
-    let (tmdb, music) = (flag("tmdb_enabled")?, flag("music_enabled")?);
-    // Absent keeps the stored choice (the other flags are a full write, these two are not).
-    let auto = match body.get("auto_enabled") {
-        None => None,
-        Some(Value::Bool(b)) => Some(*b),
-        _ => return Err(Fail::field_type()),
-    };
-    let igdb_opt = match body.get("igdb_enabled") {
-        None => None,
-        Some(Value::Bool(b)) => Some(*b),
-        _ => return Err(Fail::field_type()),
-    };
-    let agent = match body.get("user_agent") {
-        None => String::new(),
-        Some(Value::String(s)) if s.chars().count() <= 256 => s.clone(),
-        Some(Value::String(_)) => return Err(Fail::field_invalid()),
-        Some(_) => return Err(Fail::field_type()),
-    };
-    let token = match body.get("tmdb_token") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(s)) if s.chars().count() <= 4096 => Some(s.clone()),
-        Some(Value::String(_)) => return Err(Fail::field_invalid()),
-        Some(_) => return Err(Fail::field_type()),
-    };
-    let igdb_secret = |key: &str| match body.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) if s.chars().count() <= 256 => Ok(Some(s.clone())),
-        Some(Value::String(_)) => Err(Fail::field_invalid()),
-        Some(_) => Err(Fail::field_type()),
-    };
-    let igdb_client_id = igdb_secret("igdb_client_id")?;
-    let igdb_client_secret = igdb_secret("igdb_client_secret")?;
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
+        let body = object(
+            ctx,
+            &[
+                "tmdb_enabled",
+                "music_enabled",
+                "user_agent",
+                "tmdb_token",
+                "auto_enabled",
+                "igdb_enabled",
+                "igdb_client_id",
+                "igdb_client_secret",
+            ],
+        )?;
+        let flag = |key: &str| match body.get(key) {
+            None => Ok(false),
+            Some(Value::Bool(b)) => Ok(*b),
+            _ => Err(Fail::field_type()),
+        };
+        let (tmdb, music) = (flag("tmdb_enabled")?, flag("music_enabled")?);
+        // Absent keeps the stored choice (the other flags are a full write, these two are not).
+        let auto = match body.get("auto_enabled") {
+            None => None,
+            Some(Value::Bool(b)) => Some(*b),
+            _ => return Err(Fail::field_type()),
+        };
+        let igdb_opt = match body.get("igdb_enabled") {
+            None => None,
+            Some(Value::Bool(b)) => Some(*b),
+            _ => return Err(Fail::field_type()),
+        };
+        let agent = match body.get("user_agent") {
+            None => String::new(),
+            Some(Value::String(s)) if s.chars().count() <= 256 => s.clone(),
+            Some(Value::String(_)) => return Err(Fail::field_invalid()),
+            Some(_) => return Err(Fail::field_type()),
+        };
+        let token = match body.get("tmdb_token") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.chars().count() <= 4096 => Some(s.clone()),
+            Some(Value::String(_)) => return Err(Fail::field_invalid()),
+            Some(_) => return Err(Fail::field_type()),
+        };
+        let igdb_secret = |key: &str| match body.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if s.chars().count() <= 256 => Ok(Some(s.clone())),
+            Some(Value::String(_)) => Err(Fail::field_invalid()),
+            Some(_) => Err(Fail::field_type()),
+        };
+        let igdb_client_id = igdb_secret("igdb_client_id")?;
+        let igdb_client_secret = igdb_secret("igdb_client_secret")?;
+        let igdb_credentials_changed = igdb_client_id.is_some() || igdb_client_secret.is_some();
         let current = media_config(&live.db)?;
         let igdb = igdb_opt.unwrap_or(current.igdb);
         // ValueError → 400 (config_action)
@@ -388,6 +388,11 @@ pub fn put_media_config(state: S<'_>, ctx: &Ctx) -> R {
             .media
             .revision
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if igdb_credentials_changed {
+            if let Some(backend) = &state.cfg.media.backend {
+                backend.clear_igdb_token();
+            }
+        }
         ok(&media_payload(&live.db)?)
     })
 }
@@ -425,16 +430,19 @@ pub fn delete_igdb_credentials(state: S<'_>, ctx: &Ctx) -> R {
             "user_agent": cfg.agent,
         });
         live.db
-            .transaction(|c| c.put_setting_json("media.config", &config))
+            .transaction(|c| {
+                c.put_setting_json("media.config", &config)?;
+                c.delete_secret(IGDB_CLIENT_ID_SECRET)?;
+                c.delete_secret(IGDB_CLIENT_SECRET_SECRET)
+            })
             .map_err(dbf)?;
         state
             .media
             .revision
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        live.db.delete_secret(IGDB_CLIENT_ID_SECRET).map_err(dbf)?;
-        live.db
-            .delete_secret(IGDB_CLIENT_SECRET_SECRET)
-            .map_err(dbf)?;
+        if let Some(backend) = &state.cfg.media.backend {
+            backend.clear_igdb_token();
+        }
         no_content()
     })
 }
@@ -550,10 +558,14 @@ enum JobFetched {
 /// Owner media jobs have no waiting queue: admission first, then the worker owns the slot.
 /// The API mutex is held only to plan and to re-verify/commit, never over the network.
 pub async fn media_job(state: S<'_>, ctx: C, kind: MediaJobKind) -> R {
+    // P7-05: authenticate and verify owner view before body parsing or spending the process-wide
+    // job budget (4 burst, 1 per second); otherwise unauthorized callers could probe validation
+    // or starve the owner.
+    blocking(state, &ctx, |state, ctx| {
+        state.with_state(|| OwnerGate::admin(state, ctx, OwnerDenied::NotFound).map(|_| ()))
+    })
+    .await?;
     let _ = object(&ctx, &[])?;
-    // P7-05: the process-wide job budget (4 burst, 1 per second) is spent by callers that
-    // passed authentication only; otherwise an anonymous trickle would starve the owner.
-    preauthorize(state, &ctx, "admin").await?;
     let Some(slot) = state.media.jobs.acquire() else {
         return Err(Fail::with(429, "retry-after", "1"));
     };

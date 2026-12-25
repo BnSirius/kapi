@@ -96,6 +96,11 @@ impl MediaService {
         self
     }
 
+    /// Drop any cached Twitch OAuth access token for IGDB from memory.
+    pub fn clear_igdb_token(&self) {
+        *super::lock(&self.igdb_token) = None;
+    }
+
     /// The agent and token as stored (read under the caller's lock).
     fn credentials(db: &Database) -> Res<(String, Option<String>)> {
         let agent = config(db)?.agent;

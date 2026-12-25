@@ -158,6 +158,9 @@ fn fail(error: JobError) -> MediaFail {
 pub struct MediaAdapter(pub MediaService);
 
 impl MediaBackend for MediaAdapter {
+    fn clear_igdb_token(&self) {
+        self.0.clear_igdb_token();
+    }
     fn plan_test(&self, db: &Database) -> Result<MediaTestTask, MediaFail> {
         self.0.plan_test(db).map(MediaTestTask::new).map_err(fail)
     }

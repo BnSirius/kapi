@@ -618,13 +618,17 @@ impl RetroAchievements {
                 }
             }
 
-            let synced = prev_synced.min(game.num_achieved);
+            let synced = if rebaseline {
+                game.num_achieved
+            } else {
+                prev_synced.min(game.num_achieved)
+            };
             let write = [(key, Self::game_state_json(game, synced))];
             if !self.guarded_state(ctx, generation, game.game_id, &names, &write)? {
                 continue;
             }
 
-            if game.num_achieved > synced {
+            if !rebaseline && game.num_achieved > synced {
                 need_progress.push((game.clone(), names, synced));
             }
         }

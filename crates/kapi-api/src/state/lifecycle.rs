@@ -279,6 +279,9 @@ impl AppState {
             auto.abort();
             let _ = auto.await;
         }
+        if let Some(backend) = &self.cfg.media.backend {
+            backend.clear_igdb_token();
+        }
         // The worker first: its tick finishes (bounded), then the vault may lock.
         self.sync.stop().await;
         let runner = lock(&self.runner).take();

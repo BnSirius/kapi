@@ -302,6 +302,32 @@ async fn igdb_enriches_game_caches_twitch_token_and_matches_schema() {
     assert_eq!(got2["developer"], "Maddy Makes Games");
     assert_eq!(r.net.count_host("id.twitch.tv"), 1, "token was cached");
 
+    // Explicit clear_igdb_token() forces a fresh Twitch token fetch before expiry
+    r.service.clear_igdb_token();
+    r.net.set(
+        "id.twitch.tv/oauth2/token",
+        json_reply(json!({"access_token": "twitch_tok_cleared", "expires_in": 3600})),
+    );
+    r.net.set(
+        "api.igdb.com/v4/games",
+        json_reply(json!([{
+            "name": "Hollow Knight",
+            "first_release_date": 1487894400,
+            "genres": [{"name": "Platform"}]
+        }])),
+    );
+    let got_after_clear = r
+        .service
+        .enrich(&r.s.db, "g2b", &game_target("hollow knight"))
+        .await
+        .unwrap();
+    assert_eq!(got_after_clear["status"], "ready");
+    assert_eq!(
+        r.net.count_host("id.twitch.tv"),
+        2,
+        "cleared token forced refresh"
+    );
+
     // Advance past token TTL (3600s) -> token is refreshed
     *r.time.mono.lock().unwrap() += 3600.0;
     r.net.set(
@@ -317,7 +343,7 @@ async fn igdb_enriches_game_caches_twitch_token_and_matches_schema() {
     assert_eq!(miss, json!({"status": "not_found", "provider": "igdb"}));
     assert_eq!(
         r.net.count_host("id.twitch.tv"),
-        2,
+        3,
         "expired token refreshed"
     );
 }
