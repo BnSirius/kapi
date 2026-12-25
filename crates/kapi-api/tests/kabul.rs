@@ -1281,3 +1281,71 @@ async fn media_enrich_writes_nothing_when_the_world_changed_during_the_fetch() {
     assert!(matches!(status, 404 | 503), "{status}");
     assert_eq!(media.committed.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn server_role_marks_heroic_and_lutris_disabled_and_refuses_mutations() {
+    let runner = Arc::new(FakeRunner {
+        calls: Mutex::new(Vec::new()),
+    });
+    let shared = Arc::clone(&runner);
+    let world = World::with(Options {
+        configure: Some(Box::new(move |config| {
+            config.set_role(kapi_api::role::Role::Server, None);
+            config.runner_factory = Some(Arc::new(move |_, _, _| {
+                Arc::clone(&shared) as Arc<dyn SourceHost>
+            }));
+        })),
+        ..Options::default()
+    });
+    world.unlock().await;
+    let t = world.tokens();
+    let admin = auth(&t.admin);
+    let list = world.send("GET", "/v1/sources", &admin, None).await;
+    assert_eq!(list.status, 200);
+    let items = list.json();
+    let items = items.as_array().unwrap();
+    for name in ["heroic", "lutris"] {
+        let entry = items
+            .iter()
+            .find(|item| item["name"] == name)
+            .unwrap_or_else(|| panic!("missing {name} in {items:?}"));
+        assert_eq!(entry["server_role_disabled"], true, "{name}: {entry}");
+        assert_eq!(entry["enabled"], false, "{name}: {entry}");
+        assert_eq!(entry["status"]["state"], "off", "{name}: {entry}");
+        assert_eq!(entry["status"]["reason"], "server_role", "{name}: {entry}");
+
+        let detail = world
+            .send("GET", &format!("/v1/sources/{name}"), &admin, None)
+            .await;
+        assert_eq!(detail.status, 200, "{name}");
+        assert_eq!(detail.json()["server_role_disabled"], true, "{name}");
+
+        let put = world
+            .send(
+                "PUT",
+                &format!("/v1/sources/{name}"),
+                &admin,
+                Some(json!({"enabled": true})),
+            )
+            .await;
+        assert_eq!(put.status, 409, "{name}");
+        assert_eq!(put.json()["code"], "SERVER_ROLE_LOCAL_SOURCE", "{name}");
+
+        let test = world
+            .send(
+                "POST",
+                &format!("/v1/sources/{name}/test"),
+                &admin,
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(test.status, 409, "{name}");
+        assert_eq!(test.json()["code"], "SERVER_ROLE_LOCAL_SOURCE", "{name}");
+
+        let purge = world
+            .send("DELETE", &format!("/v1/sources/{name}/data"), &admin, None)
+            .await;
+        assert_eq!(purge.status, 409, "{name}");
+        assert_eq!(purge.json()["code"], "SERVER_ROLE_LOCAL_SOURCE", "{name}");
+    }
+}

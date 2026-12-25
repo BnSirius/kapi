@@ -332,6 +332,10 @@ impl Ingest {
         if source == Source::Steam {
             c.delete_settings_glob("source:steam:game:*")?;
             c.delete_settings_glob("source:steam:queue:*")?;
+        } else if source == Source::Heroic {
+            c.delete_settings_glob("source:heroic:*")?;
+        } else if source == Source::Lutris {
+            c.delete_settings_glob("source:lutris:*")?;
         }
         Ok(())
     }

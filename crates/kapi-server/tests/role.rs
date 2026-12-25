@@ -212,15 +212,21 @@ async fn server_role_hides_and_refuses_local_machine_sources() {
         ("/v1/sources", host),
         ("/v1/sources/activitywatch", host),
         ("/v1/sources/superproductivity", host),
+        ("/v1/sources/heroic", host),
+        ("/v1/sources/lutris", host),
         ("/v1/sources/lastfm", host),
         ("PUT /v1/sources/activitywatch", host),
         ("POST /v1/sources/activitywatch/test", host),
         ("DELETE /v1/sources/superproductivity/data", host),
         ("POST /v1/sources/superproductivity/release", host),
+        ("PUT /v1/sources/heroic", host),
+        ("POST /v1/sources/heroic/test", host),
+        ("PUT /v1/sources/lutris", host),
+        ("DELETE /v1/sources/lutris/data", host),
     ];
     let server = probe(Role::Server, &[], &requests).await;
     assert!(server[0].starts_with("HTTP/1.1 200"), "{}", server[0]);
-    for name in ["activitywatch", "superproductivity"] {
+    for name in ["activitywatch", "superproductivity", "heroic", "lutris"] {
         assert!(
             server[0].contains(&format!("\"{name}\"")),
             "{name}: {}",
@@ -243,23 +249,30 @@ async fn server_role_hides_and_refuses_local_machine_sources() {
     ] {
         assert!(server[0].contains(&format!("\"{name}\"")), "{name}");
     }
-    for answer in &server[1..3] {
+    for answer in &server[1..5] {
         assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
         assert!(answer.contains("\"server_role_disabled\":true"), "{answer}");
         assert!(!answer.contains("\"enabled\":true"), "{answer}");
     }
-    assert!(!server[3].contains("server_role_disabled"), "{}", server[3]);
-    assert!(server[3].starts_with("HTTP/1.1 200"), "{}", server[3]);
+    assert!(!server[5].contains("server_role_disabled"), "{}", server[5]);
+    assert!(server[5].starts_with("HTTP/1.1 200"), "{}", server[5]);
     // enable/configure/test/purge/transfer: fixed error, nothing is collected or contacted
-    for (n, answer) in server[4..8].iter().enumerate() {
+    for (n, answer) in server[6..14].iter().enumerate() {
         assert!(answer.starts_with("HTTP/1.1 409"), "{n}: {answer}");
         assert!(answer.contains("SERVER_ROLE_LOCAL_SOURCE"), "{answer}");
     }
     // desktop role: unchanged, the local sources exist
     let desktop = probe(Role::Desktop, &[], &requests).await;
-    assert!(desktop[0].contains("\"activitywatch\""), "{}", desktop[0]);
-    assert!(desktop[1].starts_with("HTTP/1.1 200"), "{}", desktop[1]);
-    assert!(desktop[2].starts_with("HTTP/1.1 200"), "{}", desktop[2]);
+    for name in ["activitywatch", "heroic", "lutris"] {
+        assert!(
+            desktop[0].contains(&format!("\"{name}\"")),
+            "{}",
+            desktop[0]
+        );
+    }
+    for answer in &desktop[1..5] {
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    }
     assert!(
         !desktop[0].contains("server_role_disabled"),
         "{}",

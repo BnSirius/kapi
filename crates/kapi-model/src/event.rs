@@ -35,6 +35,8 @@ string_enum!(Source {
     Trakt => "trakt",
     Hardcover => "hardcover",
     Steam => "steam",
+    Heroic => "heroic",
+    Lutris => "lutris",
     Activitywatch => "activitywatch",
     Superproductivity => "superproductivity",
     Demo => "demo",

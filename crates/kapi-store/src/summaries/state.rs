@@ -254,8 +254,10 @@ pub(super) fn add_event(
     let counted = state.contains(at);
     let guessed = event.duration_s.is_none() && estimate.is_some();
     let estimated = guessed
-        || (event.source == Source::Steam
-            && event.meta.get("estimated") == Some(&Value::Bool(true)));
+        || (matches!(
+            event.source,
+            Source::Steam | Source::Heroic | Source::Lutris
+        ) && event.meta.get("estimated") == Some(&Value::Bool(true)));
     let (reported, ended) = match estimate.filter(|_| guessed) {
         Some(seconds) => (Some(seconds), event.started_at.checked_add_seconds(seconds)),
         None => (event.duration_s, ended),

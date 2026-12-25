@@ -93,6 +93,25 @@ async fn connection_test_results_satisfy_the_documented_schema() {
         contract.check_schema("SourceTestResult", result);
         assert!(result["ok"].is_boolean(), "{name}: {result}");
     };
+    let local_dir = tempfile::tempdir().unwrap();
+    let heroic_dir = local_dir.path().join("heroic");
+    std::fs::create_dir_all(heroic_dir.join("store")).unwrap();
+    std::fs::write(
+        heroic_dir.join("store/timestamp.json"),
+        br#"{"demo-app":{"totalPlayed":15}}"#,
+    )
+    .unwrap();
+    let lutris_db = local_dir.path().join("lutris.db");
+    {
+        let conn = rusqlite::Connection::open(&lutris_db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE games (id INTEGER PRIMARY KEY, slug TEXT, name TEXT, runner TEXT, playtime REAL, lastplayed INTEGER);
+             INSERT INTO games VALUES (1, 'g', 'Game', 'wine', 1.0, 1763200000);",
+        )
+        .unwrap();
+    }
+    let missing_dir = local_dir.path().join("missing-heroic");
+    let missing_db = local_dir.path().join("missing-lutris.db");
     for fail in [false, true] {
         let store = storage(DEVICE);
         let runner = runner(&store, world(fail));
@@ -135,6 +154,14 @@ async fn connection_test_results_satisfy_the_documented_schema() {
             // Steam's test reads credentials from the candidate only; saved ones are not used
             // (reported separately: docs/STEAM.md promises the saved secrets for an empty body).
             ("steam", json!({"api_key": KEY, "steamid64": STEAM_ID})),
+            (
+                "heroic",
+                json!({"config_dir": if fail { missing_dir.to_str().unwrap() } else { heroic_dir.to_str().unwrap() }}),
+            ),
+            (
+                "lutris",
+                json!({"db_path": if fail { missing_db.to_str().unwrap() } else { lutris_db.to_str().unwrap() }}),
+            ),
             ("hardcover", json!({})),
             ("trakt", json!({})),
             ("superproductivity", json!({"token": "fixture-token"})),

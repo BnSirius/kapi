@@ -76,6 +76,8 @@ pub fn default_sources() -> Vec<Arc<dyn Source>> {
         Arc::new(crate::superproductivity::SuperProductivity::new()),
         Arc::new(crate::trakt::Trakt::new()),
         Arc::new(crate::steam::Steam::new()),
+        Arc::new(crate::heroic::Heroic::new()),
+        Arc::new(crate::lutris::Lutris::new()),
         Arc::new(crate::hardcover::Hardcover::new()),
     ]
 }

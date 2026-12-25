@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
-pub const SOURCES: [&str; 10] = [
+pub const SOURCES: [&str; 12] = [
     "activitywatch",
     "superproductivity",
     "lastfm",
@@ -20,6 +20,8 @@ pub const SOURCES: [&str; 10] = [
     "maloja",
     "koito",
     "scrobble",
+    "heroic",
+    "lutris",
 ];
 pub(crate) const TRANSFERABLE: [&str; 9] = [
     "superproductivity",
@@ -34,7 +36,8 @@ pub(crate) const TRANSFERABLE: [&str; 9] = [
 ];
 /// Collectors tied to a desktop machine; a server-role process neither collects them nor owns
 /// them at group genesis.
-pub const LOCAL_ONLY_SOURCES: [&str; 2] = ["activitywatch", "superproductivity"];
+pub const LOCAL_ONLY_SOURCES: [&str; 4] =
+    ["activitywatch", "superproductivity", "heroic", "lutris"];
 
 /// Whether a server-role device may collect or own `source`.
 pub fn server_may_own(source: &str) -> bool {
@@ -778,6 +781,10 @@ mod tests {
         for source in LOCAL_ONLY_SOURCES {
             assert!(!server_may_own(source), "{source}");
         }
+        assert!(!server_may_own("heroic"));
+        assert!(!server_may_own("lutris"));
+        assert!(!TRANSFERABLE.contains(&"heroic"));
+        assert!(!TRANSFERABLE.contains(&"lutris"));
         assert!(server_may_own("lastfm"));
     }
 }

@@ -141,6 +141,11 @@ const REFUSALS: &[(&str, &str)] = &[
     ("Geçersiz API anahtarı", "selfhosted_api_key_invalid"),
     ("Geçersiz Steam API anahtarı", "steam_api_key_invalid"),
     ("Geçersiz SteamID64", "steam_id_invalid"),
+    (
+        "Geçersiz Heroic yapılandırma dizini",
+        "heroic_config_dir_invalid",
+    ),
+    ("Geçersiz Lutris veritabanı yolu", "lutris_db_path_invalid"),
     ("Geçersiz Hardcover token", "hardcover_token_invalid"),
     ("Geçersiz yerel adres", "superproductivity_url_invalid"),
     ("Geçersiz token", "superproductivity_token_invalid"),

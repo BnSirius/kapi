@@ -936,6 +936,8 @@
           "trakt",
           "hardcover",
           "steam",
+          "heroic",
+          "lutris",
           "activitywatch",
           "superproductivity",
           "demo"
@@ -1118,6 +1120,27 @@
         "required": [
           "status"
         ],
+        "type": "object"
+      },
+      "HeroicSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "config_dir": {
+            "maxLength": 4096,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "poll_seconds": {
+            "maximum": 86400,
+            "minimum": 30,
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "IdentityBody": {
@@ -1492,6 +1515,27 @@
           "code",
           "expires_in"
         ],
+        "type": "object"
+      },
+      "LutrisSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "db_path": {
+            "maxLength": 4096,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "poll_seconds": {
+            "maximum": 86400,
+            "minimum": 30,
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "MediaAutoStatus": {
@@ -3180,6 +3224,9 @@
           "hardcover": {
             "$ref": "#/components/schemas/HardcoverSettings"
           },
+          "heroic": {
+            "$ref": "#/components/schemas/HeroicSettings"
+          },
           "koito": {
             "$ref": "#/components/schemas/SelfHostedSettings"
           },
@@ -3188,6 +3235,9 @@
           },
           "listenbrainz": {
             "$ref": "#/components/schemas/ListenBrainzSettings"
+          },
+          "lutris": {
+            "$ref": "#/components/schemas/LutrisSettings"
           },
           "maloja": {
             "$ref": "#/components/schemas/SelfHostedSettings"
@@ -3286,7 +3336,7 @@
         "type": "object"
       },
       "SourceTestResult": {
-        "description": "Her zaman 200. Alan kümesi kaynağa göre altı kapalı biçimden biridir (hangisi: `x-kapi-variants`): kaynak yalnız `{ok, reason}` (hardcover, superproductivity), `watchers` (activitywatch), geçmiş bilgisi (lastfm: + `now_playing`; listenbrainz/maloja/koito), steam, trakt. `reason` sabit kaynak kodudur (`lastfm_key_missing`, `steam_invalid_response`...). Test: `kapi-sources/tests/source_shapes.rs` (+ `behavior.rs`, `selfhosted.rs`).",
+        "description": "Her zaman 200. Alan kümesi kaynağa göre yedi kapalı biçimden biridir (hangisi: `x-kapi-variants`): kaynak yalnız `{ok, reason}` (hardcover, superproductivity), `watchers` (activitywatch), geçmiş bilgisi (lastfm: + `now_playing`; listenbrainz/maloja/koito), steam, yerel oyun kütüphanesi (heroic, lutris), trakt. `reason` sabit kaynak kodudur (`lastfm_key_missing`, `steam_invalid_response`, `heroic_dir_not_found`, `lutris_db_not_found`...). Test: `kapi-sources/tests/source_shapes.rs` (+ `behavior.rs`, `selfhosted.rs`).",
         "oneOf": [
           {
             "additionalProperties": false,
@@ -3474,6 +3524,32 @@
               "secret_checked"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "game_count": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "game_count",
+              "ok",
+              "reason"
+            ],
+            "type": "object"
           }
         ],
         "x-kapi-variants": {
@@ -3490,6 +3566,10 @@
           ],
           "library": [
             "steam"
+          ],
+          "local_library": [
+            "heroic",
+            "lutris"
           ],
           "ok-reason": [
             "hardcover",
@@ -13622,7 +13702,7 @@
         "operationId": "getSource",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -13675,11 +13755,11 @@
         }
       },
       "put": {
-        "description": "409: sunucu rolünde yerel toplayıcı (`SERVER_ROLE_LOCAL_SOURCE`). Müzik kaynaklarında gövdedeki `replace_music_source: true` istek bayrağı (ayar değil) etkin başka müzik kaynağını aynı işlemde kapatır; bayraksız ikinci müzik kaynağını açmak `400`. `400 FIELD_INVALID` gövdesi ayarın reddedilme nedenini biliyorsa `reason` (kararlı snake_case) ve o nedene özgü sabit Türkçe `detail` taşır: `listenbrainz_username_required|listenbrainz_username_invalid|invalid_user_agent|lastfm_username_required|lastfm_username_invalid|lastfm_api_key_invalid|selfhosted_url_required|selfhosted_url_invalid|selfhosted_api_key_invalid|steam_api_key_invalid|steam_id_invalid|hardcover_token_invalid|superproductivity_url_invalid|superproductivity_token_invalid|superproductivity_timezone_invalid|trakt_app_invalid|another_music_source_enabled`; başka reddedilmelerde `reason` yoktur ve `detail` genel metindir.",
+        "description": "409: sunucu rolünde yerel toplayıcı (`SERVER_ROLE_LOCAL_SOURCE`). Müzik kaynaklarında gövdedeki `replace_music_source: true` istek bayrağı (ayar değil) etkin başka müzik kaynağını aynı işlemde kapatır; bayraksız ikinci müzik kaynağını açmak `400`. `400 FIELD_INVALID` gövdesi ayarın reddedilme nedenini biliyorsa `reason` (kararlı snake_case) ve o nedene özgü sabit Türkçe `detail` taşır: `listenbrainz_username_required|listenbrainz_username_invalid|invalid_user_agent|lastfm_username_required|lastfm_username_invalid|lastfm_api_key_invalid|selfhosted_url_required|selfhosted_url_invalid|selfhosted_api_key_invalid|steam_api_key_invalid|steam_id_invalid|heroic_config_dir_invalid|lutris_db_path_invalid|hardcover_token_invalid|superproductivity_url_invalid|superproductivity_token_invalid|superproductivity_timezone_invalid|trakt_app_invalid|another_music_source_enabled`; başka reddedilmelerde `reason` yoktur ve `detail` genel metindir.",
         "operationId": "putSource",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -13757,7 +13837,7 @@
         "operationId": "claimSource",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -13837,7 +13917,7 @@
         "operationId": "deleteSourceData",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -13898,7 +13978,7 @@
         "operationId": "getSourceHandoff",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -13958,7 +14038,7 @@
         "operationId": "releaseSource",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -14039,7 +14119,7 @@
         "operationId": "testSource",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,

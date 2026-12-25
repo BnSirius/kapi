@@ -10,6 +10,7 @@ publish.workspace = true
 kapi-model = { path = "../kapi-model" }
 kapi-store = { path = "../kapi-store" }
 hex.workspace = true
+rusqlite.workspace = true
 serde = { version = "=1.0.229" }
 serde_json.workspace = true
 sha2.workspace = true
@@ -24,4 +25,3 @@ tokio = { version = "=1.54.1", features = ["rt", "time", "net", "io-util", "sync
 kapi-store = { path = "../kapi-store", features = ["test-kdf"] }
 tokio = { version = "=1.54.1", features = ["rt", "time", "net", "io-util", "sync", "macros", "test-util"] }
 tempfile.workspace = true
-rusqlite.workspace = true

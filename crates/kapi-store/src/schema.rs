@@ -271,4 +271,11 @@ pub const MIGRATIONS: &[&[&str]] = &[
     // event an entry was stored for. A full cache drops the entry with the oldest one instead
     // of refusing every new title (`media::put`). Existing rows start at 0, so they go first.
     &[r##"ALTER TABLE media_cache ADD COLUMN event_at REAL NOT NULL DEFAULT 0"##],
+    // Migration 27 (Rust-native, purely additive: two rows). Local ownership of the read-only
+    // desktop game collectors Heroic and Lutris, seeded like the other local sources: this
+    // device owns them at generation 0.
+    &[
+        r##"INSERT OR IGNORE INTO source_owners SELECT 'heroic', owner, 0 FROM source_owners WHERE source = 'activitywatch'"##,
+        r##"INSERT OR IGNORE INTO source_owners SELECT 'lutris', owner, 0 FROM source_owners WHERE source = 'activitywatch'"##,
+    ],
 ];

@@ -33,10 +33,10 @@ impl Role {
         }
     }
 
-    /// Collectors that read this machine (ActivityWatch, Super Productivity): the server
-    /// role never collects them (K5: they are listed as `server_role_disabled`, every
-    /// mutating route answers `409 SERVER_ROLE_LOCAL_SOURCE`; data arrives by sync).
-    pub fn local_only_sources() -> [&'static str; 2] {
+    /// Collectors that read this machine (ActivityWatch, Super Productivity, Heroic, Lutris):
+    /// the server role never collects them (K5: they are listed as `server_role_disabled`,
+    /// every mutating route answers `409 SERVER_ROLE_LOCAL_SOURCE`; data arrives by sync).
+    pub fn local_only_sources() -> [&'static str; 4] {
         kapi_store::ownership::LOCAL_ONLY_SOURCES
     }
 
