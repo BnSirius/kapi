@@ -46,5 +46,5 @@ export function pauseText(status) {
   return kapi.paused_until ? L(`${date(kapi.paused_until)} tarihine kadar duraklatıldı`, `Paused until ${date(kapi.paused_until)}`) : L('Süresiz duraklatıldı', 'Paused indefinitely');
 }
 
-export const sourceLabel = name => ({ activitywatch: 'ActivityWatch', lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', maloja: 'Maloja', koito: 'Koito', trakt: 'Trakt', steam: 'Steam', heroic: 'Heroic', lutris: 'Lutris', hardcover: 'Hardcover', superproductivity: 'Super Productivity' })[name] || String(name || L('Kaynak', 'Source'));
+export const sourceLabel = name => ({ activitywatch: 'ActivityWatch', lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', maloja: 'Maloja', koito: 'Koito', trakt: 'Trakt', steam: 'Steam', retroachievements: 'RetroAchievements', heroic: 'Heroic', lutris: 'Lutris', game_scrobble: L('Oyun scrobble', 'Game scrobble'), hardcover: 'Hardcover', superproductivity: 'Super Productivity' })[name] || String(name || L('Kaynak', 'Source'));
 export const stateLabel = state => ({ off: L('Kapalı', 'Off'), ok: L('Bağlı', 'Connected'), degraded: L('Kısmen çalışıyor', 'Partly working'), unreachable: L('Ulaşılamıyor', 'Unreachable'), error: L('Hata', 'Error') })[state] || L('Durum bilinmiyor', 'Status unknown');

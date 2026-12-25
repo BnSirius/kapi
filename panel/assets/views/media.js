@@ -31,11 +31,14 @@ const countsLine = (results, label) => {
   const detail = bad.map(([code, count]) => `${reasonLabel(code) ?? L('diğer neden', 'other reason')} ×${count}`).join(', ');
   return L(`${label[0]}: ${n('ready')} kapaklı, ${n('ready_no_cover')} kapaksız, ${n('not_found')} bulunamadı, ${lost} alınamadı${lost ? ` (${detail})` : ''}.`, `${label[1]}: ${n('ready')} with cover, ${n('ready_no_cover')} without, ${n('not_found')} not found, ${lost} unavailable${lost ? ` (${detail})` : ''}.`);
 };
+const IGDB_SECRET_PATTERN = /^[A-Za-z0-9_-]{1,256}$/;
+const igdbSecretMessage = () => L('IGDB Client ID ve Client Secret yalnız harf, rakam, alt çizgi veya tire içerebilir (1–256 karakter).', 'IGDB Client ID and Client Secret may only contain letters, digits, underscore or hyphen (1–256 characters).');
 function describeError(failure, provider) {
   const messages = {
     400: provider === 'tmdb' ? L('Ayarlar geçersiz. TMDB token’ının biçimini kontrol et.', 'Invalid settings. Check the format of the TMDB token.')
-      : provider === 'musicbrainz' ? L('Ayarlar geçersiz. “Gelişmiş” bölümündeki User-Agent biçimini kontrol et ya da boş bırak.', 'Invalid settings. Check the User-Agent format under “Advanced”, or leave it empty.')
-        : L('Ayarlar geçersiz. Girdiğin değerleri kontrol et.', 'Invalid settings. Check the values you entered.'),
+      : provider === 'igdb' ? L('Ayarlar geçersiz. IGDB Client ID ve Client Secret değerlerini kontrol et (etkinleştirirken ikisi de kayıtlı olmalı).', 'Invalid settings. Check the IGDB Client ID and Client Secret values (both must be saved when enabling).')
+        : provider === 'musicbrainz' ? L('Ayarlar geçersiz. “Gelişmiş” bölümündeki User-Agent biçimini kontrol et ya da boş bırak.', 'Invalid settings. Check the User-Agent format under “Advanced”, or leave it empty.')
+          : L('Ayarlar geçersiz. Girdiğin değerleri kontrol et.', 'Invalid settings. Check the values you entered.'),
     401: L('Oturum sona erdi. Yeniden giriş yap.', 'Your session has ended. Sign in again.'),
     403: L('İşlem doğrulanamadı. Sayfayı yenileyip yeniden dene.', 'The action couldn’t be verified. Refresh the page and try again.'),
     404: L('Olay, metadata veya görsel bulunamadı ya da bu görünümde erişilemiyor.', 'Event, metadata or image not found, or not accessible in this view.'),
@@ -58,7 +61,7 @@ export async function mediaCards(ctx) {
   };
   let cards = [];
   const broadcast = config => cards.forEach(item => item.statusUpdate(config));
-  cards = ['tmdb', 'musicbrainz'].map(provider => makeCard(ctx, initial, provider, serialize, broadcast));
+  cards = ['tmdb', 'musicbrainz', 'igdb'].map(provider => makeCard(ctx, initial, provider, serialize, broadcast));
   cards.push(autoCard(ctx, initial, serialize, broadcast));
   return { nodes: cards.map(item => item.node), dispose: () => cards.forEach(item => item.dispose()) };
 }
@@ -71,7 +74,7 @@ function autoCard(ctx, initial, serialize, broadcast) {
   const controller = new AbortController();
   const alive = () => !disposed && !ctx.signal?.aborted;
   const toggle = check('media-auto', L('Yeni kayıtları kendiliğinden zenginleştir', 'Enrich new records automatically'), true,
-    L('Açıkken kapi arka planda, en yeni kayıttan geriye doğru, TMDB afişlerini ve albüm kapaklarını eşleştirir. Yalnız etkin sağlayıcılar için çalışır; içerik adları o sağlayıcıya gider.', 'When on, kapi matches TMDB posters and album covers in the background, newest first. It only works for providers you enabled; content names go to that provider.'));
+    L('Açıkken kapi arka planda, en yeni kayıttan geriye doğru, TMDB afişlerini, IGDB oyun kapaklarını ve albüm kapaklarını eşleştirir. Yalnız etkin sağlayıcılar için çalışır; içerik adları o sağlayıcıya gider.', 'When on, kapi matches TMDB posters, IGDB game covers and album covers in the background, newest first. It only works for providers you enabled; content names go to that provider.'));
   const info = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const error = errorBox();
   const node = el('section', { class: 'card' }, el('h3', {}, L('Otomatik zenginleştirme', 'Automatic enrichment')), toggle.node, info, error);
@@ -82,10 +85,10 @@ function autoCard(ctx, initial, serialize, broadcast) {
     toggle.input.checked = on;
     node.setAttribute('data-enabled', String(on));
     const auto = config?.auto ?? {};
-    const providers = (config?.tmdb_enabled === true && config?.tmdb_token_set === true) || config?.music_enabled === true;
+    const providers = (config?.tmdb_enabled === true && config?.tmdb_token_set === true) || (config?.igdb_enabled === true && config?.igdb_configured === true) || config?.music_enabled === true;
     const lines = [];
     if (!on) lines.push(L('Kapalı. Kayıtlar yalnız aşağıdaki elle zenginleştirme ile eşleşir.', 'Off. Records only match through the manual enrichment below.'));
-    else if (!providers) lines.push(L('Henüz çalışmıyor: TMDB (token ile) veya MusicBrainz etkin olmalı.', 'Not running yet: enable TMDB (with a token) or MusicBrainz.'));
+    else if (!providers) lines.push(L('Henüz çalışmıyor: TMDB (token ile), IGDB (kimlik bilgileriyle) veya MusicBrainz etkin olmalı.', 'Not running yet: enable TMDB (with a token), IGDB (with credentials) or MusicBrainz.'));
     else if (typeof auto.last_round_at !== 'number') lines.push(L('Açık; ilk tur kısa süre içinde çalışır.', 'On; the first round runs shortly.'));
     else lines.push(L(`Son tur: ${when(auto.last_round_at)} · bu turda ${auto.last_round_processed ?? 0} kayıt · toplam ${auto.total_processed ?? 0}.`, `Last round: ${when(auto.last_round_at)} · ${auto.last_round_processed ?? 0} records this round · ${auto.total_processed ?? 0} in total.`));
     if (on && providers && typeof auto.last_error === 'string') lines.push(L(`Son hata: ${reasonLabel(auto.last_error) ?? 'sağlayıcı sonucu alınamadı.'}`, `Last error: ${reasonLabel(auto.last_error) ?? 'the provider result couldn’t be fetched.'}`));
@@ -143,7 +146,8 @@ function autoCard(ctx, initial, serialize, broadcast) {
 function makeCard(ctx, initial, provider, serialize, broadcast) {
   const isTmdb = provider === 'tmdb';
   const isMusic = provider === 'musicbrainz';
-  const enabledKey = isTmdb ? 'tmdb_enabled' : 'music_enabled';
+  const isIgdb = provider === 'igdb';
+  const enabledKey = isTmdb ? 'tmdb_enabled' : isIgdb ? 'igdb_enabled' : 'music_enabled';
   const shell = sourceCardContext(ctx, {
     name: provider, path: '/v1/media/config', value: config => config?.[enabledKey],
     persist: (enabled, api) => serialize(async () => {
@@ -165,19 +169,27 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
   const events = new Map();
   const tmdb = check('media-tmdb', L('TMDB afişlerini etkinleştir', 'Enable TMDB posters'), false);
   const music = check('media-music', L('Müzik metadata ve albüm kapaklarını etkinleştir', 'Enable music metadata and album covers'), false);
+  const igdb = check('media-igdb', L('IGDB oyun kapaklarını ve bilgilerini etkinleştir', 'Enable IGDB game covers and details'), false);
   const token = el('input', { type: 'password', autocomplete: 'new-password', maxlength: 4096, spellcheck: 'false', 'aria-label': 'TMDB API Read Access Token' });
+  const igdbClientId = el('input', { type: 'password', autocomplete: 'new-password', maxlength: 256, spellcheck: 'false', 'aria-label': 'IGDB Client ID' });
+  const igdbClientSecret = el('input', { type: 'password', autocomplete: 'new-password', maxlength: 256, spellcheck: 'false', 'aria-label': 'IGDB Client Secret' });
   const userAgent = el('input', { type: 'text', maxlength: 256, spellcheck: 'false', placeholder: USER_AGENT_FALLBACK });
   const tokenState = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
+  const igdbState = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const status = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const result = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const error = errorBox();
   const preview = el('div', { 'aria-live': 'polite' });
-  const selection = el('select', { 'aria-label': L('Afiş veya kapak için saklanmış olay', 'Stored event for a poster or cover'), onChange: () => {
+  const selection = el('select', { 'aria-label': isIgdb ? L('Oyun kapağı için saklanmış olay', 'Stored event for a game cover') : L('Afiş veya kapak için saklanmış olay', 'Stored event for a poster or cover'), onChange: () => {
     if (!alive() || busy) return;
     clearPreview();
     enrich.disabled = !events.has(selection.value);
   } });
-  const wipe = () => { token.value = ''; token.removeAttribute('value'); };
+  const wipe = () => {
+    token.value = ''; token.removeAttribute('value');
+    igdbClientId.value = ''; igdbClientId.removeAttribute('value');
+    igdbClientSecret.value = ''; igdbClientSecret.removeAttribute('value');
+  };
   function clearPreview() {
     preview.replaceChildren();
     if (blobUrl !== null) URL.revokeObjectURL(blobUrl);
@@ -185,6 +197,14 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
   }
   function update(config) {
     if (isTmdb) tmdb.input.checked = config.tmdb_enabled === true;
+    if (isIgdb) {
+      igdb.input.checked = config.igdb_enabled === true;
+      igdbClientId.placeholder = config.igdb_configured ? L('Kayıtlı Client ID korunur', 'The saved Client ID is kept') : 'Client ID';
+      igdbClientSecret.placeholder = config.igdb_configured ? L('Kayıtlı Client Secret korunur', 'The saved Client Secret is kept') : 'Client Secret';
+      igdbState.textContent = config.igdb_configured
+        ? L('IGDB kimlik bilgileri kayıtlı; değerleri geri gösterilmez.', 'IGDB credentials are saved; their values aren’t shown again.')
+        : L('Kayıtlı IGDB kimlik bilgisi yok.', 'No IGDB credentials saved.');
+    }
     if (isMusic) {
       music.input.checked = config.music_enabled === true;
       userAgent.value = typeof config.user_agent === 'string' ? config.user_agent : '';
@@ -202,7 +222,7 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
     if (body) bodies.add(body);
     try { return await ctx.api(path, { method, body, signal: controller.signal }); }
     finally {
-      if (body) { delete body.tmdb_token; bodies.delete(body); }
+      if (body) { delete body.tmdb_token; delete body.igdb_client_id; delete body.igdb_client_secret; bodies.delete(body); }
       wipe();
     }
   }
@@ -232,44 +252,72 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
       }
     }
   }
-  const save = el('button', { type: 'submit', class: 'primary' }, isTmdb ? L('TMDB ayarlarını kaydet', 'Save TMDB settings') : L('MusicBrainz ayarlarını kaydet', 'Save MusicBrainz settings'));
+  const save = el('button', { type: 'submit', class: 'primary' }, isTmdb ? L('TMDB ayarlarını kaydet', 'Save TMDB settings') : isIgdb ? L('IGDB ayarlarını kaydet', 'Save IGDB settings') : L('MusicBrainz ayarlarını kaydet', 'Save MusicBrainz settings'));
   const test = button(L('Kaydedilmiş bağlantıyı dene', 'Test the saved connection'), () => run(async () => {
     wipe();
-    const response = await request('POST', '/v1/media/tmdb/test', {});
+    const response = await request('POST', isIgdb ? '/v1/media/igdb/test' : '/v1/media/tmdb/test', {});
     if (!alive()) return;
+    if (isIgdb) {
+      result.textContent = response?.ok === true
+        ? L('Kayıtlı IGDB kimlik bilgileri çalışıyor.', 'The saved IGDB credentials work.')
+        : response?.reason === 'unauthorized'
+          ? L('IGDB kimlik bilgileri reddedildi. Client ID ve Client Secret değerlerini kontrol et.', 'IGDB rejected the credentials. Check your Client ID and Client Secret.')
+          : (reasonLabel(response?.reason) ?? L('Kayıtlı IGDB kimlik bilgileri doğrulanamadı. Client ID, Client Secret ve sağlayıcının durumunu kontrol et.', 'The saved IGDB credentials couldn’t be verified. Check the Client ID, Client Secret and the provider’s status.'));
+      return;
+    }
     result.textContent = response?.ok === true ? L('Kayıtlı TMDB token’ı çalışıyor.', 'The saved TMDB token works.') : L('Kayıtlı TMDB token’ı doğrulanamadı. Token’ı ve sağlayıcının durumunu kontrol et.', 'The saved TMDB token couldn’t be verified. Check the token and the provider’s status.');
   }));
-  const remove = button(L('TMDB token’ını sil', 'Delete TMDB token'), () => {
+  const remove = button(isIgdb ? L('IGDB kimlik bilgilerini sil', 'Delete IGDB credentials') : L('TMDB token’ını sil', 'Delete TMDB token'), () => {
     if (!alive() || busy) return;
     wipe();
     closeDialog();
-    closeDialog = confirmAction({ title: L('TMDB token’ı silinsin mi?', 'Delete the TMDB token?'), description: L('Kayıtlı token silinir ve TMDB kapatılır. Önbellekteki afişler ve metadata silinmez.', 'The saved token is deleted and TMDB is turned off. Cached posters and metadata aren’t deleted.'), label: L('Token’ı sil', 'Delete token'), notify: ctx.notify, action: () => run(async () => {
-      await serialize(async () => { if (alive()) await request('DELETE', '/v1/media/tmdb/token'); });
-      if (!alive()) return;
-      const config = await request('GET', '/v1/media/config');
-      if (!alive()) return;
-      update(config);
-      result.textContent = L('TMDB token’ı silindi; TMDB kapatıldı.', 'TMDB token deleted; TMDB turned off.');
-    }, true) });
+    closeDialog = confirmAction(isIgdb ? {
+      title: L('IGDB kimlik bilgileri silinsin mi?', 'Delete the IGDB credentials?'),
+      description: L('Kayıtlı Client ID ve Client Secret silinir, IGDB kapatılır. Önbellekteki oyun kapakları ve metadata silinmez.', 'The saved Client ID and Client Secret are deleted and IGDB is turned off. Cached game covers and metadata aren’t deleted.'),
+      label: L('Kimlik bilgilerini sil', 'Delete credentials'),
+      notify: ctx.notify,
+      action: () => run(async () => {
+        await serialize(async () => { if (alive()) await request('DELETE', '/v1/media/igdb/credentials'); });
+        if (!alive()) return;
+        const config = await request('GET', '/v1/media/config');
+        if (!alive()) return;
+        update(config);
+        broadcast(config);
+        result.textContent = L('IGDB kimlik bilgileri silindi; IGDB kapatıldı.', 'IGDB credentials deleted; IGDB turned off.');
+      }, true),
+    } : {
+      title: L('TMDB token’ı silinsin mi?', 'Delete the TMDB token?'),
+      description: L('Kayıtlı token silinir ve TMDB kapatılır. Önbellekteki afişler ve metadata silinmez.', 'The saved token is deleted and TMDB is turned off. Cached posters and metadata aren’t deleted.'),
+      label: L('Token’ı sil', 'Delete token'),
+      notify: ctx.notify,
+      action: () => run(async () => {
+        await serialize(async () => { if (alive()) await request('DELETE', '/v1/media/tmdb/token'); });
+        if (!alive()) return;
+        const config = await request('GET', '/v1/media/config');
+        if (!alive()) return;
+        update(config);
+        result.textContent = L('TMDB token’ı silindi; TMDB kapatıldı.', 'TMDB token deleted; TMDB turned off.');
+      }, true),
+    });
   }, 'danger-outline');
-  const load = button(isTmdb ? L('Son izlemeleri listele', 'List recent watches') : L('Son dinlemeleri listele', 'List recent listens'), () => run(async () => {
+  const load = button(isTmdb ? L('Son izlemeleri listele', 'List recent watches') : isIgdb ? L('Son oyunları listele', 'List recent games') : L('Son dinlemeleri listele', 'List recent listens'), () => run(async () => {
     wipe();
     events.clear();
     selection.replaceChildren();
-    const data = await request('GET', isTmdb ? '/v1/timeline?limit=10&type=watch' : '/v1/timeline?limit=10&type=listen');
+    const data = await request('GET', isTmdb ? '/v1/timeline?limit=10&type=watch' : isIgdb ? '/v1/timeline?limit=10&type=game' : '/v1/timeline?limit=10&type=listen');
     if (!alive()) return;
     const rows = Array.isArray(data?.items) ? data.items.slice(0, 10) : [];
     selection.append(el('option', { value: '' }, L('Bir olay seç', 'Choose an event')));
     for (const item of rows) {
       if (!item || !validId(item.id) || events.has(item.id)) continue;
-      if (isTmdb ? !(item.source === 'trakt' && item.type === 'watch') : !(['lastfm', 'listenbrainz', 'maloja', 'koito'].includes(item.source) && item.type === 'listen')) continue;
+      if (isTmdb ? !(item.source === 'trakt' && item.type === 'watch') : isIgdb ? item.type !== 'game' : !(['lastfm', 'listenbrainz', 'maloja', 'koito'].includes(item.source) && item.type === 'listen')) continue;
       events.set(item.id, item);
       const title = typeof item.title === 'string' ? item.title : L('Adsız etkinlik', 'Untitled activity');
       const subtitle = typeof item.subtitle === 'string' ? ` · ${item.subtitle}` : '';
-      selection.append(el('option', { value: item.id }, `${item.type === 'listen' ? L('Dinleme', 'Listening') : L('İzleme', 'Watching')} · ${title}${subtitle}`));
+      selection.append(el('option', { value: item.id }, `${item.type === 'listen' ? L('Dinleme', 'Listening') : item.type === 'game' ? L('Oyun', 'Game') : L('İzleme', 'Watching')} · ${title}${subtitle}`));
     }
     selection.value = '';
-    result.textContent = events.size ? L('Bir olay seçip “Seçili olayı zenginleştir” düğmesine bas. Bu işlem içerik bilgisini sağlayıcıya gönderir.', 'Choose an event and press “Enrich selected event”. This sends the content details to the provider.') : isTmdb ? L('Son kayıtlarda Trakt film/dizi izlemesi yok.', 'No Trakt movie/show watches in recent records.') : L('Son kayıtlarda Last.fm veya ListenBrainz dinlemesi yok.', 'No Last.fm or ListenBrainz listens in recent records.');
+    result.textContent = events.size ? L('Bir olay seçip “Seçili olayı zenginleştir” düğmesine bas. Bu işlem içerik bilgisini sağlayıcıya gönderir.', 'Choose an event and press “Enrich selected event”. This sends the content details to the provider.') : isTmdb ? L('Son kayıtlarda Trakt film/dizi izlemesi yok.', 'No Trakt movie/show watches in recent records.') : isIgdb ? L('Son kayıtlarda oyun oturumu yok.', 'No game sessions in recent records.') : L('Son kayıtlarda Last.fm veya ListenBrainz dinlemesi yok.', 'No Last.fm or ListenBrainz listens in recent records.');
   }));
   async function showMetadata(metadata, id) {
     if (!metadata || typeof metadata !== 'object') throw new Error('Invalid metadata');
@@ -287,13 +335,21 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
         `Metadata isn’t available right now. ${reasonLabel(metadata.reason) ?? 'The provider result couldn’t be fetched.'}${rejected ? ` Rejected host: ${rejected}.` : ''}${limit ? ` ${limit}` : ''}${cached ? ' This result is shown from the cache; no new request was sent.' : ''}${retry ? ` ${retry}` : ''}${held ? ' This result is held for 15 minutes; after that the automatic round or a new click retries.' : ''}`)));
     } else if (metadata.status === 'ready') {
       const musicResult = metadata.kind === 'music';
-      preview.append(el('p', { class: 'hint' }, musicResult ? L('Müzik metadata hazır. Görsel varsa albüm kapağıdır; sanatçı fotoğrafı değildir.', 'Music metadata is ready. If there’s an image, it’s the album cover, not an artist photo.') : L('Film/dizi metadata hazır. Bölüm görseli dizi afişi olabilir.', 'Movie/show metadata is ready. An episode image may be the show poster.')));
+      const gameResult = metadata.kind === 'game';
+      preview.append(el('p', { class: 'hint' }, musicResult ? L('Müzik metadata hazır. Görsel varsa albüm kapağıdır; sanatçı fotoğrafı değildir.', 'Music metadata is ready. If there’s an image, it’s the album cover, not an artist photo.') : gameResult ? L('Oyun metadata hazır.', 'Game metadata is ready.') : L('Film/dizi metadata hazır. Bölüm görseli dizi afişi olabilir.', 'Movie/show metadata is ready. An episode image may be the show poster.')));
+      if (gameResult) {
+        const extra = [
+          Number.isSafeInteger(metadata.release_year) ? String(metadata.release_year) : null,
+          typeof metadata.developer === 'string' && metadata.developer ? metadata.developer : null,
+        ].filter(Boolean).join(' · ');
+        if (extra) preview.append(el('p', { class: 'hint' }, extra));
+      }
       if (Array.isArray(metadata.genres)) preview.append(el('p', { class: 'hint' }, metadata.genres.filter(value => typeof value === 'string').join(' · ')));
     } else throw new Error('Invalid metadata status');
     if (typeof metadata.attribution === 'string') preview.append(el('p', { class: 'hint' }, metadata.attribution));
     if (metadata.status !== 'ready') return;
     if (!metadata.image) {
-      preview.append(el('p', { class: 'hint' }, L('Bu sonuçta afiş veya albüm kapağı yok.', 'This result has no poster or album cover.')));
+      preview.append(el('p', { class: 'hint' }, metadata.kind === 'game' ? L('Bu sonuçta oyun kapağı yok.', 'This result has no game cover.') : L('Bu sonuçta afiş veya albüm kapağı yok.', 'This result has no poster or album cover.')));
       return;
     }
     // Exact, selected-event path: no CDN, public path, URL normalization or query accepted.
@@ -310,7 +366,7 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
     if (!alive()) return;
     if (blob.type !== 'image/jpeg' || blob.size > 512 * 1024) throw new Error('Invalid image blob');
     blobUrl = URL.createObjectURL(blob);
-    preview.append(el('img', { src: blobUrl, alt: metadata.kind === 'music' ? L('Seçili dinlemenin albüm kapağı', 'Album cover of the selected listen') : L('Seçili izlemenin afişi', 'Poster of the selected watch'), width: 200 }));
+    preview.append(el('img', { src: blobUrl, alt: metadata.kind === 'music' ? L('Seçili dinlemenin albüm kapağı', 'Album cover of the selected listen') : metadata.kind === 'game' ? L('Seçili oyunun kapağı', 'Cover of the selected game') : L('Seçili izlemenin afişi', 'Poster of the selected watch'), width: 200 }));
   }
   const enrich = button(L('Seçili olayı zenginleştir', 'Enrich selected event'), () => run(async () => {
     wipe();
@@ -322,14 +378,25 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
     if (!alive()) return;
     await showMetadata(metadata, id);
   }));
-  const controls = [load, selection, enrich, ...(isTmdb ? [save, test, remove, tmdb.input, token] : isMusic ? [save, music.input, userAgent] : [])];
+  const controls = [load, selection, enrich, ...(isTmdb ? [save, test, remove, tmdb.input, token] : isIgdb ? [save, test, remove, igdb.input, igdbClientId, igdbClientSecret] : isMusic ? [save, music.input, userAgent] : [])];
   const form = el('form', { class: 'settings-form', onSubmit: event => {
     event.preventDefault();
     return run(async () => {
-      // Keep the candidate in a tracked object so abort/dispose can erase it even while queued.
-      const owned = isTmdb ? { tmdb_enabled: tmdb.input.checked } : { music_enabled: music.input.checked, user_agent: userAgent.value.trim() };
+      // Keep candidates in a tracked object so abort/dispose can erase them even while queued.
+      const owned = isTmdb ? { tmdb_enabled: tmdb.input.checked } : isIgdb ? { igdb_enabled: igdb.input.checked } : { music_enabled: music.input.checked, user_agent: userAgent.value.trim() };
       if (isTmdb && token.value.trim()) owned.tmdb_token = token.value.trim();
-      if (!isTmdb && !userAgentOk(owned.user_agent)) {
+      if (isIgdb) {
+        const cid = igdbClientId.value.trim();
+        const csec = igdbClientSecret.value.trim();
+        if ((cid && !IGDB_SECRET_PATTERN.test(cid)) || (csec && !IGDB_SECRET_PATTERN.test(csec))) {
+          error.textContent = igdbSecretMessage();
+          error.hidden = false;
+          return;
+        }
+        if (cid) owned.igdb_client_id = cid;
+        if (csec) owned.igdb_client_secret = csec;
+      }
+      if (isMusic && !userAgentOk(owned.user_agent)) {
         error.textContent = userAgentMessage();
         error.hidden = false;
         return;
@@ -346,20 +413,25 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
           if (!alive()) return;
           update(config);
           broadcast(config);
-          result.textContent = isTmdb ? L('TMDB ayarları kaydedildi.', 'TMDB settings saved.') : L('MusicBrainz ayarları kaydedildi.', 'MusicBrainz settings saved.');
+          result.textContent = isTmdb ? L('TMDB ayarları kaydedildi.', 'TMDB settings saved.') : isIgdb ? L('IGDB ayarları kaydedildi.', 'IGDB settings saved.') : L('MusicBrainz ayarları kaydedildi.', 'MusicBrainz settings saved.');
         });
-      } finally { delete owned.tmdb_token; bodies.delete(owned); }
+      } finally { delete owned.tmdb_token; delete owned.igdb_client_id; delete owned.igdb_client_secret; bodies.delete(owned); }
     });
   } }, ...(isTmdb ? [tmdb.node,
     field('media-token', 'TMDB API Read Access Token (Bearer)', token, L('API key değil, API Read Access Token gir. Boş alan kayıtlı token’ı korur; test yalnız kaydedilmiş token’ı dener.', 'Enter the API Read Access Token, not the API key. An empty field keeps the saved token; the test only tries the saved token.')), tokenState,
     more(L('Nereden alırım?', 'Where do I get it?'), el('p', {}, L('TMDB hesabınla giriş yapıp API ayarları sayfasından “API Read Access Token” değerini kopyala ve buraya yapıştır (kısa “API Key” değil, uzun olan).', 'Sign in to TMDB, copy the “API Read Access Token” from the API settings page and paste it here (the long one, not the short “API Key”).')), extLink('https://www.themoviedb.org/settings/api', L('TMDB API ayarlarını aç', 'Open the TMDB API settings'))),
+    actions(save, test, remove)] : isIgdb ? [igdb.node,
+    field('media-igdb-client-id', 'IGDB Client ID (Twitch)', igdbClientId, L('Boş alan kayıtlı Client ID’yi korur; test yalnız kaydedilmiş kimlik bilgilerini dener.', 'An empty field keeps the saved Client ID; the test only tries the saved credentials.')),
+    field('media-igdb-client-secret', 'IGDB Client Secret (Twitch)', igdbClientSecret, L('Boş alan kayıtlı Client Secret’ı korur; değer geri gösterilmez.', 'An empty field keeps the saved Client Secret; its value isn’t shown again.')),
+    igdbState,
+    more(L('Nereden alırım?', 'Where do I get it?'), el('p', {}, L('IGDB, Twitch kimlik doğrulaması kullanır. Twitch geliştirici konsolunda bir uygulama oluşturup Client ID ve Client Secret değerlerini buraya yapıştır.', 'IGDB uses Twitch authentication. Create an app in the Twitch Developer Console and paste its Client ID and Client Secret here.')), extLink('https://dev.twitch.tv/console/apps', L('Twitch geliştirici konsolunu aç', 'Open the Twitch Developer Console'))),
     actions(save, test, remove)] : [music.node,
     more(L('Gelişmiş', 'Advanced'), field('media-user-agent', L('MusicBrainz User-Agent (isteğe bağlı)', 'MusicBrainz User-Agent (optional)'), userAgent, L('Boş bırakırsan kapi varsayılan User-Agent’ı gönderir (yer tutucudaki metin). Kendi iletişim bilgini yazacaksan biçim: kapi/<sürüm> (https://adres) veya kapi/<sürüm> (e-posta). Last.fm kullanıcı adını istemez.', 'Leave it empty and kapi sends its default User-Agent (the placeholder text). To use your own contact details the format is kapi/<version> (https://address) or kapi/<version> (email). It doesn’t ask for your Last.fm username.'))),
     actions(save)]));
-  const node = card(isTmdb ? 'TMDB' : L('MusicBrainz ve albüm kapakları', 'MusicBrainz and album covers'),
-    el('p', {}, isTmdb ? L('Trakt film ve dizileri için afiş ve metadata.', 'Posters and metadata for Trakt movies and shows.') : isMusic ? L('Albüm kapakları Cover Art Archive’dan (coverartarchive.org) çekilir; ek anahtar gerekmez. MusicBrainz kapalıyken kapaklar da alınmaz.', 'Album covers are fetched from the Cover Art Archive (coverartarchive.org); no extra key is needed. When MusicBrainz is off, covers aren’t fetched either.') : null),
+  const node = card(isTmdb ? 'TMDB' : isIgdb ? 'IGDB' : L('MusicBrainz ve albüm kapakları', 'MusicBrainz and album covers'),
+    el('p', {}, isTmdb ? L('Trakt film ve dizileri için afiş ve metadata.', 'Posters and metadata for Trakt movies and shows.') : isIgdb ? L('Oyun kayıtları için kapak, çıkış yılı, geliştirici ve tür bilgisi (Twitch OAuth2 ile IGDB v4).', 'Covers, release year, developer and genre details for game records (IGDB v4 via Twitch OAuth2).') : isMusic ? L('Albüm kapakları Cover Art Archive’dan (coverartarchive.org) çekilir; ek anahtar gerekmez. MusicBrainz kapalıyken kapaklar da alınmaz.', 'Album covers are fetched from the Cover Art Archive (coverartarchive.org); no extra key is needed. When MusicBrainz is off, covers aren’t fetched either.') : null),
     form,
-    more(isTmdb ? L('Gelişmiş: afiş önizlemesini elle dene', 'Advanced: try the poster preview by hand') : L('Gelişmiş: albüm kapağı önizlemesini elle dene', 'Advanced: try the album cover preview by hand'),
+    more(isTmdb ? L('Gelişmiş: afiş önizlemesini elle dene', 'Advanced: try the poster preview by hand') : isIgdb ? L('Gelişmiş: oyun kapağı önizlemesini elle dene', 'Advanced: try the game cover preview by hand') : L('Gelişmiş: albüm kapağı önizlemesini elle dene', 'Advanced: try the album cover preview by hand'),
       el('p', { class: 'hint' }, L('Liste yalnız son 10 uygun olayı okur. Bu düğme elle yedek yoldur; otomatik zenginleştirme açıkken kayıtlar zaten arka planda eşleşir.', 'The list only reads the last 10 eligible events. This button is the manual fallback; with automatic enrichment on, records already match in the background.')),
       actions(load), field(`media-event-${provider}`, L('Saklanmış olay', 'Stored event'), selection), actions(enrich), preview),
     error, status, result);
@@ -368,7 +440,7 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
     shell.dispose();
     controller.abort();
     wipe();
-    for (const body of bodies) delete body.tmdb_token;
+    for (const body of bodies) { delete body.tmdb_token; delete body.igdb_client_id; delete body.igdb_client_secret; }
     bodies.clear();
     events.clear();
     clearPreview();
@@ -378,9 +450,9 @@ function makeCard(ctx, initial, provider, serialize, broadcast) {
   }
   update(initial);
   shell.wrap(node, {
-    title: isTmdb ? 'TMDB' : L('MusicBrainz ve albüm kapakları', 'MusicBrainz and album covers'),
-    description: isTmdb ? L('Film ve dizilere afiş ve içerik bilgisi ekler.', 'Adds posters and details to movies and shows.') : L('Müzik kayıtlarına albüm, yayın bilgisi ve kapak ekler.', 'Adds album, release details and covers to music records.'),
-    enabledId: isTmdb ? 'media-tmdb' : isMusic ? 'media-music' : undefined,
+    title: isTmdb ? 'TMDB' : isIgdb ? 'IGDB' : L('MusicBrainz ve albüm kapakları', 'MusicBrainz and album covers'),
+    description: isTmdb ? L('Film ve dizilere afiş ve içerik bilgisi ekler.', 'Adds posters and details to movies and shows.') : isIgdb ? L('Oyunlara kapak, tür, çıkış yılı ve geliştirici bilgisi ekler.', 'Adds covers, genres, release year and developer details to games.') : L('Müzik kayıtlarına albüm, yayın bilgisi ve kapak ekler.', 'Adds album, release details and covers to music records.'),
+    enabledId: isTmdb ? 'media-tmdb' : isIgdb ? 'media-igdb' : isMusic ? 'media-music' : undefined,
   });
   node.setAttribute('aria-busy', 'false');
   if (!alive()) dispose();

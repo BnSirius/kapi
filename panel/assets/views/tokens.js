@@ -4,7 +4,8 @@ import { date } from '../format.js';
 import { copyText } from './sync-text.js';
 import { el, text, heading, card, button, actions, field, check, empty, errorBox, showError, confirmAction, more } from './ui.js';
 
-const scopeNames = { read: L('read · Okuma', 'read · Read'), control: L('Kontrol', 'Control'), admin: L('admin · Yönetim', 'admin · Manage'), 'scrobble.write': L('scrobble.write · Scrobble gönderme', 'scrobble.write · Send scrobbles') };
+const scopeNames = { read: L('read · Okuma', 'read · Read'), control: L('Kontrol', 'Control'), admin: L('admin · Yönetim', 'admin · Manage'), 'scrobble.write': L('scrobble.write · Scrobble gönderme', 'scrobble.write · Send scrobbles'), 'game_scrobble.write': L('game_scrobble.write · Oyun scrobble gönderme', 'game_scrobble.write · Send game scrobbles') };
+const isolatedScopes = new Set(['scrobble.write', 'game_scrobble.write']);
 
 export async function tokensView(ctx) {
   let disposed = false;
@@ -102,6 +103,7 @@ export async function tokensView(ctx) {
     if (!policiesReady || !views.some(view => view.id === viewSelect.value && view.enabled)) { error.textContent = L('Etkin bir görünüm seç. Görünüm listesi yüklenmeden token oluşturulamaz.', 'Choose an active view. A token can’t be created before the view list loads.'); error.hidden = false; return; }
     const chosen = scopes.filter(item => item.input.checked).map(item => item.scope);
     if (!chosen.length) { scopes[0].input.setCustomValidity(L('En az bir izin seç.', 'Choose at least one permission.')); scopes[0].input.reportValidity(); return; }
+    if (chosen.length > 1 && chosen.some(scope => isolatedScopes.has(scope))) { scopes[0].input.setCustomValidity(L('scrobble.write ve game_scrobble.write yalnız tek başına seçilebilir.', 'scrobble.write and game_scrobble.write can only be chosen on their own.')); scopes[0].input.reportValidity(); return; }
     if (!name.value.trim()) { name.setCustomValidity(L('Token için bir ad yaz.', 'Give the token a name.')); name.reportValidity(); return; }
     return run(async () => {
       wipe();
@@ -119,9 +121,18 @@ export async function tokensView(ctx) {
       await reload();
     });
   } }, controls, error, status, actions(create, refresh));
-  controls.append(field('token-name', L('Token adı', 'Token name'), name, L('Hangi uygulama için olduğunu hatırlatan bir ad seç.', 'Pick a name that reminds you which app it’s for.')), el('fieldset', {}, el('legend', {}, L('İzin kapsamı', 'Permission scope')), el('div', { class: 'scope-options' }, scopes.map(item => item.node)), more(L('İzinler ne yapar?', 'What do the permissions do?'), L('read: veri okur. control: durum, duraklat, devam et ve kilitle. admin: her şeyi yönetir ve okur; scrobble göndermez. scrobble.write: yalnız ListenBrainz uyumlu scrobble alma ucuna (multi-scrobbler, Navidrome…) dinleme yazar; başka hiçbir şeye erişemez, tek başına seç. Yalnız gerekli izinleri seç.', 'read: reads data. control: status, pause, resume and lock. admin: manages and reads everything; doesn’t send scrobbles. scrobble.write: only writes listens to the ListenBrainz-compatible scrobble endpoint (multi-scrobbler, Navidrome…); can’t access anything else, choose it on its own. Only choose the permissions you need.'))), field('token-view', L('Veri görünümü', 'Data view'), viewSelect, L('Paylaşım için read + özel görünüm seç. admin görünüm politikalarını değiştirebilir ve sahip token oluşturabilir; paylaşım amacıyla read önerilir.', 'For sharing, choose read + a custom view. admin can change view policies and create owner tokens; read is recommended for sharing.')));
+  controls.append(field('token-name', L('Token adı', 'Token name'), name, L('Hangi uygulama için olduğunu hatırlatan bir ad seç.', 'Pick a name that reminds you which app it’s for.')), el('fieldset', {}, el('legend', {}, L('İzin kapsamı', 'Permission scope')), el('div', { class: 'scope-options' }, scopes.map(item => item.node)), more(L('İzinler ne yapar?', 'What do the permissions do?'), L('read: veri okur. control: durum, duraklat, devam et ve kilitle. admin: her şeyi yönetir ve okur; scrobble göndermez. scrobble.write: yalnız ListenBrainz uyumlu scrobble alma ucuna (multi-scrobbler, Navidrome…) dinleme yazar; başka hiçbir şeye erişemez, tek başına seç. game_scrobble.write: yalnız oyun scrobble alma ucuna (/v1/games/scrobble, kapi game-wrap…) oyun oturumu yazar; başka hiçbir şeye erişemez, tek başına seç. Yalnız gerekli izinleri seç.', 'read: reads data. control: status, pause, resume and lock. admin: manages and reads everything; doesn’t send scrobbles. scrobble.write: only writes listens to the ListenBrainz-compatible scrobble endpoint (multi-scrobbler, Navidrome…); can’t access anything else, choose it on its own. game_scrobble.write: only writes game sessions to the game scrobble endpoint (/v1/games/scrobble, kapi game-wrap…); can’t access anything else, choose it on its own. Only choose the permissions you need.'))), field('token-view', L('Veri görünümü', 'Data view'), viewSelect, L('Paylaşım için read + özel görünüm seç. admin görünüm politikalarını değiştirebilir ve sahip token oluşturabilir; paylaşım amacıyla read önerilir.', 'For sharing, choose read + a custom view. admin can change view policies and create owner tokens; read is recommended for sharing.')));
   name.addEventListener('input', () => name.setCustomValidity(''));
-  for (const item of scopes) item.input.addEventListener('change', () => scopes[0].input.setCustomValidity(''));
+  for (const item of scopes) item.input.addEventListener('change', () => {
+    if (item.input.checked) {
+      if (isolatedScopes.has(item.scope)) {
+        for (const other of scopes) if (other !== item) other.input.checked = false;
+      } else {
+        for (const other of scopes) if (isolatedScopes.has(other.scope)) other.input.checked = false;
+      }
+    }
+    scopes[0].input.setCustomValidity('');
+  });
   await run(reload);
   const node = el('div', { class: 'page' }, heading(L('Token’lar', 'Tokens'), L('Uygulamalarına ayrı erişim anahtarları ver ve izinlerini yönet.', 'Give your apps separate access keys and manage their permissions.'), '04'), secretBox, card(L('Erişim token’ları', 'Access tokens'), list), card(L('Yeni erişim token’ı', 'New access token'), el('p', {}, L('Token bir API parolasıdır: izinler ne yapabileceğini, bağlı görünüm hangi veriyi okuyabileceğini belirler.', 'A token is an API password: the permissions decide what it can do, the linked view decides which data it can read.')), form));
   if (alive()) window.addEventListener('pagehide', wipe);

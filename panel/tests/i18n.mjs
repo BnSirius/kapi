@@ -338,14 +338,54 @@ test('source cards and push settings use English placeholders and leak no Turkis
 
   const { mediaCards } = await import('../assets/views/media.js');
   const media = await mediaCards({
-    api: async () => ({ tmdb_enabled: false, tmdb_token_set: false, music_enabled: false, user_agent: '', auto_enabled: true }),
+    api: async () => ({ tmdb_enabled: false, tmdb_token_set: false, igdb_enabled: false, igdb_configured: false, music_enabled: false, user_agent: '', auto_enabled: true }),
     notify() {},
     signal: new AbortController().signal,
   });
   t.after(() => media.dispose());
   const mediaText = media.nodes.flatMap(node => collect(node)).join(' ');
   assert.ok(mediaText.includes('kapi/<version> (https://github.com/BnSirius/kapi)'), mediaText);
+  assert.ok(mediaText.includes('IGDB Client ID'), mediaText);
   assert.ok(!TURKISH_CHARS.test(mediaText), mediaText);
+
+  const { retroachievementsCard } = await import('../assets/views/retroachievements.js');
+  const ra = await retroachievementsCard({
+    api: async () => ({ settings: { enabled: false, username: '', api_key_set: false, poll_seconds: 300 }, status: { state: 'off' } }),
+    notify() {},
+    refreshOverview() {},
+    signal: new AbortController().signal,
+  });
+  t.after(() => ra.dispose());
+  const raText = collect(ra.node).join(' ');
+  assert.ok(raText.includes('RetroAchievements'), raText);
+  assert.ok(!TURKISH_CHARS.test(raText), raText);
+
+  const { gameScrobbleCard } = await import('../assets/views/game-scrobble.js');
+  const gs = await gameScrobbleCard({
+    api: async () => ({ settings: { enabled: false, now_ttl_seconds: 7200 }, status: { state: 'off' } }),
+    notify() {},
+    refreshOverview() {},
+    signal: new AbortController().signal,
+  });
+  t.after(() => gs.dispose());
+  const gsText = collect(gs.node).join(' ');
+  assert.ok(gsText.includes('Game scrobble'), gsText);
+  assert.ok(gsText.includes('kapi game-wrap'), gsText);
+  assert.ok(!TURKISH_CHARS.test(gsText), gsText);
+
+  const { tokensView } = await import('../assets/views/tokens.js');
+  const tok = await tokensView({
+    api: async path => path === '/v1/views'
+      ? [{ id: 'owner', name: 'Owner', enabled: true, builtin: true, rules: [], event_types: [], now_slots: [], usage_kinds: [] }]
+      : [],
+    notify() {},
+    signal: new AbortController().signal,
+  });
+  const tokText = collect(tok.node).join(' ');
+  assert.ok(tokText.includes('game_scrobble.write'), tokText);
+  assert.ok(tokText.includes('Send game scrobbles'), tokText);
+  assert.ok(!TURKISH_CHARS.test(tokText), tokText);
+  tok.dispose();
 
   const { pushCard } = await import('../assets/views/sync-leave.js');
   const push = pushCard({ api: async () => ({}), alive: () => true, refresh: async () => {}, notify() {}, setDialog() {} }, {});
@@ -359,13 +399,15 @@ test('sources view search folds using English locale and renders no Turkish char
   const { collect } = makeMiniDOM(t);
   const { sourcesView } = await import('../assets/views/sources.js');
   const routes = {
-    '/v1/sources': { sources: ['activitywatch', 'lastfm', 'listenbrainz', 'heroic', 'lutris'].map(name => ({ name, state: 'off', enabled: false })) },
+    '/v1/sources': { sources: ['activitywatch', 'lastfm', 'listenbrainz', 'retroachievements', 'heroic', 'lutris', 'game_scrobble'].map(name => ({ name, state: 'off', enabled: false })) },
     '/v1/sources/activitywatch': { settings: { enabled: false, base_url: 'http://127.0.0.1:5600', poll_seconds: 5, hyprland_listener: true, browser_apps: [] }, status: { state: 'off' } },
     '/v1/sources/lastfm': { settings: { enabled: false, username: '', api_key_set: false, poll_seconds: 60 }, status: { state: 'off' } },
     '/v1/sources/listenbrainz': { settings: { enabled: false, username: '', user_agent: '', poll_seconds: 60 }, status: { state: 'off' } },
+    '/v1/sources/retroachievements': { settings: { enabled: false, username: '', api_key_set: false, poll_seconds: 300 }, status: { state: 'off' } },
     '/v1/sources/heroic': { settings: { enabled: false, config_dir: null, poll_seconds: 300 }, status: { state: 'off' } },
     '/v1/sources/lutris': { settings: { enabled: false, db_path: null, poll_seconds: 300 }, status: { state: 'off' } },
-    '/v1/media/config': { tmdb_enabled: false, tmdb_token_set: false, music_enabled: false, user_agent: '', auto_enabled: true },
+    '/v1/sources/game_scrobble': { settings: { enabled: false, now_ttl_seconds: 7200 }, status: { state: 'off' } },
+    '/v1/media/config': { tmdb_enabled: false, tmdb_token_set: false, igdb_enabled: false, igdb_configured: false, music_enabled: false, user_agent: '', auto_enabled: true },
   };
   const view = await sourcesView({ api: async path => routes[path] ?? {}, notify() {}, refreshOverview() {}, state: {}, signal: new AbortController().signal });
   t.after(() => view.dispose());
@@ -376,15 +418,24 @@ test('sources view search folds using English locale and renders no Turkish char
   const { sourceLabel } = await import('../assets/format.js');
   assert.equal(sourceLabel('heroic'), 'Heroic');
   assert.equal(sourceLabel('lutris'), 'Lutris');
+  assert.equal(sourceLabel('retroachievements'), 'RetroAchievements');
+  assert.equal(sourceLabel('game_scrobble'), 'Game scrobble');
   const localGameReasons = [
     fieldReasonText('heroic_config_dir_invalid'),
     fieldReasonText('lutris_db_path_invalid'),
+    fieldReasonText('retroachievements_username_required'),
+    fieldReasonText('retroachievements_username_invalid'),
+    fieldReasonText('retroachievements_api_key_invalid'),
     ...[
       'heroic_dir_not_found', 'heroic_timestamp_missing', 'heroic_invalid_data', 'heroic_library_limit', 'heroic_error',
       'lutris_db_not_found', 'lutris_db_unreadable', 'lutris_invalid_db', 'lutris_library_limit', 'lutris_error',
+      'retroachievements_credentials_missing', 'retroachievements_access_denied', 'retroachievements_rate_limited',
+      'retroachievements_backoff', 'retroachievements_unavailable', 'retroachievements_invalid_response',
+      'retroachievements_http_error', 'retroachievements_progress_pending', 'retroachievements_error',
+      'game_scrobble_error',
     ].map(code => reasonText(code)),
   ].join(' ');
-  assert.ok(!TURKISH_CHARS.test(localGameReasons), `Turkish leaked in Heroic/Lutris reasons: ${localGameReasons}`);
+  assert.ok(!TURKISH_CHARS.test(localGameReasons), `Turkish leaked in game reasons: ${localGameReasons}`);
 
   const search = view.node.querySelector('.source-search');
   search.value = 'musicbrainz';

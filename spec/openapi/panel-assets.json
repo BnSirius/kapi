@@ -17,8 +17,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/format.js",
-      "sha256": "863fe0d7cd55ece5e86f21c7cfce1ba410cafb4e4dc32f90210f1f06463178c5",
-      "size": 2614,
+      "sha256": "a1a4dca0efcf52fb2690e4db038462744a9d739cc8f76a952f6157a7a5eace84",
+      "size": 2706,
       "url": "/panel/assets/format.js"
     },
     {
@@ -114,6 +114,13 @@
     },
     {
       "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/game-scrobble.js",
+      "sha256": "33fd2d0517e743262e0268dd383725bac863a206b09e07ae4a2658ad26c5cfba",
+      "size": 7703,
+      "url": "/panel/assets/views/game-scrobble.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/general.js",
       "sha256": "6070804bf198975abec9e0b16cf3c84d3be6d5f9552f62535aee81821db9e6ea",
       "size": 8850,
@@ -157,8 +164,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/media.js",
-      "sha256": "05a1bc23a42bd6e6c1611d0611310b5e36662692c7748fcf888e63f1638353b2",
-      "size": 29415,
+      "sha256": "ac607cc60e74d77f21b9e7a6b006687fc9177414f901c856e7e0355c04e679ac",
+      "size": 36876,
       "url": "/panel/assets/views/media.js"
     },
     {
@@ -192,9 +199,16 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/reasons.js",
-      "sha256": "6d1d770e5268448fb110f1d58fbe8f098523077d23071863ecfc7ff65d5c487f",
-      "size": 13091,
+      "sha256": "188f130f653f01eb7026af8b43ef7f8d6d156fb78e0f0661ab230fd5c86e41cc",
+      "size": 15592,
       "url": "/panel/assets/views/reasons.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/retroachievements.js",
+      "sha256": "c4916d48279d296537ca8e871b5fce980a01a866a12e015f8bc78ffdf403192d",
+      "size": 10368,
+      "url": "/panel/assets/views/retroachievements.js"
     },
     {
       "content_type": "text/javascript; charset=utf-8",
@@ -220,15 +234,15 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/source-card.js",
-      "sha256": "937bf0415a767cf6e8f19ff6766f5c50d4e409e24753a755da8ca1648579baac",
-      "size": 28373,
+      "sha256": "38d6a113e69fa10403243236963d52292509df4106fdb6a014395b161bdb0572",
+      "size": 28441,
       "url": "/panel/assets/views/source-card.js"
     },
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sources.js",
-      "sha256": "72d634c02e723e1253c720fd7d4b0d5b2bb3c92037eff9b168c5df48704fa12d",
-      "size": 18708,
+      "sha256": "74b76938c1defe278ad73c51e6b50e4ec474a573fbf5e138bcaac7d44e79d1ee",
+      "size": 19871,
       "url": "/panel/assets/views/sources.js"
     },
     {
@@ -290,8 +304,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/tokens.js",
-      "sha256": "af4b2c9aa290fbc5693424747619b8ac15ef313ababa9fb39c6797127514da0a",
-      "size": 11430,
+      "sha256": "37414728634ee357005c31461cb159b67232ff5d97a42e4d1328b0107bdd6bdf",
+      "size": 12576,
       "url": "/panel/assets/views/tokens.js"
     },
     {

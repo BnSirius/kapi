@@ -39,7 +39,7 @@ function fixtureDOM(t) {
 }
 async function fixture(t, options = {}) {
   const body = fixtureDOM(t), calls = [], images = [], created = [], revoked = [];
-  const state = { config: { tmdb_enabled: false, music_enabled: false, user_agent: '', tmdb_token_set: true, artist_image_supported: false, auto_enabled: true, auto: { last_round_at: null, last_round_processed: 0, total_processed: 0, last_error: null } }, items: [movie, listen], metadata: ready(), hook: null, imageHook: null, ...options };
+  const state = { config: { tmdb_enabled: false, music_enabled: false, igdb_enabled: false, igdb_configured: false, user_agent: '', tmdb_token_set: true, artist_image_supported: false, auto_enabled: true, auto: { last_round_at: null, last_round_processed: 0, total_processed: 0, last_error: null } }, items: [movie, listen], metadata: ready(), hook: null, imageHook: null, ...options };
   const controller = new AbortController();
   const originalFetch = globalThis.fetch, originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
   globalThis.fetch = async (path, request) => {
@@ -61,10 +61,14 @@ async function fixture(t, options = {}) {
       if (intercepted !== undefined) return await intercepted;
       if (path.startsWith('/v1/timeline?')) return { items: structuredClone(state.items), next_cursor: 'unused' };
       if (call.method === 'POST') return path.endsWith('/test') ? { ok: true } : structuredClone(state.metadata);
-      if (call.method === 'DELETE') { state.config.tmdb_token_set = false; state.config.tmdb_enabled = false; return null; }
-      if (call.method === 'PUT') state.config = { ...state.config, ...call.body, tmdb_token_set: Boolean(call.body.tmdb_token) || state.config.tmdb_token_set };
+      if (call.method === 'DELETE') {
+        if (path === '/v1/media/igdb/credentials') { state.config.igdb_configured = false; state.config.igdb_enabled = false; }
+        else { state.config.tmdb_token_set = false; state.config.tmdb_enabled = false; }
+        return null;
+      }
+      if (call.method === 'PUT') state.config = { ...state.config, ...call.body, tmdb_token_set: Boolean(call.body.tmdb_token) || state.config.tmdb_token_set, igdb_configured: Boolean(call.body.igdb_client_id && call.body.igdb_client_secret) || state.config.igdb_configured };
       if (path === '/v1/media/config') {
-        const { tmdb_token, ...config } = state.config;
+        const { tmdb_token, igdb_client_id, igdb_client_secret, ...config } = state.config;
         return structuredClone(config);
       }
       return structuredClone(state.metadata);
@@ -89,7 +93,7 @@ const providerSwitch = node => descendants(node).find(item => item.attrs.role ==
 test('provider switches serialize fresh config, preserve foreign settings and never submit draft secrets', async t => {
   const f = await fixture(t, { config: { tmdb_enabled: false, music_enabled: false, user_agent: 'kapi/1 (saved@example.org)', tmdb_token_set: true } });
   const [tmdb, music] = f.view.nodes;
-  assert.equal(f.view.nodes.length, 3, 'no separate Cover Art Archive card');
+  assert.equal(f.view.nodes.length, 4, 'no separate Cover Art Archive card');
   byId(tmdb, 'media-token').value = 'synthetic-unsaved-token';
   byId(music, 'media-user-agent').value = 'kapi/1 (unsaved@example.org)';
   await Promise.all([providerSwitch(tmdb).handlers.click(), providerSwitch(music).handlers.click()]);
@@ -123,8 +127,8 @@ test('disposing while a provider toggle waits in the queue prevents its requests
 test('two provider cards expose only their own settings; cover info lives on the MusicBrainz card', async t => {
   const f = await fixture(t), [tmdb, music] = f.view.nodes;
   assert.deepEqual(f.calls.map(call => call.path), ['/v1/media/config']);
-  assert.deepEqual(f.view.nodes.slice(0, 2).map(node => descendants(node).find(item => item.className === 'source-card-name').textContent), ['TMDB', 'MusicBrainz ve albüm kapakları']);
-  assert.equal(f.view.nodes.length, 3, 'a third card carries the automatic-enrichment switch');
+  assert.deepEqual(f.view.nodes.slice(0, 3).map(node => descendants(node).find(item => item.className === 'source-card-name').textContent), ['TMDB', 'MusicBrainz ve albüm kapakları', 'IGDB']);
+  assert.equal(f.view.nodes.length, 4, 'a fourth card carries the automatic-enrichment switch');
   assert.equal(byId(tmdb, 'media-token').attrs.type, 'password');
   assert.equal(byId(tmdb, 'media-token').attrs.autocomplete, 'new-password');
   assert.equal(byId(music, 'media-token'), undefined);
@@ -307,7 +311,7 @@ test('rate-limit fields are shown only as plain host and known status codes', as
 });
 
 test('the automatic card shows the last rate limit with the time left, or that the wait is over', async t => {
-  const f = await fixture(t), auto = f.view.nodes[2], input = byId(auto, 'media-auto');
+  const f = await fixture(t), auto = f.view.nodes[3], input = byId(auto, 'media-auto');
   const now = Date.now() / 1000;
   f.state.config = { ...f.state.config, tmdb_enabled: true, music_enabled: true, user_agent: 'kapi/1 (maintainer@example.org)', auto: { last_round_at: now, last_round_processed: 1, total_processed: 1, last_error: 'rate_limited', last_limited: { host: 'archive.org', status: '503', wait_seconds: 3600, at: now } } };
   input.checked = false; await input.handlers.change();
@@ -502,7 +506,7 @@ test('aborted initial load yields inert card and initial API failures propagate'
 });
 
 test('the automatic-enrichment card shows the state, toggles only its own flag and keeps the other settings', async t => {
-  const f = await fixture(t), auto = f.view.nodes[2], input = byId(auto, 'media-auto');
+  const f = await fixture(t), auto = f.view.nodes[3], input = byId(auto, 'media-auto');
   assert.equal(input.checked, true);
   assert.match(auto.textContent, /Henüz çalışmıyor/);
   assert.equal(f.writes().length, 0, 'opening the page writes nothing');
@@ -523,7 +527,7 @@ test('the automatic-enrichment card shows the state, toggles only its own flag a
 });
 
 test('provider saves never send the automatic-enrichment flag, and its own failure restores the switch', async t => {
-  const f = await fixture(t), [tmdb, music, auto] = f.view.nodes;
+  const f = await fixture(t), [tmdb, music, , auto] = f.view.nodes;
   byId(music, 'media-music').checked = true;
   byId(music, 'media-user-agent').value = 'kapi/1 (maintainer@example.org)';
   await submit(music);
@@ -557,7 +561,7 @@ test('the automatic-enrichment line shows the result distribution and the reject
     last_results: { ready: 2, ready_no_cover: 1, not_found: 1, unavailable: { unsafe_url: 2 } },
     total_results: { ready: 30, ready_no_cover: 4, not_found: 3, unavailable: { unsafe_url: 2, upstream_error: 1 } },
     last_rejected_host: 'dn1.ca.archive.org' } } });
-  const text = f.view.nodes[2].textContent;
+  const text = f.view.nodes[3].textContent;
   assert.match(text, /Son tur: 2 kapaklı, 1 kapaksız, 1 bulunamadı, 2 alınamadı \(Sağlayıcının görsel adresi güvenlik denetiminden geçmedi\. ×2\)\./);
   assert.doesNotMatch(text, /unsafe_url|upstream_error/);
   assert.match(text, /Toplam: 30 kapaklı, 4 kapaksız, 3 bulunamadı, 3 alınamadı \(Sağlayıcının görsel adresi güvenlik denetiminden geçmedi\. ×2, Sağlayıcıya şu anda ulaşılamıyor\. ×1\)\./);
@@ -585,4 +589,93 @@ test('the header switch names the invalid stored User-Agent instead of the gener
   assert.equal(f.writes().length, 0);
   assert.match(music.textContent, /User-Agent biçimi geçersiz/);
   assert.doesNotMatch(music.textContent, /Değişiklik doğrulanamadı/);
+});
+
+test('IGDB card validates/wipes secrets, saves without revealing, tests saved credentials and deletes with confirmation', async t => {
+  const game = { id: '019abc12-3333-7777-8888-123456789abc', source: 'retroachievements', type: 'game', title: 'Chrono Trigger', subtitle: 'SNES' };
+  const f = await fixture(t, {
+    config: { tmdb_enabled: true, music_enabled: false, user_agent: '', tmdb_token_set: true, igdb_enabled: false, igdb_configured: false, auto_enabled: true, auto: {} },
+    items: [movie, listen, game],
+    metadata: { status: 'ready', provider: 'igdb', kind: 'game', genres: ['RPG'], release_year: 1995, developer: 'Square', attribution: 'Data provided by IGDB.', image: { url: `${pathFor(game)}/image` } },
+  });
+  const igdb = f.view.nodes[2];
+  const auto = f.view.nodes[3];
+  const idInput = byId(igdb, 'media-igdb-client-id');
+  const secretInput = byId(igdb, 'media-igdb-client-secret');
+  assert.equal(idInput.attrs.type, 'password');
+  assert.equal(secretInput.attrs.type, 'password');
+  assert.equal(idInput.attrs.autocomplete, 'new-password');
+  assert.equal(secretInput.attrs.autocomplete, 'new-password');
+  assert.match(igdb.textContent, /Kayıtlı IGDB kimlik bilgisi yok/);
+
+  // Invalid character rejected before sending
+  idInput.value = 'bad id!';
+  secretInput.value = 'valid_secret-1';
+  await submit(igdb);
+  assert.equal(f.writes().length, 0);
+  assert.match(igdb.textContent, /yalnız harf, rakam, alt çizgi veya tire/);
+
+  // Valid save sends credentials, wipes inputs and updates configured state
+  byId(igdb, 'media-igdb').checked = true;
+  idInput.value = 'client_id_123';
+  secretInput.value = 'client_secret-456';
+  await submit(igdb);
+  assert.deepEqual(f.writes()[0].body, {
+    tmdb_enabled: true,
+    music_enabled: false,
+    user_agent: '',
+    igdb_enabled: true,
+    igdb_client_id: 'client_id_123',
+    igdb_client_secret: 'client_secret-456',
+  });
+  assert.equal(f.writes()[0].ref.igdb_client_id, undefined);
+  assert.equal(f.writes()[0].ref.igdb_client_secret, undefined);
+  assert.equal(idInput.value, '');
+  assert.equal(secretInput.value, '');
+  assert.doesNotMatch(igdb.textContent, /client_id_123|client_secret-456/);
+  assert.match(igdb.textContent, /IGDB kimlik bilgileri kayıtlı/);
+  assert.match(auto.textContent, /Açık; ilk tur kısa süre içinde çalışır/);
+
+  // Test always sends {} to /v1/media/igdb/test and wipes draft inputs
+  idInput.value = 'unsaved-id';
+  secretInput.value = 'unsaved-secret';
+  await click(igdb, 'Kaydedilmiş bağlantıyı dene');
+  assert.deepEqual(f.writes().at(-1).path, '/v1/media/igdb/test');
+  assert.deepEqual(f.writes().at(-1).body, {});
+  assert.equal(idInput.value, '');
+  assert.equal(secretInput.value, '');
+  assert.match(igdb.textContent, /Kayıtlı IGDB kimlik bilgileri çalışıyor/);
+
+  // Unauthorized test reason yields explicit message
+  f.state.hook = () => ({ ok: false, reason: 'unauthorized' });
+  await click(igdb, 'Kaydedilmiş bağlantıyı dene');
+  assert.match(igdb.textContent, /IGDB kimlik bilgileri reddedildi/);
+  f.state.hook = null;
+
+  // Manual game preview lists only games and renders metadata + cover
+  await click(igdb, 'Son oyunları listele');
+  const sel = byId(igdb, 'media-event-igdb');
+  assert.match(sel.textContent, /Chrono Trigger/);
+  assert.doesNotMatch(sel.textContent, /Fixture film|Fixture parça/);
+  sel.value = game.id;
+  sel.handlers.change();
+  await click(igdb, 'Seçili olayı zenginleştir');
+  assert.match(igdb.textContent, /Oyun metadata hazır/);
+  assert.match(igdb.textContent, /1995 · Square/);
+  assert.match(igdb.textContent, /RPG/);
+  assert.match(igdb.textContent, /Data provided by IGDB\./);
+  const img = descendants(igdb).find(item => item.tag === 'img');
+  assert.equal(img.attrs.alt, 'Seçili oyunun kapağı');
+
+  // Delete credentials requires confirmation and leaves cached covers untouched
+  await click(igdb, 'IGDB kimlik bilgilerini sil');
+  assert.match(f.dialog().textContent, /Önbellekteki oyun kapakları ve metadata silinmez/);
+  await click(f.dialog(), 'Vazgeç');
+  assert.equal(f.writes().filter(c => c.method === 'DELETE').length, 0);
+  await click(igdb, 'IGDB kimlik bilgilerini sil');
+  await click(f.dialog(), 'Kimlik bilgilerini sil');
+  assert.equal(f.writes().at(-1).path, '/v1/media/igdb/credentials');
+  assert.equal(f.writes().at(-1).method, 'DELETE');
+  assert.equal(byId(igdb, 'media-igdb').checked, false);
+  assert.match(igdb.textContent, /Kayıtlı IGDB kimlik bilgisi yok/);
 });

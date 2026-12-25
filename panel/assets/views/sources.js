@@ -6,7 +6,9 @@ import { lastfmCard } from './lastfm.js';
 import { listenbrainzCard } from './listenbrainz.js';
 import { malojaCard, koitoCard } from './selfhosted.js';
 import { steamCard } from './steam.js';
+import { retroachievementsCard } from './retroachievements.js';
 import { heroicCard, lutrisCard } from './local-games.js';
+import { gameScrobbleCard } from './game-scrobble.js';
 import { hardcoverCard } from './hardcover.js';
 import { connectionTest } from './connection-test.js';
 import { sourceCardContext, HISTORY_RULES } from './source-card.js';
@@ -89,6 +91,7 @@ export async function sourcesView(ctx) {
     maloja: [need('base_url', 'ml-url', askUrl, ['selfhosted_url_required'])],
     koito: [need('base_url', 'ko-url', askUrl, ['selfhosted_url_required'])],
     steam: [need('api_key_set', 'steam-key', askKey), need('steamid64_set', 'steam-id', L('Önce SteamID64 değerini gir ve “Ayarları kaydet”e bas.', 'First enter the SteamID64 and press “Save settings”.'))],
+    retroachievements: [need('username', 'ra-user', askUser, ['retroachievements_username_required']), need('api_key_set', 'ra-key', askKey)],
     hardcover: [need('token_set', 'hc-token', L('Önce Hardcover token’ını gir ve “Ayarları kaydet”e bas.', 'First enter the Hardcover token and press “Save settings”.'))],
   };
   const byName = {};
@@ -107,8 +110,10 @@ export async function sourcesView(ctx) {
   const maloja = sources.some(item => item.name === 'maloja') ? await build('maloja', 'ml-enabled', 'Maloja', L('Kendi Maloja sunucundaki dinleme geçmişini alır.', 'Fetches the listening history on your own Maloja server.'), malojaCard, null, ownChip) : null;
   const koito = sources.some(item => item.name === 'koito') ? await build('koito', 'ko-enabled', 'Koito', L('Kendi Koito sunucundaki dinleme geçmişini ve anlık şarkıyı alır.', 'Fetches the listening history and current track on your own Koito server.'), koitoCard, null, ownChip) : null;
   const steam = sources.some(item => item.name === 'steam') ? await build('steam', 'steam-enabled', 'Steam', L('Oyunlarını, oynama sürelerini ve başarımlarını alır.', 'Fetches your games, play time and achievements.'), steamCard) : null;
+  const retroachievements = sources.some(item => item.name === 'retroachievements') ? await build('retroachievements', 'ra-enabled', 'RetroAchievements', L('Son oynanan retro oyunları ve kazandığın başarımları alır.', 'Fetches recently played retro games and earned achievements.'), retroachievementsCard) : null;
   const heroic = !server && sources.some(item => item.name === 'heroic') ? await build('heroic', 'heroic-enabled', 'Heroic', L('Yerel Heroic oyun sürelerini salt okunur alır.', 'Reads local Heroic game play time read-only.'), heroicCard) : null;
   const lutris = !server && sources.some(item => item.name === 'lutris') ? await build('lutris', 'lutris-enabled', 'Lutris', L('Yerel Lutris oyun sürelerini (Steam hariç) salt okunur alır.', 'Reads local Lutris game play time (excluding Steam) read-only.'), lutrisCard) : null;
+  const gameScrobble = sources.some(item => item.name === 'game_scrobble') ? await build('game_scrobble', 'gs-enabled', L('Oyun scrobble', 'Game scrobble'), L('Harici başlatıcılardan ve kapi game-wrap’ten oyun oturumlarını alır.', 'Accepts game sessions from external launchers and kapi game-wrap.'), gameScrobbleCard) : null;
   const hardcover = sources.some(item => item.name === 'hardcover') ? await build('hardcover', 'hc-enabled', 'Hardcover', L('Kitaplarını, okuma durumlarını ve bitirmelerini alır.', 'Fetches your books, reading statuses and finishes.'), hardcoverCard) : null;
   const trakt = sources.some(item => item.name === 'trakt') ? await build('trakt', 'trakt-enabled', 'Trakt', L('Dizi ve film izlemelerini, ilerlemeyi ve puanları alır.', 'Fetches your show and movie watches, progress and ratings.'), traktCard) : null;
   let superproductivity, media;
@@ -118,7 +123,7 @@ export async function sourcesView(ctx) {
     media = await mediaCards(root);
   } catch (error) {
     shells.forEach(shell => shell.dispose());
-    lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); heroic?.dispose(); lutris?.dispose(); hardcover?.dispose(); superproductivity?.dispose();
+    lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); retroachievements?.dispose(); heroic?.dispose(); lutris?.dispose(); gameScrobble?.dispose(); hardcover?.dispose(); superproductivity?.dispose();
     throw error;
   }
   if (status.reason) awCard.append(el('p', { class: 'hint' }, reasonText(status.reason)));
@@ -128,10 +133,11 @@ export async function sourcesView(ctx) {
   media.nodes.forEach(item => { if (!item.getAttribute?.('data-source')) item.setAttribute('data-source', 'enrich'); });
   // Cover Art Archive ayrı kart değil, MusicBrainz kartının parçası: arama "cover"/"kapak"/"Cover Art" ile onu bulur.
   media.nodes[1]?.setAttribute('data-keywords', 'cover art archive coverartarchive cover kapak albüm kapağı');
+  media.nodes[2]?.setAttribute('data-keywords', 'igdb twitch oyun game cover kapak');
   const groupDefs = [
     [L('Müzik', 'Music'), ['listenbrainz', 'maloja', 'koito', 'lastfm'].map(name => byName[name])],
     [L('Dizi ve film', 'Shows and movies'), [byName.trakt]],
-    [L('Oyun', 'Games'), [byName.steam, byName.heroic, byName.lutris]],
+    [L('Oyun', 'Games'), [byName.steam, byName.retroachievements, byName.heroic, byName.lutris, byName.game_scrobble]],
     [L('Kitap', 'Books'), [byName.hardcover]],
     [L('Kullanım ve çalışma', 'Usage and work'), server ? [] : [byName.activitywatch, byName.superproductivity]],
     [L('Zenginleştirme', 'Enrichment'), media.nodes],
@@ -164,7 +170,7 @@ export async function sourcesView(ctx) {
   search.addEventListener('input', apply);
   const toolbar = el('div', { class: 'source-toolbar' }, search, el('div', { class: 'segmented', role: 'group', 'aria-label': L('Durum filtresi', 'Status filter') }, ...chips));
   node.append(...(sources.some(item => item.server_role_disabled === true) ? [serverLockNote()] : []), toolbar, groupsBox, empty);
-  const originalDispose = () => { shells.forEach(shell => shell.dispose()); closeDialog(); lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); heroic?.dispose(); lutris?.dispose(); hardcover?.dispose(); superproductivity?.dispose(); media.dispose(); };
+  const originalDispose = () => { shells.forEach(shell => shell.dispose()); closeDialog(); lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); retroachievements?.dispose(); heroic?.dispose(); lutris?.dispose(); gameScrobble?.dispose(); hardcover?.dispose(); superproductivity?.dispose(); media.dispose(); };
   groupsBox.addEventListener('sourcestate', apply);
   apply();
   return { node, dispose: originalDispose, update: state => shells.forEach(shell => shell.update(state?.status)) };

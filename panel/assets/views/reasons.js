@@ -15,6 +15,9 @@ const fieldReasons = {
   selfhosted_api_key_invalid: L('API anahtarı geçersiz: boşluk içermeyen, görünür karakterlerden oluşmalı.', 'The API key is invalid: it must contain visible characters without spaces.'),
   steam_api_key_invalid: L('Steam API anahtarı geçersiz: 32 karakterlik bir kod olmalı (0–9 ve a–f).', 'The Steam API key is invalid: it must be a 32-character code (0–9 and a–f).'),
   steam_id_invalid: L('SteamID64 geçersiz: 7656119 ile başlayan 17 haneli bir sayı olmalı.', 'The SteamID64 is invalid: it must be a 17-digit number starting with 7656119.'),
+  retroachievements_username_required: L('RetroAchievements kullanıcı adını gir.', 'Enter your RetroAchievements username.'),
+  retroachievements_username_invalid: L('RetroAchievements kullanıcı adı geçersiz: 1–64 karakter; harf, rakam veya alt çizgi.', 'The RetroAchievements username is invalid: 1–64 characters; letters, digits or underscore.'),
+  retroachievements_api_key_invalid: L('RetroAchievements API anahtarı geçersiz: boşluk içermeyen, görünür karakterlerden oluşmalı (en fazla 128 karakter).', 'The RetroAchievements API key is invalid: it must contain visible characters without spaces (up to 128 characters).'),
   heroic_config_dir_invalid: L('Heroic yapılandırma dizini geçersiz. Mutlak bir yol gir ya da otomatik algılama için boş bırak.', 'The Heroic config directory is invalid. Enter an absolute path or leave it empty for auto-detection.'),
   lutris_db_path_invalid: L('Lutris veritabanı yolu geçersiz. pga.db için mutlak bir yol gir ya da otomatik algılama için boş bırak.', 'The Lutris database path is invalid. Enter an absolute path to pga.db or leave it empty for auto-detection.'),
   hardcover_token_invalid: L('Hardcover token’ı geçersiz. Hardcover hesap sayfasından kopyaladığın token’ı yapıştır.', 'The Hardcover token is invalid. Paste the token you copied from your Hardcover account page.'),
@@ -64,6 +67,16 @@ const statusReasons = {
   lutris_invalid_db: L('Lutris veritabanı geçersiz ya da beklenen oyun tablosunu içermiyor.', 'The Lutris database is invalid or doesn’t contain the expected games table.'),
   lutris_library_limit: L('Lutris kütüphanesi desteklenen 10.000 oyun sınırını aşıyor.', 'The Lutris library exceeds the supported 10,000-game limit.'),
   lutris_error: L('Lutris verisi alınamadı. Daha sonra yeniden dene.', 'Couldn’t fetch Lutris data. Try again later.'),
+  retroachievements_credentials_missing: L('Bağlantı için RetroAchievements kullanıcı adı ve API anahtarı gir.', 'To connect, enter the RetroAchievements username and API key.'),
+  retroachievements_access_denied: L('RetroAchievements erişimi reddetti. Kullanıcı adını ve Web API anahtarını kontrol et.', 'RetroAchievements denied access. Check your username and Web API key.'),
+  retroachievements_rate_limited: L('RetroAchievements istek sınırına ulaşıldı. Otomatik olarak beklenecek.', 'RetroAchievements rate limit reached. It will wait automatically.'),
+  retroachievements_backoff: L('RetroAchievements bağlantısı için bekleme süresi sürüyor. Daha sonra yeniden dene.', 'A cooldown for the RetroAchievements connection is in effect. Try again later.'),
+  retroachievements_unavailable: L('RetroAchievements’a şu anda ulaşılamıyor. Daha sonra yeniden dene.', 'Can’t reach RetroAchievements right now. Try again later.'),
+  retroachievements_invalid_response: L('RetroAchievements yanıtı işlenemedi. Daha sonra yeniden dene.', 'The RetroAchievements response couldn’t be processed. Try again later.'),
+  retroachievements_http_error: L('RetroAchievements isteği kabul etmedi. Daha sonra yeniden dene.', 'RetroAchievements didn’t accept the request. Try again later.'),
+  retroachievements_progress_pending: L('Bazı oyunların başarımları aktarılıyor. Sonraki yoklamalarda tamamlanacak.', 'Achievements for some games are being imported. They’ll finish on later polls.'),
+  retroachievements_error: L('RetroAchievements verisi alınamadı. Daha sonra yeniden dene.', 'Couldn’t fetch RetroAchievements data. Try again later.'),
+  game_scrobble_error: L('Oyun scrobble kaynağı hatayla karşılaştı. Daha sonra yeniden dene.', 'The game scrobble source encountered an error. Try again later.'),
 };
 
 // Kaynağa özgü ortak gerekçeler (genel bakış gibi kartın dışında gösterilirken). Kartlar kendi daha ayrıntılı

@@ -321,8 +321,8 @@ for (const withSecret of [false, true]) test(`sources page keeps optional Trakt 
   const text = node => node.textContent ?? node.children.map(text).join('');
   const byId = id => nodes.find(node => node.id === id);
   const titles = nodes.filter(node => node.className === 'source-card-name').map(text);
-  for (const name of ['ActivityWatch', 'Last.fm', 'ListenBrainz', 'Trakt', 'Steam', 'Hardcover', 'TMDB', 'MusicBrainz ve albüm kapakları']) assert.ok(titles.includes(name));
-  assert.equal(nodes.filter(node => node.tag === 'form').length, 8);
+  for (const name of ['ActivityWatch', 'Last.fm', 'ListenBrainz', 'Trakt', 'Steam', 'Hardcover', 'TMDB', 'MusicBrainz ve albüm kapakları', 'IGDB']) assert.ok(titles.includes(name));
+  assert.equal(nodes.filter(node => node.tag === 'form').length, 9);
   assert.equal(nodes.filter(node => node.className === 'soon').length, 0);
   assert.ok(!titles.includes('Diğer kaynaklar'));
   // Sources are grouped by category (no collapsed "more" box); every group has a heading and a list.
@@ -330,7 +330,7 @@ for (const withSecret of [false, true]) test(`sources page keeps optional Trakt 
   assert.deepEqual(groups.map(group => text(all(group).find(node => node.className === 'source-group-title'))), ['Müzik', 'Dizi ve film', 'Oyun', 'Kitap', 'Kullanım ve çalışma', 'Zenginleştirme']);
   assert.ok(!nodes.some(node => node.tag === 'details' && node.className === 'more' && text(node).startsWith('Daha fazla kaynak')));
   const inGroup = title => groups.findIndex(group => all(group).some(node => node.className === 'source-card-name' && text(node) === title));
-  assert.deepEqual(['Last.fm', 'ListenBrainz', 'Trakt', 'Steam', 'Hardcover', 'ActivityWatch', 'TMDB', 'MusicBrainz ve albüm kapakları'].map(inGroup), [0, 0, 1, 2, 3, 4, 5, 5]);
+  assert.deepEqual(['Last.fm', 'ListenBrainz', 'Trakt', 'Steam', 'Hardcover', 'ActivityWatch', 'TMDB', 'MusicBrainz ve albüm kapakları', 'IGDB'].map(inGroup), [0, 0, 1, 2, 3, 4, 5, 5, 5]);
   for (const id of ['lf-key', 'trakt-id', 'trakt-secret', 'steam-key', 'hc-token']) {
     assert.equal(byId(id).attrs.type, 'password');
     assert.equal(byId(id).value, '');
