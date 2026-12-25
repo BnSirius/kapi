@@ -61,7 +61,7 @@ export async function gameScrobbleCard(ctx) {
     event.preventDefault();
     submit(save, error, async () => {
       saved.textContent = '';
-      const body = { ...settings, enabled: enabled.input.checked, now_ttl_seconds: Number(ttl.value) };
+      const body = { enabled: enabled.input.checked, now_ttl_seconds: Number(ttl.value) };
       const current = await request('/v1/sources/game_scrobble', { method: 'PUT', body });
       update(current);
       saved.textContent = L('Ayarlar kaydedildi.', 'Settings saved.');

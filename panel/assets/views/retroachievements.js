@@ -113,6 +113,7 @@ export async function retroachievementsCard(ctx) {
   error, actions(save, test), testResult, saved);
   const remove = button(L('kapi’deki RetroAchievements verisini sil', 'Delete RetroAchievements data in kapi'), () => {
     if (!alive()) return;
+    wipe();
     closeDialog();
     closeDialog = confirmAction({
       title: L('RetroAchievements verisi silinsin mi?', 'Delete RetroAchievements data?'),

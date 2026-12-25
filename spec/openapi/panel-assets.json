@@ -115,8 +115,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/game-scrobble.js",
-      "sha256": "33fd2d0517e743262e0268dd383725bac863a206b09e07ae4a2658ad26c5cfba",
-      "size": 7703,
+      "sha256": "9ac9afe689d9bb73cf2ddfd40a29970e8d27bc66eeb09dc8be2674d403a867df",
+      "size": 7690,
       "url": "/panel/assets/views/game-scrobble.js"
     },
     {
@@ -206,8 +206,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/retroachievements.js",
-      "sha256": "c4916d48279d296537ca8e871b5fce980a01a866a12e015f8bc78ffdf403192d",
-      "size": 10368,
+      "sha256": "f6fb9975a58fb6970dbeb6ade13b761c30e6a66d652483979ce8e151c943b807",
+      "size": 10380,
       "url": "/panel/assets/views/retroachievements.js"
     },
     {
