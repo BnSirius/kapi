@@ -559,13 +559,13 @@ fn pair_cancel_fail(error: StoreError) -> Fail {
 }
 
 pub fn reject(state: S, ctx: &Ctx) -> R {
-    let body = object(ctx, &["pair_id"])?;
-    let pair_id = match body.get("pair_id") {
-        None | Some(Value::Null) => None,
-        Some(_) => Some(text(&body, "pair_id", MAX_SHORT)?),
-    };
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
+        let body = object(ctx, &["pair_id"])?;
+        let pair_id = match body.get("pair_id") {
+            None | Some(Value::Null) => None,
+            Some(_) => Some(text(&body, "pair_id", MAX_SHORT)?),
+        };
         require_on(&live)?;
         let at = now(state);
         let pair_id = match pair_id {
@@ -650,10 +650,10 @@ pub fn join(state: S, ctx: &Ctx) -> R {
 }
 
 pub fn join_cancel(state: S, ctx: &Ctx) -> R {
-    let body = object(ctx, &["pair_id"])?;
-    let pair_id = text(&body, "pair_id", MAX_SHORT)?;
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
+        let body = object(ctx, &["pair_id"])?;
+        let pair_id = text(&body, "pair_id", MAX_SHORT)?;
         pairing::join_cancel(&live.db, &pair_id).map_err(pair_cancel_fail)?;
         no_content()
     })

@@ -321,9 +321,18 @@ async fn failed(state: S<'_>, ctx: &C, pair_id: String, code: &'static str) -> R
 }
 
 /// The joiner side of `confirm`: open the owner's offer, answer with the confirm.
-fn confirm_local(state: S, ctx: &Ctx, offer: &str) -> Result<Outcome<String>, Fail> {
+fn confirm_local(
+    state: S,
+    ctx: &Ctx,
+    expected_pair_id: &str,
+    offer: &str,
+) -> Result<Outcome<String>, Fail> {
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
+        let current = live.db.read(pairing::join_pending_info).map_err(dbf)?;
+        if !matches!(current, Some((ref id, _, _)) if id == expected_pair_id) {
+            return Ok(Err(codes::PAIR_UNKNOWN));
+        }
         match pairing::join_confirm(&live.db, offer, sh::now(state)) {
             Ok(confirm) => Ok(Ok(confirm)),
             Err(kapi_store::Error::Value(code)) => Ok(Err(codes::passthrough(&code))),
@@ -336,17 +345,28 @@ fn confirm_local(state: S, ctx: &Ctx, offer: &str) -> Result<Outcome<String>, Fa
 fn finish_local(
     state: S,
     ctx: &Ctx,
+    expected_pair_id: Option<&str>,
     complete: Option<&str>,
     url: &str,
 ) -> Result<Outcome<Value>, Fail> {
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::Forbidden)?.live;
         let joined = match complete {
-            Some(complete) => match pairing::join_finish(&live.db, complete, sh::now(state)) {
-                Ok(joined) => joined,
-                Err(kapi_store::Error::Value(code)) => return Ok(Err(codes::passthrough(&code))),
-                Err(other) => return Err(dbf(other)),
-            },
+            Some(complete) => {
+                if let Some(expected) = expected_pair_id {
+                    let current = live.db.read(pairing::join_pending_info).map_err(dbf)?;
+                    if !matches!(current, Some((ref id, _, _)) if id == expected) {
+                        return Ok(Err(codes::PAIR_UNKNOWN));
+                    }
+                }
+                match pairing::join_finish(&live.db, complete, sh::now(state)) {
+                    Ok(joined) => joined,
+                    Err(kapi_store::Error::Value(code)) => {
+                        return Ok(Err(codes::passthrough(&code)))
+                    }
+                    Err(other) => return Err(dbf(other)),
+                }
+            }
             None => live.db.read(pairing::joined_info).map_err(dbf)?,
         };
         let changed = sh::after_install(state, &live)?;
@@ -382,7 +402,7 @@ pub async fn join_step(state: S<'_>, ctx: C) -> R {
         // installed earlier; a repeated call only makes sure the target is bound
         "installed" => {
             let done = blocking(state, &ctx, move |state, ctx| {
-                finish_local(state, ctx, None, &url)
+                finish_local(state, ctx, None, None, &url)
             })
             .await?;
             return match done {
@@ -432,8 +452,9 @@ pub async fn join_step(state: S<'_>, ctx: C) -> R {
             let Some(offer) = text("offer") else {
                 return Err(unavailable());
             };
+            let expected_id = pending.pair_id.clone();
             let confirm = blocking(state, &ctx, move |state, ctx| {
-                confirm_local(state, ctx, &offer)
+                confirm_local(state, ctx, &expected_id, &offer)
             })
             .await?;
             let confirm = match confirm {
@@ -463,8 +484,9 @@ pub async fn join_step(state: S<'_>, ctx: C) -> R {
         Some("done") => return failed(state, &ctx, pending.pair_id, "PAIR_STATE").await,
         _ => return Err(unavailable()),
     };
+    let expected_id = pending.pair_id.clone();
     let done = blocking(state, &ctx, move |state, ctx| {
-        finish_local(state, ctx, Some(&complete), &url)
+        finish_local(state, ctx, Some(&expected_id), Some(&complete), &url)
     })
     .await?;
     match done {
