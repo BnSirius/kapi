@@ -14,6 +14,8 @@ mod config;
 mod doctor_cli;
 mod export_cli;
 pub mod host;
+pub mod mcp_cli;
+mod query_cli;
 mod serve;
 mod setup_code_cli;
 mod sync_cli;
@@ -309,6 +311,8 @@ pub fn run_with_extras(args: &[String], env: &mut Env, desktop: &Desktop, extras
         }
         Command::Sync(data_dir, action) => sync_cli::run(action, &data_dir, env),
         Command::Export(data_dir, args) => export_cli::run(&args, &data_dir, env),
+        Command::Mcp(args) => mcp_cli::run(&args, env),
+        Command::Query(data_dir, args) => query_cli::run(&args, &data_dir, env),
         Command::Account(data_dir, action) => match action {
             AccountAction::Password => account_cli::password(&data_dir, env),
             AccountAction::RotateRecoveryKey => account_cli::rotate_recovery_key(&data_dir, env),

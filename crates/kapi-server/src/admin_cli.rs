@@ -41,6 +41,10 @@ Komutlar:
   doctor [--data-dir D] [--json]     Kurulumu çevrimdışı denetle
   export --data-dir D                Kasa verisini dışa aktar (--format, --kind, --start,
                                      --end, --out)
+  query --data-dir D --kind K        Görünüme bağlı salt-okunur JSONL sorgusu (--view, --type,
+                                     --start, --end, --limit)
+  mcp [seçenekler]                   Görünüme bağlı salt-okunur stdio MCP sunucusu (--url,
+                                     --token-env, --token-file)
   update check|apply                 Güncellemeleri denetle veya uygula (--data-dir, --config)
 ";
 

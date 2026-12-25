@@ -20,6 +20,8 @@ pub(crate) enum Command {
     Autostart(PathBuf, Option<String>, AutostartAction),
     Sync(PathBuf, SyncAction),
     Export(PathBuf, ExportArgs),
+    Mcp(McpArgs),
+    Query(PathBuf, QueryArgs),
     Account(PathBuf, AccountAction),
     Update {
         data_dir: Option<PathBuf>,
@@ -70,6 +72,23 @@ pub(crate) struct ExportArgs {
     pub(crate) start: Option<String>,
     pub(crate) end: Option<String>,
     pub(crate) out: Option<PathBuf>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct McpArgs {
+    pub(crate) url: Option<String>,
+    pub(crate) token_env: Option<String>,
+    pub(crate) token_file: Option<PathBuf>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct QueryArgs {
+    pub(crate) view: Option<String>,
+    pub(crate) kind: Option<String>,
+    pub(crate) event_type: Option<String>,
+    pub(crate) start: Option<String>,
+    pub(crate) end: Option<String>,
+    pub(crate) limit: Option<String>,
 }
 
 #[derive(Debug)]
@@ -191,6 +210,8 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, ()> {
         "autostart" => parse_autostart(rest),
         "sync" => parse_sync(rest),
         "export" => parse_export(rest),
+        "mcp" => parse_mcp(rest),
+        "query" => parse_query(rest),
         "password" => Ok(Command::Account(
             data_dir_only(rest)?,
             AccountAction::Password,
@@ -392,6 +413,36 @@ fn parse_export(args: &[String]) -> Result<Command, ()> {
         Ok(())
     })?;
     Ok(Command::Export(dir, out))
+}
+
+fn parse_mcp(args: &[String]) -> Result<Command, ()> {
+    let (mut flags, mut out) = (Flags::new(args), McpArgs::default());
+    while let Some(flag) = flags.next() {
+        match flag.name {
+            "--url" => out.url = Some(flags.value(&flag)?),
+            "--token-env" => out.token_env = Some(flags.value(&flag)?),
+            "--token-file" => out.token_file = Some(flags.path(&flag)?),
+            _ => return Err(()),
+        }
+    }
+    Ok(Command::Mcp(out))
+}
+
+fn parse_query(args: &[String]) -> Result<Command, ()> {
+    let mut out = QueryArgs::default();
+    let dir = with_data_dir(args, |flag, flags| {
+        match flag.name {
+            "--view" => out.view = Some(flags.value(&flag)?),
+            "--kind" => out.kind = Some(flags.value(&flag)?),
+            "--type" => out.event_type = Some(flags.value(&flag)?),
+            "--start" => out.start = Some(flags.value(&flag)?),
+            "--end" => out.end = Some(flags.value(&flag)?),
+            "--limit" => out.limit = Some(flags.value(&flag)?),
+            _ => return Err(()),
+        }
+        Ok(())
+    })?;
+    Ok(Command::Query(dir, out))
 }
 
 fn parse_sync(args: &[String]) -> Result<Command, ()> {
