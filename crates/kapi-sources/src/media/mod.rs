@@ -136,4 +136,29 @@ fn genres(data: &Map<String, Value>) -> Res<Vec<Value>> {
     Ok(seen.into_iter().map(|n| json!(n)).collect())
 }
 
+/// Clean an optional display string: map line breaks/tabs to spaces, drop other control chars,
+/// trim whitespace, and cap at `max_chars` Unicode scalar values.
+pub(super) fn clean_display_text(value: Option<&Value>, max_chars: usize) -> Option<String> {
+    let raw = value?.as_str()?;
+    let cleaned: String = raw
+        .chars()
+        .filter_map(|ch| {
+            if matches!(ch, '\n' | '\r' | '\t') {
+                Some(' ')
+            } else if ch.is_control() {
+                None
+            } else {
+                Some(ch)
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let bounded: String = trimmed.chars().take(max_chars).collect();
+    let bounded = bounded.trim_end();
+    (!bounded.is_empty()).then(|| bounded.to_owned())
+}
+
 type Outcome = (Value, Option<Sanitized>);

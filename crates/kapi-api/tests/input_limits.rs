@@ -41,6 +41,7 @@ fn rejects_unknown_query(template: &str) -> bool {
         || template.starts_with("/v1/titles/")
         || template.starts_with("/v1/image/")
         || template.starts_with("/v1/reviews")
+        || template == "/v1/media/events/{event_id}/detail"
         || template == "/public/reviews"
         || template == "/v1/export"
         || template == "/v1/summary"

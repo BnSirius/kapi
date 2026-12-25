@@ -138,6 +138,12 @@ pub fn project_media(meta: &Value) -> Value {
         "provider",
         "kind",
         "genres",
+        "overview",
+        "show_overview",
+        "tagline",
+        "episode_name",
+        "seasons_count",
+        "episodes_count",
         "release_year",
         "developer",
         "duration_s",
@@ -187,13 +193,19 @@ mod tests {
 
     #[test]
     fn media_keeps_display_fields_only() {
-        let meta = json!({"status": "ready", "provider": "tmdb", "kind": "movie",
-            "genres": ["Drama"], "poster_path": "/p.jpg", "release_mbid": "m", "x": 1,
+        let meta = json!({"status": "ready", "provider": "tmdb", "kind": "show",
+            "genres": ["Drama"], "overview": "Summary", "show_overview": "Show summary",
+            "tagline": "Tag", "episode_name": "Pilot", "seasons_count": 3, "episodes_count": 24,
+            "release_year": 2024, "poster_path": "/p.jpg", "release_mbid": "m",
+            "tmdb_id": 1399, "x": 1,
             "image": {"url": "/public/media/events/e/image"}});
         assert_eq!(
             project_media(&meta),
-            json!({"status": "ready", "provider": "tmdb", "kind": "movie",
-                   "genres": ["Drama"], "image": {"url": "/public/media/events/e/image"}})
+            json!({"status": "ready", "provider": "tmdb", "kind": "show",
+                   "genres": ["Drama"], "overview": "Summary", "show_overview": "Show summary",
+                   "tagline": "Tag", "episode_name": "Pilot", "seasons_count": 3,
+                   "episodes_count": 24, "release_year": 2024,
+                   "image": {"url": "/public/media/events/e/image"}})
         );
     }
 

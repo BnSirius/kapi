@@ -442,6 +442,7 @@ fn app_session_gate_sets_are_pinned() {
         "GET /v1/discover/similar",
         "GET /v1/image/discover/{}/{}",
         "GET /v1/image/events/{}",
+        "GET /v1/media/events/{}/detail",
         "GET /v1/now",
         "GET /v1/reviews",
         "GET /v1/reviews/{}/{}",
@@ -523,6 +524,7 @@ fn vds_read_tz_eligibility_matches_route_policy() {
     }
     for path in [
         "/v1/timeline",
+        "/v1/media/events/ev-1/detail",
         "/v1/summary/jobs/abc",
         "/v1/discover/continue",
         "/v1/discover/calendar",

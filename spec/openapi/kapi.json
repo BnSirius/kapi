@@ -2006,6 +2006,15 @@
             "description": "`movie|season|episode|typical_episode` (yalnız tmdb).",
             "type": "string"
           },
+          "episode_name": {
+            "description": "Bölüm adı (yalnız tmdb `episode`, en çok 200 karakter).",
+            "type": "string"
+          },
+          "episodes_count": {
+            "description": "Toplam bölüm sayısı (yalnız tmdb `show`).",
+            "minimum": 1,
+            "type": "integer"
+          },
           "genres": {
             "items": {
               "type": "string"
@@ -2082,6 +2091,13 @@
             ],
             "type": "string"
           },
+          "overview": {
+            "description": "İçerik özeti (tmdb veya igdb, en çok 1500 karakter; igdb'de boşsa `null`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "poster_path": {
             "description": "`/<alnum>.jpg|png`; görsel vekilinin (`/v1/image/events/{id}`) kaynağı.",
             "type": "string"
@@ -2116,6 +2132,15 @@
             "minimum": 0,
             "type": "integer"
           },
+          "seasons_count": {
+            "description": "Toplam sezon sayısı (yalnız tmdb `show`).",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "show_overview": {
+            "description": "Ana dizi özeti (yalnız tmdb `episode`/`season`, en çok 1500 karakter).",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "ready",
@@ -2123,11 +2148,295 @@
               "unavailable"
             ],
             "type": "string"
+          },
+          "tagline": {
+            "description": "Slogan (yalnız tmdb `movie`/`show`, en çok 200 karakter).",
+            "type": "string"
           }
         },
         "required": [
           "provider",
           "status"
+        ],
+        "type": "object"
+      },
+      "MediaEventDetail": {
+        "additionalProperties": false,
+        "description": "Görünüm kapsamlı olay medya detayı (`GET /v1/media/events/{event_id}/detail`). Ağa çıkmaz.",
+        "properties": {
+          "event_id": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "history": {
+            "additionalProperties": false,
+            "properties": {
+              "count": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "first_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recent": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "type": "string"
+                    },
+                    "duration_s": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "duration_s",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              "total_seconds": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "count",
+              "first_at",
+              "last_at",
+              "recent",
+              "total_seconds"
+            ],
+            "type": "object"
+          },
+          "image_event": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "media_type": {
+            "enum": [
+              "show",
+              "movie",
+              "episode",
+              "game",
+              "book"
+            ],
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": false,
+            "properties": {
+              "attribution": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "author": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "developer": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration_s": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "episode": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "episode_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "episodes_count": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "genres": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "overview": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "platform": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "provider": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "release_year": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "season": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "seasons_count": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "show_overview": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tagline": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "attribution",
+              "author",
+              "developer",
+              "duration_s",
+              "episode",
+              "episode_name",
+              "episodes_count",
+              "genres",
+              "overview",
+              "platform",
+              "provider",
+              "release_year",
+              "season",
+              "seasons_count",
+              "show_overview",
+              "tagline"
+            ],
+            "type": "object"
+          },
+          "review": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReviewItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review_target": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "item_key": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "$ref": "#/components/schemas/ReviewKind"
+                  },
+                  "title": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "item_key",
+                  "kind",
+                  "title"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "tmdb_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "history",
+          "image_event",
+          "media_type",
+          "metadata",
+          "review",
+          "review_target",
+          "subtitle",
+          "title",
+          "tmdb_id"
         ],
         "type": "object"
       },
@@ -12458,6 +12767,86 @@
           "principals": [
             "bearer",
             "owner-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
+      }
+    },
+    "/v1/media/events/{event_id}/detail": {
+      "get": {
+        "description": "Ağa çıkmaz: olay kaydını, varsa `media_cache` meta verisini, görünüm izinli kişisel geçmişi, kanonik `review_target` bilgisini ve görünüm kapsamlı incelemeyi döndürür. Yalnız `scope` sorgu parametresi kabul edilir (`event` veya `show`).",
+        "operationId": "getMediaEventDetail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "event",
+              "enum": [
+                "event",
+                "show"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaEventDetail"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "summary": "Olay medya detayı, geçmiş ve inceleme durumu.",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
           ],
           "scope": "read",
           "view": "token"

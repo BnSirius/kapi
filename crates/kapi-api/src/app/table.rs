@@ -176,6 +176,12 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     post("/v1/media/events/{}/enrich", MediaEnrich, AUTH_OWNER).json(256),
     get("/public/media/events/{}", PublicMediaMeta, PUBLIC).admit(Admission::PublicMedia),
     get("/v1/media/events/{}", MediaMeta, AUTH_READ).media_slot(),
+    get(
+        "/v1/media/events/{}/detail",
+        MediaEventDetail,
+        AUTH_READ_APP,
+    )
+    .vds_readable(),
     get("/public/media/events/{}/image", PublicMediaImage, PUBLIC).admit(Admission::PublicMedia),
     get("/v1/media/events/{}/image", MediaImage, AUTH_READ).media_slot(),
     // 7.0.3 image proxy (docs/GORSEL-PROXY.md): the client names an event, never a URL

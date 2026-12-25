@@ -24,6 +24,7 @@ pub mod http;
 pub mod identity;
 pub mod image_routes;
 pub mod media_auto;
+pub mod media_detail;
 pub mod media_routes;
 pub mod onboarding;
 pub(crate) mod owner_gate;

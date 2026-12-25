@@ -219,6 +219,7 @@ pub(super) async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, row: &'static RoutePol
         MediaIgdbTest => media::media_job(state, ctx, media::MediaJobKind::TestIgdb).await,
         MediaEnrich => media::media_job(state, ctx, media::MediaJobKind::Enrich).await,
         MediaMeta | PublicMediaMeta => media::media_read(state, ctx, false).await,
+        MediaEventDetail => blocking(state, &ctx, crate::media_detail::media_detail).await,
         MediaImage | PublicMediaImage => media::media_read(state, ctx, true).await,
         ImageProxy => images::image(state, ctx).await,
         DiscoverImage => images::discover_image(state, ctx).await,

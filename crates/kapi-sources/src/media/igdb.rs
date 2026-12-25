@@ -2,7 +2,7 @@
 //! and IGDB v4 Apicalypse queries.
 use super::network::Network;
 use super::tmdb::sanitize;
-use super::{fail, genres, lock, MediaError, Outcome, Res, Target};
+use super::{clean_display_text, fail, genres, lock, MediaError, Outcome, Res, Target};
 use crate::http::quote;
 use crate::net_policy::igdb_image_id_ok;
 use kapi_model::{normalize, py_strip, Utc, Zone};
@@ -232,17 +232,19 @@ pub(super) async fn igdb(
         return Ok((not_found(), None));
     }
     let query = format!(
-        "search \"{escaped}\"; fields name,first_release_date,genres.name,cover.image_id,involved_companies.company.name,involved_companies.developer; limit 5;"
+        "search \"{escaped}\"; fields name,summary,first_release_date,genres.name,cover.image_id,involved_companies.company.name,involved_companies.developer; limit 5;"
     );
     let items = query_games(net, client_id, client_secret, &query).await?;
     let Some(matched) = best_match(&items, &target.title) else {
         return Ok((not_found(), None));
     };
+    let overview = clean_display_text(matched.get("summary"), 1500);
     let mut result = json!({
         "status": "ready",
         "provider": "igdb",
         "kind": "game",
         "genres": genres(matched)?,
+        "overview": overview,
         "release_year": release_year(matched),
         "developer": developer(matched),
         "attribution": "Data provided by IGDB.",
@@ -413,5 +415,62 @@ mod tests {
                 "matching token must be cleared and refreshed on {status}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn igdb_requests_summary_and_bounds_overview() {
+        struct CaptureTransport(Mutex<String>, Value);
+        impl Transport for CaptureTransport {
+            fn send(&self, request: Request) -> BoxFuture<'_, Result<Response, TransportError>> {
+                let host = request.url.host_str().unwrap_or("").to_owned();
+                let body = if host == "id.twitch.tv" {
+                    br#"{"access_token":"tok","expires_in":3600}"#.to_vec()
+                } else {
+                    *self.0.lock().unwrap() =
+                        String::from_utf8_lossy(request.body.as_deref().unwrap_or(&[])).into();
+                    serde_json::to_vec(&self.1).unwrap()
+                };
+                Box::pin(async move {
+                    Ok(Response {
+                        status: 200,
+                        headers: Headers::from_pairs([("content-type", "application/json")]),
+                        body: Box::new(MemBody(Some(body))),
+                    })
+                })
+            }
+        }
+        let long_summary = format!("  Action\n\x07RPG {}", "x".repeat(1600));
+        let tr = Arc::new(CaptureTransport(
+            Mutex::new(String::new()),
+            json!([{"name": "Test Game", "summary": long_summary}]),
+        ));
+        let svc = MediaService::with(tr.clone(), Arc::new(NoCodec), test_clocks());
+        let mut net = svc.network_with("kapi/test".into(), None, None).unwrap();
+        let target = Target {
+            provider: "igdb".into(),
+            kind: "game".into(),
+            ids: Vec::new(),
+            artist: String::new(),
+            title: "test game".into(),
+            album: String::new(),
+        };
+        let (meta, _) = igdb(&mut net, &target, "cid", "csec").await.unwrap();
+        assert!(tr.0.lock().unwrap().contains("summary"));
+        let ov = meta["overview"].as_str().unwrap();
+        assert!(ov.starts_with("Action RPG "));
+        assert_eq!(ov.chars().count(), 1500);
+        assert!(!ov.chars().any(char::is_control));
+
+        // Empty summary becomes null
+        let tr_empty = Arc::new(CaptureTransport(
+            Mutex::new(String::new()),
+            json!([{"name": "Test Game", "summary": "  \n  "}]),
+        ));
+        let svc_empty = MediaService::with(tr_empty, Arc::new(NoCodec), test_clocks());
+        let mut net_empty = svc_empty
+            .network_with("kapi/test".into(), None, None)
+            .unwrap();
+        let (meta_empty, _) = igdb(&mut net_empty, &target, "cid", "csec").await.unwrap();
+        assert_eq!(meta_empty["overview"], Value::Null);
     }
 }

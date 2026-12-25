@@ -85,6 +85,7 @@ pub(crate) enum Route {
     MediaEnrich,
     PublicMediaMeta,
     MediaMeta,
+    MediaEventDetail,
     PublicMediaImage,
     MediaImage,
     ImageProxy,
