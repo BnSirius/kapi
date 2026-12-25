@@ -1,6 +1,6 @@
 import { getJson, writeJson, type Query } from './client';
 import type {
-  AppSession, CalendarResponse, FollowList, FollowState, Wrapped, WrappedBusiestDays, WrappedDayParts, WrappedGenres, WrappedMonthly, ContinueResponse, DetailSection, NowState, RankingKind,
+  AppSession, CalendarResponse, FollowList, FollowState, ReviewItem, ReviewKind, ReviewList, ReviewPutBody, ReviewSort, ReviewVisibility, Wrapped, WrappedBusiestDays, WrappedDayParts, WrappedGenres, WrappedMonthly, ContinueResponse, DetailSection, NowState, RankingKind,
   StatsDetail, StatsSeries, StatsSummary, StatsTop, SummaryResult, PeriodBucket, TitleList, UpdateStatus,
 } from './types';
 
@@ -127,3 +127,38 @@ export const getUpdate = (o: Sig = {}) => getJson<UpdateStatus>('/v1/update', o)
  * bir (otomatik yeniden denenmez; kullanıcıya süre söylenir), `409 UPDATE_DISABLED` otomatik denetim kapalıyken.
  */
 export const checkUpdate = (o: Sig = {}) => writeJson<UpdateStatus>('POST', '/v1/update/check', { signal: o.signal, noRetry429: true });
+
+// ---- İncelemeler (/v1/reviews) -------------------------------------------------------------
+
+export interface ReviewListParams {
+  kind?: ReviewKind;
+  visibility?: ReviewVisibility;
+  minRating?: number;
+  sort?: ReviewSort;
+  limit?: number;
+  cursor?: string;
+}
+
+const reviewPath = (kind: ReviewKind, itemKey: string) => `/v1/reviews/${kind}/${encodeURIComponent(itemKey)}`;
+
+/** İnceleme listesi (`GET /v1/reviews`). Kısıtlı görünümde `visibility: 'private'` 403 döner. */
+export const listReviews = (p: ReviewListParams = {}, o: Sig = {}) =>
+  getJson<ReviewList>('/v1/reviews', {
+    ...o,
+    query: {
+      kind: p.kind,
+      visibility: p.visibility,
+      min_rating: p.minRating,
+      sort: p.sort,
+      limit: p.limit,
+      cursor: p.cursor,
+    },
+  });
+
+/** İnceleme oluşturur veya günceller (`PUT /v1/reviews/{kind}/{item_key}`). Varsayılan görünürlük `private`. */
+export const upsertReview = (kind: ReviewKind, itemKey: string, body: ReviewPutBody, o: Sig = {}) =>
+  writeJson<ReviewItem>('PUT', reviewPath(kind, itemKey), { signal: o.signal, body });
+
+/** İncelemeyi LWW mezar taşıyla siler (`DELETE /v1/reviews/{kind}/{item_key}`, idempotent 204). */
+export const deleteReview = (kind: ReviewKind, itemKey: string, o: Sig = {}) =>
+  writeJson<void>('DELETE', reviewPath(kind, itemKey), o);

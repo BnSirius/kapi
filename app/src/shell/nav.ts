@@ -1,4 +1,4 @@
-import { Compass, LayoutDashboard, ScrollText, Server, type LucideIcon } from 'lucide-react';
+import { Compass, LayoutDashboard, MessageSquareQuote, ScrollText, Server, type LucideIcon } from 'lucide-react';
 import type { PeriodKind } from '../lib/period';
 import { SOURCES, type SourceKey } from '../lib/sources';
 import { L } from '../lib/i18n';
@@ -35,6 +35,7 @@ export const NAV: readonly NavItem[] = [
   src('usage', 'Uygulama ve site kullanımı.', 'App and website usage.'),
   src('work', 'Görevler ve projelerde çalışma süresi.', 'Time spent on tasks and projects.'),
   { path: '/kesif', get label() { return L('Keşif', 'Discover'); }, icon: Compass, period: false, get blurb() { return L('Devam et, takvim ve öneriler.', 'Continue watching, calendar and picks.'); } },
+  { path: '/incelemeler', get label() { return L('İncelemeler', 'Reviews'); }, icon: MessageSquareQuote, period: false, get blurb() { return L('Dizi, film ve oyun incelemelerin ve puanların.', 'Your show, movie and game reviews and ratings.'); } },
   { path: '/ozetler', get label() { return L('Yıl özeti', 'Year in review'); }, icon: ScrollText, period: true, kinds: ['year'], get blurb() { return L('Yılın hikâyesi ve Wrapped sunumu.', 'Your year’s story and Wrapped.'); } },
   { path: '/vds', get label() { return L('VDS', 'Server'); }, icon: Server, period: false, get blurb() { return L('Bu bilgisayarı VDS’ine bağla, veriyi nasıl göreceğini seç.', 'Connect this computer to your server and choose how you see your data.'); } },
 ];

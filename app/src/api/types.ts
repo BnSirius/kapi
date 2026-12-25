@@ -359,3 +359,34 @@ export interface UpdateStatus {
   security: boolean;
   update_available: boolean;
 }
+
+// ---- İncelemeler (/v1/reviews, spec/openapi/kapi.json) -------------------------------------
+
+export type ReviewKind = 'show' | 'movie' | 'game';
+export type ReviewVisibility = 'private' | 'public';
+export type ReviewSort = 'updated' | 'rating';
+
+export interface ReviewItem {
+  body: string;
+  created_at: Timestamp;
+  item_key: string;
+  kind: ReviewKind;
+  rating: number | null;
+  spoiler: boolean;
+  title: string;
+  updated_at: Timestamp;
+  visibility: ReviewVisibility;
+}
+
+export interface ReviewList {
+  items: ReviewItem[];
+  next_cursor: string | null;
+}
+
+export interface ReviewPutBody {
+  body?: string;
+  rating?: number | null;
+  spoiler?: boolean;
+  title: string;
+  visibility?: ReviewVisibility;
+}

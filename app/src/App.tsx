@@ -14,6 +14,7 @@ import { L } from './lib/i18n';
 const PAGES: Record<string, React.ComponentType> = {
   '/': lazy(() => import('./pages/Overview').then((m) => ({ default: m.Overview }))),
   '/kesif': lazy(() => import('./pages/Discover').then((m) => ({ default: m.Discover }))),
+  '/incelemeler': lazy(() => import('./pages/ReviewsPage').then((m) => ({ default: m.ReviewsPage }))),
   '/ozetler': lazy(() => import('./pages/Summaries').then((m) => ({ default: m.Summaries }))),
   '/muzik': lazy(() => import('./pages/MusicPage').then((m) => ({ default: m.MusicPage }))),
   '/izleme': lazy(() => import('./pages/WatchPage').then((m) => ({ default: m.WatchPage }))),
