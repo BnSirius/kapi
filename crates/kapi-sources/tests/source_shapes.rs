@@ -61,6 +61,17 @@ fn world(fail: bool) -> Arc<Func> {
                 json!({"response": {"game_count": 1, "games": [
                     {"appid": 10, "name": "Oyun", "playtime_forever": 5}]}}),
             ),
+            ("retroachievements.org", "/API/API_GetUserRecentlyPlayedGames.php") => (
+                200,
+                json!([{
+                    "GameID": 100,
+                    "Title": "Chrono Trigger",
+                    "ConsoleName": "SNES",
+                    "LastPlayed": "2026-11-15 12:20:00",
+                    "NumAchieved": 5,
+                    "NumPossibleAchievements": 50
+                }]),
+            ),
             ("api.trakt.tv", _) => (200, json!([])),
             ("api.hardcover.app", _) => (
                 200,
@@ -136,6 +147,12 @@ async fn connection_test_results_satisfy_the_documented_schema() {
             .unwrap();
         runner
             .set_settings(
+                "retroachievements",
+                &json!({"enabled": true, "username": "fixture_player", "api_key": "ra_fixture_key_123"}),
+            )
+            .unwrap();
+        runner
+            .set_settings(
                 "hardcover",
                 &json!({"enabled": true, "token": "fixture-token"}),
             )
@@ -162,6 +179,7 @@ async fn connection_test_results_satisfy_the_documented_schema() {
                 "lutris",
                 json!({"db_path": if fail { missing_db.to_str().unwrap() } else { lutris_db.to_str().unwrap() }}),
             ),
+            ("retroachievements", json!({})),
             ("hardcover", json!({})),
             ("trakt", json!({})),
             ("superproductivity", json!({"token": "fixture-token"})),
@@ -173,7 +191,14 @@ async fn connection_test_results_satisfy_the_documented_schema() {
         // Fixed failures that never reach the network.
         let empty = storage(DEVICE);
         let offline = self::runner(&empty, world(true));
-        for name in ["lastfm", "listenbrainz", "steam", "hardcover", "trakt"] {
+        for name in [
+            "lastfm",
+            "listenbrainz",
+            "steam",
+            "retroachievements",
+            "hardcover",
+            "trakt",
+        ] {
             let result = offline.test_connection(name, &json!({})).await.unwrap();
             assert_eq!(result["ok"], false, "{name}: {result}");
             check(name, &result);

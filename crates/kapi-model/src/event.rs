@@ -37,6 +37,7 @@ string_enum!(Source {
     Steam => "steam",
     Heroic => "heroic",
     Lutris => "lutris",
+    Retroachievements => "retroachievements",
     Activitywatch => "activitywatch",
     Superproductivity => "superproductivity",
     ImportSpotify => "import_spotify",
@@ -194,9 +195,6 @@ impl Event {
             _ => {}
         }
         match self.event_type {
-            EventType::Game if self.kind != EventKind::Span => {
-                Err(ModelError::new("olay türü aralık gerektiriyor"))
-            }
             EventType::Achievement | EventType::Rating if self.kind != EventKind::Instant => {
                 Err(ModelError::new("olay türü an gerektiriyor"))
             }

@@ -57,7 +57,12 @@ fn allowed(kind: &str) -> &'static [(&'static str, Shape)] {
             ("rating", Int),
         ],
         "read" => &[("status", Text), ("rating", Number), ("rating_scale", Int)],
-        "game" => &[("game", Text), ("appid", Int), ("estimated", Bool)],
+        "game" => &[
+            ("game", Text),
+            ("appid", Int),
+            ("estimated", Bool),
+            ("console", Text),
+        ],
         _ => &[],
     }
 }
@@ -133,6 +138,8 @@ pub fn project_media(meta: &Value) -> Value {
         "provider",
         "kind",
         "genres",
+        "release_year",
+        "developer",
         "duration_s",
         "duration_scope",
         "image_kind",

@@ -30,7 +30,14 @@ fn sql_json(value: Sql) -> Value {
 /// and purely additive) is hidden from the twin comparison; migration 18's two `summary_groups` columns are stripped from the dumped SQL. So are the two `source_owners` rows
 /// migration 16 seeds for the Rust-native sources Maloja and Koito.
 const REFERENCE_VERSION: i64 = 11;
-const RUST_NATIVE_OWNERS: [&str; 5] = ["maloja", "koito", "scrobble", "heroic", "lutris"];
+const RUST_NATIVE_OWNERS: [&str; 6] = [
+    "maloja",
+    "koito",
+    "scrobble",
+    "heroic",
+    "lutris",
+    "retroachievements",
+];
 
 /// Rust twin of the reference `dump_all` (without the migration-12 objects).
 fn dump_all(db: &Database) -> Value {
@@ -290,7 +297,7 @@ fn migrations_are_verbatim_reference() {
         .map(|group| group.to_vec())
         .collect();
     assert_eq!(reference["migrations"], json!(rust));
-    assert_eq!(MIGRATIONS.len(), 28);
+    assert_eq!(MIGRATIONS.len(), 29);
 }
 
 #[test]
@@ -298,7 +305,7 @@ fn fresh_databases_have_identical_schema_and_seed_rows() {
     let root = tempfile::tempdir().unwrap();
     let (vault, db) = create_new(&root.path().join("rust"));
     let ours = dump_all(&db);
-    assert_eq!(db.schema_version().unwrap(), Some(28));
+    assert_eq!(db.schema_version().unwrap(), Some(29));
     vault.lock();
     let theirs = expected("fresh");
     assert_eq!(
@@ -318,7 +325,7 @@ fn reference_v10_database_migrates_to_the_same_v11_in_rust() {
     assert_eq!(theirs["version"], 11);
 
     let (vault, db) = open_existing(&source);
-    assert_eq!(db.schema_version().unwrap(), Some(28));
+    assert_eq!(db.schema_version().unwrap(), Some(29));
     let ours = dump_all(&db);
     vault.lock();
     assert_eq!(
@@ -342,7 +349,7 @@ fn rust_migration_is_idempotent_and_refuses_unknown_versions() {
     let before = dump_all(&db);
     db.migrate(&|| Ok("other".into())).unwrap();
     assert_eq!(normalized(before), normalized(dump_all(&db)));
-    db.execute("UPDATE schema_version SET version = 29", [])
+    db.execute("UPDATE schema_version SET version = 30", [])
         .unwrap();
     let error = db.migrate(&|| Ok("x".into())).unwrap_err();
     assert_eq!(error.to_string(), "Desteklenmeyen şema sürümü");

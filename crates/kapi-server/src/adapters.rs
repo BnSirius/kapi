@@ -11,7 +11,8 @@ use kapi_sources::discover::{self, Discovery};
 use kapi_sources::error::RunnerError;
 use kapi_sources::image_proxy::{self, ImageError, ImageProxy};
 use kapi_sources::media::{
-    EnrichPlan, EnrichTask, Fetched, JobError, MediaService, PinnedTransport, TestTask,
+    EnrichPlan, EnrichTask, Fetched, IgdbTestTask, JobError, MediaService, PinnedTransport,
+    TestTask,
 };
 use kapi_sources::runner::{default_sources, SourceRunner};
 use kapi_sources::source::real_sleeper;
@@ -166,6 +167,18 @@ impl MediaBackend for MediaAdapter {
             self.0.fetch_test(task).await.map_err(fail)
         })
     }
+    fn plan_igdb_test(&self, db: &Database) -> Result<MediaTestTask, MediaFail> {
+        self.0
+            .plan_igdb_test(db)
+            .map(MediaTestTask::new)
+            .map_err(fail)
+    }
+    fn fetch_igdb_test(&self, task: MediaTestTask) -> BoxFuture<'_, Result<Value, MediaFail>> {
+        Box::pin(async move {
+            let task: IgdbTestTask = task.downcast()?;
+            self.0.fetch_igdb_test(task).await.map_err(fail)
+        })
+    }
     fn plan_enrich(
         &self,
         db: &Database,
@@ -211,6 +224,7 @@ impl ImageBackend for ImageAdapter {
                 ImageRef::CoverArt(id) => image_proxy::ImageRef::CoverArt(id),
                 ImageRef::Steam(appid) => image_proxy::ImageRef::Steam(appid),
                 ImageRef::LastFm(file) => image_proxy::ImageRef::LastFm(file),
+                ImageRef::Igdb(id) => image_proxy::ImageRef::Igdb(id),
             };
             match self.0.get(&reference).await {
                 Ok(image) => Ok(ImageData {

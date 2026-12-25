@@ -27,13 +27,14 @@ const PQ_B64_LEN: usize = 1579;
 /// Domain separator in front of the signed bytes.
 pub const SIGN_DOMAIN: &[u8] = b"kapi-control-v2\0";
 /// Source names a control document may carry.
-pub const CONTROL_SOURCES: [&str; 12] = [
+pub const CONTROL_SOURCES: [&str; 13] = [
     "activitywatch",
     "superproductivity",
     "lastfm",
     "listenbrainz",
     "trakt",
     "steam",
+    "retroachievements",
     "hardcover",
     "maloja",
     "koito",

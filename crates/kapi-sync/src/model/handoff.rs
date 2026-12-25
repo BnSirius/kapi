@@ -16,12 +16,13 @@ use std::collections::HashSet;
 use std::fmt;
 
 /// Sources whose ownership can be handed off (`kapi-store` `TRANSFERABLE`).
-pub const TRANSFERABLE_SOURCES: [&str; 9] = [
+pub const TRANSFERABLE_SOURCES: [&str; 10] = [
     "superproductivity",
     "lastfm",
     "listenbrainz",
     "trakt",
     "steam",
+    "retroachievements",
     "hardcover",
     "maloja",
     "koito",
@@ -276,7 +277,7 @@ pub fn validate_cursor(source: &str, cursor: &Value) -> Result<()> {
         "maloja" | "koito" => &["collect_since", "watermark"],
         "trakt" => &["since", "collect_since"],
         "hardcover" => &["user_id"],
-        "steam" => &["account", "games"],
+        "steam" | "retroachievements" => &["account", "games"],
         _ => &[],
     };
     if map.keys().any(|k| !allowed.contains(&k.as_str())) {
@@ -300,11 +301,20 @@ pub fn validate_cursor(source: &str, cursor: &Value) -> Result<()> {
                     if game.len() != 3 {
                         return Err(Error::Handoff);
                     }
-                    let appid = uint(game.get("appid").ok_or(Error::Handoff)?)?;
-                    uint(game.get("total").ok_or(Error::Handoff)?)?;
-                    ts(game.get("observed_at").ok_or(Error::Handoff)?)?;
-                    if !seen.insert(appid) {
-                        return Err(Error::Handoff);
+                    if source == "retroachievements" {
+                        let game_id = uint(game.get("game_id").ok_or(Error::Handoff)?)?;
+                        ts(game.get("last_played").ok_or(Error::Handoff)?)?;
+                        uint(game.get("num_achieved").ok_or(Error::Handoff)?)?;
+                        if game_id == 0 || !seen.insert(game_id) {
+                            return Err(Error::Handoff);
+                        }
+                    } else {
+                        let appid = uint(game.get("appid").ok_or(Error::Handoff)?)?;
+                        uint(game.get("total").ok_or(Error::Handoff)?)?;
+                        ts(game.get("observed_at").ok_or(Error::Handoff)?)?;
+                        if !seen.insert(appid) {
+                            return Err(Error::Handoff);
+                        }
                     }
                 }
             }

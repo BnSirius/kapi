@@ -63,6 +63,7 @@ fn cached_ref(db: &kapi_store::Database, event: &Event) -> Option<ImageRef> {
             text("lastfm_image").map(ImageRef::LastFm)
         }
         "musicbrainz" => text("release_mbid").map(ImageRef::CoverArt),
+        "igdb" => text("cover_image_id").map(ImageRef::Igdb),
         _ => None,
     }
 }

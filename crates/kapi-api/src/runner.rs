@@ -198,6 +198,12 @@ pub enum MediaPlan {
 pub trait MediaBackend: Send + Sync {
     fn plan_test(&self, db: &Database) -> Result<MediaTestTask, MediaFail>;
     fn fetch_test(&self, task: MediaTestTask) -> BoxFuture<'_, Result<Value, MediaFail>>;
+    fn plan_igdb_test(&self, _db: &Database) -> Result<MediaTestTask, MediaFail> {
+        Err(MediaFail::Other)
+    }
+    fn fetch_igdb_test(&self, _task: MediaTestTask) -> BoxFuture<'_, Result<Value, MediaFail>> {
+        Box::pin(async { Err(MediaFail::Other) })
+    }
     fn plan_enrich(
         &self,
         db: &Database,
@@ -226,6 +232,8 @@ pub enum ImageRef {
     Steam(u32),
     /// Last.fm album cover file name (`<hash>.<ext>`), see `kapi-sources::image_proxy`.
     LastFm(String),
+    /// IGDB cover image id (`^[a-z0-9_]{1,64}$`), see `kapi-sources::image_proxy`.
+    Igdb(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

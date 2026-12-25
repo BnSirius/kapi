@@ -1287,7 +1287,8 @@ async fn sources_without_a_runner_and_media_config_rules() {
         config,
         json!({"tmdb_enabled": false, "music_enabled": false, "user_agent": "",
                "default_user_agent": concat!("kapi/", env!("CARGO_PKG_VERSION"), " (https://github.com/BnSirius/kapi)"),
-               "tmdb_token_set": false, "artist_image_supported": false,
+               "tmdb_token_set": false, "igdb_enabled": false, "igdb_configured": false,
+               "artist_image_supported": false,
                "auto_enabled": true,
                "auto": {"last_round_at": null, "last_round_processed": 0, "total_processed": 0, "last_error": null,
                         "last_results": {"ready": 0, "ready_no_cover": 0, "not_found": 0, "unavailable": {}}, "total_results": {"ready": 0, "ready_no_cover": 0, "not_found": 0, "unavailable": {}}, "last_rejected_host": null, "last_limited": null}})

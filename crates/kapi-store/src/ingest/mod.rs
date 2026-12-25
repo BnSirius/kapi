@@ -342,6 +342,9 @@ impl Ingest {
         } else if source == Source::Lutris {
             c.delete_settings_glob("source:lutris:*")?;
         }
+        if source == Source::Retroachievements {
+            c.delete_settings_glob("source:retroachievements:game:*")?;
+        }
         Ok(())
     }
 

@@ -273,7 +273,7 @@ async fn panel_assets_are_byte_identical_to_the_recorded_hashes() {
     )
     .unwrap();
     let files = manifest["files"].as_array().unwrap();
-    assert_eq!(files.len(), 49);
+    assert_eq!(files.len(), 50);
     let mut listed: Vec<&str> = files.iter().map(|f| f["path"].as_str().unwrap()).collect();
     listed.sort_unstable();
     assert_eq!(
@@ -975,6 +975,21 @@ impl kapi_api::runner::MediaBackend for FakeMedia {
             Ok(json!({"ok": true}))
         })
     }
+    fn plan_igdb_test(
+        &self,
+        _: &kapi_store::Database,
+    ) -> Result<kapi_api::runner::MediaTestTask, kapi_api::runner::MediaFail> {
+        Ok(kapi_api::runner::MediaTestTask::new(()))
+    }
+    fn fetch_igdb_test(
+        &self,
+        _: kapi_api::runner::MediaTestTask,
+    ) -> kapi_api::runner::BoxFuture<'_, Result<Value, kapi_api::runner::MediaFail>> {
+        Box::pin(async move {
+            self.wait_network().await;
+            Ok(json!({"ok": true}))
+        })
+    }
     fn plan_enrich(
         &self,
         _: &kapi_store::Database,
@@ -1133,6 +1148,102 @@ async fn media_jobs_need_owner_admin_config_token_and_an_unpaused_collector() {
         }
     }
     assert!(busy >= 1, "the media job bucket (burst 4, 1/s) answers 429");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn igdb_config_test_and_delete_credentials_endpoints() {
+    let media = Arc::new(FakeMedia::default());
+    let shared = Arc::clone(&media);
+    let world = World::with(Options {
+        configure: Some(Box::new(move |config| {
+            config.media.backend = Some(shared as Arc<dyn kapi_api::runner::MediaBackend>)
+        })),
+        ..Options::default()
+    });
+    world.unlock().await;
+    let t = world.tokens();
+    let admin = auth(&t.admin);
+
+    // Enabling IGDB without credentials fails with 400
+    assert_eq!(
+        world
+            .send(
+                "PUT",
+                "/v1/media/config",
+                &admin,
+                Some(json!({"tmdb_enabled": false, "music_enabled": false, "igdb_enabled": true, "user_agent": ""}))
+            )
+            .await
+            .status,
+        400
+    );
+    // Test without credentials fails with 409
+    assert_eq!(
+        world
+            .send("POST", "/v1/media/igdb/test", &admin, Some(json!({})))
+            .await
+            .status,
+        409
+    );
+    // Test with unexpected field fails with 400
+    assert_eq!(
+        world
+            .send("POST", "/v1/media/igdb/test", &admin, Some(json!({"x": 1})))
+            .await
+            .status,
+        400
+    );
+    // Save IGDB credentials + enable: secrets never echoed
+    let saved = world
+        .send(
+            "PUT",
+            "/v1/media/config",
+            &admin,
+            Some(json!({
+                "tmdb_enabled": false,
+                "music_enabled": false,
+                "user_agent": "",
+                "igdb_enabled": true,
+                "igdb_client_id": "synthetic_igdb_id",
+                "igdb_client_secret": "synthetic_igdb_secret",
+            })),
+        )
+        .await;
+    assert_eq!(saved.status, 200);
+    assert_eq!(saved.json()["igdb_enabled"], true);
+    assert_eq!(saved.json()["igdb_configured"], true);
+    let raw = String::from_utf8_lossy(&saved.body);
+    assert!(!raw.contains("synthetic_igdb_id"));
+    assert!(!raw.contains("synthetic_igdb_secret"));
+
+    // Test with credentials succeeds
+    let tested = world
+        .send("POST", "/v1/media/igdb/test", &admin, Some(json!({})))
+        .await;
+    assert_eq!(tested.status, 200);
+    assert_eq!(tested.json(), json!({"ok": true}));
+
+    // Delete credentials disables IGDB and clears secrets
+    assert_eq!(
+        world
+            .send("DELETE", "/v1/media/igdb/credentials", &admin, None)
+            .await
+            .status,
+        204
+    );
+    let after = world
+        .send("GET", "/v1/media/config", &admin, None)
+        .await
+        .json();
+    assert_eq!(after["igdb_enabled"], false);
+    assert_eq!(after["igdb_configured"], false);
+    assert_eq!(
+        world
+            .send("POST", "/v1/media/igdb/test", &admin, Some(json!({})))
+            .await
+            .status,
+        409
+    );
 }
 
 async fn wait_inside(media: &FakeMedia, count: usize) {

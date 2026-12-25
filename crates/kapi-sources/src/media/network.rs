@@ -2,8 +2,8 @@ use super::service::MediaService;
 use super::{fail, lock, MediaError, Res, DEFAULT_AGENT, DOWNLOAD_BYTES, JSON_BYTES, PROBE_BYTES};
 use crate::http::{read_bounded, BoxFuture, Headers, Method, Request};
 use crate::net_policy::{
-    all_digits, data_node_host, host_label, redirect_release, validate_url, LASTFM_API_HOST,
-    LASTFM_CDN_HOSTS,
+    all_digits, data_node_host, host_label, redirect_release, validate_post_url, validate_url,
+    LASTFM_API_HOST, LASTFM_CDN_HOSTS,
 };
 use serde_json::{Map, Value};
 use std::sync::Arc;
@@ -107,6 +107,7 @@ fn family(host: &str) -> &'static str {
         LASTFM_API_HOST => "lastfm",
         h if LASTFM_CDN_HOSTS.contains(&h) => "lastfm",
         "api.themoviedb.org" | "image.tmdb.org" => "tmdb",
+        "id.twitch.tv" | "api.igdb.com" | "images.igdb.com" => "igdb",
         _ => "other",
     }
 }
@@ -186,6 +187,128 @@ impl Network<'_> {
             Some(Got::Image(data, mime)) => Some((data, mime)),
             _ => None,
         })
+    }
+
+    /// Bounded POST returning a JSON value (Object or Array), strictly gated by `validate_post_url`
+    /// (Twitch OAuth token exchange + IGDB `/v4/games` only; never follows redirects).
+    pub(super) async fn post_json(
+        &mut self,
+        url: &str,
+        content_type: &str,
+        body: Vec<u8>,
+        extra_headers: &[(&str, &str)],
+    ) -> Res<Option<Value>> {
+        self.requests += 1;
+        if self.requests > MAX_REQUESTS || self.remaining() <= 0.0 {
+            return fail("fetch_budget");
+        }
+        let parts = validate_post_url(url).ok_or(MediaError("unsafe_url"))?;
+        if self.blocked(&parts.host) {
+            return fail("rate_limited");
+        }
+        let remaining = self.remaining();
+        if remaining <= 0.0 {
+            return fail("fetch_budget");
+        }
+        let target = url::Url::parse(url).map_err(|_| MediaError("unsafe_url"))?;
+        let mut headers = Headers::new();
+        headers.insert("User-Agent", &self.user_agent);
+        headers.insert("Accept-Encoding", "identity");
+        headers.insert("Accept", "application/json");
+        headers.insert("Content-Type", content_type);
+        for (name, value) in extra_headers {
+            headers.insert(name, value);
+        }
+        let request = Request {
+            method: Method::Post,
+            url: target,
+            headers,
+            json: None,
+            body: Some(body),
+        };
+        let slice = Duration::from_secs_f64(remaining.min(5.0));
+        let sent = tokio::time::timeout(slice, self.service.transport.send(request)).await;
+        let Ok(Ok(mut response)) = sent else {
+            return fail("upstream_error");
+        };
+        let outcome = self.handle_post_json(&mut response, &parts.host).await;
+        response.body.close().await;
+        outcome
+    }
+
+    async fn handle_post_json(
+        &mut self,
+        response: &mut crate::http::Response,
+        host: &str,
+    ) -> Res<Option<Value>> {
+        let status = response.status;
+        if status == 429 || status == 503 {
+            let retry = response
+                .headers
+                .get("retry-after")
+                .unwrap_or_else(|| "60".into());
+            let delay = if !retry.is_empty() && retry.len() < 8 && all_digits(&retry) {
+                retry
+                    .parse::<f64>()
+                    .unwrap_or(MIN_WAIT)
+                    .clamp(MIN_WAIT, MAX_WAIT)
+            } else {
+                MIN_WAIT
+            };
+            self.limit(host, if status == 429 { "429" } else { "503" }, delay);
+            return fail("rate_limited");
+        }
+        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+            return fail("unsafe_url");
+        }
+        if status == 401 || status == 403 {
+            return fail("unauthorized");
+        }
+        if status == 404 {
+            return Ok(None);
+        }
+        if status != 200 {
+            return fail("upstream_error");
+        }
+        if !crate::http::is_identity_encoding(&response.headers) {
+            return fail("response_limit");
+        }
+        if let Some(size) = response.headers.get("content-length") {
+            if !all_digits(&size) || size.parse::<usize>().map_or(true, |n| n > JSON_BYTES) {
+                return fail("response_limit");
+            }
+        }
+        let remaining = self.remaining();
+        if remaining <= 0.0 {
+            return fail("response_limit");
+        }
+        let read = tokio::time::timeout(
+            Duration::from_secs_f64(remaining),
+            read_bounded(response, JSON_BYTES),
+        )
+        .await;
+        let data = match read {
+            Ok(Ok(data)) => data,
+            Ok(Err(crate::http::ReadError::Transport)) => return fail("upstream_error"),
+            _ => return fail("response_limit"),
+        };
+        let mime = response
+            .headers
+            .get("content-type")
+            .unwrap_or_default()
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        if mime != "application/json" {
+            return fail("invalid_response");
+        }
+        match serde_json::from_slice::<Value>(&data) {
+            Ok(value @ (Value::Object(_) | Value::Array(_))) => Ok(Some(value)),
+            Ok(_) => fail("invalid_response"),
+            Err(_) => fail("upstream_error"),
+        }
     }
 
     async fn get(
@@ -284,6 +407,7 @@ impl Network<'_> {
                 url: target,
                 headers,
                 json: None,
+                body: None,
             };
             let slice = Duration::from_secs_f64(remaining.min(5.0));
             let sent = tokio::time::timeout(slice, self.service.transport.send(request)).await;

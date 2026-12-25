@@ -22,11 +22,12 @@ use kapi_model::Utc;
 
 /// Cloud sources that move to the server. ActivityWatch and Super Productivity stay with the
 /// desktops (K5); `scrobble` is the local scrobble receiver and is not a collector.
-pub(crate) const CLOUD: [&str; 7] = [
+pub(crate) const CLOUD: [&str; 8] = [
     "lastfm",
     "listenbrainz",
     "trakt",
     "steam",
+    "retroachievements",
     "hardcover",
     "maloja",
     "koito",

@@ -21,7 +21,11 @@ impl ImageSanitizer for NoCodec {
 }
 
 /// The codec-independent checks of the reference's `sanitize_image`, then the codec.
-fn sanitize(codec: &dyn ImageSanitizer, data: &[u8], mime: &str) -> Res<Option<Sanitized>> {
+pub(super) fn sanitize(
+    codec: &dyn ImageSanitizer,
+    data: &[u8],
+    mime: &str,
+) -> Res<Option<Sanitized>> {
     if !matches!(mime, "image/jpeg" | "image/png" | "image/webp")
         || data.is_empty()
         || data.len() > DOWNLOAD_BYTES

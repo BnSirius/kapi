@@ -9,13 +9,14 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
-pub const SOURCES: [&str; 12] = [
+pub const SOURCES: [&str; 13] = [
     "activitywatch",
     "superproductivity",
     "lastfm",
     "listenbrainz",
     "trakt",
     "steam",
+    "retroachievements",
     "hardcover",
     "maloja",
     "koito",
@@ -23,12 +24,13 @@ pub const SOURCES: [&str; 12] = [
     "heroic",
     "lutris",
 ];
-pub(crate) const TRANSFERABLE: [&str; 9] = [
+pub(crate) const TRANSFERABLE: [&str; 10] = [
     "superproductivity",
     "lastfm",
     "listenbrainz",
     "trakt",
     "steam",
+    "retroachievements",
     "hardcover",
     "maloja",
     "koito",
@@ -174,7 +176,7 @@ fn number(value: &Value) -> Result<i64> {
         .ok_or_else(bad_record)
 }
 fn account(source: &str, username: &str) -> String {
-    let value = if source == "lastfm" {
+    let value = if matches!(source, "lastfm" | "retroachievements") {
         kapi_model::casefold(username)
     } else {
         username.to_owned()
@@ -321,6 +323,42 @@ fn checkpoint(c: &Conn<'_>, source: &str) -> Result<Map<String, Value>> {
             }
             result.insert("games".into(), games.into());
         }
+        "retroachievements" => {
+            let username = read(c, "source:retroachievements")?
+                .get("username")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            if !username.is_empty() {
+                result.insert("account".into(), account(source, &username).into());
+            } else if let Some(v) = resume.get("account") {
+                result.insert("account".into(), v.clone());
+            }
+            let rows: Vec<(String, String)> = c.all(
+                "SELECT key, value_json FROM settings WHERE key GLOB ? ORDER BY key LIMIT 20001",
+                ["source:retroachievements:game:*"],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let mut games = Vec::new();
+            for (key, raw) in rows {
+                let previous: Value = serde_json::from_str(&raw)?;
+                let previous = previous.as_object().ok_or(Error::Invalid)?;
+                let game_id: i64 = key
+                    .rsplit(':')
+                    .next()
+                    .and_then(|t| t.parse().ok())
+                    .ok_or_else(bad_record)?;
+                games.push(json!({
+                    "game_id": number(&json!(game_id))?,
+                    "last_played": date(field(previous, "last_played")?)?,
+                    "num_achieved": number(field(previous, "num_achieved")?)?,
+                }));
+            }
+            if games.len() > 20000 {
+                return Err(value_error("Devir bütçesi aşıldı"));
+            }
+            result.insert("games".into(), games.into());
+        }
         _ => {}
     }
     Ok(result)
@@ -334,6 +372,7 @@ fn validate_checkpoint(source: &str, value: &Value) -> Result<Map<String, Value>
         "trakt" => &["since", "collect_since"],
         "hardcover" => &["user_id", "pending"],
         "steam" => &["games", "account"],
+        "retroachievements" => &["games", "account"],
         _ => &[],
     };
     if value.keys().any(|k| !allowed.contains(&k.as_str())) {
@@ -381,18 +420,34 @@ fn validate_checkpoint(source: &str, value: &Value) -> Result<Map<String, Value>
                 let mut seen = HashSet::new();
                 for game in list {
                     let game = game.as_object().ok_or_else(bad_record)?;
-                    let expected = ["appid", "total", "observed_at"];
-                    if game.len() != 3 || !expected.iter().all(|k| game.contains_key(*k)) {
-                        return Err(bad_record());
+                    if source == "retroachievements" {
+                        let expected = ["game_id", "last_played", "num_achieved"];
+                        if game.len() != 3 || !expected.iter().all(|k| game.contains_key(*k)) {
+                            return Err(bad_record());
+                        }
+                        let game_id = number(&game["game_id"])?;
+                        if game_id == 0 || !seen.insert(game_id) {
+                            return Err(bad_record());
+                        }
+                        games.push(json!({
+                            "game_id": game_id,
+                            "last_played": date(&game["last_played"])?,
+                            "num_achieved": number(&game["num_achieved"])?,
+                        }));
+                    } else {
+                        let expected = ["appid", "total", "observed_at"];
+                        if game.len() != 3 || !expected.iter().all(|k| game.contains_key(*k)) {
+                            return Err(bad_record());
+                        }
+                        let appid = number(&game["appid"])?;
+                        if !seen.insert(appid) {
+                            return Err(bad_record());
+                        }
+                        games.push(json!({
+                            "appid": appid, "total": number(&game["total"])?,
+                            "observed_at": date(&game["observed_at"])?,
+                        }));
                     }
-                    let appid = number(&game["appid"])?;
-                    if !seen.insert(appid) {
-                        return Err(bad_record());
-                    }
-                    games.push(json!({
-                        "appid": appid, "total": number(&game["total"])?,
-                        "observed_at": date(&game["observed_at"])?,
-                    }));
                 }
                 games.into()
             }
@@ -684,6 +739,7 @@ pub fn restore_checkpoint_in(c: &Conn<'_>, source: &str, finish: bool) -> Result
         let required: &[&str] = match source {
             "lastfm" => &["source:lastfm:api_key"],
             "steam" => &["source:steam:api_key", "source:steam:steamid64"],
+            "retroachievements" => &["source:retroachievements:api_key"],
             "hardcover" => &["source:hardcover:token"],
             "trakt" => &["trakt:client_id", "trakt:oauth"],
             "superproductivity" => &["source:superproductivity:token"],
@@ -765,6 +821,46 @@ pub fn restore_checkpoint_in(c: &Conn<'_>, source: &str, finish: bool) -> Result
                 entry.insert("name".into(), "".into());
                 entry.insert("icon_hash".into(), Value::Null);
                 write(c, &format!("source:steam:game:{appid:010}"), entry)?;
+            }
+        }
+        "retroachievements" => {
+            let username = read(c, "source:retroachievements")?
+                .get("username")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            if !username.is_empty()
+                && cursor
+                    .get("account")
+                    .is_some_and(|a| a.as_str() != Some(&account(source, &username)))
+            {
+                return Err(conflict("Devredilen hesapla yeniden bağlan"));
+            }
+            state = Map::new();
+            state.insert("rebaseline".into(), false.into());
+            for game in cursor
+                .get("games")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let mut entry = game.as_object().ok_or(Error::Invalid)?.clone();
+                let game_id = entry
+                    .get("game_id")
+                    .and_then(Value::as_i64)
+                    .ok_or(Error::Invalid)?;
+                let num_achieved = entry
+                    .get("num_achieved")
+                    .and_then(Value::as_i64)
+                    .ok_or(Error::Invalid)?;
+                entry.insert("achievements_synced".into(), num_achieved.into());
+                entry.insert("title".into(), "".into());
+                entry.insert("console".into(), "".into());
+                write(
+                    c,
+                    &format!("source:retroachievements:game:{game_id:010}"),
+                    entry,
+                )?;
             }
         }
         _ => {}

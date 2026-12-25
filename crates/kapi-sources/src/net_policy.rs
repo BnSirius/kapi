@@ -11,6 +11,7 @@ pub(crate) const LASTFM_CDN_HOSTS: [&str; 2] =
     ["lastfm.freetls.fastly.net", "lastfm-img2.akamaized.net"];
 
 pub(crate) const STEAM_HOST: &str = "cdn.cloudflare.steamstatic.com";
+pub(crate) const IGDB_IMAGE_HOST: &str = "images.igdb.com";
 /// Last.fm's image CDN and the one size directory the proxy builds (`/i/u/300x300/<file>`).
 pub(crate) const LASTFM_HOST: &str = LASTFM_CDN_HOSTS[0];
 pub(crate) const LASTFM_SIZE: &str = "300x300";
@@ -37,6 +38,17 @@ pub(crate) fn tmdb_poster_file_ok(file: &str) -> bool {
             && stem.bytes().all(|b| b.is_ascii_alphanumeric())
             && matches!(ext, "jpg" | "png")
     })
+}
+pub(crate) fn igdb_image_id_ok(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+}
+pub(crate) fn igdb_cover_file_ok(file: &str) -> bool {
+    file.rsplit_once('.')
+        .is_some_and(|(stem, ext)| igdb_image_id_ok(stem) && matches!(ext, "jpg" | "png" | "webp"))
 }
 
 /// `mbid-<uuid>-<digits>(-250|-500|-1200)?.(jpg|png|gif)`; returns the leading uuid. The
@@ -174,6 +186,9 @@ fn path_allowed(host: &str, path: &str) -> bool {
             positive(id) && all_digits(n) && all_digits(e)
         }
         ("image.tmdb.org", ["t", "p", "w500", file]) => tmdb_poster_file_ok(file),
+        ("images.igdb.com", ["igdb", "image", "upload", "t_cover_big", file]) => {
+            igdb_cover_file_ok(file)
+        }
         ("ws.audioscrobbler.com", ["2.0", ""]) => true,
         ("musicbrainz.org", ["ws", "2", "recording" | "release"]) => true,
         ("musicbrainz.org", ["ws", "2", "release" | "artist", id]) => is_uuid(id),
@@ -187,10 +202,11 @@ fn path_allowed(host: &str, path: &str) -> bool {
     }
 }
 
-const HOSTS: [&str; 7] = [
+const HOSTS: [&str; 8] = [
     "api.themoviedb.org",
     LASTFM_API_HOST,
     "image.tmdb.org",
+    IGDB_IMAGE_HOST,
     "musicbrainz.org",
     "coverartarchive.org",
     "archive.org",
@@ -246,6 +262,38 @@ pub fn url_allowed(url: &str, redirected: bool) -> bool {
     validate_url(url, redirected).is_some()
 }
 
+/// Exact POST-only allowlist (Twitch OAuth token exchange + IGDB Apicalypse query): https only,
+/// exact host and path, no userinfo/port/query/fragment, never redirected.
+pub(crate) fn validate_post_url(url: &str) -> Option<Parts> {
+    if url.chars().count() > 2048 || url.chars().any(|c| (c as u32) < 33 || c as u32 == 127) {
+        return None;
+    }
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    if rest.contains(['?', '#', '@', '\\']) {
+        return None;
+    }
+    let (host, path) = match rest.find('/') {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, ""),
+    };
+    let ok = matches!(
+        (host, path),
+        ("id.twitch.tv", "/oauth2/token") | ("api.igdb.com", "/v4/games")
+    );
+    ok.then(|| Parts {
+        host: host.to_owned(),
+        path: path.to_owned(),
+    })
+}
+
+/// Whether `url` passes the POST-only allowlist (Twitch OAuth / IGDB).
+pub fn post_url_allowed(url: &str) -> bool {
+    validate_post_url(url).is_some()
+}
+
 /// Exact host/path allowlist for image fetches (image hosts only: the API hosts of the
 /// enrichment module are *not* reachable through the proxy).
 pub(crate) fn image_url_allowed(url: &str, redirected: bool) -> bool {
@@ -270,7 +318,11 @@ pub(crate) fn image_url_allowed(url: &str, redirected: bool) -> bool {
     // Data nodes only ever answer a redirect, never a first request.
     let known = matches!(
         host,
-        "image.tmdb.org" | "coverartarchive.org" | "archive.org" | "s3.us.archive.org"
+        "image.tmdb.org"
+            | "images.igdb.com"
+            | "coverartarchive.org"
+            | "archive.org"
+            | "s3.us.archive.org"
     ) || (redirected && data_node_host(host));
     known && url_allowed(url, redirected)
 }

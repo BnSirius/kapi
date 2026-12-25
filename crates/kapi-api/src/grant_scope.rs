@@ -50,6 +50,7 @@ mod tests {
             writes,
             [
                 "DELETE /v1/discover/follows/{}/{}",
+                "DELETE /v1/media/igdb/credentials",
                 "DELETE /v1/media/tmdb/token",
                 "DELETE /v1/reviews/{}/{}",
                 "DELETE /v1/rules",
@@ -59,6 +60,7 @@ mod tests {
                 "DELETE /v1/views/{}",
                 "DELETE /v1/views/{}/rules",
                 "POST /v1/media/events/{}/enrich",
+                "POST /v1/media/igdb/test",
                 "POST /v1/media/tmdb/test",
                 "POST /v1/pause",
                 "POST /v1/resume",

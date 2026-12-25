@@ -1,7 +1,11 @@
+use super::igdb::{igdb, test_credentials as test_igdb_credentials, CachedIgdbToken};
 use super::music::{lookup_track_length, music};
 use super::network::{Clocks, Pace};
 use super::tmdb::{tmdb, ImageSanitizer, NoCodec, Sanitized};
-use super::{MediaError, Res, Target, LASTFM_SECRET_NAME, SECRET_NAME};
+use super::{
+    MediaError, Res, Target, IGDB_CLIENT_ID_SECRET, IGDB_CLIENT_SECRET_SECRET, LASTFM_SECRET_NAME,
+    SECRET_NAME,
+};
 use crate::http::Transport;
 use kapi_model::Utc;
 use kapi_store::{media as cache, track_length, Database};
@@ -28,6 +32,8 @@ pub struct MediaService {
     pub(super) pace: Mutex<Pace>,
     /// K52: artist MBID -> genres already asked of MusicBrainz (bounded, in memory only).
     pub(super) artist_genres: Mutex<std::collections::HashMap<String, Vec<Value>>>,
+    /// In-memory Twitch OAuth `client_credentials` token cache for IGDB (TTL-bounded).
+    pub(super) igdb_token: Mutex<Option<CachedIgdbToken>>,
     /// Where the one-line rate-limit notice goes (stderr by default; a seam for tests).
     pub(super) log: Arc<dyn Fn(&str) + Send + Sync>,
 }
@@ -35,6 +41,7 @@ pub struct MediaService {
 struct Config {
     tmdb: bool,
     music: bool,
+    igdb: bool,
     agent: String,
 }
 
@@ -52,6 +59,7 @@ fn config(db: &Database) -> Res<Config> {
     Ok(Config {
         tmdb: flag("tmdb_enabled"),
         music: flag("music_enabled"),
+        igdb: flag("igdb_enabled"),
         agent: stored
             .as_ref()
             .and_then(|v| v.get("user_agent"))
@@ -77,6 +85,7 @@ impl MediaService {
             clocks,
             pace: Mutex::new(Pace::default()),
             artist_genres: Mutex::default(),
+            igdb_token: Mutex::new(None),
             log: Arc::new(|line| eprintln!("{line}")),
         }
     }
@@ -95,6 +104,18 @@ impl MediaService {
             .map_err(|_| MediaError("internal"))?
             .map(|secret| (*secret).clone());
         Ok((agent, token))
+    }
+
+    fn igdb_credentials(db: &Database) -> Res<(Option<String>, Option<String>)> {
+        let client_id = db
+            .read(|c| c.secret(IGDB_CLIENT_ID_SECRET))
+            .map_err(|_| MediaError("internal"))?
+            .map(|secret| (*secret).clone());
+        let client_secret = db
+            .read(|c| c.secret(IGDB_CLIENT_SECRET_SECRET))
+            .map_err(|_| MediaError("internal"))?
+            .map(|secret| (*secret).clone());
+        Ok((client_id, client_secret))
     }
 
     fn rate_error(e: MediaError) -> JobError {
@@ -136,6 +157,45 @@ impl MediaService {
     pub async fn test_tmdb(&self, db: &Database) -> Result<Value, JobError> {
         let task = self.plan_test(db)?;
         self.fetch_test(task).await
+    }
+
+    /// Phase 1 of `POST /v1/media/igdb/test` (under the caller's lock): read credentials.
+    pub fn plan_igdb_test(&self, db: &Database) -> Result<IgdbTestTask, JobError> {
+        let agent = config(db).map_err(Self::rate_error)?.agent;
+        let (client_id, client_secret) = Self::igdb_credentials(db).map_err(Self::rate_error)?;
+        let (Some(client_id), Some(client_secret)) = (client_id, client_secret) else {
+            return Err(JobError::Other("missing_credentials"));
+        };
+        if self.open_window("igdb").is_some() {
+            return Err(JobError::RateLimited);
+        }
+        Ok(IgdbTestTask {
+            agent,
+            client_id,
+            client_secret,
+        })
+    }
+
+    /// Phase 2 of `POST /v1/media/igdb/test` (no database, no caller lock).
+    pub async fn fetch_igdb_test(&self, task: IgdbTestTask) -> Result<Value, JobError> {
+        if self.open_window("igdb").is_some() {
+            return Err(JobError::RateLimited);
+        }
+        let mut network = self
+            .network_with(task.agent, None, None)
+            .map_err(Self::rate_error)?;
+        Ok(
+            match test_igdb_credentials(&mut network, &task.client_id, &task.client_secret).await {
+                Ok(ok) => json!({"ok": ok}),
+                Err(MediaError(reason)) => json!({"ok": false, "reason": reason}),
+            },
+        )
+    }
+
+    /// `POST /v1/media/igdb/test` convenience wrapper for tests.
+    pub async fn test_igdb(&self, db: &Database) -> Result<Value, JobError> {
+        let task = self.plan_igdb_test(db)?;
+        self.fetch_igdb_test(task).await
     }
 
     /// Phase 1 of `POST /v1/media/events/{id}/enrich` (under the caller's lock): a live cache
@@ -186,21 +246,31 @@ impl MediaService {
             }
         }
         let settings = config(db).map_err(|e| JobError::Other(e.0))?;
-        let enabled = if target.provider == "tmdb" {
-            settings.tmdb
-        } else {
-            settings.music
+        let enabled = match target.provider.as_str() {
+            "tmdb" => settings.tmdb,
+            "igdb" => settings.igdb,
+            _ => settings.music,
         };
         if !enabled {
             return Err(JobError::Other("disabled"));
         }
         let (agent, token) = Self::credentials(db).map_err(|e| JobError::Other(e.0))?;
+        let igdb_credentials = if target.provider == "igdb" {
+            let (id, secret) = Self::igdb_credentials(db).map_err(|e| JobError::Other(e.0))?;
+            match (id, secret) {
+                (Some(id), Some(secret)) => Some((id, secret)),
+                _ => return Err(JobError::Other("disabled")),
+            }
+        } else {
+            None
+        };
         Ok(EnrichPlan::Fetch(Box::new(EnrichTask {
             key: key.to_owned(),
             target,
             agent,
             token,
             lastfm_key,
+            igdb_credentials,
         })))
     }
 
@@ -214,6 +284,13 @@ impl MediaService {
             Ok(mut network) => {
                 let done = if target.provider == "tmdb" {
                     tmdb(&mut network, &target).await
+                } else if target.provider == "igdb" {
+                    match task.igdb_credentials {
+                        Some((ref client_id, ref client_secret)) => {
+                            igdb(&mut network, &target, client_id, client_secret).await
+                        }
+                        None => Err(MediaError("disabled")),
+                    }
                 } else if target.kind == "track_length" {
                     lookup_track_length(&mut network, &target).await
                 } else {
@@ -341,6 +418,13 @@ pub struct TestTask {
     token: Option<String>,
 }
 
+/// Inputs of the IGDB connection test, read under the caller's lock.
+pub struct IgdbTestTask {
+    agent: String,
+    client_id: String,
+    client_secret: String,
+}
+
 /// Inputs of one enrichment fetch, read under the caller's lock.
 pub struct EnrichTask {
     key: String,
@@ -348,6 +432,7 @@ pub struct EnrichTask {
     agent: String,
     token: Option<String>,
     lastfm_key: Option<String>,
+    igdb_credentials: Option<(String, String)>,
 }
 
 pub enum EnrichPlan {

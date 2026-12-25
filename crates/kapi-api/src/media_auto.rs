@@ -34,7 +34,7 @@
 //! provider is on in `media.config` (TMDB also needs the saved token).
 use crate::media_routes::{
     length_target_for, media_config, target_for, verify_media_enrich, MediaPolicySnapshot,
-    MediaVerifyScope, Target, MEDIA_SECRET,
+    MediaVerifyScope, Target, IGDB_CLIENT_ID_SECRET, IGDB_CLIENT_SECRET_SECRET, MEDIA_SECRET,
 };
 use crate::runner::{MediaFail, MediaPlan};
 use crate::sessions::Admission;
@@ -98,6 +98,7 @@ impl Tally {
                     || has("cover_source")
                     || has("lastfm_image")
                     || has("poster_path")
+                    || has("cover_image_id")
                 {
                     self.ready += 1;
                 } else {
@@ -173,6 +174,10 @@ pub struct AutoOptions {
     pub tmdb_per_round: usize,
     /// Pause after every TMDB lookup (about 3 lookups/second at most).
     pub tmdb_gap: Duration,
+    /// Distinct IGDB game lookups per round.
+    pub igdb_per_round: usize,
+    /// Pause after every IGDB lookup.
+    pub igdb_gap: Duration,
     /// Events per scanned page.
     pub page: usize,
     /// Pages scanned per round (the backlog pass; one extra page covers the newest events).
@@ -189,6 +194,8 @@ impl Default for AutoOptions {
             length_per_round: 20,
             tmdb_per_round: 20,
             tmdb_gap: Duration::from_millis(300),
+            igdb_per_round: 20,
+            igdb_gap: Duration::from_millis(300),
             page: 100,
             scan_pages: 40,
         }
@@ -295,6 +302,7 @@ struct Scan<'a> {
     now: f64,
     tmdb_on: bool,
     music_on: bool,
+    igdb_on: bool,
     lastfm_key: bool,
     /// Oldest event time the full media cache keeps (`None`: room left). A cover for an
     /// older event would be refused after its lookup, so it is not looked up.
@@ -304,6 +312,7 @@ struct Scan<'a> {
     music: usize,
     length: usize,
     tmdb: usize,
+    igdb: usize,
 }
 
 impl Scan<'_> {
@@ -316,13 +325,17 @@ impl Scan<'_> {
             || (self.music >= self.opts.music_per_round
                 && self.length >= self.opts.length_per_round))
             && (!self.tmdb_on || self.tmdb >= self.opts.tmdb_per_round)
+            && (!self.igdb_on || self.igdb >= self.opts.igdb_per_round)
     }
 
     /// Scan from `cursor` for at most `pages` pages. Returns where a later pass should resume:
     /// the page start when a quota filled mid-page (its finished items are cached by then),
     /// else the next page, `None` at the end of the history.
     fn pass(&mut self, mut cursor: Option<String>, pages: usize) -> Option<String> {
-        let types = vec!["listen", "watch", "rating"];
+        let mut types = vec!["listen", "watch", "rating"];
+        if self.igdb_on {
+            types.push("game");
+        }
         for _ in 0..pages {
             let query = Timeline {
                 types: Some(types.clone()),
@@ -341,10 +354,10 @@ impl Scan<'_> {
                             .into_iter()
                             .flatten()
                         {
-                            let on = if target.provider == "tmdb" {
-                                self.tmdb_on
-                            } else {
-                                self.music_on
+                            let on = match target.provider {
+                                "tmdb" => self.tmdb_on,
+                                "igdb" => self.igdb_on,
+                                _ => self.music_on,
                             };
                             let key = target.key();
                             if !on || self.seen.contains(&key) {
@@ -383,6 +396,8 @@ impl Scan<'_> {
             for candidate in wanted {
                 let quota = if candidate.target.provider == "tmdb" {
                     (&mut self.tmdb, self.opts.tmdb_per_round)
+                } else if candidate.target.provider == "igdb" {
+                    (&mut self.igdb, self.opts.igdb_per_round)
                 } else if candidate.target.kind == "track_length" {
                     (&mut self.length, self.opts.length_per_round)
                 } else {
@@ -407,12 +422,14 @@ impl Scan<'_> {
 fn plan(state: &Arc<AppState>, opts: &AutoOptions) -> Option<Plan> {
     state.cfg.media.backend.as_ref()?;
     let live = state.live()?;
-    let (config, token, enabled, paused, revision, cursor, lastfm_key, floor) =
+    let (config, token, igdb_creds, enabled, paused, revision, cursor, lastfm_key, floor) =
         state.with_state(|| {
             let value = stored(&live.db);
             Some((
                 media_config(&live.db).ok()?,
                 live.db.has_secret(MEDIA_SECRET).ok()?,
+                live.db.has_secret(IGDB_CLIENT_ID_SECRET).ok()?
+                    && live.db.has_secret(IGDB_CLIENT_SECRET_SECRET).ok()?,
                 value.get("enabled").and_then(Value::as_bool) != Some(false),
                 live.ingest.is_paused().ok()?,
                 revision(state),
@@ -424,8 +441,12 @@ fn plan(state: &Arc<AppState>, opts: &AutoOptions) -> Option<Plan> {
                 kapi_store::media::floor(&live.db).ok()?,
             ))
         })?;
-    let (tmdb_on, music_on) = (config.0 && token, config.1);
-    if !enabled || paused || !(tmdb_on || music_on) {
+    let (tmdb_on, music_on, igdb_on) = (
+        config.tmdb && token,
+        config.music,
+        config.igdb && igdb_creds,
+    );
+    if !enabled || paused || !(tmdb_on || music_on || igdb_on) {
         return None;
     }
     let mut scan = Scan {
@@ -435,6 +456,7 @@ fn plan(state: &Arc<AppState>, opts: &AutoOptions) -> Option<Plan> {
         now: clock_seconds(&state.cfg.clock),
         tmdb_on,
         music_on,
+        igdb_on,
         lastfm_key,
         floor,
         seen: HashSet::new(),
@@ -442,6 +464,7 @@ fn plan(state: &Arc<AppState>, opts: &AutoOptions) -> Option<Plan> {
         music: 0,
         length: 0,
         tmdb: 0,
+        igdb: 0,
     };
     // New events first (they sit at the top), then the backlog from where the last round stopped.
     if cursor.is_some() {
@@ -618,7 +641,8 @@ pub async fn round(state: &Arc<AppState>, opts: &AutoOptions) -> Report {
         return SKIPPED;
     };
     let plan = Arc::new(plan);
-    let (mut tmdb, mut music) = (Breaker::default(), Breaker::default());
+    let (mut tmdb, mut music, mut igdb) =
+        (Breaker::default(), Breaker::default(), Breaker::default());
     let mut processed = 0;
     let mut error: Option<&'static str> = None;
     let mut results = Tally::default();
@@ -627,7 +651,14 @@ pub async fn round(state: &Arc<AppState>, opts: &AutoOptions) -> Report {
     let attempted = !plan.candidates.is_empty();
     for candidate in &plan.candidates {
         let is_tmdb = candidate.target.provider == "tmdb";
-        let breaker = if is_tmdb { &mut tmdb } else { &mut music };
+        let is_igdb = candidate.target.provider == "igdb";
+        let breaker = if is_tmdb {
+            &mut tmdb
+        } else if is_igdb {
+            &mut igdb
+        } else {
+            &mut music
+        };
         if breaker.open {
             continue;
         }
@@ -692,6 +723,9 @@ pub async fn round(state: &Arc<AppState>, opts: &AutoOptions) -> Report {
         if is_tmdb && !opts.tmdb_gap.is_zero() {
             tokio::time::sleep(opts.tmdb_gap).await;
         }
+        if is_igdb && !opts.igdb_gap.is_zero() {
+            tokio::time::sleep(opts.igdb_gap).await;
+        }
     }
     finish(
         state,
@@ -735,6 +769,7 @@ fn known_reason(reason: &str) -> &'static str {
         "response_limit",
         "invalid_response",
         "invalid_image",
+        "unauthorized",
         "upstream_error",
         "internal",
     ]

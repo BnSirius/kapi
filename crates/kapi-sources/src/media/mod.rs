@@ -11,20 +11,25 @@
 use serde_json::{json, Map, Value};
 use std::sync::Mutex;
 
+mod igdb;
 mod music;
 mod network;
 mod service;
 mod tmdb;
 
 pub use crate::net_policy::{
-    is_global, lastfm_file_ok, lastfm_image_file, redirect_release, url_allowed, PinnedTransport,
-    LASTFM_PLACEHOLDER,
+    is_global, lastfm_file_ok, lastfm_image_file, post_url_allowed, redirect_release, url_allowed,
+    PinnedTransport, LASTFM_PLACEHOLDER,
 };
 pub use network::Clocks;
-pub use service::{EnrichPlan, EnrichTask, Fetched, JobError, MediaService, TestTask};
+pub use service::{
+    EnrichPlan, EnrichTask, Fetched, IgdbTestTask, JobError, MediaService, TestTask,
+};
 pub use tmdb::{ImageSanitizer, NoCodec, Sanitized};
 
 pub const SECRET_NAME: &str = "media.tmdb.read_access_token";
+pub const IGDB_CLIENT_ID_SECRET: &str = "media.igdb.client_id";
+pub const IGDB_CLIENT_SECRET_SECRET: &str = "media.igdb.client_secret";
 /// The Last.fm source's own API key (`lastfm.rs`); read-only here, used for the cover fallback.
 pub const LASTFM_SECRET_NAME: &str = "source:lastfm:api_key";
 pub const JSON_BYTES: usize = 256 * 1024;
@@ -93,6 +98,10 @@ impl Target {
                 && !target.title.is_empty()
                 && target.album.is_empty())
             .then_some(target);
+        }
+        if target.provider == "igdb" {
+            return (target.kind == "game" && target.ids.is_empty() && !target.title.is_empty())
+                .then_some(target);
         }
         (target.provider != "tmdb" || target.ids.len() == needed).then_some(target)
     }

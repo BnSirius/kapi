@@ -78,6 +78,7 @@ pub struct Request {
     pub url: Url,
     pub headers: Headers,
     pub json: Option<Value>,
+    pub body: Option<Vec<u8>>,
 }
 impl Request {
     /// A request carrying the headers every source sends: `Accept: */*` and the mandatory
@@ -94,11 +95,17 @@ impl Request {
             url,
             headers,
             json: None,
+            body: None,
         }
     }
     pub fn json(mut self, body: Value) -> Self {
         self.headers.insert("content-type", "application/json");
         self.json = Some(body);
+        self
+    }
+    pub fn body(mut self, content_type: &str, bytes: Vec<u8>) -> Self {
+        self.headers.insert("content-type", content_type);
+        self.body = Some(bytes);
         self
     }
 }
@@ -410,6 +417,8 @@ impl Transport for ReqwestTransport {
             if let Some(body) = &request.json {
                 builder =
                     builder.body(serde_json::to_vec(body).map_err(|_| TransportError("body"))?);
+            } else if let Some(body) = &request.body {
+                builder = builder.body(body.clone());
             }
             let response = builder
                 .send()

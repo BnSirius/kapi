@@ -4,6 +4,35 @@
       "ConfigBody": {
         "additionalProperties": false,
         "properties": {
+          "igdb_client_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Igdb Client Id"
+          },
+          "igdb_client_secret": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Igdb Client Secret"
+          },
+          "igdb_enabled": {
+            "default": false,
+            "title": "Igdb Enabled",
+            "type": "boolean"
+          },
           "music_enabled": {
             "default": false,
             "title": "Music Enabled",
@@ -1040,6 +1069,53 @@
           }
         },
         "summary": "Image"
+      }
+    },
+    "/v1/media/igdb/credentials": {
+      "delete": {
+        "operationId": "delete_igdb_credentials_v1_media_igdb_credentials_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Delete Igdb Credentials"
+      }
+    },
+    "/v1/media/igdb/test": {
+      "post": {
+        "operationId": "test_igdb_v1_media_igdb_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Igdb"
       }
     },
     "/v1/media/tmdb/test": {

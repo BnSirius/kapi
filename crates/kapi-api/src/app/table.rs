@@ -171,6 +171,8 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     put("/v1/media/config", MediaConfigPut, AUTH_OWNER_SETUP).json(8192),
     delete("/v1/media/tmdb/token", MediaTokenDelete, AUTH_OWNER),
     post("/v1/media/tmdb/test", MediaTmdbTest, AUTH_OWNER_SETUP).json(256),
+    delete("/v1/media/igdb/credentials", MediaIgdbDelete, AUTH_OWNER),
+    post("/v1/media/igdb/test", MediaIgdbTest, AUTH_OWNER_SETUP).json(256),
     post("/v1/media/events/{}/enrich", MediaEnrich, AUTH_OWNER).json(256),
     get("/public/media/events/{}", PublicMediaMeta, PUBLIC).admit(Admission::PublicMedia),
     get("/v1/media/events/{}", MediaMeta, AUTH_READ).media_slot(),

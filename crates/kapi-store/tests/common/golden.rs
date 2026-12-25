@@ -85,8 +85,15 @@ fn table_dump(c: &Conn<'_>, table: &str) -> Vec<Value> {
     // frozen reference goldens know nothing about them (like the `sync_*` tables of migrations 12+).
     if table == "source_owners" {
         rows.retain(|row| {
-            !["maloja", "koito", "scrobble", "heroic", "lutris"]
-                .contains(&row["source"].as_str().unwrap_or(""))
+            ![
+                "maloja",
+                "koito",
+                "scrobble",
+                "heroic",
+                "lutris",
+                "retroachievements",
+            ]
+            .contains(&row["source"].as_str().unwrap_or(""))
         });
     }
     // The reference sorts by canonical JSON text; any total order works if both sides use it.

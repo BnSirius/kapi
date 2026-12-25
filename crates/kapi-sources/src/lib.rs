@@ -22,6 +22,7 @@ pub mod listenbrainz;
 pub mod lutris;
 pub mod media;
 pub(crate) mod net_policy;
+pub mod retroachievements;
 pub mod runner;
 pub mod scrobble;
 pub mod selfhosted;

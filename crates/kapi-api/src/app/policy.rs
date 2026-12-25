@@ -79,6 +79,8 @@ pub(crate) enum Route {
     MediaConfigPut,
     MediaTokenDelete,
     MediaTmdbTest,
+    MediaIgdbDelete,
+    MediaIgdbTest,
     MediaEnrich,
     PublicMediaMeta,
     MediaMeta,

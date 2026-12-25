@@ -78,6 +78,7 @@ pub fn default_sources() -> Vec<Arc<dyn Source>> {
         Arc::new(crate::steam::Steam::new()),
         Arc::new(crate::heroic::Heroic::new()),
         Arc::new(crate::lutris::Lutris::new()),
+        Arc::new(crate::retroachievements::RetroAchievements::new()),
         Arc::new(crate::hardcover::Hardcover::new()),
     ]
 }

@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 
 /// Sources that may emit `event.put`, with their allowed `meta` keys (§4.1 table).
 /// activitywatch/superproductivity never produce events; `demo` is not synced.
-pub const EVENT_SOURCES: [(&str, &[&str]); 10] = [
+pub const EVENT_SOURCES: [(&str, &[&str]); 11] = [
     ("scrobble", &["artist", "album"]),
     ("lastfm", &["artist", "album"]),
     ("listenbrainz", &["artist", "album"]),
@@ -73,6 +73,19 @@ pub const EVENT_SOURCES: [(&str, &[&str]); 10] = [
             "observed_until",
             "playtime_before_seconds",
             "playtime_after_seconds",
+        ],
+    ),
+    (
+        "retroachievements",
+        &[
+            "ra_game_id",
+            "console",
+            "num_achieved",
+            "num_possible",
+            "game",
+            "achievement_id",
+            "points",
+            "hardcore",
         ],
     ),
     (

@@ -14,8 +14,9 @@
 use crate::http::{exchange, Method, Request, Transport};
 
 use crate::net_policy::{
-    data_node_host, image_url_allowed, is_uuid, lastfm_file_ok, redirect_matches_release,
-    sniff_image_magic, tmdb_poster_file_ok, LASTFM_HOST, LASTFM_SIZE, STEAM_HOST,
+    data_node_host, igdb_image_id_ok, image_url_allowed, is_uuid, lastfm_file_ok,
+    redirect_matches_release, sniff_image_magic, tmdb_poster_file_ok, IGDB_IMAGE_HOST, LASTFM_HOST,
+    LASTFM_SIZE, STEAM_HOST,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -44,6 +45,8 @@ pub enum ImageRef {
     /// Last.fm *album* cover file name, `<32 lowercase hex>.(jpg|png|gif|webp)` (never the
     /// placeholder star); the CDN directory is fixed here. Artist images are not supported.
     LastFm(String),
+    /// IGDB cover image id (`^[a-z0-9_]{1,64}$`), served as `t_cover_big/<id>.jpg`.
+    Igdb(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +94,12 @@ impl ImageRef {
                     return None;
                 }
                 format!("https://{LASTFM_HOST}/i/u/{LASTFM_SIZE}/{file}")
+            }
+            Self::Igdb(id) => {
+                if !igdb_image_id_ok(id) {
+                    return None;
+                }
+                format!("https://{IGDB_IMAGE_HOST}/igdb/image/upload/t_cover_big/{id}.jpg")
             }
         };
         image_url_allowed(&url, false).then_some(url)

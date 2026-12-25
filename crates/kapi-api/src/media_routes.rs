@@ -179,8 +179,18 @@ pub(crate) const DEFAULT_USER_AGENT: &str = concat!(
 );
 
 pub(crate) const MEDIA_SECRET: &str = "media.tmdb.read_access_token";
+pub(crate) const IGDB_CLIENT_ID_SECRET: &str = "media.igdb.client_id";
+pub(crate) const IGDB_CLIENT_SECRET_SECRET: &str = "media.igdb.client_secret";
 
-pub(crate) fn media_config(db: &kapi_store::Database) -> Result<(bool, bool, String), Fail> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MediaConfigState {
+    pub tmdb: bool,
+    pub music: bool,
+    pub igdb: bool,
+    pub agent: String,
+}
+
+pub(crate) fn media_config(db: &kapi_store::Database) -> Result<MediaConfigState, Fail> {
     let stored = db.read(|c| c.setting_json("media.config")).map_err(dbf)?;
     let flag = |key: &str| {
         stored
@@ -195,15 +205,23 @@ pub(crate) fn media_config(db: &kapi_store::Database) -> Result<(bool, bool, Str
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
-    Ok((flag("tmdb_enabled"), flag("music_enabled"), agent))
+    Ok(MediaConfigState {
+        tmdb: flag("tmdb_enabled"),
+        music: flag("music_enabled"),
+        igdb: flag("igdb_enabled"),
+        agent,
+    })
 }
 
 fn media_payload(db: &kapi_store::Database) -> Result<Value, Fail> {
-    let (tmdb, music, agent) = media_config(db)?;
+    let cfg = media_config(db)?;
     let token_set = db.has_secret(MEDIA_SECRET).map_err(dbf)?;
+    let igdb_configured = db.has_secret(IGDB_CLIENT_ID_SECRET).map_err(dbf)?
+        && db.has_secret(IGDB_CLIENT_SECRET_SECRET).map_err(dbf)?;
     Ok(json!({
-        "tmdb_enabled": tmdb, "music_enabled": music, "user_agent": agent,
-        "tmdb_token_set": token_set, "artist_image_supported": false,
+        "tmdb_enabled": cfg.tmdb, "music_enabled": cfg.music, "user_agent": cfg.agent,
+        "tmdb_token_set": token_set, "igdb_enabled": cfg.igdb, "igdb_configured": igdb_configured,
+        "artist_image_supported": false,
         "default_user_agent": DEFAULT_USER_AGENT,
         "auto_enabled": crate::media_auto::auto_enabled(db),
         "auto": crate::media_auto::status(db),
@@ -255,6 +273,9 @@ pub fn put_media_config(state: S<'_>, ctx: &Ctx) -> R {
             "user_agent",
             "tmdb_token",
             "auto_enabled",
+            "igdb_enabled",
+            "igdb_client_id",
+            "igdb_client_secret",
         ],
     )?;
     let flag = |key: &str| match body.get(key) {
@@ -263,8 +284,13 @@ pub fn put_media_config(state: S<'_>, ctx: &Ctx) -> R {
         _ => Err(Fail::field_type()),
     };
     let (tmdb, music) = (flag("tmdb_enabled")?, flag("music_enabled")?);
-    // Absent keeps the stored choice (the other flags are a full write, this one is not).
+    // Absent keeps the stored choice (the other flags are a full write, these two are not).
     let auto = match body.get("auto_enabled") {
+        None => None,
+        Some(Value::Bool(b)) => Some(*b),
+        _ => return Err(Fail::field_type()),
+    };
+    let igdb_opt = match body.get("igdb_enabled") {
         None => None,
         Some(Value::Bool(b)) => Some(*b),
         _ => return Err(Fail::field_type()),
@@ -281,8 +307,18 @@ pub fn put_media_config(state: S<'_>, ctx: &Ctx) -> R {
         Some(Value::String(_)) => return Err(Fail::field_invalid()),
         Some(_) => return Err(Fail::field_type()),
     };
+    let igdb_secret = |key: &str| match body.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s.chars().count() <= 256 => Ok(Some(s.clone())),
+        Some(Value::String(_)) => Err(Fail::field_invalid()),
+        Some(_) => Err(Fail::field_type()),
+    };
+    let igdb_client_id = igdb_secret("igdb_client_id")?;
+    let igdb_client_secret = igdb_secret("igdb_client_secret")?;
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
+        let current = media_config(&live.db)?;
+        let igdb = igdb_opt.unwrap_or(current.igdb);
         // ValueError → 400 (config_action)
         if !agent.is_empty()
             && (!agent.is_ascii() || agent.chars().any(|c| (c as u32) < 32 || c as u32 == 127))
@@ -302,14 +338,42 @@ pub fn put_media_config(state: S<'_>, ctx: &Ctx) -> R {
                 return Err(Fail::field_invalid());
             }
         }
-        let config = json!({"tmdb_enabled": tmdb, "music_enabled": music, "user_agent": agent});
+        for secret in [&igdb_client_id, &igdb_client_secret].into_iter().flatten() {
+            let valid = (1..=256).contains(&secret.len())
+                && secret
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+            if !valid {
+                return Err(Fail::field_invalid());
+            }
+        }
+        let config = json!({
+            "tmdb_enabled": tmdb,
+            "music_enabled": music,
+            "igdb_enabled": igdb,
+            "user_agent": agent,
+        });
         live.db
             .transaction(|c| {
                 if let Some(token) = &token {
                     c.set_secret(MEDIA_SECRET, token)?;
                 }
+                if let Some(id) = &igdb_client_id {
+                    c.set_secret(IGDB_CLIENT_ID_SECRET, id)?;
+                }
+                if let Some(secret) = &igdb_client_secret {
+                    c.set_secret(IGDB_CLIENT_SECRET_SECRET, secret)?;
+                }
                 if tmdb && !c.has_secret(MEDIA_SECRET)? {
                     return Err(kapi_store::Error::Value("Token gerekli".into()));
+                }
+                if igdb
+                    && !(c.has_secret(IGDB_CLIENT_ID_SECRET)?
+                        && c.has_secret(IGDB_CLIENT_SECRET_SECRET)?)
+                {
+                    return Err(kapi_store::Error::Value(
+                        "IGDB kimlik bilgisi gerekli".into(),
+                    ));
                 }
                 c.put_setting_json("media.config", &config)
             })
@@ -331,8 +395,13 @@ pub fn put_media_config(state: S<'_>, ctx: &Ctx) -> R {
 pub fn delete_media_token(state: S<'_>, ctx: &Ctx) -> R {
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
-        let (_, music, agent) = media_config(&live.db)?;
-        let config = json!({"tmdb_enabled": false, "music_enabled": music, "user_agent": agent});
+        let cfg = media_config(&live.db)?;
+        let config = json!({
+            "tmdb_enabled": false,
+            "music_enabled": cfg.music,
+            "igdb_enabled": cfg.igdb,
+            "user_agent": cfg.agent,
+        });
         live.db
             .transaction(|c| c.put_setting_json("media.config", &config))
             .map_err(dbf)?;
@@ -345,11 +414,36 @@ pub fn delete_media_token(state: S<'_>, ctx: &Ctx) -> R {
     })
 }
 
+pub fn delete_igdb_credentials(state: S<'_>, ctx: &Ctx) -> R {
+    state.with_state(|| {
+        let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
+        let cfg = media_config(&live.db)?;
+        let config = json!({
+            "tmdb_enabled": cfg.tmdb,
+            "music_enabled": cfg.music,
+            "igdb_enabled": false,
+            "user_agent": cfg.agent,
+        });
+        live.db
+            .transaction(|c| c.put_setting_json("media.config", &config))
+            .map_err(dbf)?;
+        state
+            .media
+            .revision
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        live.db.delete_secret(IGDB_CLIENT_ID_SECRET).map_err(dbf)?;
+        live.db
+            .delete_secret(IGDB_CLIENT_SECRET_SECRET)
+            .map_err(dbf)?;
+        no_content()
+    })
+}
+
 /// Lock-guarded media session and policy snapshot shared by [`media_job`] and
 /// [`crate::media_auto`].
 pub(crate) struct MediaPolicySnapshot {
     pub gen: UnlockGen,
-    pub config: (bool, bool, String),
+    pub config: MediaConfigState,
     pub revision: u64,
 }
 
@@ -435,9 +529,17 @@ pub(crate) fn verify_media_enrich(
     Ok(live)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MediaJobKind {
+    Enrich,
+    TestTmdb,
+    TestIgdb,
+}
+
 enum JobTask {
     Enrich(crate::runner::MediaTask),
-    Test(crate::runner::MediaTestTask),
+    TestTmdb(crate::runner::MediaTestTask),
+    TestIgdb(crate::runner::MediaTestTask),
 }
 
 enum JobFetched {
@@ -447,7 +549,7 @@ enum JobFetched {
 
 /// Owner media jobs have no waiting queue: admission first, then the worker owns the slot.
 /// The API mutex is held only to plan and to re-verify/commit, never over the network.
-pub async fn media_job(state: S<'_>, ctx: C, enrich: bool) -> R {
+pub async fn media_job(state: S<'_>, ctx: C, kind: MediaJobKind) -> R {
     let _ = object(&ctx, &[])?;
     // P7-05: the process-wide job budget (4 burst, 1 per second) is spent by callers that
     // passed authentication only; otherwise an anonymous trickle would starve the owner.
@@ -464,7 +566,7 @@ pub async fn media_job(state: S<'_>, ctx: C, enrich: bool) -> R {
             state,
             &ctx,
             move |state, ctx| {
-                let (live, target) = if enrich {
+                let (live, target) = if kind == MediaJobKind::Enrich {
                     let found = event_target(state, ctx, &plan_event_id, true)?;
                     (found.live, Some((found.target, found.at)))
                 } else {
@@ -473,11 +575,22 @@ pub async fn media_job(state: S<'_>, ctx: C, enrich: bool) -> R {
                         None,
                     )
                 };
-                if !enrich && !live.db.has_secret(MEDIA_SECRET).map_err(dbf)? {
+                if kind == MediaJobKind::TestTmdb
+                    && !live.db.has_secret(MEDIA_SECRET).map_err(dbf)?
+                {
+                    return Err(Fail::new(409));
+                }
+                if kind == MediaJobKind::TestIgdb
+                    && !(live.db.has_secret(IGDB_CLIENT_ID_SECRET).map_err(dbf)?
+                        && live.db.has_secret(IGDB_CLIENT_SECRET_SECRET).map_err(dbf)?)
+                {
                     return Err(Fail::new(409));
                 }
                 let config = media_config(&live.db)?;
-                if enrich && (live.ingest.is_paused().map_err(dbf)? || !(config.0 || config.1)) {
+                if kind == MediaJobKind::Enrich
+                    && (live.ingest.is_paused().map_err(dbf)?
+                        || !(config.tmdb || config.music || config.igdb))
+                {
                     return Err(Fail::new(409));
                 }
                 let backend = state
@@ -491,7 +604,15 @@ pub async fn media_job(state: S<'_>, ctx: C, enrich: bool) -> R {
                         .plan_enrich(&live.db, &target.key(), &target.to_value())
                         .map_err(media_fail)?,
                     None => {
-                        let task = backend.plan_test(&live.db).map_err(media_fail)?;
+                        let job_task = match kind {
+                            MediaJobKind::TestTmdb => {
+                                JobTask::TestTmdb(backend.plan_test(&live.db).map_err(media_fail)?)
+                            }
+                            MediaJobKind::TestIgdb => JobTask::TestIgdb(
+                                backend.plan_igdb_test(&live.db).map_err(media_fail)?,
+                            ),
+                            MediaJobKind::Enrich => unreachable!(),
+                        };
                         let policy = MediaPolicySnapshot {
                             gen: live.gen,
                             config,
@@ -502,7 +623,7 @@ pub async fn media_job(state: S<'_>, ctx: C, enrich: bool) -> R {
                         };
                         return Ok(PlanStep::Io((
                             Snapshot { policy, target },
-                            (backend, JobTask::Test(task)),
+                            (backend, job_task),
                         )));
                     }
                 };
@@ -531,8 +652,11 @@ pub async fn media_job(state: S<'_>, ctx: C, enrich: bool) -> R {
                     JobTask::Enrich(task) => {
                         JobFetched::Enrich(backend.fetch_enrich(task).await.map_err(media_fail)?)
                     }
-                    JobTask::Test(task) => {
+                    JobTask::TestTmdb(task) => {
                         JobFetched::Test(backend.fetch_test(task).await.map_err(media_fail)?)
+                    }
+                    JobTask::TestIgdb(task) => {
+                        JobFetched::Test(backend.fetch_igdb_test(task).await.map_err(media_fail)?)
                     }
                 };
                 Ok(IoStep::Commit(fetched))

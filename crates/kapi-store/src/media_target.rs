@@ -112,6 +112,16 @@ pub fn target_for(event: &Event) -> Option<Target> {
             album,
         });
     }
+    if event.event_type == EventType::Game {
+        return Some(Target {
+            provider: "igdb",
+            kind: "game".into(),
+            ids: Vec::new(),
+            artist: String::new(),
+            title: text(Some(&Value::String(event.title.clone())))?,
+            album: String::new(),
+        });
+    }
     None
 }
 

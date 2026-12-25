@@ -169,6 +169,8 @@ fn opts() -> AutoOptions {
         length_per_round: 0,
         tmdb_per_round: 2,
         tmdb_gap: Duration::ZERO,
+        igdb_per_round: 2,
+        igdb_gap: Duration::ZERO,
         page: 3,
         scan_pages: 100,
     }
@@ -974,4 +976,62 @@ async fn a_full_cache_makes_room_for_new_listens_and_skips_older_ones() {
     let report = media_auto::round(&world.app.state, &opts()).await;
     assert_eq!((report.outcome, fake.fetches()), (Outcome::Idle, 1));
     assert_eq!(stored_auto(&world).unwrap()["last_error"], Value::Null);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn igdb_auto_enriches_game_events_when_enabled_with_credentials() {
+    let (world, fake, admin) = world().await;
+    let game = Event::from_value(&json!({
+        "id": "ra-game-1",
+        "kind": "instant",
+        "type": "game",
+        "source": "retroachievements",
+        "device_id": DEVICE,
+        "dedup_key": "retroachievements:play:acct:1:2026-11-10T10:05:00Z",
+        "title": "Chrono Trigger",
+        "subtitle": "SNES",
+        "started_at": at(5),
+        "meta": {"ra_game_id": 1, "console": "SNES", "num_achieved": 5, "num_possible": 50},
+    }))
+    .unwrap();
+    submit(&world, std::slice::from_ref(&game));
+    // Disabled by default: nothing runs
+    let skipped = media_auto::round(&world.app.state, &opts()).await;
+    assert_eq!(skipped.outcome, Outcome::Skipped);
+    // Enable IGDB with credentials
+    put_config(
+        &world,
+        &admin,
+        json!({
+            "tmdb_enabled": false,
+            "music_enabled": false,
+            "user_agent": "",
+            "igdb_enabled": true,
+            "igdb_client_id": "fixture_client_id",
+            "igdb_client_secret": "fixture_client_secret",
+        }),
+    )
+    .await;
+    fake.answer.lock().unwrap().insert(
+        "igdb".into(),
+        json!({
+            "status": "ready",
+            "provider": "igdb",
+            "kind": "game",
+            "genres": ["Role-playing (RPG)"],
+            "release_year": 1995,
+            "developer": "Square",
+            "cover_image_id": "co1234",
+            "attribution": "Data provided by IGDB.",
+        }),
+    );
+    let report = media_auto::round(&world.app.state, &opts()).await;
+    assert_eq!((report.outcome, report.processed), (Outcome::Worked, 1));
+    assert_eq!(fake.providers(), ["igdb"]);
+    let key = kapi_api::media_routes::target_for(&game).unwrap().key();
+    let cached = kapi_store::media::cached(&world.live().db, &key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cached.metadata["cover_image_id"], "co1234");
+    assert_eq!(stored_auto(&world).unwrap()["total_results"]["ready"], 1);
 }

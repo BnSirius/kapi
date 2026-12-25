@@ -938,6 +938,7 @@
           "steam",
           "heroic",
           "lutris",
+          "retroachievements",
           "activitywatch",
           "superproductivity",
           "demo"
@@ -1645,6 +1646,12 @@
             "description": "`user_agent` boşken MusicBrainz'e giden varsayılan: `kapi/<sürüm> (https://github.com/BnSirius/kapi)`.",
             "type": "string"
           },
+          "igdb_configured": {
+            "type": "boolean"
+          },
+          "igdb_enabled": {
+            "type": "boolean"
+          },
           "music_enabled": {
             "type": "boolean"
           },
@@ -1663,6 +1670,8 @@
           "auto",
           "auto_enabled",
           "default_user_agent",
+          "igdb_configured",
+          "igdb_enabled",
           "music_enabled",
           "tmdb_enabled",
           "tmdb_token_set",
@@ -1672,10 +1681,28 @@
       },
       "MediaConfigBody": {
         "additionalProperties": false,
-        "description": "Eksik bool alan `false`, eksik `user_agent` boş metindir (kısmi güncelleme DEĞİL, tam yazım); tek istisna `auto_enabled`: eksikse mevcut değer korunur.",
+        "description": "Eksik bool alan `false`, eksik `user_agent` boş metindir (kısmi güncelleme DEĞİL, tam yazım); istisnalar `auto_enabled` ve `igdb_enabled`: eksikse mevcut değer korunur.",
         "properties": {
           "auto_enabled": {
             "description": "Arka plan otomatik zenginleştirme. Eksikse mevcut seçim korunur (diğer alanlardan farkı).",
+            "type": "boolean"
+          },
+          "igdb_client_id": {
+            "maxLength": 256,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "igdb_client_secret": {
+            "maxLength": 256,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "igdb_enabled": {
+            "description": "IGDB oyun zenginleştirme. Eksikse mevcut seçim korunur.",
             "type": "boolean"
           },
           "music_enabled": {
@@ -1709,12 +1736,16 @@
             "type": "string"
           },
           "attribution": {
-            "description": "TMDB atıf metni (yalnız tmdb `ready`).",
+            "description": "Sağlayıcı atıf metni (tmdb veya igdb `ready`).",
             "type": "string"
           },
           "cached": {
             "description": "Yalnız `unavailable`: sonuç önbellekten gösterildi, yeni istek gönderilmedi.",
             "type": "boolean"
+          },
+          "cover_image_id": {
+            "description": "IGDB kapak görsel kimliği (`^[a-z0-9_]{1,64}$`); görsel vekilinin (`/v1/image/events/{id}`) kaynağı.",
+            "type": "string"
           },
           "cover_source": {
             "description": "Albüm kapağının kaynağı (yalnız musicbrainz `ready`, kapak bulunduysa). Görsel vekili buna göre referans türetir; yoksa `release_mbid` (Cover Art Archive) varsayılır.",
@@ -1723,6 +1754,12 @@
               "lastfm"
             ],
             "type": "string"
+          },
+          "developer": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "duration_s": {
             "type": [
@@ -1773,7 +1810,8 @@
           "image_kind": {
             "enum": [
               "poster",
-              "album_cover"
+              "album_cover",
+              "cover"
             ],
             "type": "string"
           },
@@ -1785,7 +1823,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "tmdb: `movie|show|season|episode`; musicbrainz: `music`.",
+            "description": "tmdb: `movie|show|season|episode`; musicbrainz: `music`; igdb: `game`.",
             "type": "string"
           },
           "lastfm": {
@@ -1816,7 +1854,8 @@
           "provider": {
             "enum": [
               "tmdb",
-              "musicbrainz"
+              "musicbrainz",
+              "igdb"
             ],
             "type": "string"
           },
@@ -1830,6 +1869,12 @@
           },
           "release_mbid": {
             "type": "string"
+          },
+          "release_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "retry_in": {
             "description": "Yalnız `unavailable`: yeniden denenebilmesine kalan yaklaşık saniye (önbellekten gelen kayıtta önbellek süresine göre).",
@@ -3012,6 +3057,29 @@
         ],
         "type": "object"
       },
+      "RetroAchievementsSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "maxLength": 128,
+            "type": "string",
+            "writeOnly": true
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "poll_seconds": {
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          },
+          "username": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ScrobbleSettings": {
         "additionalProperties": false,
         "description": "Alma ucu ayarı. `poll_seconds` kabul edilir ama etkisizdir (belgelerde yok).",
@@ -3440,6 +3508,9 @@
           "maloja": {
             "$ref": "#/components/schemas/SelfHostedSettings"
           },
+          "retroachievements": {
+            "$ref": "#/components/schemas/RetroAchievementsSettings"
+          },
           "scrobble": {
             "$ref": "#/components/schemas/ScrobbleSettings"
           },
@@ -3757,7 +3828,8 @@
           "history": [
             "listenbrainz",
             "maloja",
-            "koito"
+            "koito",
+            "retroachievements"
           ],
           "history+now_playing": [
             "lastfm"
@@ -12171,6 +12243,121 @@
         }
       }
     },
+    "/v1/media/igdb/credentials": {
+      "delete": {
+        "operationId": "deleteIgdbCredentials",
+        "responses": {
+          "204": {
+            "description": "Başarılı, gövde yok."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "IGDB kimlik bilgilerini sil (IGDB'yi kapatır).",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı.",
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        }
+      }
+    },
+    "/v1/media/igdb/test": {
+      "post": {
+        "description": "Gövde `{}` (başka alan 400). Medya işi kovası: patlama 4, 1/sn, eşzamanlı 1.",
+        "operationId": "testIgdb",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaTestResult"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "IGDB bağlantı testi.",
+        "x-kapi-auth": {
+          "note": "Token'ın görünümü `owner` olmalı.",
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin",
+          "view": "owner"
+        },
+        "x-kapi-body-limit": 256
+      }
+    },
     "/v1/media/tmdb/test": {
       "post": {
         "description": "Gövde `{}` (başka alan 400). Medya işi kovası: patlama 4, 1/sn, eşzamanlı 1.",
@@ -14455,7 +14642,7 @@
         "operationId": "getSource",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, retroachievements, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -14512,7 +14699,7 @@
         "operationId": "putSource",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, retroachievements, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -14590,7 +14777,7 @@
         "operationId": "claimSource",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, retroachievements, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -14670,7 +14857,7 @@
         "operationId": "deleteSourceData",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, retroachievements, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -14731,7 +14918,7 @@
         "operationId": "getSourceHandoff",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, retroachievements, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -14791,7 +14978,7 @@
         "operationId": "releaseSource",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, retroachievements, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,
@@ -14872,7 +15059,7 @@
         "operationId": "testSource",
         "parameters": [
           {
-            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, hardcover, scrobble, superproductivity.",
+            "description": "Kaynak adı: activitywatch, lastfm, listenbrainz, maloja, koito, trakt, steam, heroic, lutris, retroachievements, hardcover, scrobble, superproductivity.",
             "in": "path",
             "name": "name",
             "required": true,

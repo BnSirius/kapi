@@ -455,3 +455,47 @@ async fn a_lock_and_reunlock_during_fetch_rejects_send_via_unlock_gen() {
     );
     assert!(!reply.body.starts_with(PNG), "no image bytes may be sent");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn igdb_cached_cover_resolves_for_retroachievements_game_events() {
+    let (world, fake) = world();
+    world.unlock().await;
+    let t = world.tokens();
+    let live = world.live();
+    let ra_game = Event::from_value(&json!({
+        "id": "ra-1",
+        "kind": "instant",
+        "type": "game",
+        "source": "retroachievements",
+        "device_id": DEVICE,
+        "dedup_key": "retroachievements:play:acct:42:2026-11-15T12:30:00Z",
+        "title": "Super Metroid",
+        "subtitle": "SNES",
+        "started_at": AT,
+        "meta": {"ra_game_id": 42, "console": "SNES", "num_achieved": 3, "num_possible": 40},
+    }))
+    .unwrap();
+    live.ingest
+        .submit_events(std::slice::from_ref(&ra_game))
+        .unwrap();
+    let target = target_for(&ra_game).expect("igdb target");
+    assert_eq!(target.provider, "igdb");
+    kapi_store::media::put(
+        &live.db,
+        &target.key(),
+        &json!({
+            "status": "ready",
+            "provider": "igdb",
+            "kind": "game",
+            "cover_image_id": "co2abc",
+            "attribution": "Data provided by IGDB.",
+        }),
+        None,
+        0.0,
+        kapi_model::Utc::MIN,
+    )
+    .unwrap();
+    let reply = world.send("GET", &url("ra-1"), &auth(&t.read), None).await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(fake.asked().last(), Some(&ImageRef::Igdb("co2abc".into())));
+}
