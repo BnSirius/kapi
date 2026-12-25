@@ -48,6 +48,10 @@ Komutlar:
   import --data-dir D                Geçmiş dışa aktarım dosyasını içe aktar (--format,
                                      --input, --dry-run, --json)
   update check|apply                 Güncellemeleri denetle veya uygula (--data-dir, --config)
+  game-wrap --game AD [seçenekler] -- <komut> [arg...]
+                                     Harici oyun komutunu sarıp oturum ve anlık durum gönder
+                                     (--platform, --url, --token-env, --token-file,
+                                     --min-seconds, --dry-run)
 ";
 
 pub(crate) fn init(data_dir: &Path, env: &mut Env) -> Outcome {

@@ -146,7 +146,46 @@ struct RawNamed {
     since: Utc,
 }
 named_now!(App);
-named_now!(Game);
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "RawGame")]
+pub struct Game {
+    pub name: String,
+    pub since: Utc,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGame {
+    name: String,
+    since: Utc,
+    #[serde(default)]
+    platform: Option<String>,
+}
+impl TryFrom<RawGame> for Game {
+    type Error = ModelError;
+    fn try_from(raw: RawGame) -> Result<Self> {
+        let platform = match raw.platform {
+            None => None,
+            Some(text) => {
+                let stripped = crate::text::py_strip(&text);
+                if stripped.is_empty() {
+                    None
+                } else if crate::text::py_len(stripped) > 64 {
+                    return Err(ModelError::new("Geçersiz metin"));
+                } else {
+                    Some(stripped.to_owned())
+                }
+            }
+        };
+        Ok(Self {
+            name: title(&raw.name, 500)?,
+            since: raw.since,
+            platform,
+        })
+    }
+}
 
 /// A validated slot payload.
 #[derive(Debug, Clone, PartialEq)]

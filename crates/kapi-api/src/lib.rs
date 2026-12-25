@@ -17,6 +17,7 @@ pub mod discover_routes;
 pub(crate) mod disk_space;
 pub mod export_routes;
 pub mod first_run;
+pub mod game_scrobble;
 pub mod grant_scope;
 pub mod handlers;
 pub mod http;

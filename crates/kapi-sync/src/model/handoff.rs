@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 /// Sources whose ownership can be handed off (`kapi-store` `TRANSFERABLE`).
-pub const TRANSFERABLE_SOURCES: [&str; 10] = [
+pub const TRANSFERABLE_SOURCES: [&str; 11] = [
     "superproductivity",
     "lastfm",
     "listenbrainz",
@@ -27,6 +27,7 @@ pub const TRANSFERABLE_SOURCES: [&str; 10] = [
     "maloja",
     "koito",
     "scrobble",
+    "game_scrobble",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

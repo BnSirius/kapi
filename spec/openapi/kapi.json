@@ -931,6 +931,7 @@
           "lastfm",
           "listenbrainz",
           "scrobble",
+          "game_scrobble",
           "maloja",
           "koito",
           "trakt",
@@ -1055,6 +1056,240 @@
           "followed",
           "kind",
           "tmdb_id"
+        ],
+        "type": "object"
+      },
+      "GameScrobbleBody": {
+        "additionalProperties": false,
+        "description": "Oyun scrobble alma isteği: `playing_now`, `stopped`, `session` veya `import`.",
+        "properties": {
+          "client": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_s": {
+            "maximum": 604800,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "estimated": {
+            "type": "boolean"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "game": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "playing_now",
+              "stopped",
+              "session",
+              "import"
+            ],
+            "type": "string"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/GameScrobbleSession"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "GameScrobbleOk": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "ok"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "GameScrobbleSession": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_s": {
+            "maximum": 604800,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "estimated": {
+            "type": "boolean"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "game": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "duration_s",
+          "game",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "GameScrobbleSettings": {
+        "additionalProperties": false,
+        "description": "Oyun scrobble alma ucu ayarı. `poll_seconds` kabul edilir ama etkisizdir.",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "now_ttl_seconds": {
+            "maximum": 43200,
+            "minimum": 60,
+            "type": "integer"
+          },
+          "poll_seconds": {
+            "maximum": 3600,
+            "minimum": 15,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "GameScrobbleValidate": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "game_scrobble"
+            ],
+            "type": "string"
+          },
+          "valid": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "source",
+          "valid"
         ],
         "type": "object"
       },
@@ -2024,6 +2259,11 @@
           "name": {
             "type": "string"
           },
+          "platform": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
           "since": {
             "$ref": "#/components/schemas/Timestamp"
           }
@@ -2042,6 +2282,11 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "platform": {
+            "maxLength": 64,
+            "minLength": 1,
             "type": "string"
           },
           "since": {
@@ -3486,6 +3731,9 @@
         "x-kapi-settings-by-source": {
           "activitywatch": {
             "$ref": "#/components/schemas/ActivityWatchSettings"
+          },
+          "game_scrobble": {
+            "$ref": "#/components/schemas/GameScrobbleSettings"
           },
           "hardcover": {
             "$ref": "#/components/schemas/HardcoverSettings"
@@ -6919,7 +7167,7 @@
       },
       "TokenBody": {
         "additionalProperties": false,
-        "description": "`scrobble.write` yalnız tek başına verilebilir. `view` varsayılan `owner`.",
+        "description": "`scrobble.write` ve `game_scrobble.write` yalnız tek başına verilebilir. `view` varsayılan `owner`.",
         "properties": {
           "name": {
             "type": "string"
@@ -6930,7 +7178,8 @@
                 "admin",
                 "read",
                 "control",
-                "scrobble.write"
+                "scrobble.write",
+                "game_scrobble.write"
               ],
               "type": "string"
             },
@@ -7009,7 +7258,8 @@
                 "admin",
                 "read",
                 "control",
-                "scrobble.write"
+                "scrobble.write",
+                "game_scrobble.write"
               ],
               "type": "string"
             },
@@ -9039,7 +9289,7 @@
         "type": "apiKey"
       },
       "bearerToken": {
-        "description": "`kapi_<43 karakter>` API token'ı; scope token'dadır (`admin|read|control|scrobble.write`).",
+        "description": "`kapi_<43 karakter>` API token'ı; scope token'dadır (`admin|read|control|scrobble.write|game_scrobble.write`).",
         "scheme": "bearer",
         "type": "http"
       },
@@ -9047,6 +9297,12 @@
         "description": "`<device_id>.<ts>.<base64url Ed25519 imza>` (yol ve zamana bağlı).",
         "in": "header",
         "name": "X-Kapi-Auth",
+        "type": "apiKey"
+      },
+      "gameScrobbleToken": {
+        "description": "`Bearer <kapi token>` (veya `Token`); açıkça `game_scrobble.write` kapsamı gerekir (`admin` kapsamaz).",
+        "in": "header",
+        "name": "Authorization",
         "type": "apiKey"
       },
       "lbToken": {
@@ -11619,6 +11875,113 @@
           ],
           "scope": "admin",
           "view": "owner"
+        }
+      }
+    },
+    "/v1/games/scrobble": {
+      "post": {
+        "operationId": "postGameScrobble",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameScrobbleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameScrobbleOk"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "gameScrobbleToken": []
+          }
+        ],
+        "summary": "Oyun anlık durum veya oturum scrobble alma.",
+        "x-kapi-auth": {
+          "note": "`Authorization: Bearer <kapi token>` (Token şeması da kabul); token AÇIKÇA `game_scrobble.write` taşımalı; `admin` kapsamaz. Query parametresi yasak.",
+          "principals": [
+            "game-scrobble-token"
+          ],
+          "scope": "game_scrobble.write"
+        },
+        "x-kapi-body-limit": 262144,
+        "x-kapi-limits": {
+          "import_sessions": 100
+        }
+      }
+    },
+    "/v1/games/scrobble/validate": {
+      "get": {
+        "operationId": "validateGameScrobble",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameScrobbleValidate"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "gameScrobbleToken": []
+          }
+        ],
+        "summary": "Oyun scrobble belirteci ve kaynak durumu doğrulama.",
+        "x-kapi-auth": {
+          "note": "`Authorization: Bearer <kapi token>` (Token şeması da kabul); açıkça `game_scrobble.write` kapsamı gerekir (`admin` kapsamaz). Query parametresi yasak.",
+          "principals": [
+            "game-scrobble-token"
+          ],
+          "scope": "game_scrobble.write"
         }
       }
     },

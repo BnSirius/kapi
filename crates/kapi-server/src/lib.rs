@@ -13,6 +13,7 @@ mod cli_parse;
 mod config;
 mod doctor_cli;
 mod export_cli;
+pub mod game_wrap_cli;
 pub mod host;
 mod import_cli;
 pub mod mcp_cli;
@@ -338,6 +339,7 @@ pub fn run_with_extras(args: &[String], env: &mut Env, desktop: &Desktop, extras
         }
         Command::Unlock(data_dir) => unlock_cli::unlock(&data_dir, env),
         Command::SetupCode(data_dir) => setup_code_cli::run(&data_dir, env),
+        Command::GameWrap(args) => return game_wrap_cli::run(&args, env),
     };
     exit_code(outcome, env)
 }

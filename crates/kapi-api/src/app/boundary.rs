@@ -3,6 +3,7 @@ use super::dispatch::dispatch;
 use super::policy::Admission;
 use super::table::MatchedPolicy;
 use crate::first_run;
+use crate::game_scrobble;
 use crate::http::{Client, Ctx, Fail};
 use crate::panel;
 use crate::scrobble;
@@ -173,7 +174,10 @@ pub(super) async fn run(
     // Scrobble submissions: authenticate from the headers and take a slot BEFORE the body
     // is read; the slot is held until the response is built.
     let mut _scrobble_slot = None;
-    if matched.admission() == Admission::ScrobbleSubmit {
+    if matches!(
+        matched.admission(),
+        Admission::ScrobbleSubmit | Admission::GameScrobbleSubmit
+    ) {
         let early = Arc::new(Ctx {
             method: method.to_owned(),
             path: path.to_owned(),
@@ -186,7 +190,12 @@ pub(super) async fn run(
             owner_read: false,
             policy: matched.row(),
         });
-        match scrobble::preauth(state, &early).await {
+        let admitted = if matched.admission() == Admission::ScrobbleSubmit {
+            scrobble::preauth(state, &early).await
+        } else {
+            game_scrobble::preauth(state, &early).await
+        };
+        match admitted {
             Ok(slot) => _scrobble_slot = Some(slot),
             Err(fail) => return Ok(fail.into_response(false)),
         }

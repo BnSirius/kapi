@@ -290,4 +290,9 @@ pub const MIGRATIONS: &[&[&str]] = &[
     &[
         r##"INSERT OR IGNORE INTO source_owners SELECT 'retroachievements', owner, 0 FROM source_owners WHERE source = 'activitywatch'"##,
     ],
+    // Migration 30 (Rust-native, additive: one row). Local ownership of the push-only game
+    // scrobble intake `game_scrobble`, seeded like the other transferable sources.
+    &[
+        r##"INSERT OR IGNORE INTO source_owners SELECT 'game_scrobble', owner, 0 FROM source_owners WHERE source = 'activitywatch'"##,
+    ],
 ];

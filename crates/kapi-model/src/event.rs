@@ -30,6 +30,7 @@ string_enum!(Source {
     Lastfm => "lastfm",
     Listenbrainz => "listenbrainz",
     Scrobble => "scrobble",
+    GameScrobble => "game_scrobble",
     Maloja => "maloja",
     Koito => "koito",
     Trakt => "trakt",

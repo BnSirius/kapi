@@ -164,7 +164,7 @@ fn migration_14_is_additive_goes_from_13_and_survives_reopen() {
         .execute("UPDATE schema_version SET version = 13", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(29));
+    assert_eq!(env.db.schema_version().unwrap(), Some(30));
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     for table in TRUST_TABLES {
@@ -203,7 +203,7 @@ fn migration_14_is_additive_goes_from_13_and_survives_reopen() {
         .execute("DELETE FROM sync_controls WHERE 0", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(29));
+    assert_eq!(env.db.schema_version().unwrap(), Some(30));
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn migration_15_is_additive_goes_from_14_and_guards_pair_state() {
         .execute("UPDATE schema_version SET version = 14", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(29));
+    assert_eq!(env.db.schema_version().unwrap(), Some(30));
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     assert_eq!(env.count("sync_pair_owner"), 0);
@@ -252,7 +252,7 @@ fn migration_15_is_additive_goes_from_14_and_guards_pair_state() {
         .execute("UPDATE sync_pair_owner SET state = 'open'", [])
         .is_err());
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(29));
+    assert_eq!(env.db.schema_version().unwrap(), Some(30));
 }
 
 // ---- genesis ----------------------------------------------------------------------------
@@ -361,7 +361,7 @@ fn genesis_turns_sync_on_with_revision_1_keys_and_sources() {
     let g = env.genesis();
     assert!(env.db.read(outbox::is_enabled).unwrap());
     assert_eq!(g.device_id, DEVICE);
-    assert_eq!(g.sources.len(), 13);
+    assert_eq!(g.sources.len(), 14);
     let state = env.state();
     assert_eq!(state.head_revision(), 1);
     assert_eq!(state.head_sha256(), g.control_sha256);
@@ -1060,7 +1060,7 @@ fn migration_24_adds_the_pq_columns_to_a_vault_with_an_old_group_row() {
         .execute("UPDATE schema_version SET version = 23", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(29));
+    assert_eq!(env.db.schema_version().unwrap(), Some(30));
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     let pq: Option<Vec<u8>> = env
         .db
@@ -1089,7 +1089,7 @@ fn server_role_genesis_admits_founder_as_server_with_initial_sources_and_no_hist
     let mut env = setup();
     let g = control::create_group(&env.db, &env.vault, &env.recovery, Role::Server, now()).unwrap();
     assert_eq!(g.device_id, DEVICE);
-    assert_eq!(g.sources.len(), 9);
+    assert_eq!(g.sources.len(), 10);
     assert!(
         !g.sources
             .iter()

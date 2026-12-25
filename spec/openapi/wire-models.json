@@ -75,6 +75,7 @@
           "lastfm",
           "listenbrainz",
           "scrobble",
+          "game_scrobble",
           "maloja",
           "koito",
           "trakt",
@@ -427,6 +428,20 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Platform"
           },
           "since": {
             "format": "date-time",

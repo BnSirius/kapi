@@ -92,6 +92,7 @@ fn table_dump(c: &Conn<'_>, table: &str) -> Vec<Value> {
                 "heroic",
                 "lutris",
                 "retroachievements",
+                "game_scrobble",
             ]
             .contains(&row["source"].as_str().unwrap_or(""))
         });

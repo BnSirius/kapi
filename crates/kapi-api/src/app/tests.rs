@@ -117,7 +117,7 @@ fn table_policy_invariants_hold() {
                 assert_eq!(row.grant, Grant::NoSession);
                 assert_eq!(row.host, HostCheck::Always);
             }
-            Auth::Anon | Auth::DeviceSignature | Auth::ListenBrainz { .. } => {
+            Auth::Anon | Auth::DeviceSignature | Auth::ListenBrainz { .. } | Auth::GameScrobble => {
                 assert_eq!(row.grant, Grant::NoSession);
             }
         }
@@ -131,6 +131,9 @@ fn table_policy_invariants_hold() {
         }
         if row.admission == Admission::ScrobbleSubmit {
             assert_eq!(row.route, ScrobbleSubmit);
+        }
+        if row.admission == Admission::GameScrobbleSubmit {
+            assert_eq!(row.route, GameScrobbleSubmit);
         }
         match row.stage {
             StageGate::SetupOrWizard => {
@@ -373,6 +376,8 @@ fn body_limits_follow_the_contract_table() {
             Some(2 * 1024 * 1024),
         ),
         ("GET", "/apis/listenbrainz/1/validate-token", None),
+        ("POST", "/v1/games/scrobble", Some(262_144)),
+        ("GET", "/v1/games/scrobble/validate", None),
     ];
     for (method, path, want) in cases {
         assert_eq!(route_body_limit(method, path), want, "{method} {path}");

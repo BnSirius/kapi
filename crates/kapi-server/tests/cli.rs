@@ -722,3 +722,121 @@ fn an_old_format_keyfile_is_reported_instead_of_a_wrong_password() {
         )
     );
 }
+
+#[test]
+fn token_create_accepts_game_scrobble_write_scope_only_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path().join("kasa");
+    let d = d.to_str().unwrap();
+    assert_eq!(cli(&["init", "--data-dir", d], &[PASSWORD, PASSWORD]).0, 0);
+    let (code, out, _) = cli(
+        &[
+            "token",
+            "create",
+            "--data-dir",
+            d,
+            "--name",
+            "playnite",
+            "--scope",
+            "game_scrobble.write",
+        ],
+        &[PASSWORD],
+    );
+    assert_eq!(code, 0);
+    assert!(out.lines().nth(1).unwrap().starts_with("kapi_"));
+    let (_, out, _) = cli(&["token", "list", "--data-dir", d], &[PASSWORD]);
+    assert!(
+        out.contains("\"scopes\": [\"game_scrobble.write\"]"),
+        "{out}"
+    );
+    // combining with another scope is refused
+    let (code, _, _) = cli(
+        &[
+            "token",
+            "create",
+            "--data-dir",
+            d,
+            "--name",
+            "bad-combo",
+            "--scope",
+            "game_scrobble.write",
+            "--scope",
+            "read",
+        ],
+        &[PASSWORD],
+    );
+    assert_eq!(code, 2);
+}
+
+#[test]
+fn game_wrap_cli_enforces_security_flags_and_preserves_exit_code() {
+    // `--dry-run` runs the child and returns its real exit code without touching the network.
+    let (code, _, _) = cli(
+        &[
+            "game-wrap",
+            "--game",
+            "Hades II",
+            "--platform",
+            "Lutris",
+            "--min-seconds",
+            "30",
+            "--dry-run",
+            "--",
+            "/bin/sh",
+            "-c",
+            "exit 19",
+        ],
+        &[],
+    );
+    assert_eq!(code, 19);
+
+    // `--token` as a CLI argument is strictly refused.
+    let (code, _, _) = cli(
+        &[
+            "game-wrap",
+            "--game",
+            "Hades II",
+            "--token",
+            "kapi_secret",
+            "--",
+            "/bin/true",
+        ],
+        &[],
+    );
+    assert_eq!(code, 2);
+
+    // Non-loopback plain HTTP is refused.
+    let (code, _, _) = cli(
+        &[
+            "game-wrap",
+            "--game",
+            "Hades II",
+            "--url",
+            "http://192.168.1.10:8765",
+            "--",
+            "/bin/true",
+        ],
+        &[],
+    );
+    assert_eq!(code, 2);
+
+    // Missing `--` separator, missing `--game`, or both `--token-env` and `--token-file` are refused.
+    for bad in [
+        vec!["game-wrap", "--game", "Hades II", "/bin/true"],
+        vec!["game-wrap", "--", "/bin/true"],
+        vec!["game-wrap", "--game", "Hades II", "--"],
+        vec![
+            "game-wrap",
+            "--game",
+            "Hades II",
+            "--token-env",
+            "FOO",
+            "--token-file",
+            "/tmp/nope",
+            "--",
+            "/bin/true",
+        ],
+    ] {
+        assert_eq!(cli(&bad, &[]).0, 2, "{bad:?}");
+    }
+}

@@ -27,7 +27,7 @@ const PQ_B64_LEN: usize = 1579;
 /// Domain separator in front of the signed bytes.
 pub const SIGN_DOMAIN: &[u8] = b"kapi-control-v2\0";
 /// Source names a control document may carry.
-pub const CONTROL_SOURCES: [&str; 13] = [
+pub const CONTROL_SOURCES: [&str; 14] = [
     "activitywatch",
     "superproductivity",
     "lastfm",
@@ -41,6 +41,7 @@ pub const CONTROL_SOURCES: [&str; 13] = [
     "scrobble",
     "heroic",
     "lutris",
+    "game_scrobble",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

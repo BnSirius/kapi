@@ -1,5 +1,8 @@
 //! Typed CLI parser: every subcommand accepts only its own flags and positionals.
 use crate::config::{self, ServeCli};
+use crate::game_wrap_cli::{
+    clean_flag_text, GameWrapArgs, DEFAULT_MIN_SECONDS, DEFAULT_TOKEN_ENV, DEFAULT_URL,
+};
 use crate::Role;
 use kapi_api::http::Cidr;
 use kapi_store::tokens::SCOPES;
@@ -31,6 +34,7 @@ pub(crate) enum Command {
     },
     Unlock(PathBuf),
     SetupCode(PathBuf),
+    GameWrap(GameWrapArgs),
 }
 
 #[derive(Debug)]
@@ -239,6 +243,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, ()> {
         "unlock" => Ok(Command::Unlock(data_dir_only(rest)?)),
         "setup-code" => Ok(Command::SetupCode(data_dir_only(rest)?)),
         "update" => parse_update(rest),
+        "game-wrap" => parse_game_wrap(rest),
         _ => Err(()),
     }
 }
@@ -576,4 +581,89 @@ fn parse_sync(args: &[String]) -> Result<Command, ()> {
         _ => return Err(()),
     };
     Ok(Command::Sync(dir, action))
+}
+
+fn parse_game_wrap(args: &[String]) -> Result<Command, ()> {
+    let sep = args.iter().position(|a| a == "--").ok_or(())?;
+    let (flag_args, tail) = args.split_at(sep);
+    let command = tail[1..].to_vec();
+    if command.is_empty() {
+        return Err(());
+    }
+    let mut flags = Flags::new(flag_args);
+    let mut game: Option<String> = None;
+    let mut platform: Option<String> = None;
+    let mut external_id: Option<String> = None;
+    let mut url = DEFAULT_URL.to_owned();
+    let mut token_env = DEFAULT_TOKEN_ENV.to_owned();
+    let mut token_env_set = false;
+    let mut token_file: Option<PathBuf> = None;
+    let mut min_seconds = DEFAULT_MIN_SECONDS;
+    let mut dry_run = false;
+
+    while let Some(flag) = flags.next() {
+        match flag.name {
+            "--game" => {
+                game = Some(clean_flag_text(&flags.value(&flag)?, 300)?);
+            }
+            "--platform" => {
+                platform = Some(clean_flag_text(&flags.value(&flag)?, 64)?);
+            }
+            "--external-id" => {
+                external_id = Some(clean_flag_text(&flags.value(&flag)?, 128)?);
+            }
+            "--url" => {
+                let raw = flags.value(&flag)?;
+                if crate::game_wrap_cli::scrobble_endpoint(&raw).is_err() {
+                    return Err(());
+                }
+                url = raw;
+            }
+            "--token-env" => {
+                let name = flags.value(&flag)?;
+                if name.is_empty()
+                    || !name.is_ascii()
+                    || name.contains(['=', '\0'])
+                    || name.chars().any(char::is_whitespace)
+                {
+                    return Err(());
+                }
+                token_env = name;
+                token_env_set = true;
+            }
+            "--token-file" => {
+                let path = flags.path(&flag)?;
+                if path.as_os_str().is_empty() {
+                    return Err(());
+                }
+                token_file = Some(path);
+            }
+            "--min-seconds" => {
+                let seconds: u64 = flags.value(&flag)?.parse().map_err(|_| ())?;
+                if seconds > 86_400 * 7 {
+                    return Err(());
+                }
+                min_seconds = seconds;
+            }
+            "--dry-run" if flag.inline.is_none() => {
+                dry_run = true;
+            }
+            // `--token` and any unknown flag are explicitly refused (never put tokens in argv).
+            _ => return Err(()),
+        }
+    }
+    if token_env_set && token_file.is_some() {
+        return Err(());
+    }
+    Ok(Command::GameWrap(GameWrapArgs {
+        game: game.ok_or(())?,
+        platform,
+        external_id,
+        url,
+        token_env,
+        token_file,
+        min_seconds,
+        dry_run,
+        command,
+    }))
 }

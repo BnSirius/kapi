@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
-pub const SOURCES: [&str; 13] = [
+pub const SOURCES: [&str; 14] = [
     "activitywatch",
     "superproductivity",
     "lastfm",
@@ -23,8 +23,9 @@ pub const SOURCES: [&str; 13] = [
     "scrobble",
     "heroic",
     "lutris",
+    "game_scrobble",
 ];
-pub(crate) const TRANSFERABLE: [&str; 10] = [
+pub(crate) const TRANSFERABLE: [&str; 11] = [
     "superproductivity",
     "lastfm",
     "listenbrainz",
@@ -35,6 +36,7 @@ pub(crate) const TRANSFERABLE: [&str; 10] = [
     "maloja",
     "koito",
     "scrobble",
+    "game_scrobble",
 ];
 /// Collectors tied to a desktop machine; a server-role process neither collects them nor owns
 /// them at group genesis.

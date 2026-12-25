@@ -71,6 +71,7 @@ pub fn default_sources() -> Vec<Arc<dyn Source>> {
         Arc::new(crate::lastfm::LastFm::new()),
         Arc::new(crate::listenbrainz::ListenBrainz::new()),
         Arc::new(crate::scrobble::Scrobble::new()),
+        Arc::new(crate::game_scrobble::GameScrobble::new()),
         Arc::new(crate::selfhosted::SelfHosted::maloja()),
         Arc::new(crate::selfhosted::SelfHosted::koito()),
         Arc::new(crate::superproductivity::SuperProductivity::new()),

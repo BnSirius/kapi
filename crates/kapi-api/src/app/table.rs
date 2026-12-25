@@ -3,8 +3,8 @@ use super::policy::{
     delete, get, post, put, Admission, HostCheck, Route, RoutePolicy, ANON, AUTH_CONTROL,
     AUTH_OWNER, AUTH_OWNER_CONTROL, AUTH_OWNER_LOCAL, AUTH_OWNER_SETUP, AUTH_READ, AUTH_READ_APP,
     AUTH_READ_OR_CONTROL, AUTH_UPDATE_CHECK, AUTH_UPDATE_GET, AUTH_VDS_READ, CAPSULE_CT, CAP_LIM,
-    CONTROL_CT, CTL_LIM, DEVICE, LB_LIM, LB_READ, LB_WRITE, LOCAL_CTRL, LOGOUT, PACKET_CT, PKT_LIM,
-    PUBLIC, PW_SESSION, SETUP_ENTRY, SETUP_SESSION,
+    CONTROL_CT, CTL_LIM, DEVICE, GAME_SCROBBLE, GAME_SCROBBLE_LIM, LB_LIM, LB_READ, LB_WRITE,
+    LOCAL_CTRL, LOGOUT, PACKET_CT, PKT_LIM, PUBLIC, PW_SESSION, SETUP_ENTRY, SETUP_SESSION,
 };
 use crate::first_run::StageGate;
 use Route::*;
@@ -413,6 +413,15 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
         "/apis/listenbrainz/1/user/{}/playing-now",
         ScrobblePlayingNow,
         LB_WRITE,
+    ),
+    // Game scrobble / intake API; `game_scrobble.write` tokens only.
+    post("/v1/games/scrobble", GameScrobbleSubmit, GAME_SCROBBLE)
+        .json(GAME_SCROBBLE_LIM)
+        .admit(Admission::GameScrobbleSubmit),
+    get(
+        "/v1/games/scrobble/validate",
+        GameScrobbleValidate,
+        GAME_SCROBBLE,
     ),
 ];
 

@@ -11,6 +11,7 @@ pub mod common;
 pub mod desktop_names;
 pub mod discover;
 pub mod error;
+pub mod game_scrobble;
 pub mod hardcover;
 pub mod heroic;
 pub mod http;

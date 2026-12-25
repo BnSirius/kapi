@@ -75,9 +75,10 @@ impl AppState {
             summaries,
         });
         self.session.install_live(Arc::clone(&live));
-        // A `playing_now` of the scrobble intake is short-lived and never survives a lock
+        // A `playing_now` of a push intake is short-lived and never survives a lock
         // or restart (its expiry timer is process-local).
         let _ = live.ingest.clear_now_if_source("listening", "scrobble");
+        let _ = live.ingest.clear_now_if_source("game", "game_scrobble");
         Ok(())
     }
 

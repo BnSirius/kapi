@@ -6,6 +6,7 @@ use crate::auth_routes;
 use crate::discover_routes as discover;
 use crate::export_routes;
 use crate::first_run;
+use crate::game_scrobble;
 use crate::grant_scope::Class as Grant;
 use crate::handlers::{self as h, S};
 use crate::http::{Ctx, Fail, R};
@@ -324,5 +325,7 @@ pub(super) async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, row: &'static RoutePol
         ScrobbleValidate => blocking(state, &ctx, scrobble::validate_token).await,
         ScrobbleListens => blocking(state, &ctx, scrobble::user_listens).await,
         ScrobblePlayingNow => blocking(state, &ctx, scrobble::user_playing_now).await,
+        GameScrobbleSubmit => game_scrobble::submit(state, ctx).await,
+        GameScrobbleValidate => blocking(state, &ctx, game_scrobble::validate).await,
     }
 }

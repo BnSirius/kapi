@@ -125,6 +125,204 @@
         "title": "EmptyBody",
         "type": "object"
       },
+      "GameScrobbleBody": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_s": {
+            "maximum": 604800,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "estimated": {
+            "default": false,
+            "type": "boolean"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "game": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "playing_now",
+              "stopped",
+              "session",
+              "import"
+            ],
+            "type": "string"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/GameScrobbleSession"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "GameScrobbleBody",
+        "type": "object"
+      },
+      "GameScrobbleSession": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_s": {
+            "maximum": 604800,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "estimated": {
+            "default": false,
+            "type": "boolean"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "game": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "duration_s",
+          "game",
+          "started_at"
+        ],
+        "title": "GameScrobbleSession",
+        "type": "object"
+      },
+      "GameScrobbleSettings": {
+        "additionalProperties": false,
+        "description": "Oyun scrobble alma ucu ayarı. `poll_seconds` kabul edilir ama etkisizdir.",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "now_ttl_seconds": {
+            "maximum": 43200,
+            "minimum": 60,
+            "type": "integer"
+          },
+          "poll_seconds": {
+            "maximum": 3600,
+            "minimum": 15,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -264,7 +462,8 @@
                 "admin",
                 "read",
                 "ingest",
-                "control"
+                "control",
+                "game_scrobble.write"
               ],
               "type": "string"
             },
@@ -851,6 +1050,85 @@
           }
         },
         "summary": "Put Device"
+      }
+    },
+    "/v1/games/scrobble": {
+      "post": {
+        "operationId": "postGameScrobble",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameScrobbleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "413": {
+            "description": "Payload Too Large"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Game scrobble intake"
+      }
+    },
+    "/v1/games/scrobble/validate": {
+      "get": {
+        "operationId": "validateGameScrobble",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Validate game scrobble token"
       }
     },
     "/v1/identity": {

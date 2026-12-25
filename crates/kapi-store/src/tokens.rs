@@ -14,7 +14,16 @@ use std::sync::Arc;
 /// `scrobble.write` is the narrow ListenBrainz-compatible intake scope (S.3): it is honoured
 /// only by `/apis/listenbrainz/*` and, unlike every other scope, is **not** implied by `admin`.
 pub const SCROBBLE_WRITE: &str = "scrobble.write";
-pub const SCOPES: [&str; 4] = ["admin", "read", "control", SCROBBLE_WRITE];
+/// `game_scrobble.write` is the narrow game scrobble intake scope: it is honoured only by
+/// `/v1/games/scrobble*` and, unlike every other scope, is **not** implied by `admin`.
+pub const GAME_SCROBBLE_WRITE: &str = "game_scrobble.write";
+pub const SCOPES: [&str; 5] = [
+    "admin",
+    "read",
+    "control",
+    SCROBBLE_WRITE,
+    GAME_SCROBBLE_WRITE,
+];
 const INFO_COLUMNS: &str = "id, name, scopes_json, view, created_at, last_used_at, revoked_at";
 const MINUTE_MICROS: i64 = 60_000_000;
 
@@ -112,9 +121,10 @@ impl<'a> TokenStore<'a> {
             || view.chars().count() > 200
             || selected.is_empty()
             || !selected.iter().all(|s| SCOPES.contains(s))
-            // A scrobble token is pasted into third-party scrobblers: it must carry nothing
-            // else, or that client could read and manage the vault.
-            || (selected.contains(SCROBBLE_WRITE) && selected.len() > 1)
+            // Narrow intake tokens are pasted into third-party clients/launchers: they must carry
+            // nothing else, or that client could read and manage the vault.
+            || ((selected.contains(SCROBBLE_WRITE) || selected.contains(GAME_SCROBBLE_WRITE))
+                && selected.len() > 1)
         {
             return Err(invalid());
         }
