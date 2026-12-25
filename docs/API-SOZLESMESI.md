@@ -1192,9 +1192,9 @@ Okuma uçları **asla ağa çıkmaz**; yalnızca önbelleği okur. Yönetim uçl
     `episode` için ana dizinin `overview` yedeğine düşer).
   * `history`: görünümle süzülmüş kişisel geçmiş (`count`, `total_seconds`, `first_at`, `last_at`,
     `recent`: en çok 10 `{at, duration_s, label}`).
-  * `review_target`: `show`/`movie`/`game` için kanonik `{kind, item_key, title}` (`tmdb:<id>`,
-    `steam:<id>`, `ra:<id>`, `heroic:<app_name>`, `lutris:<slug>` veya `title:<slug>-<hash8>`),
-    `book` için `null`.
+  * `review_target`: `show`/`movie`/`game` (ve `episode`, ana dizi için `kind: "show"` olarak) için
+    kanonik `{kind, item_key, title}` (`tmdb:<id>`, `steam:<id>`, `ra:<id>`, `heroic:<app_name>`,
+    `lutris:<slug>` veya `title:<slug>-<hash8>` / `title:<hash8>`), `book` için `null`.
   * `review`: görünüme bağlı `ReviewItem` veya `null` (sahip/kısıtlı görünüm görünürlük ve gizleme
     kurallarına uyar).
 * `GET …/image` → `200 image/jpeg` (önbellekteki bayt'lar; sunucu üst sınırı 512 KiB ve ≤4096×4096, ≤12 000 000 piksel; görsel yoksa `404`). Ek başlıklar:

@@ -9,8 +9,8 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 ### Değişen API Davranışları (Uyumluluk Notları)
 
 - **Katı sorgu parametresi doğrulaması:** `GET /v1/timeline`, `GET /v1/media/events/{event_id}/detail` ve
-  `GET /v1/reviews*` (ve `/public/reviews`) uçlarında bilinmeyen, yinelenen veya geçersiz sorgu parametreleri
-  sessizce yok sayılmak yerine `400 QUERY_INVALID` ile reddedilir.
+  `GET /v1/reviews*` (ve `/public/reviews`) uçlarında bilinmeyen veya geçersiz sorgu parametreleri
+  sessizce yok sayılmak yerine `400 QUERY_INVALID` ile reddedilir (yinelenen izinli parametrelerde son değer geçerlidir).
 - **Eşleştirme `pair_id` bağlaması ve açık iptal (`POST /v1/sync/join-cancel`):**
   - `POST /v1/sync/invite` ve `POST /v1/sync/reject` uçları eşleştirme oturumunu `pair_id` ile bağlar.
   - Yeni `POST /v1/sync/join-cancel` ucu (`pair_id` zorunlu) katılan cihazdaki bekleyen eşleştirme denemesini
@@ -53,7 +53,7 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 ### Bilinen Sınırlamalar
 
 - **Yalnız Linux:** Masaüstü, tepsi ve sunucu derlemeleri şu aşamada yalnızca Linux'ta desteklenir.
-- **`kapi serve --demo` henüz yok:** Rust sunucusunda `--demo` bayrağı bulunmaz; yapay verili arayüz
+- **`kapi serve --demo` henüz yok:** Rust sunucusunda `--demo` modu henüz desteklenmiyor; yapay verili arayüz
   önizlemesi ve testleri için `scripts/app-harness/` kullanılabilir.
 - **Kitaplarda inceleme desteği yok:** Medya detay penceresi kitaplar (`read`) için yalnızca önbellekteki
   metadata ve kişisel okuma geçmişini gösterir (`review_target: null`); incelemeler ve 1–10 puanlama

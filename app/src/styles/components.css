@@ -54,7 +54,10 @@ h3.k-sechead__title { font-size: var(--fs-lg); font-weight: 700; }
 .k-poster[data-ratio='2:3'] { aspect-ratio: 2 / 3; }
 .k-poster[data-ratio='1:1'] { aspect-ratio: 1 / 1; }
 .k-poster[data-ratio='16:9'] { aspect-ratio: 16 / 9; }
-.k-poster--hover:hover { transform: translateY(-3px) scale(1.025); box-shadow: var(--shadow-glow); filter: brightness(1.08); }
+.k-poster--hover:hover,
+.ov-rank--interactive:hover .k-poster--hover,
+.k-rankcard--interactive:hover .k-poster--hover,
+.k-sec-hero__main--interactive:hover .k-poster--hover { transform: translateY(-3px) scale(1.025); box-shadow: var(--shadow-glow); filter: brightness(1.08); }
 .k-poster__fallback {
   position: absolute; inset: 0; display: grid; place-items: center;
   background:
