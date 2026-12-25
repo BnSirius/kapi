@@ -923,6 +923,8 @@ Oturumun kendi ömrü panel oturumuyla aynıdır (1 sa boşta / 12 sa mutlak).
   `maloja_*` / `koito_*` (kendi sunucun, §12.1): `unavailable|not_found|auth_required|rate_limited|http_error|invalid_response|page_limit|backfill_pending|settings_required` ve yalnız `maloja_invalid_key` (bağlantı testi);
   `trakt_auth_required|auth_denied|token_expired|rate_limited|unavailable|invalid_client`;
   `steam_credentials_missing|profile_private|profile_missing|library_unavailable|library_limit|achievements_unavailable|access_denied|backoff|http_error|invalid_response|unavailable`;
+  `heroic_dir_not_found|timestamp_missing|invalid_data|library_limit|error`;
+  `lutris_db_not_found|db_unreadable|invalid_db|library_limit|error`;
   `hardcover_auth_required|invalid_token|unavailable|rate_limited|sync_limit|graphql_error|invalid_response`;
   `superproductivity_auth_required|unavailable|http_error|backoff|invalid_response`.
 * **Medya `reason`** (`MediaError`): `rate_limited`, `disabled`, `unsupported_content`,
@@ -1017,7 +1019,7 @@ Doğrulama çerçeve **kodlandıktan sonra, ağa yazmadan hemen önce** tekrar y
   (`Content-Range`), **`If-None-Match` → yine `200`** (304 yok), `HEAD` → `405`. Önbellek yönergesi
   her zaman `no-store`. MIME'ler: `.js` → `text/javascript; charset=utf-8`, `.css` →
   `text/css; charset=utf-8`, `.svg` → `image/svg+xml` (charset yok), `.html` yukarıdaki.
-* Rust'ın bu dosyaları **bayt eşdeğeri** sunması gerekir (panel kaynağı depoda tek doğruluk kaynağı).
+* Rust'ın bu dosyaları **bayt eşdeğeri** sunması gerekir (panel kaynağı depoda tek doğruluk kaynağı). Panel arayüzü Türkçe ve İngilizce dillerini destekler (`localStorage['kapi.lang']`, `/app` ile ortak; varsayılan `tr`).
 
 ### 8.2 Güvenlik başlıkları
 
@@ -1150,7 +1152,7 @@ bağlı kimlik** ister; aksi `403` (token `view != owner`).
   ve tüm SSE akışları kapanır**.
 * **`GET /v1/sources/{name}/handoff`** → saklı devir kaydı (aşağıdaki biçim) veya `404`.
 * **`POST /v1/sources/{name}/release`** `{"target": "server" | "<uuid>"}`: yalnız devredilebilir kaynaklar
-  (`activitywatch` hariç; runner'da yoksa `404`); hedef yerel cihaz olamaz, kaynak bu cihazda olmalı.
+  (`activitywatch`, `heroic`, `lutris` hariç; runner'da yoksa `404`); hedef yerel cihaz olamaz, kaynak bu cihazda olmalı.
   Hata: `409` (sahiplik çatışması, hedef=yerel, kaynak bu cihazda değil, bekleyen Steam kaydı…), `400`
   (geçersiz kimlik/devredilemez/bütçe). Yanıt devir kaydı:
   `{"version":1,"source","issuer":<yerel id>,"target","generation":n+1,"cursor":{…}}`; kaynak
@@ -1187,7 +1189,7 @@ bağlı kimlik** ister; aksi `403` (token `view != owner`).
   (`reason` ⊂ `^[a-z0-9_]{1,64}$`; `detail` kullanıcı girdisi içermez, panel `reason` ile kendi metnini seçer):
   `listenbrainz_username_required`, `listenbrainz_username_invalid`, `invalid_user_agent`, `lastfm_username_required`,
   `lastfm_username_invalid`, `lastfm_api_key_invalid`, `selfhosted_url_required`, `selfhosted_url_invalid`,
-  `selfhosted_api_key_invalid` (maloja/koito), `steam_api_key_invalid`, `steam_id_invalid`, `hardcover_token_invalid`,
+  `selfhosted_api_key_invalid` (maloja/koito), `steam_api_key_invalid`, `steam_id_invalid`, `heroic_config_dir_invalid`, `lutris_db_path_invalid`, `hardcover_token_invalid`,
   `superproductivity_url_invalid`, `superproductivity_token_invalid`, `superproductivity_timezone_invalid`,
   `trakt_app_invalid`, `another_music_source_enabled`. Bunların dışındaki reddedilmelerde (bilinmeyen alan, tür/aralık hatası,
   başka cihazda toplanan kaynak vb.) `reason` yoktur ve gövde eskisi gibi `{"detail": "geçersiz istek", "code": "FIELD_INVALID"}`'dir.
@@ -1230,6 +1232,8 @@ bağlı kimlik** ister; aksi `403` (token `view != owner`).
 | koito | `enabled`, `base_url`, `api_key`, `poll_seconds`, `backfill_on_first_enable`, `backfill_days` (maloja ile aynı) | `base_url`, `api_key` |
 | trakt | `enabled`, `poll_seconds`(60; 30–600), `backfill_on_first_enable`(`none`; `none\|days\|all`), `backfill_days`(0; 1–36500 `days` iken); `client_id`, `client_secret` yazma-yalnız (≤512) | `client_id`, `client_secret` |
 | steam | `enabled`, `poll_seconds`(300; 60–3600), `api_key`, `steamid64` (yazma-yalnız) | `api_key`, `steamid64` |
+| heroic | `enabled`(false), `config_dir`(null; mutlak yerel yol, `..` yok, ≤4096), `poll_seconds`(300; 30–86400) | `config_dir` |
+| lutris | `enabled`(false), `db_path`(null; mutlak yerel yol, `..` yok, ≤4096), `poll_seconds`(300; 30–86400) | `db_path` |
 | hardcover | `enabled`, `poll_seconds`(60; 60–3600), `token` (yazma-yalnız) | `token` |
 | scrobble | `enabled`(false), `username`(`kapi`; 1–64) — alma ucu ayarı, bkz. §5.8; `test` yok; `replace_music_source` istek bayrağını kabul eder | — |
 | superproductivity | `enabled`, `base_url`(`http://127.0.0.1:3876`), `poll_seconds`(60; 15–3600), `timezone`(UTC; 1–128), `day_start_hour`(0; 0–23), `token` (yazma-yalnız) | `base_url`, `token` |
@@ -1240,10 +1244,11 @@ bağlı kimlik** ister; aksi `403` (token `view != owner`).
   ve anlık görüntülerini siler (ayarları/sırları değil). `superproductivity` için owner akışlarına
   `productivity` sinyali gider. Sahiplik denetimi yoktur.
 * **`POST /v1/sources/{ad}/test`** gövde: aday nesne (yok/boş = kayıtlı ayarlar; `test_fields` dışı anahtar
-  `400`); zaman aşımı kaynağa özgü `round_timeout` (varsayılan 30 sn: activitywatch, lastfm, hardcover, trakt;
+  `400`); zaman aşımı kaynağa özgü `round_timeout` (varsayılan 30 sn: activitywatch, lastfm, hardcover, trakt, heroic, lutris;
   listenbrainz, maloja, koito 25; steam 60; superproductivity 25; aşılırsa `504`). Yanıt `200`, **her zaman** `{"ok":bool,"reason":kod|null,…}`
   ve kaynağa özgü ek alanlar: activitywatch `watchers:{ad:bool}`; lastfm `has_history`, `latest_at`,
   `now_playing`; listenbrainz, maloja, koito `has_history`, `latest_at`; steam `library_visible`, `game_count`, `now_playing`;
+  heroic, lutris `game_count`;
   trakt `client_ok`, `connected`, `connected_ok`, `secret_checked`; hardcover/superproductivity yalnız `ok`/`reason`.
   Hız sınırı 3 sn/kaynak (§3.3). Test, depoya hiçbir şey yazmaz.
 * **Trakt cihaz-kodu yetkisi** (`/v1/sources/trakt/auth`, yalnız `trakt`; kaynak adı sabit):
@@ -1284,6 +1289,28 @@ devredilebilir; başka cihazdaysa `PUT`/`test` `400`).
   geçmiş isteği. Yanıt `{"ok","reason","has_history","latest_at"}`. Adres yoksa `<ad>_settings_required`.
 * **Tanınmayan yanıt**: şekil beklenenden farklıysa (Koito kararsız bir API'dir) tur `*_invalid_response` ile durur;
   hiçbir olay yazılmaz, imleç ilerlemez. Hata kodları §6.3.
+
+### 12.2 Yerel oyun kütüphaneleri: Heroic ve Lutris
+
+Kod: `crates/kapi-sources/src/heroic.rs`, `crates/kapi-sources/src/lutris.rs`, `crates/kapi-store/src/ownership.rs`.
+İkisi de yalnız masaüstü/yerel kaynaklardır (`LOCAL_ONLY_SOURCES`): devredilemezler (`release`/`claim` yok),
+sunucuya taşınmazlar ve `--role server` rolünde `server_role_disabled: true` (`reason: "server_role"`) olarak
+listelenirler; mutasyon uçları (`PUT`, `test`, `DELETE …/data`) `409 SERVER_ROLE_LOCAL_SOURCE` döner.
+
+* **Heroic (`heroic`)**: `<config_dir>/store/timestamp.json` içinden toplam oynama dakikalarını (`totalPlayed`) ve
+  yerel Epic (Legendary: `legendaryConfig/legendary/installed.json`, `store_cache/legendary_library.json`),
+  GOG (`gog_store/installed.json`, `store_cache/gog_library.json`), Amazon (Nile: `nile_config/nile/installed.json`,
+  `store_cache/nile_library.json`) ile Sideload (`sideload_apps/library.json`) metadata dosyalarından başlık ve
+  platform bilgisini salt okunur okur. `config_dir` boşsa sırayla `$XDG_CONFIG_HOME/heroic`, `~/.config/heroic` ve
+  `~/.var/app/com.heroicgameslauncher.hgl/config/heroic` dizinlerini arar.
+* **Lutris (`lutris`)**: yerel `pga.db` SQLite veritabanını `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NO_MUTEX`,
+  `PRAGMA query_only = ON` ve 2000 ms `busy_timeout` ile salt okunur açar; Steam toplayıcısıyla çift sayımı önlemek
+  için `runner = 'steam'` (büyük/küçük harf duyarsız) oyunlarını hariç tutar. `db_path` boşsa sırayla
+  `$XDG_DATA_HOME/lutris/pga.db`, `~/.local/share/lutris/pga.db` ve
+  `~/.var/app/net.lutris.Lutris/data/lutris/pga.db` yollarını arar.
+* **Olay üretimi**: her iki toplayıcı da taban çizgisi (baseline) alındıktan sonra (arada duraklatma veya
+  yeniden tabanlama yoksa) yalnız pozitif oynama süresi farklarından gözlem anında biten tahmini `game`
+  (`kind: "span"`, `estimated: true`) olayları üretir.
 
 ## 13. Tray, yerel kontrol kanalı, CLI
 
@@ -1344,6 +1371,10 @@ Türkçe); geçersiz komut hatası `Geçersiz komut`. Parola **yalnız** gizli i
 | `kapi token create --data-dir D --name N --scope S…` | `S` ∈ admin/read/control/scrobble.write (tekrarlanabilir; scrobble.write yalnız tek başına) | token'ı **bir kez** yazdırır (`owner` görünümü) |
 | `kapi token list --data-dir D` | | JSON (tek satır) liste (`HTTP /v1/tokens` ile aynı alanlar; zaman `str(datetime)` biçimi) |
 | `kapi token revoke NAME --data-dir D` | | ad veya id ile iptal |
+| `kapi export --data-dir D [--format ndjson\|csv] [--kind K] [--start T] [--end T] [--out FILE]` | sırlar dışarı çıkmaz (bkz. P.5) | akış olarak NDJSON veya tek tür CSV dışa aktarımı |
+| `kapi query --data-dir D --kind timeline\|usage\|now [--view V] [--type T] [--start S] [--end E] [--limit N]` | `--view` varsayılanı `owner` (bilinmeyen/devre dışı görünüm hata verir); `--limit` 1–1000 (varsayılan 100); `--type` yalnız `timeline` ile; `--start`/`--end` `now` ile kullanılamaz | gizli parola istemiyle kasayı açar; görünüme bağlı salt-okunur JSONL (satır başına bir JSON nesnesi) yazar |
+| `kapi mcp [--url URL] [--token-env VAR \| --token-file FILE]` | `--url` varsayılanı `http://127.0.0.1:8765` (yalnız loopback `http://` veya `https://`); `--token-env` varsayılanı `KAPI_MCP_TOKEN` (`--token-file` sembolik bağ reddeder, ≤4096 B; token CLI argümanı olarak alınmaz) | kasayı doğrudan açmaz; `read` token'ıyla HTTP `GET` üzerinden görünüme bağlı salt-okunur stdio JSON-RPC 2.0 MCP sunucusu çalıştırır (`kapi_status`, `kapi_now`, `kapi_timeline`, `kapi_summary`, `kapi_stats_top`, `kapi_wrapped`) |
+| `kapi import --data-dir D --format F --input FILE [--dry-run] [--json]` | `F` ∈ `spotify\|goodreads\|storygraph\|letterboxd\|backloggd\|hltb`; girdi ≤64 MiB ve ≤500.000 kayıt | çevrimdışı tek seferlik geçmiş içe aktarımı; `never-store` kurallarını ve `dedup_key` tekilleştirmesini uygular (idempotent; `--dry-run` yazmadan önizler) |
 | `kapi update check [--data-dir D]` | `--data-dir` yalnız sonucun önbelleğe yazılacağı yeri seçer; kasa parolası istenmez | imzalı `latest.json`'u alır (ayar kapalıyken de), sürümü ve kuruluma göre komutu yazar; imza/ağ hatasında çıkış 2 |
 | `kapi update apply [--data-dir D]` | yalnız tar.gz kurulumu (`kapi.package-type` = `tarball`) | arşivi indirir, SHA-256'yı imzalı bildirimle doğrular, `kapi` (ve yanındaki `kapi-tray`) ikilisini atomik değiştirir; diğer kurulumlarda çıkış 2 |
 | `kapi` (argümansız) | | `<libexec>/kapi-app` varsa masaüstü uygulamasını başlatır; yoksa her zamanki kullanım hatası (çıkış 2) |
@@ -1492,7 +1523,7 @@ P.1 sırasında kodla belge arasında bulunan farklar. Burada yazılanlar **kodu
 3. `scrobble` kaynağının ayarı `enabled` ve `username` dışında `poll_seconds` (15–3600) da kabul eder ve yanıtta
    döndürür. Alma ucu itme ile çalıştığından alanın toplama üzerinde etkisi yoktur.
 4. Sunucu rolü (`--role server`):
-   - Yerel toplayıcıların (ActivityWatch, Super Productivity) durumu `reason: "server_role"` olabilir.
+   - Yerel toplayıcıların (ActivityWatch, Super Productivity, Heroic, Lutris) durumu `reason: "server_role"` olabilir.
    - `GET /v1/sources` ve `GET /v1/sources/{ad}` yanıtlarında `server_role_disabled` ve `synced` alanları vardır.
    - Bu kaynaklar için `PUT`, `test`, `DELETE …/data`, `release` ve `claim` `409 SERVER_ROLE_LOCAL_SOURCE` döner.
 5. Sahiplik yanıtında (`ownership`) `needs_reconnect: true` bulunabilir: kaynak C → B geçişiyle (6.7) sunucuya

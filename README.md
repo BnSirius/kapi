@@ -53,10 +53,13 @@ turn on.
 ## What it does
 
 **Collect**
-- Sources: ActivityWatch, Super Productivity, Last.fm, ListenBrainz, Maloja, Koito, Trakt, Steam, Hardcover.
-  All of them are off until you turn them on.
+- Sources: ActivityWatch, Super Productivity, Heroic Games Launcher, Lutris, Last.fm, ListenBrainz, Maloja, Koito,
+  Trakt, Steam, Hardcover. All of them are off until you turn them on. Heroic and Lutris are read-only
+  local/desktop sources.
 - Scrobble intake: a ListenBrainz-compatible endpoint, so clients such as multi-scrobbler, Navidrome or Web
   Scrobbler can send listens straight to kapi.
+- One-time history import (`kapi import`): offline importers for Spotify, Goodreads, StoryGraph, Letterboxd,
+  Backloggd and HowLongToBeat export files.
 - Media enrichment: posters and metadata from TMDB, music metadata from MusicBrainz, album covers from the
   Cover Art Archive with Last.fm as a fallback.
 
@@ -68,7 +71,10 @@ turn on.
 
 **Show**
 - One API; each token is bound to a view that decides which event types and "now" slots it can see.
-- Summary and Wrapped web app at `/app`, local admin panel at `/panel`; both are embedded in the binary.
+- Summary and Wrapped web app at `/app`, admin panel at `/panel`; both are embedded in the binary and support
+  English and Turkish.
+- View-scoped read-only CLI and AI interfaces: `kapi query` (JSONL output for local scripts and daily notes) and
+  `kapi mcp` (stdio MCP server).
 - Public JSON endpoints (`/public/*`, no token, off by default) with an origin allowlist, and an example site
   card in `examples/site-karti/`.
 - Desktop: system tray, systemd user service, XDG autostart and an optional Tauri window.
@@ -77,8 +83,8 @@ turn on.
 
 Pick the way you want to run it:
 
-- **Desktop:** the vault lives on your machine; local sources (ActivityWatch, Super Productivity) are collected
-  there.
+- **Desktop:** the vault lives on your machine; local sources (ActivityWatch, Super Productivity, Heroic, Lutris)
+  are collected there.
 - **Server:** kapi runs with `--role server` behind a TLS reverse proxy, for cloud sources and the web panel.
 - **Both:** the desktop pushes its data to your server, so one vault is available everywhere
   ([docs/SENKRON-KULLANIM.md](docs/SENKRON-KULLANIM.md)).
@@ -159,8 +165,35 @@ Enter the settings in the panel under Sources. Only one music source can be acti
 | Scrobble intake | Listens pushed by clients (ListenBrainz protocol) | A kapi token with the `scrobble.write` scope |
 | Trakt | Watch history and ratings | A Trakt application Client ID (create one at <https://app.trakt.tv/settings/apps/api/new>); you authorize with a device code |
 | Steam | Library, playtime, current game, achievements | Steam Web API key (<https://steamcommunity.com/dev>) and your SteamID64 |
+| Heroic | Local playtime and game library (Epic/Legendary, GOG, Amazon/Nile, Sideload; read-only, desktop only) | Heroic Games Launcher on the same machine (`store/timestamp.json` and store metadata; auto-detected under XDG/Flatpak or set via `config_dir` in `/v1/sources/heroic`) |
+| Lutris | Local playtime and game library, excluding `steam` runner (read-only, desktop only) | Lutris on the same machine (`pga.db` opened strictly read-only; auto-detected under XDG/Flatpak or set via `db_path` in `/v1/sources/lutris`) |
 | Hardcover | Books and reading status | Hardcover API token (see <https://docs.hardcover.app/api/getting-started/>) |
 | Media enrichment | Posters, covers, metadata | Optional: TMDB read access token; a MusicBrainz User-Agent with a contact address; Last.fm key for cover fallback |
+
+Heroic and Lutris are local/desktop-only sources: they cannot be transferred between devices and are disabled on
+`--role server` instances. Both compute estimated `game` span events from positive playtime deltas after a
+baseline.
+
+### One-time history import
+
+`kapi import` imports past exports offline into the local vault (no network calls). It reads the vault password
+from a hidden prompt, enforces existing `never-store` rules, and deduplicates by `dedup_key` so re-running an
+import is idempotent:
+
+```sh
+target/release/kapi import --data-dir ~/kapi-data --format <format> --input <file> [--dry-run] [--json]
+```
+
+Supported `--format` values:
+- `spotify` — Spotify Extended Streaming History JSON (`Streaming_History_Audio_*.json`; streams under 30 s skipped)
+- `goodreads` — Goodreads library export CSV
+- `storygraph` — StoryGraph export CSV
+- `letterboxd` — Letterboxd CSV (`diary.csv`, `watched.csv`, `ratings.csv`)
+- `backloggd` — Backloggd export CSV
+- `hltb` — HowLongToBeat CSV or JSON export
+
+Use `--dry-run` to preview parsed, duplicate and rule-filtered counts without writing, and `--json` for a
+machine-readable summary. Input files are bounded to 64 MiB and 500,000 records.
 
 ## API
 
@@ -174,6 +207,39 @@ curl -H "Authorization: Bearer kapi_..." http://127.0.0.1:8765/v1/now
 Scopes are `read`, `control`, `admin` and `scrobble.write`. Responses are filtered by the view bound to the
 token. See [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md) for endpoints, errors and the event stream (the
 document is in Turkish); a machine readable schema is in `spec/openapi/kapi.json`.
+
+### Query CLI (JSONL)
+
+`kapi query` reads directly from the encrypted vault (via the hidden password prompt) and emits one compact
+JSON object per line, filtered strictly by `--view` (defaults to `owner`; unknown or disabled views fail
+instead of falling back):
+
+```sh
+target/release/kapi query --data-dir ~/kapi-data --kind timeline|usage|now [--view <name>] [--type <types>] [--start <iso>] [--end <iso>] [--limit <1..1000>]
+```
+
+- `--type` takes a comma-separated list (`listen,watch,read,game,achievement,rating,work`) and applies to
+  `--kind timeline`.
+- `--start` and `--end` take timezone-aware ISO-8601 timestamps (not valid with `--kind now`).
+
+### MCP server (stdio)
+
+`kapi mcp` runs a view-scoped, read-only JSON-RPC 2.0 MCP server over stdio for local AI clients:
+
+```sh
+KAPI_MCP_TOKEN="kapi_..." target/release/kapi mcp [--url http://127.0.0.1:8765] [--token-env KAPI_MCP_TOKEN | --token-file <path>]
+```
+
+- **Security boundary:** `kapi mcp` never opens the vault directly; it only sends authenticated `GET` requests
+  to a running `kapi` server using a `read`-scoped bearer token, so clients see only what that token's view
+  permits (create view-scoped tokens in `/panel` or via `POST /v1/tokens`; `kapi token create` binds to
+  `owner`).
+- **Token and URL rules:** tokens are read from `--token-env` (default `KAPI_MCP_TOKEN`) or `--token-file`
+  (regular file, symlinks rejected), never as a CLI argument. `--url` defaults to `http://127.0.0.1:8765` and
+  accepts only loopback `http://` or `https://` URLs without credentials. Error messages never expose tokens,
+  URLs or raw HTTP bodies.
+- **Exposed tools (all read-only):** `kapi_status`, `kapi_now`, `kapi_timeline`, `kapi_summary`,
+  `kapi_stats_top`, `kapi_wrapped`.
 
 ## Privacy and trust
 

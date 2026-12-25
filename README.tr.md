@@ -53,10 +53,13 @@ gönderilmez.
 ## Ne yapar
 
 **Toplar**
-- Kaynaklar: ActivityWatch, Super Productivity, Last.fm, ListenBrainz, Maloja, Koito, Trakt, Steam, Hardcover.
-  Hepsi sen açana kadar kapalıdır.
+- Kaynaklar: ActivityWatch, Super Productivity, Heroic Games Launcher, Lutris, Last.fm, ListenBrainz, Maloja,
+  Koito, Trakt, Steam, Hardcover. Hepsi sen açana kadar kapalıdır. Heroic ve Lutris salt-okunur yerel/masaüstü
+  kaynaklarıdır.
 - Scrobble alma: ListenBrainz uyumlu bir uç; multi-scrobbler, Navidrome, Web Scrobbler gibi istemciler
   dinlemeleri doğrudan kapi'ye gönderebilir.
+- Tek seferlik geçmiş içe aktarma (`kapi import`): Spotify, Goodreads, StoryGraph, Letterboxd, Backloggd ve
+  HowLongToBeat dışa aktarım dosyaları için çevrimdışı içe aktarıcılar.
 - Medya zenginleştirme: TMDB'den afiş ve metadata, MusicBrainz'den müzik metadata'sı, Cover Art Archive'den
   albüm kapağı; yedek olarak Last.fm.
 
@@ -68,8 +71,10 @@ gönderilmez.
 
 **Gösterir**
 - Tek API; her token, hangi olay türlerini ve "şu an" alanlarını göreceğini belirleyen bir görünüme bağlıdır.
-- `/app` adresinde özet ve Wrapped uygulaması, `/panel` adresinde yerel yönetim paneli; ikisi de ikiliye
-  gömülüdür.
+- `/app` adresinde özet ve Wrapped uygulaması, `/panel` adresinde yönetim paneli; ikisi de ikiliye gömülüdür ve
+  Türkçe ile İngilizce dillerini destekler.
+- Görünüme bağlı salt-okunur CLI ve yapay zekâ arayüzleri: `kapi query` (yerel betikler ve günlük notlar için
+  JSONL çıktısı) ve `kapi mcp` (stdio MCP sunucusu).
 - Tokensız public JSON uçları (`/public/*`, varsayılan kapalı), origin izin listesi ve `examples/site-karti/`
   altında örnek bir site kartı.
 - Masaüstü: sistem tepsisi, systemd kullanıcı servisi, XDG autostart ve isteğe bağlı Tauri penceresi.
@@ -78,7 +83,8 @@ gönderilmez.
 
 Nasıl çalıştıracağını seç:
 
-- **Masaüstü:** kasa senin makinende durur; yerel kaynaklar (ActivityWatch, Super Productivity) orada toplanır.
+- **Masaüstü:** kasa senin makinende durur; yerel kaynaklar (ActivityWatch, Super Productivity, Heroic, Lutris)
+  orada toplanır.
 - **Sunucu:** kapi `--role server` ile TLS ters vekilin arkasında çalışır; bulut kaynakları ve web paneli için.
 - **İkisi birden:** masaüstü verisini sunucuna gönderir, tek kasa her yerden erişilir
   ([docs/SENKRON-KULLANIM.md](docs/SENKRON-KULLANIM.md)).
@@ -158,8 +164,35 @@ Ayarları panelde Kaynaklar sayfasından gir. Aynı anda yalnız bir müzik kayn
 | Scrobble alma | İstemcilerin gönderdiği dinlemeler (ListenBrainz protokolü) | `scrobble.write` yetkili bir kapi token'ı |
 | Trakt | İzleme geçmişi ve puanlar | Trakt uygulama Client ID'si (<https://app.trakt.tv/settings/apps/api/new>); cihaz koduyla yetkilendirilir |
 | Steam | Kütüphane, oynama süresi, şu anki oyun, başarımlar | Steam Web API anahtarı (<https://steamcommunity.com/dev>) ve SteamID64 |
+| Heroic | Yerel oynama süresi ve oyun kütüphanesi (Epic/Legendary, GOG, Amazon/Nile, Sideload; salt-okunur, yalnız masaüstü) | Aynı makinede Heroic Games Launcher (`store/timestamp.json` ve mağaza metadata'sı; XDG/Flatpak altında otomatik bulunur veya `/v1/sources/heroic` ile `config_dir` verilir) |
+| Lutris | `steam` runner'ı hariç yerel oynama süresi ve oyun kütüphanesi (salt-okunur, yalnız masaüstü) | Aynı makinede Lutris (`pga.db` kesinlikle salt-okunur açılır; XDG/Flatpak altında otomatik bulunur veya `/v1/sources/lutris` ile `db_path` verilir) |
 | Hardcover | Kitaplar ve okuma durumu | Hardcover API token'ı (bkz. <https://docs.hardcover.app/api/getting-started/>) |
 | Medya zenginleştirme | Afişler, kapaklar, metadata | İsteğe bağlı: TMDB okuma token'ı; iletişim adresli MusicBrainz User-Agent'ı; kapak yedeği için Last.fm anahtarı |
+
+Heroic ve Lutris yerel/masaüstü kaynaklarıdır: cihazlar arasında devredilemezler ve `--role server`
+örneklerinde kapalıdırlar. İkisi de taban çizgisi (baseline) sonrası pozitif oynama süresi farklarından tahmini
+`game` olayları üretir.
+
+### Tek seferlik geçmiş içe aktarma
+
+`kapi import`, geçmiş dışa aktarımları yerel kasaya çevrimdışı (ağa çıkmadan) aktarır. Parolayı gizli istemden
+okur, mevcut `never-store` kurallarını uygular ve `dedup_key` ile tekilleştirme yaptığı için yinelemeli
+çalıştırmada idempotent'tir:
+
+```sh
+target/release/kapi import --data-dir ~/kapi-data --format <biçim> --input <dosya> [--dry-run] [--json]
+```
+
+Desteklenen `--format` değerleri:
+- `spotify` — Spotify Extended Streaming History JSON (`Streaming_History_Audio_*.json`; 30 sn altı atlanır)
+- `goodreads` — Goodreads kütüphane dışa aktarımı CSV
+- `storygraph` — StoryGraph dışa aktarımı CSV
+- `letterboxd` — Letterboxd CSV (`diary.csv`, `watched.csv`, `ratings.csv`)
+- `backloggd` — Backloggd dışa aktarımı CSV
+- `hltb` — HowLongToBeat CSV veya JSON dışa aktarımı
+
+Yazmadan önce ayrıştırılan, yinelenen ve kurala takılan sayıları görmek için `--dry-run`, makine okunur rapor
+için `--json` kullan. Girdi dosyaları 64 MiB ve 500.000 kayıt ile sınırlıdır.
 
 ## API
 
@@ -173,6 +206,40 @@ curl -H "Authorization: Bearer kapi_..." http://127.0.0.1:8765/v1/now
 Yetkiler `read`, `control`, `admin` ve `scrobble.write`. Yanıtlar token'a bağlı görünüme göre süzülür. Uçlar,
 hatalar ve olay akışı için [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md); makine okunur şema
 `spec/openapi/kapi.json`.
+
+### Sorgu CLI (JSONL)
+
+`kapi query`, şifreli kasayı doğrudan (gizli parola istemiyle) açar ve her satıra sıkıştırılmış bir JSON nesnesi
+yazar; çıktılar kesinlikle `--view` görünümüne göre süzülür (varsayılan `owner`; bilinmeyen veya devre dışı
+görünümler `owner`'a düşmeden hata verir):
+
+```sh
+target/release/kapi query --data-dir ~/kapi-data --kind timeline|usage|now [--view <ad>] [--type <türler>] [--start <iso>] [--end <iso>] [--limit <1..1000>]
+```
+
+- `--type` virgülle ayrılmış tür listesi alır (`listen,watch,read,game,achievement,rating,work`) ve yalnız
+  `--kind timeline` ile kullanılır.
+- `--start` ve `--end` saat dilimli ISO-8601 zamanlarıdır (`--kind now` ile kullanılamaz).
+
+### MCP sunucusu (stdio)
+
+`kapi mcp`, yerel yapay zekâ istemcileri için stdio üzerinden görünüme bağlı, salt-okunur bir JSON-RPC 2.0 MCP
+sunucusu çalıştırır:
+
+```sh
+KAPI_MCP_TOKEN="kapi_..." target/release/kapi mcp [--url http://127.0.0.1:8765] [--token-env KAPI_MCP_TOKEN | --token-file <dosya>]
+```
+
+- **Güvenlik sınırı:** `kapi mcp` kasayı asla doğrudan açmaz; çalışan `kapi` sunucusuna `read` yetkili bir
+  bearer token ile yalnız `GET` istekleri atar, böylece istemci yalnız o token'ın görünümünün izin verdiği
+  verileri görür (görünüme bağlı token'ı `/panel` veya `POST /v1/tokens` ile oluştur; `kapi token create`
+  `owner` görünümüne bağlar).
+- **Token ve URL kuralları:** token asla CLI argümanı olarak alınmaz; yalnız `--token-env` (varsayılan
+  `KAPI_MCP_TOKEN`) veya `--token-file` (sembolik bağ olmayan normal dosya) ile verilir. `--url` varsayılanı
+  `http://127.0.0.1:8765`'tir; yalnız kimlik bilgisiz loopback `http://` veya `https://` adresleri kabul
+  edilir. Hata mesajları token, URL veya ham HTTP gövdesi sızdırmaz.
+- **Sunulan araçlar (tümü salt-okunur):** `kapi_status`, `kapi_now`, `kapi_timeline`, `kapi_summary`,
+  `kapi_stats_top`, `kapi_wrapped`.
 
 ## Gizlilik ve güven
 
