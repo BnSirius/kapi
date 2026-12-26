@@ -2,7 +2,7 @@
 //! `backfill_days`), `previous_source` ile devir, durumdaki `handover` ve
 //! `replace_music_source` ile atomik müzik kaynağı geçişi. Yapay fixture ve sahte aktarım;
 //! gerçek ağ, kasa veya servis yoktur.
-mod support;
+use crate::support;
 
 use kapi_model::{Event, Utc};
 use kapi_sources::source::Sleeper;

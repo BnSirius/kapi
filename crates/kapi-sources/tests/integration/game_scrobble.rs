@@ -1,6 +1,6 @@
 //! Push-only `game_scrobble` source: settings validation, independence from `MUSIC_SOURCES`
 //! and Steam, ownership handoff, zero outbound traffic, and purge isolation. Synthetic only.
-mod support;
+use crate::support;
 
 use kapi_sources::{default_sources, SourceRunner, State, Transport};
 use serde_json::json;

@@ -7,7 +7,7 @@
 //! Her senaryo bir altın vakanın sahte yanıtlarını kullanır; seçilen istek aktarımda
 //! **tutulur** (uçuşta), sırada ilgili değişiklik yapılır, sonra yanıt bırakılır. Beklenen:
 //! yanıt kabul edilir ama hiçbir şey yazılmaz. Gerçek ağ/servis yoktur.
-mod support;
+use crate::support;
 
 use kapi_model::Utc;
 use kapi_sources::activitywatch::ActivityWatch;

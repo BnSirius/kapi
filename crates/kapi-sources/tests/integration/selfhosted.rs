@@ -2,9 +2,8 @@
 //! ağ, kasa veya servis yoktur. Ayrıştırma birim testleri `src/selfhosted.rs` içindedir;
 //! burada çalıştırıcıyla birlikte sayfalama, imleç, bütçe, hata kodları, tek-müzik-kaynağı
 //! kuralı, bağlantı testi ve sır/URL sözleşmeleri sınanır.
-#[path = "../../kapi-api/tests/common/contract.rs"]
-mod contract;
-mod support;
+use crate::contract;
+use crate::support;
 
 use kapi_sources::runner::{handle_outcome, run_round};
 use kapi_sources::source::{Sleeper, SourceStatus};

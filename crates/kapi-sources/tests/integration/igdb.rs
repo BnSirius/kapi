@@ -2,9 +2,8 @@
 //! Covers: Twitch OAuth token cache & refresh, `/v4/games` Apicalypse query & matching,
 //! genres / release_year / developer / cover / attribution, SSRF/unsafe URL rejection,
 //! `ImageProxy` IGDB cover support, `test_igdb`, and OpenAPI `MediaMetadata` schema validation.
-#[path = "../../kapi-api/tests/common/contract.rs"]
-mod contract;
-mod support;
+use crate::contract;
+use crate::support;
 
 use kapi_sources::http::{
     Body, BoxFuture, Headers, Method, Request, Response, Transport, TransportError,

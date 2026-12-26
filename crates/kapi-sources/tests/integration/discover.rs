@@ -1,8 +1,7 @@
 //! 7.0.2 discovery service: normalization, request budgets, upstream cooldown, concurrency
 //! gate, bounded RAM cache and token hygiene. Fully synthetic: a scripted in-process transport
 //! stands in for TMDB (no socket, no real service); the token below is a fake.
-#[path = "../../kapi-api/tests/common/contract.rs"]
-mod contract;
+use crate::contract;
 use kapi_sources::discover::{Call, DiscoverError, Discovery, Kind, Limits, MAX_JSON_BYTES};
 use kapi_sources::http::{Body, BoxFuture, Headers, Request, Response, Transport, TransportError};
 use serde_json::{json, Value};

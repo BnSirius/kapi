@@ -1,6 +1,6 @@
 //! R5b birim testleri: Trakt cihaz-kodu/token akışı, Steam F07 (never-store), Hardcover.
 //! Yapay sahte aktarım; gerçek ağ/servis yok.
-mod support;
+use crate::support;
 
 use kapi_model::Utc;
 use kapi_sources::error::RunnerError;

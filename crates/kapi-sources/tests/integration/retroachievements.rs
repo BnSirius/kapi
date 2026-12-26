@@ -1,7 +1,7 @@
 //! RetroAchievements cloud collector integration tests (100% synthetic `Transport`, temp vault).
 //! Covers: recently played games, achievements (softcore & hardcore), per-round progress budget,
 //! deduplication, 401/429/5xx error & backoff handling, never-store rules, purge, and ownership handoff.
-mod support;
+use crate::support;
 
 use kapi_model::Utc;
 use kapi_sources::retroachievements::{RetroAchievements, GAME_PREFIX, SECRET_NAME, STATE_KEY};

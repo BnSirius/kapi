@@ -1,7 +1,7 @@
 //! R5a Risk 8: AW catch-up/watermark, başarısız tur
 //! watermark'ı ilerletmez, duraklatma sonrası tarihsel saat doldurulmaz, zamanlı duraklatma
 //! bitişi, `usage_hour_paused`, LF/LB tur zaman aşımı. Yapay aktarım; gerçek servis yok.
-mod support;
+use crate::support;
 
 use kapi_model::{Source as Src, UsageHour, UsageKind, Utc};
 use kapi_sources::activitywatch::{ActivityWatch, STATE_KEY};

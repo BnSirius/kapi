@@ -1,6 +1,6 @@
 //! S.3: the push-only `scrobble` music source — its settings, the single-music-source rule,
 //! the ownership/purge behaviour and the "no outbound request" property. Synthetic only.
-mod support;
+use crate::support;
 
 use kapi_sources::{default_sources, RunnerError, SourceRunner, State, Transport};
 use serde_json::json;

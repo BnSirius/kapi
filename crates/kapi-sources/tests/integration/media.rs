@@ -1,9 +1,8 @@
 //! R5b: media enrichment: URL allowlist, bounded responses, provider
 //! matching, caching/retry, pacing and the TMDB connection test. Fully synthetic: a scripted
 //! transport answers by URL; no socket, no real service.
-#[path = "../../kapi-api/tests/common/contract.rs"]
-mod contract;
-mod support;
+use crate::contract;
+use crate::support;
 
 use kapi_sources::http::{Body, BoxFuture, Headers, Request, Response, Transport, TransportError};
 use kapi_sources::media::{

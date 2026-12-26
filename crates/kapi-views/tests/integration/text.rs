@@ -1,6 +1,6 @@
 //! `normalize()` (G17): unit tests plus a
 //! sweep against the frozen answers of the reference function.
-mod common;
+use crate::common;
 use common::{reference, Rng};
 use kapi_views::text::{casefold, collapse_whitespace, is_py_space, nfkc, py_strip};
 use kapi_views::{normalize, UNICODE_VERSION};

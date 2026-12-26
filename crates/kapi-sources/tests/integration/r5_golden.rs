@@ -4,7 +4,7 @@
 //!
 //! Her vaka sahte yanıt dizisiyle (soket yok) yeniden oynatılır; gerçek ağ, anahtarlık,
 //! kasa veya servis kullanılmaz.
-mod support;
+use crate::support;
 
 use kapi_model::Utc;
 use kapi_sources::activitywatch::{ActivityWatch, STATE_KEY as ACTIVITYWATCH_STATE_KEY};

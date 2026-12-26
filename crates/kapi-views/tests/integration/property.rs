@@ -2,7 +2,7 @@
 //! vendored). Random records + random hide rules against an **independent
 //! oracle** written from docs/GORUNUMLER.md (`common/generate.rs`): a value
 //! that must be hidden may not appear in any output field, nested or not.
-mod common;
+use crate::common;
 use common::generate::{
     gen_event, gen_now, gen_rules, gen_usage, leaves, oracle_event_hidden, oracle_now_hidden,
     oracle_usage_hidden, variant, Rules, DEVICES,

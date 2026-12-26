@@ -1,7 +1,7 @@
 //! Synthetic-fixture tests for the read-only local game collectors: Heroic and Lutris.
 //! Zero access to host files, user directories, or real databases: every file lives inside
 //! `tempfile::tempdir()`.
-mod support;
+use crate::support;
 
 use kapi_sources::error::PollError;
 use kapi_sources::heroic::{Heroic, GAME_PREFIX as HEROIC_GAME_PREFIX, STATE_KEY as HEROIC_STATE};

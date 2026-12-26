@@ -2,9 +2,8 @@
 //! sahiplik kapısı (sahibi başka cihazsa sıfır istek), Hyprland sahte soketi, Super
 //! Productivity loopback zorunluluğu ve ayar/sır sözleşmeleri. Hepsi sahte aktarımla
 //! çalışır; gerçek ağ, kasa, anahtarlık veya servis yoktur.
-#[path = "../../kapi-api/tests/common/contract.rs"]
-mod contract;
-mod support;
+use crate::contract;
+use crate::support;
 
 use kapi_sources::activitywatch::ActivityWatch;
 use kapi_sources::runner::run_round;

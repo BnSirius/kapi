@@ -1,7 +1,7 @@
 //! Differential tests: the frozen answers of the real reference filtering code
 //! against `kapi-views` on the same synthetic input. The inputs come from fixed seeds
 //! and the reference replies are stored in `tests/fixtures/reference/` (see `common/mod.rs`).
-mod common;
+use crate::common;
 use common::generate::{gen_event, gen_now, gen_rules, gen_usage, gen_view, variant, DEVICES};
 use common::{reference, Rng};
 use kapi_views::never_store::{self, StoreFields, StoreRules};

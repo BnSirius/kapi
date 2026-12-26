@@ -5,7 +5,7 @@
 //! generator handed to the `NowState` model, whose defaults/canonical
 //! timestamps appear in `beklenen`. `kapi-model` (R2) will own that model; here
 //! `complete_now` is a *test-only* stand-in for exactly those two things.
-mod common;
+use crate::common;
 use kapi_views::{normalize, View};
 use serde_json::{json, Map, Value};
 use std::fs;

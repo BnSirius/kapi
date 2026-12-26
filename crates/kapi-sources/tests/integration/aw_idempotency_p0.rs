@@ -2,7 +2,7 @@
 //!
 //! Synthetic fixtures and scripted HTTP transport only; no real vault, keyring, ActivityWatch
 //! instance, socket, or network is touched.
-mod support;
+use crate::support;
 
 use kapi_model::{UsageHour, Utc, Zone};
 use kapi_sources::activitywatch::{ActivityWatch, STATE_KEY};

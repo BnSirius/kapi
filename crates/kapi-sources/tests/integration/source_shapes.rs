@@ -2,9 +2,8 @@
 //! (`SourceTestResult`, `SourceStatus`, `TraktSettings`) match what the real collectors
 //! produce. Every source runs behind a synthetic scripted transport: no socket, no real
 //! service, fake credentials only.
-#[path = "../../kapi-api/tests/common/contract.rs"]
-mod contract;
-mod support;
+use crate::contract;
+use crate::support;
 
 use kapi_sources::source::Sleeper;
 use kapi_sources::{default_sources, SourceRunner};
