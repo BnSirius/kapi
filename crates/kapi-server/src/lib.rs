@@ -17,7 +17,8 @@ mod export_cli;
 pub mod game_wrap_cli;
 pub mod host;
 mod import_cli;
-pub mod mcp_cli;
+pub mod mcp;
+pub use mcp as mcp_cli;
 mod query_cli;
 mod serve;
 mod setup_code_cli;
@@ -317,7 +318,7 @@ pub fn run_with_extras(args: &[String], env: &mut Env, desktop: &Desktop, extras
         }
         Command::Sync(data_dir, action) => sync_cli::run(action, &data_dir, env),
         Command::Export(data_dir, args) => export_cli::run(&args, &data_dir, env),
-        Command::Mcp(args) => mcp_cli::run(&args, env),
+        Command::Mcp(args) => mcp::run(&args, env),
         Command::Query(data_dir, args) => query_cli::run(&args, &data_dir, env),
         Command::Import(data_dir, args) => import_cli::run(&args, &data_dir, env),
         Command::Account(data_dir, action) => match action {

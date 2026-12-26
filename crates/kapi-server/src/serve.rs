@@ -82,10 +82,82 @@ impl SetupOptions {
     }
 }
 
-pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &Desktop) -> Outcome {
-    if cfg.demo {
-        crate::demo::prepare_demo_vault(&cfg.data_dir, env.kdf).map_err(CliError)?;
+/// Execution profile derived once at startup so demo isolation does not rely on scattered
+/// `if demo` checks throughout server initialization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RuntimeProfile {
+    Normal,
+    Demo,
+}
+
+impl RuntimeProfile {
+    fn from_demo(demo: bool) -> Self {
+        if demo {
+            Self::Demo
+        } else {
+            Self::Normal
+        }
     }
+
+    fn is_demo(self) -> bool {
+        matches!(self, Self::Demo)
+    }
+
+    fn allows_collectors(self) -> bool {
+        !self.is_demo()
+    }
+
+    fn allows_media_network(self) -> bool {
+        !self.is_demo()
+    }
+
+    fn allows_desktop_host(self) -> bool {
+        !self.is_demo()
+    }
+
+    fn allows_tray(self) -> bool {
+        !self.is_demo()
+    }
+
+    fn allows_push(self) -> bool {
+        !self.is_demo()
+    }
+
+    fn allows_auto_leave(self) -> bool {
+        !self.is_demo()
+    }
+
+    fn allows_updates(self) -> bool {
+        !self.is_demo()
+    }
+
+    fn uses_isolated_runtime_dir(self) -> bool {
+        self.is_demo()
+    }
+
+    fn device_unlock(self, unlock_with_device: bool, desktop: &Desktop) -> Option<DeviceUnlock> {
+        match self {
+            Self::Demo => Some(Arc::new(|vault: &Vault| {
+                vault.unlock(crate::demo::DEMO_PASSPHRASE)
+            })),
+            Self::Normal => unlock_with_device.then(|| {
+                let factory = Arc::clone(&desktop.keyring);
+                Arc::new(move |vault: &Vault| {
+                    let backend = factory().map_err(|_| kapi_store::Error::Backend)?;
+                    device_unlock(backend)(vault)
+                }) as DeviceUnlock
+            }),
+        }
+    }
+}
+
+pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &Desktop) -> Outcome {
+    let profile = RuntimeProfile::from_demo(cfg.demo);
+    let prepared_vault = if profile.is_demo() {
+        Some(crate::demo::prepare_demo_vault(&cfg.data_dir, env.kdf).map_err(CliError)?)
+    } else {
+        None
+    };
     let keyfile = cfg.data_dir.join(KEYFILE_NAME).is_file();
     if cfg.setup_app {
         // 7.4a: a fresh directory starts the wizard, a directory with the wizard marker resumes
@@ -128,9 +200,9 @@ pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &D
         setup,
         setup_app,
         exit_on_stdin_eof,
-        demo,
+        demo: _,
     } = cfg;
-    if demo {
+    if profile.is_demo() {
         let _ = writeln!(
             env.err,
             "kapi: DEMO modu — tamamen yapay veriyle çalışıyor (ağ ve yerel toplayıcılar kapalı).\n  http://{host}:{port}/app\n  http://{host}:{port}/panel  (parola: {pass})\n  http://{host}:{port}/reviews",
@@ -148,19 +220,17 @@ pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &D
         trusted_proxies,
         public_cors_origins,
         max_connections,
-        runner_factory: if demo {
-            None
-        } else {
-            adapters::runner_factory_for(role)
-        },
-        media: if demo {
-            None
-        } else {
-            adapters::media_backend()
-        },
+        runner_factory: profile
+            .allows_collectors()
+            .then(|| adapters::runner_factory_for(role))
+            .flatten(),
+        media: profile
+            .allows_media_network()
+            .then(adapters::media_backend)
+            .flatten(),
         setup: setup.then(|| SetupOptions::stderr(env.kdf)),
         setup_app: setup_app.then(|| SetupAppOptions::stderr(env.kdf)),
-        desktop_host: (!demo && role.has_desktop_host()).then(|| {
+        desktop_host: (profile.allows_desktop_host() && role.has_desktop_host()).then(|| {
             Arc::new(host::SystemHost::new(
                 Arc::clone(&desktop.enroll_keyring),
                 Arc::clone(&desktop.systemctl),
@@ -182,25 +252,12 @@ pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &D
             })?;
         // In demo mode unlock with the fixed synthetic passphrase (never touches the keyring).
         // Otherwise the keyring is only touched inside the unlock attempt lazily.
-        let unlock: Option<DeviceUnlock> = if demo {
-            Some(
-                Arc::new(|vault: &Vault| vault.unlock(crate::demo::DEMO_PASSPHRASE))
-                    as DeviceUnlock,
-            )
-        } else {
-            unlock_with_device.then(|| {
-                let factory = Arc::clone(&desktop.keyring);
-                Arc::new(move |vault: &Vault| {
-                    let backend = factory().map_err(|_| kapi_store::Error::Backend)?;
-                    device_unlock(backend)(vault)
-                }) as DeviceUnlock
-            })
-        };
+        let unlock = profile.device_unlock(unlock_with_device, desktop);
         let mut tray = kapi_desktop::lifecycle::launch_tray(
             &options.host,
             options.port,
             &options.data_dir,
-            !no_tray && options.role.has_tray() && !setup_app && !demo,
+            !no_tray && options.role.has_tray() && !setup_app && profile.allows_tray(),
         )
         .ok();
         let stop = async {
@@ -215,7 +272,8 @@ pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &D
                 shutdown_signal().await;
             }
         };
-        let result = run_server_inner(options, listener, stop, unlock, demo).await;
+        let result =
+            run_server_inner(options, listener, stop, unlock, profile, prepared_vault).await;
         if let Some(child) = tray.as_mut() {
             kapi_desktop::lifecycle::stop_tray(child);
         }
@@ -278,7 +336,15 @@ pub async fn run_server_with(
     shutdown: impl std::future::Future<Output = ()>,
     device_unlock: Option<DeviceUnlock>,
 ) -> std::io::Result<()> {
-    run_server_inner(options, listener, shutdown, device_unlock, false).await
+    run_server_inner(
+        options,
+        listener,
+        shutdown,
+        device_unlock,
+        RuntimeProfile::Normal,
+        None,
+    )
+    .await
 }
 
 /// Runs an isolated synthetic demo server on `listener` (no collectors, media network, push,
@@ -289,7 +355,15 @@ pub async fn run_demo_server(
     shutdown: impl std::future::Future<Output = ()>,
 ) -> std::io::Result<()> {
     let unlock: DeviceUnlock = Arc::new(|vault: &Vault| vault.unlock(crate::demo::DEMO_PASSPHRASE));
-    run_server_inner(options, listener, shutdown, Some(unlock), true).await
+    run_server_inner(
+        options,
+        listener,
+        shutdown,
+        Some(unlock),
+        RuntimeProfile::Demo,
+        None,
+    )
+    .await
 }
 
 async fn run_server_inner(
@@ -297,7 +371,8 @@ async fn run_server_inner(
     listener: tokio::net::TcpListener,
     shutdown: impl std::future::Future<Output = ()>,
     device_unlock: Option<DeviceUnlock>,
-    demo: bool,
+    profile: RuntimeProfile,
+    prepared_vault: Option<Arc<Vault>>,
 ) -> std::io::Result<()> {
     let port = listener.local_addr()?.port();
     let setup = match &options.setup {
@@ -325,17 +400,20 @@ async fn run_server_inner(
         }
         None => None,
     };
-    if demo {
+    if profile.is_demo() {
         crate::demo::verify_demo_dir(&options.data_dir).map_err(std::io::Error::other)?;
     }
-    let vault = match &setup {
-        Some(_) => Vault::pending(&options.data_dir),
-        None if setup_app.is_some() && !keyfile => Vault::pending(&options.data_dir),
-        None => Vault::open(&options.data_dir),
-    }
-    .map_err(|_| std::io::Error::other("vault"))?;
+    let vault = match prepared_vault {
+        Some(vault) => vault,
+        None => match &setup {
+            Some(_) => Vault::pending(&options.data_dir),
+            None if setup_app.is_some() && !keyfile => Vault::pending(&options.data_dir),
+            None => Vault::open(&options.data_dir),
+        }
+        .map_err(|_| std::io::Error::other("vault"))?,
+    };
     let mut config = Config::new(&options.data_dir);
-    if demo {
+    if profile.uses_isolated_runtime_dir() {
         config.runtime_dir = Some(
             crate::demo::ensure_demo_runtime_dir(&options.data_dir)
                 .map_err(std::io::Error::other)?,
@@ -367,7 +445,9 @@ async fn run_server_inner(
     }
     config.set_role(options.role, options.desktop_host.clone());
     // 7.5a: the signed update check (cached status for the API, a daily background check)
-    let updater = (!demo).then(|| Arc::new(update::Updater::system(Some(&options.data_dir))));
+    let updater = profile
+        .allows_updates()
+        .then(|| Arc::new(update::Updater::system(Some(&options.data_dir))));
     config.update = updater
         .as_ref()
         .map(|u| Arc::new(update::ApiHost::new(Arc::clone(u))) as _);
@@ -392,24 +472,37 @@ async fn run_server_inner(
     if let Some(max) = options.max_connections {
         config.network.max_connections = max;
     }
-    config.runner_factory = if demo { None } else { options.runner_factory };
+    config.runner_factory = profile
+        .allows_collectors()
+        .then_some(options.runner_factory)
+        .flatten();
     // Background enrichment rides on the same backend (and the same pinned transport).
-    config.media.auto =
-        (!demo && options.media.is_some()).then(kapi_api::media_auto::AutoOptions::default);
-    config.media.backend = if demo { None } else { options.media };
-    config.media.images = (!demo).then(adapters::image_backend).flatten();
-    config.media.discovery = (!demo).then(adapters::discovery_backend).flatten();
+    config.media.auto = (profile.allows_media_network() && options.media.is_some())
+        .then(kapi_api::media_auto::AutoOptions::default);
+    config.media.backend = profile
+        .allows_media_network()
+        .then_some(options.media)
+        .flatten();
+    config.media.images = profile
+        .allows_media_network()
+        .then(adapters::image_backend)
+        .flatten();
+    config.media.discovery = profile
+        .allows_media_network()
+        .then(adapters::discovery_backend)
+        .flatten();
     config.device.unlock = device_unlock.clone();
     // 6.4: every role can push to a configured target; only the server receives pushes.
-    config.sync.worker.push = if demo {
-        None
-    } else {
-        crate::sync_push::HttpsPush::shared()
-            .ok()
-            .map(kapi_sync_io::worker::PushHandle)
-    };
+    config.sync.worker.push = profile
+        .allows_push()
+        .then(|| {
+            crate::sync_push::HttpsPush::shared()
+                .ok()
+                .map(kapi_sync_io::worker::PushHandle)
+        })
+        .flatten();
     // The owner finishes a member's departure on its own (K6b; docs/KARARLAR.md, 25 Kasım).
-    config.sync.worker.auto_leave = !demo;
+    config.sync.worker.auto_leave = profile.allows_auto_leave();
     config.sync.push_target_validator = Some(Arc::new(|text| {
         crate::sync_push::validate_target(text, false)
     }));

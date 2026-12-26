@@ -349,3 +349,41 @@ async fn demo_vault_seeds_synthetic_data_serves_api_and_reopens_cleanly() {
     let _ = stop.send(());
     server.await.unwrap().unwrap();
 }
+
+#[test]
+fn demo_atomic_staging_cleans_up_on_failure_and_leaves_no_temp_dirs() {
+    let base = tempfile::tempdir().unwrap();
+    let has_staging = || {
+        std::fs::read_dir(base.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".kapi-demo-staging-")
+            })
+    };
+
+    // Invalid KDF fails before publish: target dir must not be created and staging dir is removed.
+    let missing = base.path().join("failed-demo");
+    let bad_kdf = KdfParams {
+        opslimit: 0,
+        memlimit: 0,
+    };
+    assert!(prepare_demo_vault(&missing, bad_kdf).is_err());
+    assert!(!missing.exists(), "failed init must not publish data_dir");
+    assert!(!has_staging(), "failed init must clean up staging dir");
+
+    // Existing empty directory is initialized atomically without leftover staging dirs.
+    let empty = base.path().join("empty-demo");
+    std::fs::create_dir(&empty).unwrap();
+    let vault = prepare_demo_vault(&empty, TEST_KDF).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(empty.join(DEMO_MARKER_NAME)).unwrap(),
+        DEMO_MARKER_CONTENT
+    );
+    assert!(empty.join(kapi_store::KEYFILE_NAME).is_file());
+    assert!(empty.join("kapi.db").is_file());
+    assert!(!has_staging(), "successful init must leave no staging dir");
+    vault.lock();
+}
