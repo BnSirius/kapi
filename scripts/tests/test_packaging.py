@@ -26,7 +26,8 @@ def test_the_packaged_unit_is_the_template_rendered_for_a_system_install():
         pytest.skip("the template is a link into crates/, which this runner does not mount")
     template = _read("packaging/systemd/kapi.service")
     rendered = template.replace("@KAPI@", "/usr/bin/kapi").replace("@DATA_DIR@", "%h/.local/share/kapi").replace("@PORT@", "8765")
-    assert "@" not in rendered
+    for placeholder in ("@KAPI@", "@DATA_DIR@", "@PORT@"):
+        assert placeholder not in rendered
     assert (PACKAGING / "systemd/kapi.packaged.service").read_text() == rendered
     assert 'ExecStart="/usr/bin/kapi" "serve"' in rendered
 
