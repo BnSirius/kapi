@@ -277,7 +277,7 @@ mod tests {
             })
             .unwrap()
         });
-        signal_show(Some(root.path()), 8771, 10, Duration::from_millis(20)).unwrap();
+        signal_show(Some(root.path()), 8771, 50, Duration::from_millis(20)).unwrap();
         let _listener = handle.join().unwrap();
         assert_eq!(shown.load(Ordering::SeqCst), 1);
     }

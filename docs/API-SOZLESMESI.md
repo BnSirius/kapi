@@ -8,7 +8,7 @@
 > şeması ve dönebilen hata durum kodları vardır; sonradan eklenen uçlar (senkron, hesap, scrobble, istatistik,
 > keşif, görsel proxy, `/app`) dahildir. `spec/openapi/openapi.json` ilk sürümden **dondurulmuş** bir
 > kanıt dosyasıdır ve artık güncellenmez (`/openapi.json` ucu sunulmaz). Yeni uç eklerken `kapi.json` da güncellenmezse
-> `cargo test -p kapi-api --test contract` düşer (yönlendirici ↔ şema eşitliği, gövde sınırları, `$ref` bütünlüğü ve
+> `cargo test -p kapi-api --test integration contract` düşer (yönlendirici ↔ şema eşitliği, gövde sınırları, `$ref` bütünlüğü ve
 > temsilî canlı yanıtların şemaya uyumu). Emin olunamayan alanlar `x-kapi-unverified: true` ile işaretlidir. Hata
 > gövdesi tek `Error` şemasıdır (`{detail, code}`, P.2); ListenBrainz uyumlu uçlar `LbError`, HTTPS senkron alıcısı
 > `SyncReject` (`{detail, code, expected_*?}`) kullanır. `spec/openapi/kapi.json` doğrudan tek kaynak olarak düzenlenir.
@@ -1673,7 +1673,7 @@ P.1 sırasında kodla belge arasında bulunan farklar. Burada yazılanlar **kodu
      kaynakları sahibe verir (`taken_over`) ve `/v1/sync/revoke` gibi kapsülleri döner. Tekrar çağrılabilir. Owner'da `kapi serve` bunu her turda kendiliğinden yapar (kurtarma yolu olarak kalır); otomatik tur işi bitirmişse yanıt `{granted: [], taken_over, revoked: null, already_done: true}` olur. Durumda owner için `leave_auto: {events[], error}` (son 20 otomatik işlem, son hata) bulunur. Hatalar:
      `400 PAIR_NOT_OWNER`, `400 CONTROL_DEVICE_NOT_ACTIVE`, `409 LEAVE_NOT_REQUESTED`.
    - İçe aktarıcı ayrılan cihazın kaydından sonraki paketlerini `403 DEVICE_LEFT` ile reddeder.
-13. **Girdi kuralları (P.3).** Testi: `crates/kapi-api/tests/input_limits.rs` (uç listesini `kapi.json`'dan alır; yeni uç
+13. **Girdi kuralları (P.3).** Testi: `crates/kapi-api/tests/integration/input_limits.rs` (uç listesini `kapi.json`'dan alır; yeni uç
     kendiliğinden kapsanır). Makine kodları `spec/openapi/error-codes.json`'dadır; durum her zaman `400` (istemcileri
     kırmamak için `422`'ye taşınmadı; `422 VALIDATION` yalnız sorgu bütçesi).
     - **Gövde:** `BAD_JSON` (JSON değil/boş/UTF-8 değil), `FIELD_TYPE` (gövde nesne değil ya da alan türü yanlış),
