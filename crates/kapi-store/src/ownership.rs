@@ -43,9 +43,155 @@ pub(crate) const TRANSFERABLE: [&str; 11] = [
 pub const LOCAL_ONLY_SOURCES: [&str; 4] =
     ["activitywatch", "superproductivity", "heroic", "lutris"];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CheckpointFamily {
+    /// Time-cursor music readers (`lastfm`, `listenbrainz`, `maloja`, `koito`).
+    Listen {
+        account_bound: bool,
+        casefold_account: bool,
+    },
+    Trakt,
+    Hardcover,
+    Steam,
+    RetroAchievements,
+    Productivity,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SourceCapabilities {
+    source: &'static str,
+    transferable: bool,
+    server_eligible: bool,
+    checkpoint: CheckpointFamily,
+    required_secrets: &'static [&'static str],
+}
+
+const SOURCE_CAPABILITIES: [SourceCapabilities; 14] = [
+    SourceCapabilities {
+        source: "activitywatch",
+        transferable: false,
+        server_eligible: false,
+        checkpoint: CheckpointFamily::None,
+        required_secrets: &[],
+    },
+    SourceCapabilities {
+        source: "superproductivity",
+        transferable: true,
+        server_eligible: false,
+        checkpoint: CheckpointFamily::Productivity,
+        required_secrets: &["source:superproductivity:token"],
+    },
+    SourceCapabilities {
+        source: "lastfm",
+        transferable: true,
+        server_eligible: true,
+        checkpoint: CheckpointFamily::Listen {
+            account_bound: true,
+            casefold_account: true,
+        },
+        required_secrets: &["source:lastfm:api_key"],
+    },
+    SourceCapabilities {
+        source: "listenbrainz",
+        transferable: true,
+        server_eligible: true,
+        checkpoint: CheckpointFamily::Listen {
+            account_bound: true,
+            casefold_account: false,
+        },
+        required_secrets: &[],
+    },
+    SourceCapabilities {
+        source: "trakt",
+        transferable: true,
+        server_eligible: true,
+        checkpoint: CheckpointFamily::Trakt,
+        required_secrets: &["trakt:client_id", "trakt:oauth"],
+    },
+    SourceCapabilities {
+        source: "steam",
+        transferable: true,
+        server_eligible: true,
+        checkpoint: CheckpointFamily::Steam,
+        required_secrets: &["source:steam:api_key", "source:steam:steamid64"],
+    },
+    SourceCapabilities {
+        source: "retroachievements",
+        transferable: true,
+        server_eligible: true,
+        checkpoint: CheckpointFamily::RetroAchievements,
+        required_secrets: &["source:retroachievements:api_key"],
+    },
+    SourceCapabilities {
+        source: "hardcover",
+        transferable: true,
+        server_eligible: true,
+        checkpoint: CheckpointFamily::Hardcover,
+        required_secrets: &["source:hardcover:token"],
+    },
+    SourceCapabilities {
+        source: "maloja",
+        transferable: true,
+        server_eligible: true,
+        checkpoint: CheckpointFamily::Listen {
+            account_bound: false,
+            casefold_account: false,
+        },
+        required_secrets: &[],
+    },
+    SourceCapabilities {
+        source: "koito",
+        transferable: true,
+        server_eligible: true,
+        checkpoint: CheckpointFamily::Listen {
+            account_bound: false,
+            casefold_account: false,
+        },
+        required_secrets: &[],
+    },
+    SourceCapabilities {
+        source: "scrobble",
+        transferable: true,
+        server_eligible: true,
+        checkpoint: CheckpointFamily::None,
+        required_secrets: &[],
+    },
+    SourceCapabilities {
+        source: "heroic",
+        transferable: false,
+        server_eligible: false,
+        checkpoint: CheckpointFamily::None,
+        required_secrets: &[],
+    },
+    SourceCapabilities {
+        source: "lutris",
+        transferable: false,
+        server_eligible: false,
+        checkpoint: CheckpointFamily::None,
+        required_secrets: &[],
+    },
+    SourceCapabilities {
+        source: "game_scrobble",
+        transferable: true,
+        server_eligible: true,
+        checkpoint: CheckpointFamily::None,
+        required_secrets: &[],
+    },
+];
+
+fn source_capabilities(source: &str) -> Option<&'static SourceCapabilities> {
+    SOURCE_CAPABILITIES.iter().find(|cap| cap.source == source)
+}
+
+fn is_transferable(source: &str) -> bool {
+    source_capabilities(source).is_some_and(|cap| cap.transferable)
+}
+
 /// Whether a server-role device may collect or own `source`.
+/// Unknown sources default to `false` (explicit allowlist in [`SOURCE_CAPABILITIES`]).
 pub fn server_may_own(source: &str) -> bool {
-    !LOCAL_ONLY_SOURCES.contains(&source)
+    source_capabilities(source).is_some_and(|cap| cap.server_eligible)
 }
 
 const MAX_HANDOFF_BYTES: usize = 2_000_000;
@@ -177,8 +323,8 @@ fn number(value: &Value) -> Result<i64> {
         .filter(|n| (0..=(1 << 53)).contains(n))
         .ok_or_else(bad_record)
 }
-fn account(source: &str, username: &str) -> String {
-    let value = if matches!(source, "lastfm" | "retroachievements") {
+fn account_hash(casefold_account: bool, username: &str) -> String {
+    let value = if casefold_account {
         kapi_model::casefold(username)
     } else {
         username.to_owned()
@@ -199,11 +345,17 @@ fn object<'a>(map: &'a Map<String, Value>, key: &str) -> Result<Option<&'a Map<S
 
 /// Explicit allowlist: never export settings blobs, secrets or OAuth state.
 fn checkpoint(c: &Conn<'_>, source: &str) -> Result<Map<String, Value>> {
+    let family = source_capabilities(source)
+        .map(|cap| cap.checkpoint)
+        .unwrap_or(CheckpointFamily::None);
     let state = read(c, &format!("source:{source}:state"))?;
     let resume = read(c, &format!("source:{source}:resume"))?;
     let mut result = Map::new();
-    match source {
-        "lastfm" | "listenbrainz" => {
+    match family {
+        CheckpointFamily::Listen {
+            account_bound,
+            casefold_account,
+        } => {
             if let Some(v) = state.get("collect_since") {
                 result.insert("collect_since".into(), date(v)?.into());
             }
@@ -219,36 +371,23 @@ fn checkpoint(c: &Conn<'_>, source: &str) -> Result<Map<String, Value>> {
                     .unwrap_or(from);
                 result.insert("watermark".into(), current.min(from).into());
             }
-            let username = read(c, &format!("source:{source}"))?
-                .get("username")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            if !username.is_empty() {
-                result.insert("account".into(), account(source, &username).into());
-            } else if let Some(v) = resume.get("account") {
-                result.insert("account".into(), v.clone());
+            if account_bound {
+                let username = read(c, &format!("source:{source}"))?
+                    .get("username")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                if !username.is_empty() {
+                    result.insert(
+                        "account".into(),
+                        account_hash(casefold_account, &username).into(),
+                    );
+                } else if let Some(v) = resume.get("account") {
+                    result.insert("account".into(), v.clone());
+                }
             }
         }
-        "maloja" | "koito" => {
-            // Self-hosted readers: a time cursor only. No account binding, because the same
-            // server is often reached through a different address on each device.
-            if let Some(v) = state.get("collect_since") {
-                result.insert("collect_since".into(), date(v)?.into());
-            }
-            if let Some(v) = state.get("watermark") {
-                result.insert("watermark".into(), number(v)?.into());
-            }
-            if let Some(pending) = object(&state, "pending")?.filter(|p| !p.is_empty()) {
-                let from = number(field(pending, "from")?)?;
-                let current = result
-                    .get("watermark")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(from);
-                result.insert("watermark".into(), current.min(from).into());
-            }
-        }
-        "trakt" => {
+        CheckpointFamily::Trakt => {
             for key in ["since", "collect_since"] {
                 if let Some(v) = state.get(key) {
                     result.insert(key.into(), date(v)?.into());
@@ -265,7 +404,7 @@ fn checkpoint(c: &Conn<'_>, source: &str) -> Result<Map<String, Value>> {
                 result.insert("since".into(), current.min(normalized).into());
             }
         }
-        "hardcover" => {
+        CheckpointFamily::Hardcover => {
             if let Some(v) = state.get("user_id") {
                 result.insert("user_id".into(), number(v)?.into());
             }
@@ -282,13 +421,13 @@ fn checkpoint(c: &Conn<'_>, source: &str) -> Result<Map<String, Value>> {
                 );
             }
         }
-        "steam" => {
+        CheckpointFamily::Steam => {
             match c
                 .secret("source:steam:steamid64")?
                 .filter(|s| !s.is_empty())
             {
                 Some(id) => {
-                    result.insert("account".into(), account(source, &id).into());
+                    result.insert("account".into(), account_hash(false, &id).into());
                 }
                 None => {
                     if let Some(v) = resume.get("account") {
@@ -325,14 +464,14 @@ fn checkpoint(c: &Conn<'_>, source: &str) -> Result<Map<String, Value>> {
             }
             result.insert("games".into(), games.into());
         }
-        "retroachievements" => {
+        CheckpointFamily::RetroAchievements => {
             let username = read(c, "source:retroachievements")?
                 .get("username")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
             if !username.is_empty() {
-                result.insert("account".into(), account(source, &username).into());
+                result.insert("account".into(), account_hash(true, &username).into());
             } else if let Some(v) = resume.get("account") {
                 result.insert("account".into(), v.clone());
             }
@@ -365,21 +504,29 @@ fn checkpoint(c: &Conn<'_>, source: &str) -> Result<Map<String, Value>> {
             }
             result.insert("games".into(), games.into());
         }
-        _ => {}
+        CheckpointFamily::Productivity | CheckpointFamily::None => {}
     }
     Ok(result)
 }
 
 fn validate_checkpoint(source: &str, value: &Value) -> Result<Map<String, Value>> {
     let value = value.as_object().ok_or_else(bad_record)?;
-    let allowed: &[&str] = match source {
-        "lastfm" | "listenbrainz" => &["collect_since", "watermark", "account"],
-        "maloja" | "koito" => &["collect_since", "watermark"],
-        "trakt" => &["since", "collect_since"],
-        "hardcover" => &["user_id", "pending"],
-        "steam" => &["games", "account"],
-        "retroachievements" => &["games", "account"],
-        _ => &[],
+    let family = source_capabilities(source)
+        .map(|cap| cap.checkpoint)
+        .unwrap_or(CheckpointFamily::None);
+    let allowed: &[&str] = match family {
+        CheckpointFamily::Listen {
+            account_bound: true,
+            ..
+        } => &["collect_since", "watermark", "account"],
+        CheckpointFamily::Listen {
+            account_bound: false,
+            ..
+        } => &["collect_since", "watermark"],
+        CheckpointFamily::Trakt => &["since", "collect_since"],
+        CheckpointFamily::Hardcover => &["user_id", "pending"],
+        CheckpointFamily::Steam | CheckpointFamily::RetroAchievements => &["games", "account"],
+        CheckpointFamily::Productivity | CheckpointFamily::None => &[],
     };
     if value.keys().any(|k| !allowed.contains(&k.as_str())) {
         return Err(bad_record());
@@ -426,33 +573,38 @@ fn validate_checkpoint(source: &str, value: &Value) -> Result<Map<String, Value>
                 let mut seen = HashSet::new();
                 for game in list {
                     let game = game.as_object().ok_or_else(bad_record)?;
-                    if source == "retroachievements" {
-                        let expected = ["game_id", "last_played", "num_achieved"];
-                        if game.len() != 3 || !expected.iter().all(|k| game.contains_key(*k)) {
-                            return Err(bad_record());
+                    match family {
+                        CheckpointFamily::RetroAchievements => {
+                            let expected = ["game_id", "last_played", "num_achieved"];
+                            if game.len() != 3 || !expected.iter().all(|k| game.contains_key(*k)) {
+                                return Err(bad_record());
+                            }
+                            let game_id = number(&game["game_id"])?;
+                            if game_id == 0 || !seen.insert(game_id) {
+                                return Err(bad_record());
+                            }
+                            games.push(json!({
+                                "game_id": game_id,
+                                "last_played": date(&game["last_played"])?,
+                                "num_achieved": number(&game["num_achieved"])?,
+                            }));
                         }
-                        let game_id = number(&game["game_id"])?;
-                        if game_id == 0 || !seen.insert(game_id) {
-                            return Err(bad_record());
+                        CheckpointFamily::Steam => {
+                            let expected = ["appid", "total", "observed_at"];
+                            if game.len() != 3 || !expected.iter().all(|k| game.contains_key(*k)) {
+                                return Err(bad_record());
+                            }
+                            let appid = number(&game["appid"])?;
+                            if !seen.insert(appid) {
+                                return Err(bad_record());
+                            }
+                            games.push(json!({
+                                "appid": appid,
+                                "total": number(&game["total"])?,
+                                "observed_at": date(&game["observed_at"])?,
+                            }));
                         }
-                        games.push(json!({
-                            "game_id": game_id,
-                            "last_played": date(&game["last_played"])?,
-                            "num_achieved": number(&game["num_achieved"])?,
-                        }));
-                    } else {
-                        let expected = ["appid", "total", "observed_at"];
-                        if game.len() != 3 || !expected.iter().all(|k| game.contains_key(*k)) {
-                            return Err(bad_record());
-                        }
-                        let appid = number(&game["appid"])?;
-                        if !seen.insert(appid) {
-                            return Err(bad_record());
-                        }
-                        games.push(json!({
-                            "appid": appid, "total": number(&game["total"])?,
-                            "observed_at": date(&game["observed_at"])?,
-                        }));
+                        _ => return Err(bad_record()),
                     }
                 }
                 games.into()
@@ -514,7 +666,7 @@ pub fn release_in(
     local: &str,
     after_sync: impl FnOnce(&Conn<'_>, &(String, u64)) -> Result<()>,
 ) -> Result<Released> {
-    if !TRANSFERABLE.contains(&source) {
+    if !is_transferable(source) {
         return Err(value_error("Bu kaynak devredilemez"));
     }
     let target = identity(&json!(target))?;
@@ -572,7 +724,7 @@ pub fn release_in(
 /// device (a `forced` grant, no cursor), so the next collector starts from scratch and its
 /// events dedup on their upstream key. Only the caller's own transferable source.
 pub(crate) fn abandon_in(c: &Conn<'_>, source: &str, local: &str) -> Result<()> {
-    if !TRANSFERABLE.contains(&source) {
+    if !is_transferable(source) {
         return Err(value_error("Bu kaynak devredilemez"));
     }
     let (owner, generation) = ownership_in(c, source)?;
@@ -614,7 +766,7 @@ pub(crate) fn accept_sync_handoffs(c: &Conn<'_>) -> Result<Vec<String>> {
     )?;
     let mut taken = Vec::new();
     for (handoff_id, source, to_generation, cursor) in rows {
-        if !TRANSFERABLE.contains(&source.as_str()) {
+        if !is_transferable(&source) {
             continue;
         }
         // An unusable cursor still hands the source over (the server then collects from
@@ -684,9 +836,7 @@ pub fn claim(db: &Database, source: &str, record: &Value) -> Result<Value> {
     let map = record
         .as_object()
         .filter(|m| {
-            TRANSFERABLE.contains(&source)
-                && m.len() == 6
-                && keys.iter().all(|k| m.contains_key(*k))
+            is_transferable(source) && m.len() == 6 && keys.iter().all(|k| m.contains_key(*k))
         })
         .ok_or_else(bad_record)?;
     if !map["version"].as_i64().is_some_and(|v| v == 1) || map["source"].as_str() != Some(source) {
@@ -741,16 +891,10 @@ pub fn restore_checkpoint_in(c: &Conn<'_>, source: &str, finish: bool) -> Result
         .filter(|(k, _)| !["account", "games"].contains(&k.as_str()))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
+    let cap = source_capabilities(source);
+    let family = cap.map(|c| c.checkpoint).unwrap_or(CheckpointFamily::None);
     if finish {
-        let required: &[&str] = match source {
-            "lastfm" => &["source:lastfm:api_key"],
-            "steam" => &["source:steam:api_key", "source:steam:steamid64"],
-            "retroachievements" => &["source:retroachievements:api_key"],
-            "hardcover" => &["source:hardcover:token"],
-            "trakt" => &["trakt:client_id", "trakt:oauth"],
-            "superproductivity" => &["source:superproductivity:token"],
-            _ => &[],
-        };
+        let required = cap.map(|c| c.required_secrets).unwrap_or(&[]);
         let mut all = true;
         for name in required {
             all &= c.has_secret(name)?;
@@ -761,51 +905,51 @@ pub fn restore_checkpoint_in(c: &Conn<'_>, source: &str, finish: bool) -> Result
             c.execute("DELETE FROM settings WHERE key = ?", [&resume_key])?;
         }
     }
-    match source {
-        "lastfm" | "listenbrainz" => {
-            let username = read(c, &format!("source:{source}"))?
-                .get("username")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            if !username.is_empty()
-                && cursor
-                    .get("account")
-                    .is_some_and(|a| a.as_str() != Some(&account(source, &username)))
-            {
-                return Err(conflict("Devredilen hesapla yeniden bağlan"));
+    match family {
+        CheckpointFamily::Listen {
+            account_bound,
+            casefold_account,
+        } => {
+            if account_bound {
+                let username = read(c, &format!("source:{source}"))?
+                    .get("username")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                if !username.is_empty()
+                    && cursor.get("account").is_some_and(|a| {
+                        a.as_str() != Some(&account_hash(casefold_account, &username))
+                    })
+                {
+                    return Err(conflict("Devredilen hesapla yeniden bağlan"));
+                }
             }
             if !(cursor.contains_key("collect_since") && cursor.contains_key("watermark")) {
                 return Ok(());
             }
         }
-        "maloja" | "koito" => {
-            if !(cursor.contains_key("collect_since") && cursor.contains_key("watermark")) {
-                return Ok(());
-            }
-        }
-        "hardcover" if state.contains_key("pending") => {
+        CheckpointFamily::Hardcover if state.contains_key("pending") => {
             let mut pending = state["pending"].as_object().ok_or(Error::Invalid)?.clone();
             for key in ["book", "read_after", "read_count", "books"] {
                 pending.insert(key.into(), 0.into());
             }
             state.insert("pending".into(), pending.into());
         }
-        "trakt" if state.contains_key("since") => {
+        CheckpointFamily::Trakt if state.contains_key("since") => {
             let since = Utc::parse(state["since"].as_str().ok_or(Error::Invalid)?)?;
             let earlier = since
                 .checked_add_seconds(-300)
                 .ok_or_else(|| value_error("Geçersiz zaman"))?;
             state.insert("since".into(), earlier.timestamp().into());
         }
-        "steam" => {
+        CheckpointFamily::Steam => {
             if let Some(id) = c
                 .secret("source:steam:steamid64")?
                 .filter(|s| !s.is_empty())
             {
                 if cursor
                     .get("account")
-                    .is_some_and(|a| a.as_str() != Some(&account(source, &id)))
+                    .is_some_and(|a| a.as_str() != Some(&account_hash(false, &id)))
                 {
                     return Err(conflict("Devredilen hesapla yeniden bağlan"));
                 }
@@ -829,7 +973,7 @@ pub fn restore_checkpoint_in(c: &Conn<'_>, source: &str, finish: bool) -> Result
                 write(c, &format!("source:steam:game:{appid:010}"), entry)?;
             }
         }
-        "retroachievements" => {
+        CheckpointFamily::RetroAchievements => {
             let username = read(c, "source:retroachievements")?
                 .get("username")
                 .and_then(Value::as_str)
@@ -838,7 +982,7 @@ pub fn restore_checkpoint_in(c: &Conn<'_>, source: &str, finish: bool) -> Result
             if !username.is_empty()
                 && cursor
                     .get("account")
-                    .is_some_and(|a| a.as_str() != Some(&account(source, &username)))
+                    .is_some_and(|a| a.as_str() != Some(&account_hash(true, &username)))
             {
                 return Err(conflict("Devredilen hesapla yeniden bağlan"));
             }
@@ -869,7 +1013,10 @@ pub fn restore_checkpoint_in(c: &Conn<'_>, source: &str, finish: bool) -> Result
                 )?;
             }
         }
-        _ => {}
+        CheckpointFamily::Trakt
+        | CheckpointFamily::Hardcover
+        | CheckpointFamily::Productivity
+        | CheckpointFamily::None => {}
     }
     write(c, &format!("source:{source}:state"), state)
 }
@@ -877,6 +1024,32 @@ pub fn restore_checkpoint_in(c: &Conn<'_>, source: &str, finish: bool) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capability_registry_matches_exported_lists_and_denies_unknown_sources() {
+        let cap_sources: Vec<&str> = SOURCE_CAPABILITIES.iter().map(|c| c.source).collect();
+        assert_eq!(cap_sources, SOURCES);
+        let cap_transferable: Vec<&str> = SOURCE_CAPABILITIES
+            .iter()
+            .filter(|c| c.transferable)
+            .map(|c| c.source)
+            .collect();
+        assert_eq!(cap_transferable, TRANSFERABLE);
+        let cap_local_only: Vec<&str> = SOURCE_CAPABILITIES
+            .iter()
+            .filter(|c| !c.server_eligible)
+            .map(|c| c.source)
+            .collect();
+        assert_eq!(cap_local_only, LOCAL_ONLY_SOURCES);
+
+        // Super Productivity is transferable yet NOT server-eligible.
+        assert!(is_transferable("superproductivity"));
+        assert!(!server_may_own("superproductivity"));
+
+        // Unknown sources default to NOT server-eligible and NOT transferable.
+        assert!(!server_may_own("unknown_source"));
+        assert!(!is_transferable("unknown_source"));
+    }
 
     #[test]
     fn a_server_owns_cloud_sources_but_no_local_ones() {

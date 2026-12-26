@@ -37,6 +37,7 @@ pub mod review_routes;
 pub mod role;
 pub mod runner;
 pub mod scrobble;
+pub(crate) mod scrobble_common;
 pub mod serve;
 pub mod sessions;
 pub mod settings_routes;

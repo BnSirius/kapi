@@ -19,17 +19,19 @@
 //!   or built from structure (index, limit); they never echo submitted content or secrets.
 use crate::handlers::{ok, S};
 use crate::http::{Ctx, Fail, R};
-use crate::sessions::{Admission, AdmissionGuard, UnlockLimiter};
+use crate::scrobble_common::{
+    live_token, parse_credential, source_status, AuthFailure, Credential, ExpiringPresence,
+    ScrobbleAdmission,
+};
+use crate::sessions::AdmissionGuard;
 use crate::state::{clock_seconds, dbf};
 use crate::util::{json_response, set_header, Resp};
 use crate::vault_session::blocking_ctx as blocking;
 use axum::body::Body;
 use kapi_model::{json_text, py_len, py_strip, Event, Utc};
-use kapi_store::ownership;
-use kapi_store::tokens::{TokenInfo, SCROBBLE_WRITE};
+use kapi_store::tokens::SCROBBLE_WRITE;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,20 +53,26 @@ impl Default for ScrobbleConfig {
     }
 }
 
-/// Scrobble intake limiter, admission gate and `playing_now` timer generation.
+/// Scrobble intake limiter, admission gate and `playing_now` timer state.
 pub struct ScrobbleState {
-    pub limiter: UnlockLimiter,
-    pub gate: Admission,
-    pub now_gen: AtomicU64,
+    pub admission: ScrobbleAdmission,
+    pub presence: ExpiringPresence,
 }
 
 impl ScrobbleState {
     pub fn new(cfg: &ScrobbleConfig) -> Self {
         Self {
-            limiter: UnlockLimiter::default(),
-            gate: Admission::new(cfg.burst, cfg.rate, 4),
-            now_gen: AtomicU64::new(0),
+            admission: ScrobbleAdmission::new(cfg.burst, cfg.rate, 4),
+            presence: ExpiringPresence::new(),
         }
+    }
+}
+
+impl std::ops::Deref for ScrobbleState {
+    type Target = ScrobbleAdmission;
+
+    fn deref(&self) -> &Self::Target {
+        &self.admission
     }
 }
 
@@ -127,42 +135,17 @@ pub fn finish(response: &mut Resp) {
 
 // ---- credential, intake switch ----------------------------------------------------------
 
-enum Credential {
-    Missing,
-    Malformed,
-    Token(String),
-}
-
-fn credential(ctx: &Ctx) -> Credential {
-    let all = ctx.header_all("authorization");
-    match all.as_slice() {
-        [] => Credential::Missing,
-        [one] => match one.split_once(' ') {
-            Some((scheme, token))
-                if (scheme.eq_ignore_ascii_case("token")
-                    || scheme.eq_ignore_ascii_case("bearer"))
-                    && !token.is_empty()
-                    && !token.contains(' ') =>
-            {
-                Credential::Token(token.to_owned())
-            }
-            _ => Credential::Malformed,
-        },
-        _ => Credential::Malformed,
+fn lb_auth_error(failure: AuthFailure) -> Fail {
+    match failure {
+        AuthFailure::Throttled(retry) => {
+            let mut fail = Fail::lb(429, "Rate limit exceeded.");
+            fail.headers.push(("retry-after", retry.to_string()));
+            fail
+        }
+        AuthFailure::Missing => Fail::lb(401, "You need to provide an Authorization header."),
+        AuthFailure::Invalid => Fail::lb(401, "Invalid authorization token."),
+        AuthFailure::WrongScope => Fail::lb(403, "The token lacks the scrobble.write scope."),
     }
-}
-
-/// The live token of the request (`None`: absent, malformed, unknown or revoked).
-fn live_token(
-    state: S,
-    live: &crate::state::Live,
-    credential: &Credential,
-) -> Result<Option<TokenInfo>, Fail> {
-    let Credential::Token(secret) = credential else {
-        return Ok(None);
-    };
-    // The local control token and cookie sessions are deliberately not consulted.
-    state.tokens(live).authenticate(secret).map_err(dbf)
 }
 
 struct Intake {
@@ -171,19 +154,11 @@ struct Intake {
 
 /// The intake is usable: switched on, collected on this device.
 fn intake(live: &crate::state::Live) -> Result<Intake, Fail> {
-    let settings = live
-        .db
-        .read(|c| c.setting_json(&format!("source:{SOURCE}")))
-        .map_err(dbf)?;
-    let enabled = settings
-        .as_ref()
-        .and_then(|s| s.get("enabled"))
-        .and_then(Value::as_bool)
-        == Some(true);
+    let (settings, enabled, local) = source_status(live, SOURCE)?;
     if !enabled {
         return Err(Fail::lb(403, "Scrobble intake is disabled."));
     }
-    if !ownership::is_local(&live.db, SOURCE).map_err(dbf)? {
+    if !local {
         return Err(Fail::lb(403, "Scrobbles are collected on another device."));
     }
     let username = settings
@@ -196,49 +171,12 @@ fn intake(live: &crate::state::Live) -> Result<Intake, Fail> {
     Ok(Intake { username })
 }
 
-/// 429 while this client has too many recent failed token authentications (the panel's
-/// 5-per-client / 20-overall 15-minute window, kept separate from panel login).
-fn throttled(scrobble: &ScrobbleState, now: f64, peer: &str) -> Result<(), Fail> {
-    match scrobble.limiter.retry_after(peer, now) {
-        Some(retry) => {
-            let mut fail = Fail::lb(429, "Rate limit exceeded.");
-            fail.headers.push(("retry-after", retry.to_string()));
-            Err(fail)
-        }
-        None => Ok(()),
-    }
-}
-
-fn failed_auth(scrobble: &ScrobbleState, now: f64, peer: &str) {
-    scrobble.limiter.failed(peer, now);
-}
-
 /// Auth + intake switch for a request that needs `scrobble.write` (401 invalid, 403 scope).
 fn admit(state: S, ctx: &Ctx) -> Result<(Arc<crate::state::Live>, Intake), Fail> {
-    let live = state.require_unlocked()?;
-    let now = clock_seconds(&state.cfg.clock);
-    throttled(&state.scrobble, now, &ctx.peer)?;
-    let credential = credential(ctx);
-    match &credential {
-        Credential::Missing => {
-            return Err(Fail::lb(
-                401,
-                "You need to provide an Authorization header.",
-            ))
-        }
-        Credential::Malformed => {
-            failed_auth(&state.scrobble, now, &ctx.peer);
-            return Err(Fail::lb(401, "Invalid authorization token."));
-        }
-        Credential::Token(_) => {}
-    }
-    let Some(info) = live_token(state, &live, &credential)? else {
-        failed_auth(&state.scrobble, now, &ctx.peer);
-        return Err(Fail::lb(401, "Invalid authorization token."));
-    };
-    if !info.has_explicit(SCROBBLE_WRITE) {
-        return Err(Fail::lb(403, "The token lacks the scrobble.write scope."));
-    }
+    let live = state
+        .scrobble
+        .admission
+        .authenticate(state, ctx, SCROBBLE_WRITE, lb_auth_error)?;
     let intake = intake(&live)?;
     Ok((live, intake))
 }
@@ -247,7 +185,7 @@ fn admit(state: S, ctx: &Ctx) -> Result<(Arc<crate::state::Live>, Intake), Fail>
 
 pub fn validate_token(state: S, ctx: &Ctx) -> R {
     state.with_live(|live| {
-        let credential = credential(ctx);
+        let credential = parse_credential(ctx);
         if matches!(credential, Credential::Missing) {
             return Err(Fail::lb(
                 400,
@@ -255,11 +193,14 @@ pub fn validate_token(state: S, ctx: &Ctx) -> R {
             ));
         }
         let now = clock_seconds(&state.cfg.clock);
-        throttled(&state.scrobble, now, &ctx.peer)?;
+        state
+            .scrobble
+            .admission
+            .check_throttled(now, &ctx.peer, lb_auth_error)?;
         let usable = live_token(state, live, &credential)?
             .is_some_and(|info| info.has_explicit(SCROBBLE_WRITE));
         if !usable {
-            failed_auth(&state.scrobble, now, &ctx.peer);
+            state.scrobble.admission.failed_auth(now, &ctx.peer);
             return ok(&json!({"code": 200, "message": "Token invalid.", "valid": false}));
         }
         let intake = intake(live)?;
@@ -574,17 +515,18 @@ fn submit_blocking(state: S, ctx: &Ctx) -> Result<Option<Armed>, Fail> {
                     .scrobble
                     .now_ttl
                     .unwrap_or_else(|| now_ttl(listen.duration));
-                let generation = state.scrobble.now_gen.fetch_add(1, Ordering::SeqCst) + 1;
-                live.ingest
-                    .set_now(
-                        "listening",
-                        SOURCE,
-                        Some(&json!({
-                            "title": listen.title, "artist": listen.artist,
-                            "album": listen.album, "since": now.json(),
-                        })),
-                    )
-                    .map_err(dbf)?;
+                let generation = state.scrobble.presence.commit_set(|| {
+                    live.ingest
+                        .set_now(
+                            "listening",
+                            SOURCE,
+                            Some(&json!({
+                                "title": listen.title, "artist": listen.artist,
+                                "album": listen.album, "since": now.json(),
+                            })),
+                        )
+                        .map_err(dbf)
+                })?;
                 Ok(Some(Armed { generation, ttl }))
             }
             Kind::Single | Kind::Import => {
@@ -609,7 +551,7 @@ pub async fn preauth(state: S<'_>, ctx: &Arc<Ctx>) -> Result<AdmissionGuard, Fai
     blocking(state, ctx, |state, ctx| {
         state.with_state(|| {
             admit(state, ctx)?;
-            state.scrobble.gate.acquire().ok_or_else(|| {
+            state.scrobble.admission.acquire_slot(|| {
                 let mut fail = Fail::lb(429, "Rate limit exceeded.");
                 fail.headers.push(("retry-after", "1".to_owned()));
                 fail
@@ -623,20 +565,27 @@ pub async fn preauth(state: S<'_>, ctx: &Arc<Ctx>) -> Result<AdmissionGuard, Fai
 pub async fn submit_listens(state: S<'_>, ctx: Arc<Ctx>) -> R {
     let armed = blocking(state, &ctx, submit_blocking).await?;
     if let Some(Armed { generation, ttl }) = armed {
-        let state = Arc::clone(state);
-        tokio::spawn(async move {
+        let task_state = Arc::clone(state);
+        let handle = tokio::spawn(async move {
             tokio::time::sleep(ttl).await;
             let _ = crate::vault_session::blocking(move || {
-                state.with_state(|| {
-                    if state.scrobble.now_gen.load(Ordering::SeqCst) == generation {
-                        if let Some(live) = state.live() {
-                            let _ = live.ingest.clear_now_if_source("listening", SOURCE);
-                        }
-                    }
+                task_state.with_state(|| {
+                    task_state
+                        .scrobble
+                        .presence
+                        .clear_if_current(generation, || {
+                            if let Some(live) = task_state.live() {
+                                let _ = live.ingest.clear_now_if_source("listening", SOURCE);
+                            }
+                        });
                 });
             })
             .await;
         });
+        state
+            .scrobble
+            .presence
+            .install_timer(generation, handle.abort_handle());
     }
     ok(&json!({"status": "ok"}))
 }

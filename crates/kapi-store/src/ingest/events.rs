@@ -3,7 +3,7 @@
 use super::{event_from_row, value_error, Ingest, IngestResult, EVENT_COLUMNS};
 use crate::sync_hooks::Emitter;
 use crate::{Conn, Error, Origin, Result};
-use kapi_model::{json_text, normalize, Event, Utc};
+use kapi_model::{json_text, normalize, Event, Source, Utc};
 use rusqlite::params;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -147,6 +147,23 @@ impl Ingest {
             (Some(old), Some(new)) => Some(old.max(new)),
             (old, _) => old,
         };
+        let effective_meta = if !remote && event.source == Source::GameScrobble {
+            let mut merged = event.meta.clone();
+            for meta_key in ["platform", "external_id", "client"] {
+                if matches!(merged.get(meta_key), None | Some(Value::Null)) {
+                    if let Some(prev) = stored.meta.get(meta_key).filter(|v| !v.is_null()) {
+                        merged.insert(meta_key.to_owned(), prev.clone());
+                    }
+                }
+            }
+            Some(merged)
+        } else {
+            None
+        };
+        let metadata = match &effective_meta {
+            Some(merged) => json_text(&Value::Object(merged.clone()))?,
+            None => metadata,
+        };
         let stored_meta = json_text(&Value::Object(stored.meta.clone()))?;
         if duration == stored.duration_s && metadata == stored_meta {
             return Ok(EventWrite::Unchanged {
@@ -176,7 +193,7 @@ impl Ingest {
         )?;
         if let Some(sync) = sync {
             stored.duration_s = duration;
-            stored.meta = event.meta.clone();
+            stored.meta = effective_meta.unwrap_or_else(|| event.meta.clone());
             sync.event_put(c, &stored)?;
         }
         Ok(EventWrite::Updated {

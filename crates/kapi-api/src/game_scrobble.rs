@@ -16,19 +16,16 @@
 use crate::handlers::{ok, S};
 use crate::http::{Ctx, Fail, R};
 use crate::scrobble::is_format_char;
-use crate::sessions::{Admission, AdmissionGuard, UnlockLimiter};
-use crate::state::{clock_seconds, dbf};
+use crate::scrobble_common::{source_status, AuthFailure, ExpiringPresence, ScrobbleAdmission};
+use crate::sessions::AdmissionGuard;
+use crate::state::dbf;
 use crate::vault_session::blocking_ctx as blocking;
 use kapi_model::{json_text, normalize, py_len, py_strip, Event, Utc};
-use kapi_store::ownership;
-use kapi_store::tokens::{TokenInfo, GAME_SCROBBLE_WRITE};
+use kapi_store::tokens::GAME_SCROBBLE_WRITE;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
-use tokio::task::AbortHandle;
 
 /// Game scrobble intake admission limits and optional `playing_now` TTL override (for tests).
 #[derive(Clone, Debug)]
@@ -50,38 +47,15 @@ impl Default for GameScrobbleConfig {
 
 /// Game scrobble failed-auth limiter, admission gate and `playing_now` timer state.
 pub struct GameScrobbleState {
-    pub limiter: UnlockLimiter,
-    pub gate: Admission,
-    pub now_gen: AtomicU64,
-    pub now_timer: Mutex<Option<AbortHandle>>,
+    pub admission: ScrobbleAdmission,
+    pub presence: ExpiringPresence,
 }
 
 impl GameScrobbleState {
     pub fn new(cfg: &GameScrobbleConfig) -> Self {
         Self {
-            limiter: UnlockLimiter::default(),
-            gate: Admission::new(cfg.burst, cfg.rate, 4),
-            now_gen: AtomicU64::new(0),
-            now_timer: Mutex::new(None),
-        }
-    }
-
-    /// Cancels any sleeping `playing_now` expiry task and stores `handle` (if any).
-    pub fn replace_timer(&self, handle: Option<AbortHandle>) {
-        let mut slot = self.now_timer.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(prev) = slot.take() {
-            prev.abort();
-        }
-        *slot = handle;
-    }
-}
-
-impl Drop for GameScrobbleState {
-    fn drop(&mut self) {
-        if let Ok(mut slot) = self.now_timer.lock() {
-            if let Some(prev) = slot.take() {
-                prev.abort();
-            }
+            admission: ScrobbleAdmission::new(cfg.burst, cfg.rate, 4),
+            presence: ExpiringPresence::new(),
         }
     }
 }
@@ -144,52 +118,12 @@ const ALL_TOP_KEYS: &[&str] = &[
 
 // ---- credential, intake switch ----------------------------------------------------------
 
-enum Credential {
-    Missing,
-    Malformed,
-    Token(String),
-}
-
-fn credential(ctx: &Ctx) -> Credential {
-    let all = ctx.header_all("authorization");
-    match all.as_slice() {
-        [] => Credential::Missing,
-        [one] => match one.split_once(' ') {
-            Some((scheme, token))
-                if (scheme.eq_ignore_ascii_case("bearer")
-                    || scheme.eq_ignore_ascii_case("token"))
-                    && !token.is_empty()
-                    && !token.contains(' ') =>
-            {
-                Credential::Token(token.to_owned())
-            }
-            _ => Credential::Malformed,
-        },
-        _ => Credential::Malformed,
+fn gs_auth_error(failure: AuthFailure) -> Fail {
+    match failure {
+        AuthFailure::Throttled(retry) => Fail::with(429, "retry-after", retry.to_string()),
+        AuthFailure::Missing | AuthFailure::Invalid => Fail::unauthorized(),
+        AuthFailure::WrongScope => Fail::new(403),
     }
-}
-
-fn live_token(
-    state: S,
-    live: &crate::state::Live,
-    credential: &Credential,
-) -> Result<Option<TokenInfo>, Fail> {
-    let Credential::Token(secret) = credential else {
-        return Ok(None);
-    };
-    // Cookies and the local control credential are deliberately not consulted.
-    state.tokens(live).authenticate(secret).map_err(dbf)
-}
-
-fn throttled(gs: &GameScrobbleState, now: f64, peer: &str) -> Result<(), Fail> {
-    match gs.limiter.retry_after(peer, now) {
-        Some(retry) => Err(Fail::with(429, "retry-after", retry.to_string())),
-        None => Ok(()),
-    }
-}
-
-fn failed_auth(gs: &GameScrobbleState, now: f64, peer: &str) {
-    gs.limiter.failed(peer, now);
 }
 
 struct Intake {
@@ -198,16 +132,7 @@ struct Intake {
 }
 
 fn intake_status(live: &crate::state::Live) -> Result<Intake, Fail> {
-    let settings = live
-        .db
-        .read(|c| c.setting_json(&format!("source:{SOURCE}")))
-        .map_err(dbf)?;
-    let setting_enabled = settings
-        .as_ref()
-        .and_then(|s| s.get("enabled"))
-        .and_then(Value::as_bool)
-        == Some(true);
-    let local = ownership::is_local(&live.db, SOURCE).map_err(dbf)?;
+    let (settings, setting_enabled, local) = source_status(live, SOURCE)?;
     let now_ttl_seconds = settings
         .as_ref()
         .and_then(|s| s.get("now_ttl_seconds"))
@@ -222,26 +147,10 @@ fn intake_status(live: &crate::state::Live) -> Result<Intake, Fail> {
 
 /// Authenticate the bearer/token credential and require explicit `game_scrobble.write` scope.
 fn authenticate(state: S, ctx: &Ctx) -> Result<Arc<crate::state::Live>, Fail> {
-    let live = state.require_unlocked()?;
-    let now = clock_seconds(&state.cfg.clock);
-    throttled(&state.game_scrobble, now, &ctx.peer)?;
-    let cred = credential(ctx);
-    match &cred {
-        Credential::Missing => return Err(Fail::unauthorized()),
-        Credential::Malformed => {
-            failed_auth(&state.game_scrobble, now, &ctx.peer);
-            return Err(Fail::unauthorized());
-        }
-        Credential::Token(_) => {}
-    }
-    let Some(info) = live_token(state, &live, &cred)? else {
-        failed_auth(&state.game_scrobble, now, &ctx.peer);
-        return Err(Fail::unauthorized());
-    };
-    if !info.has_explicit(GAME_SCROBBLE_WRITE) {
-        return Err(Fail::new(403));
-    }
-    Ok(live)
+    state
+        .game_scrobble
+        .admission
+        .authenticate(state, ctx, GAME_SCROBBLE_WRITE, gs_auth_error)
 }
 
 /// Auth + enabled + local-ownership check for `POST /v1/games/scrobble`.
@@ -497,39 +406,6 @@ fn session_event(device: &str, session: &GameSession) -> Result<Event, Fail> {
     Event::from_value(&value).map_err(|_| Fail::field_invalid())
 }
 
-const PRESERVED_META_KEYS: &[&str] = &["platform", "external_id", "client"];
-
-fn merge_missing_meta(target: &mut Map<String, Value>, fallback: &Map<String, Value>) {
-    for key in PRESERVED_META_KEYS {
-        if matches!(target.get(*key), None | Some(Value::Null)) {
-            if let Some(prev) = fallback.get(*key).filter(|v| !v.is_null()) {
-                target.insert((*key).to_owned(), prev.clone());
-            }
-        }
-    }
-}
-
-fn preserve_existing_meta(live: &crate::state::Live, event: &mut Event) -> Result<(), Fail> {
-    let existing = live
-        .db
-        .read(|c| {
-            c.one(
-                "SELECT meta_json FROM events WHERE dedup_key = ? AND source = ?",
-                [event.dedup_key.as_str(), SOURCE],
-                |r| r.get::<_, String>(0),
-            )
-        })
-        .map_err(dbf)?;
-    let Some(raw) = existing else {
-        return Ok(());
-    };
-    let Ok(Value::Object(stored)) = serde_json::from_str::<Value>(&raw) else {
-        return Ok(());
-    };
-    merge_missing_meta(&mut event.meta, &stored);
-    Ok(())
-}
-
 // ---- submit -----------------------------------------------------------------------------
 
 struct Armed {
@@ -551,8 +427,6 @@ fn submit_blocking(state: S, ctx: &Ctx) -> Result<Option<Armed>, Fail> {
                     .game_scrobble
                     .now_ttl
                     .unwrap_or_else(|| Duration::from_secs(intake.now_ttl_seconds as u64));
-                let generation = state.game_scrobble.now_gen.fetch_add(1, Ordering::SeqCst) + 1;
-                state.game_scrobble.replace_timer(None);
                 let mut payload = json!({
                     "name": pn.game,
                     "since": now.json(),
@@ -561,32 +435,25 @@ fn submit_blocking(state: S, ctx: &Ctx) -> Result<Option<Armed>, Fail> {
                     payload["platform"] = json!(platform);
                 }
                 let _ = &pn.external_id;
-                live.ingest
-                    .set_now("game", SOURCE, Some(&payload))
-                    .map_err(dbf)?;
+                let generation = state.game_scrobble.presence.commit_set(|| {
+                    live.ingest
+                        .set_now("game", SOURCE, Some(&payload))
+                        .map_err(dbf)
+                })?;
                 Ok(Some(Armed { generation, ttl }))
             }
             Submission::PlayingNow(None) | Submission::Stopped => {
-                state.game_scrobble.now_gen.fetch_add(1, Ordering::SeqCst);
-                state.game_scrobble.replace_timer(None);
-                live.ingest
-                    .clear_now_if_source("game", SOURCE)
-                    .map_err(dbf)?;
+                state.game_scrobble.presence.commit_clear(|| {
+                    live.ingest.clear_now_if_source("game", SOURCE).map_err(dbf)
+                })?;
                 Ok(None)
             }
             Submission::Sessions(sessions) => {
                 let device = kapi_store::device::device_id(&live.db).map_err(dbf)?;
-                let mut events = Vec::with_capacity(sessions.len());
-                let mut batch_meta: HashMap<String, Map<String, Value>> = HashMap::new();
-                for session in &sessions {
-                    let mut event = session_event(&device, session)?;
-                    if let Some(prev) = batch_meta.get(&event.dedup_key) {
-                        merge_missing_meta(&mut event.meta, prev);
-                    }
-                    preserve_existing_meta(&live, &mut event)?;
-                    batch_meta.insert(event.dedup_key.clone(), event.meta.clone());
-                    events.push(event);
-                }
+                let events = sessions
+                    .iter()
+                    .map(|session| session_event(&device, session))
+                    .collect::<Result<Vec<_>, _>>()?;
                 live.ingest.submit_events(&events).map_err(dbf)?;
                 Ok(None)
             }
@@ -602,9 +469,8 @@ pub async fn preauth(state: S<'_>, ctx: &Arc<Ctx>) -> Result<AdmissionGuard, Fai
             admit(state, ctx)?;
             state
                 .game_scrobble
-                .gate
-                .acquire()
-                .ok_or_else(|| Fail::with(429, "retry-after", "1"))
+                .admission
+                .acquire_slot(|| Fail::with(429, "retry-after", "1"))
         })
     })
     .await
@@ -619,34 +485,22 @@ pub async fn submit(state: S<'_>, ctx: Arc<Ctx>) -> R {
             tokio::time::sleep(ttl).await;
             let _ = crate::vault_session::blocking(move || {
                 task_state.with_state(|| {
-                    if task_state.game_scrobble.now_gen.load(Ordering::SeqCst) == generation {
-                        if let Some(live) = task_state.live() {
-                            let _ = live.ingest.clear_now_if_source("game", SOURCE);
-                        }
-                        let mut slot = task_state
-                            .game_scrobble
-                            .now_timer
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
-                        *slot = None;
-                    }
+                    task_state
+                        .game_scrobble
+                        .presence
+                        .clear_if_current(generation, || {
+                            if let Some(live) = task_state.live() {
+                                let _ = live.ingest.clear_now_if_source("game", SOURCE);
+                            }
+                        });
                 });
             })
             .await;
         });
-        let abort = handle.abort_handle();
-        let mut slot = state
+        state
             .game_scrobble
-            .now_timer
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if state.game_scrobble.now_gen.load(Ordering::SeqCst) == generation {
-            if let Some(prev) = slot.replace(abort) {
-                prev.abort();
-            }
-        } else {
-            abort.abort();
-        }
+            .presence
+            .install_timer(generation, handle.abort_handle());
     }
     ok(&json!({"status": "ok"}))
 }

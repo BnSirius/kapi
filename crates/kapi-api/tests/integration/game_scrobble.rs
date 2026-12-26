@@ -338,6 +338,7 @@ async fn playing_now_stopped_null_clear_and_ttl_expiry() {
         .app
         .state
         .game_scrobble
+        .presence
         .now_timer
         .lock()
         .unwrap()
@@ -348,6 +349,7 @@ async fn playing_now_stopped_null_clear_and_ttl_expiry() {
         .app
         .state
         .game_scrobble
+        .presence
         .now_timer
         .lock()
         .unwrap()
@@ -372,6 +374,7 @@ async fn playing_now_stopped_null_clear_and_ttl_expiry() {
         .app
         .state
         .game_scrobble
+        .presence
         .now_timer
         .lock()
         .unwrap()
@@ -386,6 +389,7 @@ async fn playing_now_stopped_null_clear_and_ttl_expiry() {
         .app
         .state
         .game_scrobble
+        .presence
         .now_timer
         .lock()
         .unwrap()
@@ -410,6 +414,7 @@ async fn playing_now_stopped_null_clear_and_ttl_expiry() {
         .app
         .state
         .game_scrobble
+        .presence
         .now_timer
         .lock()
         .unwrap()
@@ -443,6 +448,7 @@ async fn playing_now_stopped_null_clear_and_ttl_expiry() {
         .app
         .state
         .game_scrobble
+        .presence
         .now_timer
         .lock()
         .unwrap()
