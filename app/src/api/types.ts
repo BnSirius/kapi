@@ -362,7 +362,7 @@ export interface UpdateStatus {
 
 // ---- İncelemeler (/v1/reviews, spec/openapi/kapi.json) -------------------------------------
 
-export type ReviewKind = 'show' | 'movie' | 'game';
+export type ReviewKind = 'show' | 'movie' | 'game' | 'book';
 export type ReviewVisibility = 'private' | 'public';
 export type ReviewSort = 'updated' | 'rating';
 

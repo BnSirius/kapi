@@ -1,5 +1,5 @@
 import {
-  Check, Eye, EyeOff, Gamepad2, Globe, Lock, MessageSquareQuote,
+  BookOpen, Check, Eye, EyeOff, Gamepad2, Globe, Lock, MessageSquareQuote,
   Pencil, Star, Trash2, TriangleAlert, Tv, X,
 } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -149,7 +149,7 @@ function ReviewEditModal({ value, saving, error, onChange, onSubmit, onCancel }:
               value={value.title}
               disabled={saving}
               maxLength={MAX_REVIEW_TITLE_CHARS}
-              placeholder={L('Yapımın adı', 'Title of the show, movie, or game')}
+              placeholder={L('Yapımın veya kitabın adı', 'Title of the show, movie, game, or book')}
               onChange={(e) => onChange({ ...value, title: e.target.value })}
             />
           </div>
@@ -667,12 +667,12 @@ export function ReviewsPage() {
           <p className="rv-head__sub">
             {canEdit
               ? L(
-                'İzleme ve Oyunlar sayfalarından verdiğin tüm puan ve incelemelerin arşivi. Yeni inceleme eklemek için ilgili yapıma tıkla.',
-                'Archive of all ratings and reviews you wrote from Watching and Games. Click any title there to add a new review.',
+                'İzleme, Oyunlar ve Kitaplar sayfalarından verdiğin tüm puan ve incelemelerin arşivi. Yeni inceleme eklemek için ilgili yapıma veya kitaba tıkla.',
+                'Archive of all ratings and reviews you wrote from Watching, Games, and Books. Click any title there to add a new review.',
               )
               : L(
-                'Bu görünümde izin verilen herkese açık dizi, film ve oyun incelemelerinin arşivi.',
-                'Archive of public show, movie, and game reviews allowed in this view.',
+                'Bu görünümde izin verilen herkese açık dizi, film, oyun ve kitap incelemelerinin arşivi.',
+                'Archive of public show, movie, game, and book reviews allowed in this view.',
               )}
           </p>
         </div>
@@ -741,6 +741,7 @@ export function ReviewsPage() {
               ['show', L('Dizi', 'Shows')],
               ['movie', L('Film', 'Movies')],
               ['game', L('Oyun', 'Games')],
+              ['book', L('Kitaplar', 'Books')],
             ] as const).map(([value, label]) => (
               <button
                 key={value}
@@ -804,8 +805,8 @@ export function ReviewsPage() {
             ? L('Farklı bir tür veya görünürlük seçmeyi dene.', 'Try selecting a different kind or visibility.')
             : canEdit
               ? L(
-                'Puan vermek ve not eklemek için İzleme veya Oyunlar sayfasında herhangi bir dizi, film ya da oyuna tıkla.',
-                'Click any show, movie, or game on the Watching or Games page to rate and review it.',
+                'Puan vermek ve not eklemek için İzleme, Oyunlar veya Kitaplar sayfasında herhangi bir dizi, film, oyun ya da kitaba tıkla.',
+                'Click any show, movie, game, or book on the Watching, Games, or Books page to rate and review it.',
               )
               : L('Herkese açık olarak paylaşılan incelemeler burada görünür.', 'Reviews shared publicly will appear here.')}
           action={!hasFilters && canEdit ? (
@@ -817,6 +818,10 @@ export function ReviewsPage() {
               <Link className="k-btn" to="/oyunlar">
                 <Gamepad2 size={15} aria-hidden="true" />
                 <span>{L('Oyunlar', 'Games')}</span>
+              </Link>
+              <Link className="k-btn" to="/kitaplar">
+                <BookOpen size={15} aria-hidden="true" />
+                <span>{L('Kitaplar', 'Books')}</span>
               </Link>
             </div>
           ) : undefined}

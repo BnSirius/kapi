@@ -110,7 +110,7 @@ function setupFetch(session: AppSession, initial: ReviewItem[] = SAMPLE_REVIEWS,
       return jsonRes({ items: filtered, next_cursor: opts.nextCursor ?? null });
     }
 
-    const match = url.pathname.match(/^\/v1\/reviews\/(show|movie|game)\/([^/]+)$/);
+    const match = url.pathname.match(/^\/v1\/reviews\/(show|movie|game|book)\/([^/]+)$/);
     if (match && method === 'PUT') {
       const kind = match[1] as ReviewItem['kind'];
       const itemKey = decodeURIComponent(match[2]!);
@@ -181,8 +181,10 @@ describe('ReviewsPage (Arşiv)', () => {
 
     const watchLink = screen.getByRole('link', { name: 'İzleme' });
     const gamesLink = screen.getByRole('link', { name: 'Oyunlar' });
+    const booksLink = screen.getByRole('link', { name: 'Kitaplar' });
     expect(watchLink.getAttribute('href')).toBe('/izleme');
     expect(gamesLink.getAttribute('href')).toBe('/oyunlar');
+    expect(booksLink.getAttribute('href')).toBe('/kitaplar');
   });
 
   it('arşiv özetini gösterir ve mevcut incelemeyi item_key alanı olmadan modalda düzenler', async () => {
@@ -353,6 +355,43 @@ describe('ReviewsPage (Arşiv)', () => {
     expect(await screen.findByText('Gece Treni', {}, T)).toBeTruthy();
   });
 
+  it('book türü inceleme etiketini (Kitap / Book) ve Kitaplar / Books filtresini destekler', async () => {
+    const bookReview: ReviewItem = {
+      kind: 'book',
+      item_key: 'hardcover:42',
+      title: 'Kayıp Deniz',
+      rating: 9,
+      body: 'Dili çok akıcıydı.',
+      spoiler: false,
+      visibility: 'public',
+      created_at: '2026-11-12T10:00:00Z',
+      updated_at: '2026-11-22T12:00:00Z',
+    };
+    const calls = setupFetch(OWNER_SESSION, [...SAMPLE_REVIEWS, bookReview]);
+    const { unmount } = mount();
+
+    expect(await screen.findByText('Kayıp Deniz', {}, T)).toBeTruthy();
+    const card = screen.getByText('Kayıp Deniz').closest('article');
+    expect(card?.getAttribute('data-source')).toBe('books');
+    expect(within(card as HTMLElement).getByText('Kitap')).toBeTruthy();
+
+    const kindGroup = screen.getByRole('group', { name: 'Tür filtresi' });
+    fireEvent.click(within(kindGroup).getByRole('button', { name: 'Kitaplar' }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.url.includes('kind=book'))).toBe(true);
+      expect(screen.queryByText('Gece Treni')).toBeNull();
+    }, T);
+    expect(screen.getByText('Kayıp Deniz')).toBeTruthy();
+
+    unmount();
+    setLang('en');
+    mount();
+    expect(await screen.findByText('Kayıp Deniz', {}, T)).toBeTruthy();
+    const enCard = screen.getByText('Kayıp Deniz').closest('article');
+    expect(within(enCard as HTMLElement).getByText('Book')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Kind filter' })).getByRole('button', { name: 'Books' })).toBeTruthy();
+  });
+
   it('İngilizce dilde başlık, filtre, boş durum bağlantıları ve düzenleme modalı çevrilir', async () => {
     setLang('en');
     setupFetch(OWNER_SESSION, []);
@@ -362,7 +401,9 @@ describe('ReviewsPage (Arşiv)', () => {
     expect(screen.getByText('No reviews yet')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Watching' }).getAttribute('href')).toBe('/izleme');
     expect(screen.getByRole('link', { name: 'Games' }).getAttribute('href')).toBe('/oyunlar');
+    expect(screen.getByRole('link', { name: 'Books' }).getAttribute('href')).toBe('/kitaplar');
     expect(screen.getByRole('group', { name: 'Kind filter' })).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Kind filter' })).getByRole('button', { name: 'Books' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Visibility filter' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Highest rated' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New review' })).toBeNull();

@@ -1,4 +1,4 @@
-import { Clapperboard, Gamepad2, Tv } from 'lucide-react';
+import { BookOpen, Clapperboard, Gamepad2, Tv } from 'lucide-react';
 import { describeError, isApiError, isPasswordRequired } from '../api/errors';
 import type { ReviewKind } from '../api/types';
 import { formatDateShort } from './format';
@@ -56,10 +56,24 @@ export function formatReviewDate(iso: string): string {
   return formatDateShort(d);
 }
 
-export const reviewKindSource = (kind: ReviewKind): 'watch' | 'games' => (kind === 'game' ? 'games' : 'watch');
-
-export const reviewKindLabel = (kind: ReviewKind): string => (
-  kind === 'show' ? L('Dizi', 'Show') : kind === 'movie' ? L('Film', 'Movie') : L('Oyun', 'Game')
+export const reviewKindSource = (kind: ReviewKind): 'watch' | 'games' | 'books' => (
+  kind === 'game' ? 'games' : kind === 'book' ? 'books' : 'watch'
 );
 
-export const reviewKindIcon = (kind: ReviewKind) => (kind === 'show' ? Tv : kind === 'movie' ? Clapperboard : Gamepad2);
+export const reviewKindLabel = (kind: ReviewKind): string => {
+  switch (kind) {
+    case 'show': return L('Dizi', 'Show');
+    case 'movie': return L('Film', 'Movie');
+    case 'game': return L('Oyun', 'Game');
+    case 'book': return L('Kitap', 'Book');
+  }
+};
+
+export const reviewKindIcon = (kind: ReviewKind) => {
+  switch (kind) {
+    case 'show': return Tv;
+    case 'movie': return Clapperboard;
+    case 'game': return Gamepad2;
+    case 'book': return BookOpen;
+  }
+};

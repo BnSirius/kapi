@@ -200,7 +200,7 @@ function stubApi(session: AppSession, detail: MediaEventDetail | (() => Response
     if (url.pathname.endsWith('/detail') && method === 'GET') {
       return typeof detail === 'function' ? detail() : jsonRes(detail);
     }
-    const rm = url.pathname.match(/^\/v1\/reviews\/(show|movie|game)\/([^/]+)$/);
+    const rm = url.pathname.match(/^\/v1\/reviews\/(show|movie|game|book)\/([^/]+)$/);
     if (rm && method === 'PUT') {
       const b = parsedBody as { title: string; rating?: number | null; body?: string; spoiler?: boolean; visibility?: ReviewItem['visibility'] };
       const saved: ReviewItem = {
@@ -306,6 +306,35 @@ describe('MediaDetailModal', () => {
     expect(within(dialog).getByText('Nehir Alkan', { selector: '.mdm-subtitle' })).toBeTruthy();
     expect(within(dialog).getByText(/önbelleğe alınmış bir özet yok/)).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: 'Kaydet' })).toBeNull();
+  });
+
+  it('kitap için review_target geldiğinde 1–10 puanlama ve inceleme kaydetme çalışır', async () => {
+    const bookWithTarget: MediaEventDetail = {
+      ...BOOK_DETAIL,
+      review_target: { kind: 'book', item_key: 'hardcover:42', title: 'Yarım Kalan Harita' },
+    };
+    const calls = stubApi(OWNER_SESSION, bookWithTarget);
+    render(<MediaDetailModal target={{ eventId: 'b01', scope: 'event', source: 'books' }} onClose={() => {}} />);
+
+    const dialog = await screen.findByRole('dialog', {}, T);
+    expect(await within(dialog).findByRole('heading', { name: 'Yarım Kalan Harita' }, T)).toBeTruthy();
+    expect(within(dialog).getByText('Puan ve inceleme')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '8 / 10' }));
+    fireEvent.change(within(dialog).getByLabelText(/İnceleme notu/), { target: { value: 'Harika bir roman.' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+
+    await waitFor(() => {
+      const put = calls.find((c) => c.method === 'PUT' && c.url === '/v1/reviews/book/hardcover%3A42');
+      expect(put?.body).toEqual({
+        title: 'Yarım Kalan Harita',
+        rating: 8,
+        body: 'Harika bir roman.',
+        spoiler: false,
+        visibility: 'private',
+      });
+    }, T);
+    expect(await within(dialog).findByRole('status', {}, T)).toBeTruthy();
   });
 
   it('sahip oturumu yerinde puan (1–10), kaydetme ve onaylı silme yapar (item_key alanı yok)', async () => {
