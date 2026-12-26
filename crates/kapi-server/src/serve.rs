@@ -83,6 +83,9 @@ impl SetupOptions {
 }
 
 pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &Desktop) -> Outcome {
+    if cfg.demo {
+        crate::demo::prepare_demo_vault(&cfg.data_dir, env.kdf).map_err(CliError)?;
+    }
     let keyfile = cfg.data_dir.join(KEYFILE_NAME).is_file();
     if cfg.setup_app {
         // 7.4a: a fresh directory starts the wizard, a directory with the wizard marker resumes
@@ -125,7 +128,14 @@ pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &D
         setup,
         setup_app,
         exit_on_stdin_eof,
+        demo,
     } = cfg;
+    if demo {
+        let _ = writeln!(
+            env.err,
+            "kapi: DEMO modu — tamamen yapay veriyle çalışıyor (ağ ve yerel toplayıcılar kapalı).\n  http://{host}:{port}/app\n  http://{host}:{port}/panel\n  http://{host}:{port}/reviews"
+        );
+    }
     let options = ServeOptions {
         data_dir,
         host,
@@ -137,11 +147,19 @@ pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &D
         trusted_proxies,
         public_cors_origins,
         max_connections,
-        runner_factory: adapters::runner_factory_for(role),
-        media: adapters::media_backend(),
+        runner_factory: if demo {
+            None
+        } else {
+            adapters::runner_factory_for(role)
+        },
+        media: if demo {
+            None
+        } else {
+            adapters::media_backend()
+        },
         setup: setup.then(|| SetupOptions::stderr(env.kdf)),
         setup_app: setup_app.then(|| SetupAppOptions::stderr(env.kdf)),
-        desktop_host: role.has_desktop_host().then(|| {
+        desktop_host: (!demo && role.has_desktop_host()).then(|| {
             Arc::new(host::SystemHost::new(
                 Arc::clone(&desktop.enroll_keyring),
                 Arc::clone(&desktop.systemctl),
@@ -161,20 +179,27 @@ pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &D
             .map_err(|_| {
                 CliError::new("Adres dinlenemedi; host ve port değerlerini kontrol et.")
             })?;
-        // The keyring is only touched inside the unlock attempt (the reference: lazily too); an
-        // unavailable Secret Service leaves the server locked, it never stops it.
-        let unlock: Option<DeviceUnlock> = unlock_with_device.then(|| {
-            let factory = Arc::clone(&desktop.keyring);
-            Arc::new(move |vault: &Vault| {
-                let backend = factory().map_err(|_| kapi_store::Error::Backend)?;
-                device_unlock(backend)(vault)
-            }) as DeviceUnlock
-        });
+        // In demo mode unlock with the fixed synthetic passphrase (never touches the keyring).
+        // Otherwise the keyring is only touched inside the unlock attempt lazily.
+        let unlock: Option<DeviceUnlock> = if demo {
+            Some(
+                Arc::new(|vault: &Vault| vault.unlock(crate::demo::DEMO_PASSPHRASE))
+                    as DeviceUnlock,
+            )
+        } else {
+            unlock_with_device.then(|| {
+                let factory = Arc::clone(&desktop.keyring);
+                Arc::new(move |vault: &Vault| {
+                    let backend = factory().map_err(|_| kapi_store::Error::Backend)?;
+                    device_unlock(backend)(vault)
+                }) as DeviceUnlock
+            })
+        };
         let mut tray = kapi_desktop::lifecycle::launch_tray(
             &options.host,
             options.port,
             &options.data_dir,
-            !no_tray && options.role.has_tray() && !setup_app,
+            !no_tray && options.role.has_tray() && !setup_app && !demo,
         )
         .ok();
         let stop = async {
@@ -189,7 +214,7 @@ pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &D
                 shutdown_signal().await;
             }
         };
-        let result = run_server_with(options, listener, stop, unlock).await;
+        let result = run_server_inner(options, listener, stop, unlock, demo).await;
         if let Some(child) = tray.as_mut() {
             kapi_desktop::lifecycle::stop_tray(child);
         }
@@ -252,6 +277,27 @@ pub async fn run_server_with(
     shutdown: impl std::future::Future<Output = ()>,
     device_unlock: Option<DeviceUnlock>,
 ) -> std::io::Result<()> {
+    run_server_inner(options, listener, shutdown, device_unlock, false).await
+}
+
+/// Runs an isolated synthetic demo server on `listener` (no collectors, media network, push,
+/// or update background task; unlocked with [`crate::demo::DEMO_PASSPHRASE`]).
+pub async fn run_demo_server(
+    options: ServeOptions,
+    listener: tokio::net::TcpListener,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> std::io::Result<()> {
+    let unlock: DeviceUnlock = Arc::new(|vault: &Vault| vault.unlock(crate::demo::DEMO_PASSPHRASE));
+    run_server_inner(options, listener, shutdown, Some(unlock), true).await
+}
+
+async fn run_server_inner(
+    options: ServeOptions,
+    listener: tokio::net::TcpListener,
+    shutdown: impl std::future::Future<Output = ()>,
+    device_unlock: Option<DeviceUnlock>,
+    demo: bool,
+) -> std::io::Result<()> {
     let port = listener.local_addr()?.port();
     let setup = match &options.setup {
         Some(setup) if options.data_dir.join(KEYFILE_NAME).is_file() => {
@@ -311,8 +357,10 @@ pub async fn run_server_with(
     }
     config.set_role(options.role, options.desktop_host.clone());
     // 7.5a: the signed update check (cached status for the API, a daily background check)
-    let updater = Arc::new(update::Updater::system(Some(&options.data_dir)));
-    config.update = Some(Arc::new(update::ApiHost::new(Arc::clone(&updater))));
+    let updater = (!demo).then(|| Arc::new(update::Updater::system(Some(&options.data_dir))));
+    config.update = updater
+        .as_ref()
+        .map(|u| Arc::new(update::ApiHost::new(Arc::clone(u))) as _);
     config.network.identity_port = port;
     config.panel_dir = options.panel_dir;
     // The wizard answers to the loopback names only (DNS rebinding): no extra host name.
@@ -334,22 +382,24 @@ pub async fn run_server_with(
     if let Some(max) = options.max_connections {
         config.network.max_connections = max;
     }
-    config.runner_factory = options.runner_factory;
+    config.runner_factory = if demo { None } else { options.runner_factory };
     // Background enrichment rides on the same backend (and the same pinned transport).
-    config.media.auto = options
-        .media
-        .is_some()
-        .then(kapi_api::media_auto::AutoOptions::default);
-    config.media.backend = options.media;
-    config.media.images = adapters::image_backend();
-    config.media.discovery = adapters::discovery_backend();
+    config.media.auto =
+        (!demo && options.media.is_some()).then(kapi_api::media_auto::AutoOptions::default);
+    config.media.backend = if demo { None } else { options.media };
+    config.media.images = (!demo).then(adapters::image_backend).flatten();
+    config.media.discovery = (!demo).then(adapters::discovery_backend).flatten();
     config.device.unlock = device_unlock.clone();
     // 6.4: every role can push to a configured target; only the server receives pushes.
-    config.sync.worker.push = crate::sync_push::HttpsPush::shared()
-        .ok()
-        .map(kapi_sync_io::worker::PushHandle);
+    config.sync.worker.push = if demo {
+        None
+    } else {
+        crate::sync_push::HttpsPush::shared()
+            .ok()
+            .map(kapi_sync_io::worker::PushHandle)
+    };
     // The owner finishes a member's departure on its own (K6b; docs/KARARLAR.md, 25 Kasım).
-    config.sync.worker.auto_leave = true;
+    config.sync.worker.auto_leave = !demo;
     config.sync.push_target_validator = Some(Arc::new(|text| {
         crate::sync_push::validate_target(text, false)
     }));
@@ -372,9 +422,11 @@ pub async fn run_server_with(
             } => {}
         }
     };
-    let update_task = tokio::spawn(update::background(updater));
+    let update_task = updater.map(|u| tokio::spawn(update::background(u)));
     let result = serve(app.clone(), listener, stop).await;
-    update_task.abort();
+    if let Some(task) = update_task {
+        task.abort();
+    }
     drop(unlock_socket);
     drop(setup_socket);
     app.state.shutdown().await;

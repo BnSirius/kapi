@@ -49,12 +49,13 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 - **Çevrimdışı kurulum denetimi (`kapi doctor`):** Veri dizini izinlerini, kasa dosyalarını, masaüstü
   uygulamasını ve otomatik başlatma durumunu ağa çıkmadan ve kasayı açmadan denetleyen `kapi doctor` komutu
   eklendi (`--json` destekli).
+- **İzole yapay demo modu (`kapi serve --demo`):** Gerçek kasa dizinine, keyring'e, ağa ve yerel
+  toplayıcılara dokunmadan tamamen yapay verilerle önizleme yapmak için
+  `kapi serve --demo --data-dir /tmp/kapi-demo --no-tray` komutu eklendi.
 
 ### Bilinen Sınırlamalar
 
 - **Yalnız Linux:** Masaüstü, tepsi ve sunucu derlemeleri şu aşamada yalnızca Linux'ta desteklenir.
-- **`kapi serve --demo` henüz yok:** Rust sunucusunda `--demo` modu henüz desteklenmiyor; yapay verili arayüz
-  önizlemesi ve testleri için `scripts/app-harness/` kullanılabilir.
 - **Kitaplarda inceleme desteği yok:** Medya detay penceresi kitaplar (`read`) için yalnızca önbellekteki
   metadata ve kişisel okuma geçmişini gösterir (`review_target: null`); incelemeler ve 1–10 puanlama
   yalnızca dizi (`show`), film (`movie`) ve oyunları (`game`) kapsar.
@@ -74,7 +75,7 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
   `kapi game-wrap` CLI; view-scoped `kapi mcp` and `kapi query` CLI; offline `kapi import` (Spotify,
   Goodreads, StoryGraph, Letterboxd, Backloggd, HLTB); E2EE reviews, `/app/incelemeler` archive and
   zero-CDN `/reviews` showcase; Scrob-style media detail modal (`GET /v1/media/events/{event_id}/detail`)
-  with in-place 1–10 rating/reviewing; explicit pairing cancel; offline read-only `kapi doctor`.
-- **Known limitations:** Linux-only; `--demo` is not in Rust `kapi serve` (use `scripts/app-harness/` for
-  synthetic UI previews); books are metadata/history-only in the detail modal (reviews cover shows, movies
+  with in-place 1–10 rating/reviewing; explicit pairing cancel; offline read-only `kapi doctor`;
+  isolated synthetic `kapi serve --demo --data-dir /tmp/kapi-demo --no-tray` preview mode.
+- **Known limitations:** Linux-only; books are metadata/history-only in the detail modal (reviews cover shows, movies
   and games).

@@ -1,16 +1,17 @@
 //! Explicit data-directory CLI. Passwords are read only from a hidden
 //! prompt; messages are fixed Turkish text; every failure is exit code 2.
 //!
-//! Not yet (reported, never silently ignored): `--demo` (needs the demo generator). R7 added
-//! `--unlock-with-device`, `device …` (Secret Service via `kapi-desktop`), `autostart …`
-//! (systemd user unit) and the tray launch (`--no-tray`; the tray UI backend is absent, see
-//! `kapi_desktop::cli::SNI_BACKEND`). Source schedulers are wired in R5 through
-//! [`kapi_api::runner::RunnerFactory`] (see [`ServeOptions::runner_factory`]); `adapters` binds the real runner and media service.
+//! Not yet (reported, never silently ignored): see `kapi_desktop::cli::SNI_BACKEND` for the tray UI backend.
+//! R7 added `--unlock-with-device`, `device …` (Secret Service via `kapi-desktop`), `autostart …`
+//! (systemd user unit) and the tray launch (`--no-tray`). Dalga 9 added isolated synthetic `--demo`.
+//! Source schedulers are wired in R5 through [`kapi_api::runner::RunnerFactory`] (see [`ServeOptions::runner_factory`]);
+//! `adapters` binds the real runner and media service.
 mod account_cli;
 pub mod adapters;
 mod admin_cli;
 mod cli_parse;
 mod config;
+pub mod demo;
 mod doctor_cli;
 mod export_cli;
 pub mod game_wrap_cli;
@@ -39,7 +40,8 @@ pub use config::{is_loopback, DEFAULT_HOST};
 pub use kapi_api::role::Role;
 pub use kapi_api::MIN_PASSWORD;
 pub use serve::{
-    run_server, run_server_with, stdin_closed, ServeOptions, SetupAppOptions, SetupOptions,
+    run_demo_server, run_server, run_server_with, stdin_closed, ServeOptions, SetupAppOptions,
+    SetupOptions,
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

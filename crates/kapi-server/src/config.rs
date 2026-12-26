@@ -93,6 +93,7 @@ pub(crate) struct ResolvedServeConfig {
     pub(crate) setup: bool,
     pub(crate) setup_app: bool,
     pub(crate) exit_on_stdin_eof: bool,
+    pub(crate) demo: bool,
 }
 
 impl Settings {
@@ -540,7 +541,18 @@ pub(crate) fn resolve_serve(
         if cli.unlock_with_device {
             return Err("Demo modunda cihaz anahtarıyla kilit açılamaz.".to_owned());
         }
-        return Err("Demo modu Rust sürümünde henüz yok.".to_owned());
+        if role != Role::Desktop {
+            return Err("Demo modu yalnız masaüstü rolünde çalışır.".to_owned());
+        }
+        if setup || cli.setup_app {
+            return Err("Demo modu --setup veya --setup-app ile birlikte kullanılamaz.".to_owned());
+        }
+        if !is_loopback(&host) {
+            return Err(
+                "Demo modu yalnız loopback adresinde çalışır (127.0.0.1, ::1 ya da localhost)."
+                    .to_owned(),
+            );
+        }
     }
     Ok(ResolvedServeConfig {
         data_dir,
@@ -557,6 +569,7 @@ pub(crate) fn resolve_serve(
         setup,
         setup_app: cli.setup_app,
         exit_on_stdin_eof: cli.exit_on_stdin_eof,
+        demo: cli.demo,
     })
 }
 
