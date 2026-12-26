@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StatsSeriesRow } from '../api/types';
 import { setLang } from '../lib/i18n';
@@ -7,6 +7,7 @@ import { parsePeriod } from '../lib/period';
 import { installMock } from './_overviewMock';
 import { Discover, isTmdbMissing } from './Discover';
 import { heatRange, nowViews, Overview, rhythmHeading, rhythmRange } from './Overview';
+import { MediaDetailPage } from './MediaDetailPage';
 import { computePeaks, Summaries } from './Summaries';
 import { ApiError } from '../api/errors';
 
@@ -137,24 +138,34 @@ describe('Genel bakış', () => {
       seen.push(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
       return inner(input, init);
     });
-    const { container } = mount(<Overview />, '/?period=2026-11');
+    const { container } = render(
+      <MemoryRouter initialEntries={['/?period=2026-11']}>
+        <Routes>
+          <Route path="/" element={<Overview />} />
+          <Route path="/medya/:eventId" element={<MediaDetailPage />} />
+        </Routes>
+        <Where />
+      </MemoryRouter>,
+    );
     await screen.findByRole('heading', { name: 'En çok izlediklerin' }, T);
 
     // Müzik kartlarında tetikleyici düğme yok
     expect(container.querySelector('.ov-rank[data-source="music"] .ov-rank__btn')).toBeNull();
 
-    // Dizi -> scope=show (button h3 içinde, blok/heading sarmalamaz)
+    // Dizi -> /medya/:id?scope=show (modal açmadan doğrudan tam sayfaya yönlendirir)
     const showBtn = container.querySelector('.ov-rank[data-source="watch"] .ov-rank__btn') as HTMLButtonElement;
     expect(showBtn).toBeTruthy();
     expect(showBtn.closest('h3')).toBeTruthy();
     expect(showBtn.querySelector('div, h3, p')).toBeNull();
     fireEvent.click(showBtn);
-    await screen.findByRole('dialog', {}, T);
+    await screen.findByRole('button', { name: 'Geri' }, T);
+    expect(screen.getByTestId('where').textContent).toMatch(/^\/medya\/.+\?scope=show$/);
+    expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(seen.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=show'))).toBe(true), T);
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
+    await screen.findByRole('heading', { name: 'En çok izlediklerin' }, T);
 
-    // Film -> scope=event
+    // Film -> /medya/:id?scope=event
     seen.length = 0;
     fireEvent.click(screen.getByRole('button', { name: 'Filmler' }));
     const movieBtn = await waitFor(() => {
@@ -163,30 +174,34 @@ describe('Genel bakış', () => {
       return b!;
     }, T);
     fireEvent.click(movieBtn);
-    await screen.findByRole('dialog', {}, T);
+    await screen.findByRole('button', { name: 'Geri' }, T);
+    expect(screen.getByTestId('where').textContent).toMatch(/^\/medya\/.+\?scope=event$/);
+    expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(seen.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=event'))).toBe(true), T);
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
+    await screen.findByRole('heading', { name: 'En çok izlediklerin' }, T);
 
-    // Oyun -> scope=event
+    // Oyun -> /medya/:id?scope=event
     seen.length = 0;
     const gameBtn = container.querySelector('.ov-rank[data-source="games"] .ov-rank__btn') as HTMLButtonElement;
     expect(gameBtn).toBeTruthy();
     fireEvent.click(gameBtn);
-    await screen.findByRole('dialog', {}, T);
+    await screen.findByRole('button', { name: 'Geri' }, T);
+    expect(screen.getByTestId('where').textContent).toMatch(/^\/medya\/.+\?scope=event$/);
+    expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(seen.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=event'))).toBe(true), T);
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
+    await screen.findByRole('heading', { name: 'En çok izlediklerin' }, T);
 
-    // Kitap -> scope=event
+    // Kitap -> /medya/:id?scope=event
     seen.length = 0;
     const bookBtn = container.querySelector('.ov-rank[data-source="books"] .ov-rank__btn') as HTMLButtonElement;
     expect(bookBtn).toBeTruthy();
     fireEvent.click(bookBtn);
-    await screen.findByRole('dialog', {}, T);
+    await screen.findByRole('button', { name: 'Geri' }, T);
+    expect(screen.getByTestId('where').textContent).toMatch(/^\/medya\/.+\?scope=event$/);
+    expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(seen.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=event'))).toBe(true), T);
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('görsel kimliği yokken raf kartlarında ayrıntı düğmesi gösterilmez', async () => {

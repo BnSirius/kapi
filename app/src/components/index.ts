@@ -19,4 +19,4 @@ export {
   type InlineDeleteConfirmProps, type ReviewFormProps, type SpoilerTextProps,
 } from './ReviewForm';
 export { MediaDetailModal, type MediaDetailModalProps, type MediaDetailTarget } from './MediaDetailModal';
-export { detailTargetFor, useMediaDetailModal, type OpenMediaDetailFn } from './useMediaDetailModal';
+export { detailTargetFor, mediaDetailPath, useMediaDetailModal, type OpenMediaDetailFn } from './useMediaDetailModal';

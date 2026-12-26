@@ -32,6 +32,7 @@ const WrappedIndex = lazy(() => import('./pages/wrapped/WrappedPage').then((m) =
 /** İlk açılış sihirbazı (7.4b, `/app/kurulum`) ve mevcut kasa için cihaz anahtarı onarımı (7.4d): kabuğun dışında, tembel parça + kendi CSS'i. */
 const SetupPage = lazy(() => import('./pages/setup/SetupPage').then((m) => ({ default: m.SetupPage })));
 const RepairPage = lazy(() => import('./pages/setup/Repair').then((m) => ({ default: m.Repair })));
+const MediaDetailPage = lazy(() => import('./pages/MediaDetailPage').then((m) => ({ default: m.MediaDetailPage })));
 
 /**
  * Kabuğun bekçisi: oturum türü `setup` ise (pencere kurulum oturumuyla açıldı) normal sayfalar çalışmaz (yönetim dışı uçlar
@@ -81,6 +82,7 @@ export function App() {
           const el = <RoleGate path={n.path}><Suspense fallback={<PageFallback />}><Page /></Suspense></RoleGate>;
           return n.path === '/' ? <Route key="index" index element={el} /> : <Route key={n.path} path={n.path.slice(1)} element={el} />;
         })}
+        <Route path="medya/:eventId" element={<Suspense fallback={<PageFallback />}><MediaDetailPage /></Suspense>} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

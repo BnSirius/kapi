@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
+import { L } from '../lib/i18n';
 import { findNav } from './nav';
 import { PeriodPicker } from './PeriodPicker';
 import { AccentPicker, LangSwitch, ThemeSwitch } from './Toggles';
@@ -48,7 +49,7 @@ export function TopBar() {
     <header className="k-topbar" data-hidden={hidden} data-period={item?.period ? 'true' : 'false'} onFocusCapture={show}>
       <h1 className="k-topbar__title" data-source={item?.source}>
         {item?.source && <span className="k-topbar__dot" aria-hidden="true" />}
-        {item?.label ?? 'kapi'}
+        {item?.label ?? (pathname.startsWith('/medya/') ? L('Medya', 'Media') : 'kapi')}
       </h1>
       {item?.period && <PeriodPicker onMenuOpenChange={setMenuOpen} />}
       <div className="k-topbar__tools">

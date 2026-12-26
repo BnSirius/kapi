@@ -337,16 +337,17 @@ describe('Medya ayrıntı penceresi entegrasyonu', () => {
     await waitFor(() => expect(followBtn.disabled).toBe(false));
     fireEvent.click(followBtn);
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Geri' })).toBeNull();
 
     fireEvent.click(trigger);
-    const dialog = await screen.findByRole('dialog', {}, { timeout: 4000 });
-    expect(dialog).toBeTruthy();
+    await screen.findByRole('button', { name: 'Geri' }, { timeout: 4000 });
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(urls.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=show'))).toBe(true);
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
+    await waitFor(() => expect(document.querySelector('.k-rankcard__trigger')).toBeTruthy(), { timeout: 4000 });
   });
 
-  it('İzleme (Bölümler/Filmler), Oyunlar ve Kitaplar satırları scope=event ile modalı açar', async () => {
+  it('İzleme (Bölümler/Filmler), Oyunlar ve Kitaplar satırları scope=event ile tam medya sayfasına gider', async () => {
     for (const path of ['/oyunlar', '/kitaplar']) {
       cleanup();
       clearQueryCache();
@@ -354,10 +355,11 @@ describe('Medya ayrıntı penceresi entegrasyonu', () => {
       mount(path);
       await waitFor(() => expect(document.querySelector('.k-rankcard__trigger')).toBeTruthy(), { timeout: 5000 });
       fireEvent.click(document.querySelector('.k-rankcard__trigger')!);
-      await screen.findByRole('dialog', {}, { timeout: 4000 });
+      await screen.findByRole('button', { name: 'Geri' }, { timeout: 4000 });
+      expect(screen.queryByRole('dialog')).toBeNull();
       expect(urls.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=event'))).toBe(true);
-      fireEvent.keyDown(document, { key: 'Escape' });
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
+      await waitFor(() => expect(document.querySelector('.k-rankcard__trigger')).toBeTruthy(), { timeout: 4000 });
     }
   });
 });
