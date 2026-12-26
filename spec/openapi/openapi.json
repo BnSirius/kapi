@@ -618,7 +618,7 @@
   },
   "info": {
     "title": "kapi",
-    "version": "0.0.1"
+    "version": "0.9.0-rc.1"
   },
   "openapi": "3.1.0",
   "paths": {

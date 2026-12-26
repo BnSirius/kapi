@@ -94,7 +94,7 @@
       priv_zero_title: 'Sıfır Telemetri · Sıfır CDN',
       priv_zero_body:
         'Analitik veya izleme yoktur. Sıkı self-only CSP altında harici yazı tipi veya betik yüklenmez. İsteğe bağlı sürüm denetimi yalnızca imzalı latest.json dosyasını indirir ve panelden tamamen kapatılabilir.',
-      priv_early_title: 'AGPL-3.0-or-later · Erken Sürüm 0.1.0',
+      priv_early_title: 'AGPL-3.0-or-later · Sürüm Adayı 0.9.0-rc.1',
       priv_early_body:
         'Şu an yalnızca Linux için ve kaynak koddan veya Docker ile derlenir; hazır ikili paket henüz yoktur. Kod, testler ve belgeler yapay zekâ kodlama ajanlarıyla üretilmiştir; bağımsız insan güvenlik denetimi yapılmamıştır.',
       section_install_title: 'Kuruluma Başla',
@@ -205,7 +205,7 @@
       priv_zero_title: 'Zero Telemetry · Zero CDN',
       priv_zero_body:
         'No analytics or tracking. Under a strict self-only CSP, no external fonts or scripts are loaded. The optional release check only fetches signed latest.json and can be turned off in the panel.',
-      priv_early_title: 'AGPL-3.0-or-later · Early Release 0.1.0',
+      priv_early_title: 'AGPL-3.0-or-later · Release Candidate 0.9.0-rc.1',
       priv_early_body:
         'Currently Linux-only and built from source or via Docker; no prebuilt binaries yet. Code, tests, and docs were produced with AI coding agents; no independent human security audit has been performed.',
       section_install_title: 'Start Installing',

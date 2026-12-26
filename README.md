@@ -30,7 +30,7 @@ bound to a view, so a personal site, a widget or a friend sees only what you cho
 It runs on your computer, on your own server, or on both. Nothing is sent anywhere except to the services you
 turn on.
 
-> **Status:** early release (0.1.0). Linux only for now. There are no prebuilt binaries yet; you build from
+> **Status:** release candidate (0.9.0-rc.1). Linux only for now. There are no prebuilt binaries yet; you build from
 > source. Most of the other documentation in this repository is in Turkish.
 
 <p align="center">

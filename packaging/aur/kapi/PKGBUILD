@@ -3,9 +3,11 @@
 #
 # The repository pins crates.io to an offline vendor/ directory (.cargo/config.toml); that does
 # not exist in a source tarball, so prepare() drops it and fetches from the registry instead.
-# After every release: bump pkgver, run `updpkgsums`, `makepkg --printsrcinfo > .SRCINFO`.
+# After every release: bump pkgver (no hyphen; Arch forbids '-' in pkgver) and _ver, run `updpkgsums`,
+# `makepkg --printsrcinfo > .SRCINFO`.
 pkgname=kapi
-pkgver=0.1.0
+pkgver=0.9.0rc1
+_ver=0.9.0-rc.1
 pkgrel=1
 pkgdesc='Personal data archive: collects your own activity and media history on your machine'
 arch=('x86_64')
@@ -16,27 +18,27 @@ makedepends=('cargo' 'perl' 'make' 'gcc' 'pkgconf')
 optdepends=('gnome-keyring: Secret Service for the device key (or KWallet)')
 conflicts=('kapi-bin')
 install=kapi.install
-source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+source=("${pkgname}-${_ver}.tar.gz::${url}/archive/refs/tags/v${_ver}.tar.gz")
 # The checksum below is a placeholder until the first release exists; makepkg refuses nothing
 # with SKIP, so replace it before publishing to the AUR.
 sha256sums=('SKIP')
 
 prepare() {
-  cd "kapi-${pkgver}"
+  cd "kapi-${_ver}"
   rm -f .cargo/config.toml shell/tauri/.cargo/config.toml
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
   (cd shell/tauri && cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')")
 }
 
 build() {
-  cd "kapi-${pkgver}"
+  cd "kapi-${_ver}"
   export CARGO_TARGET_DIR=target
   cargo build --release --locked -p kapi-server --bin kapi
   (cd shell/tauri && cargo build --release --locked)
 }
 
 package() {
-  cd "kapi-${pkgver}"
+  cd "kapi-${_ver}"
   install -Dm755 target/release/kapi "${pkgdir}/usr/bin/kapi"
   install -Dm755 shell/tauri/target/release/kapi-app "${pkgdir}/usr/lib/kapi/kapi-app"
   install -Dm644 packaging/markers/aur "${pkgdir}/usr/lib/kapi/package-type"

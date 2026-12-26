@@ -7,7 +7,7 @@
     tr: {
       docTitle: 'kapi: Kurulum ve Kullanım Rehberi',
       docDescription:
-        'kapi (0.1.0) Linux masaüstü, Docker sunucu kurulumu, cihazlar arası şifreli senkronizasyon, kaynak bağlama, API token’ları ve güvenlik rehberi.',
+        'kapi (0.9.0-rc.1) Linux masaüstü, Docker sunucu kurulumu, cihazlar arası şifreli senkronizasyon, kaynak bağlama, API token’ları ve güvenlik rehberi.',
       skip: 'İçeriğe geç',
       navLabel: 'Ana gezinme',
       langLabel: 'Dil seçimi',
@@ -29,7 +29,7 @@
       backToToc: '↑ İçindekiler',
       pageTitle: 'kapi Kurulum ve Kullanım Rehberi',
       pageLead:
-        '<code>kapi</code> şu an erken sürümde (<code>0.1.0</code>) ve yalnız Linux üzerinde çalışır. Henüz hazır ikili dosya dağıtılmadığı için kaynaktan veya Docker ile derlenir.',
+        '<code>kapi</code> şu an sürüm adayında (<code>0.9.0-rc.1</code>) ve yalnız Linux üzerinde çalışır. Henüz hazır ikili dosya dağıtılmadığı için kaynaktan veya Docker ile derlenir.',
       pathsLabel: 'Kurulum yolu seçin',
       pathDesktopTitle: 'Masaüstü (Linux)',
       pathDesktopDesc:
@@ -251,7 +251,7 @@
     en: {
       docTitle: 'kapi: Installation and Usage Guide',
       docDescription:
-        'kapi (0.1.0) guide for Linux desktop, Docker + Caddy server setup, encrypted device sync, connecting sources, view-bound API tokens, and security.',
+        'kapi (0.9.0-rc.1) guide for Linux desktop, Docker + Caddy server setup, encrypted device sync, connecting sources, view-bound API tokens, and security.',
       skip: 'Skip to content',
       navLabel: 'Primary navigation',
       langLabel: 'Language selection',
@@ -273,7 +273,7 @@
       backToToc: '↑ Contents',
       pageTitle: 'kapi Installation and Usage Guide',
       pageLead:
-        '<code>kapi</code> is an early release (<code>0.1.0</code>) and Linux-only for now. There are no prebuilt binaries yet; you build from source or with Docker.',
+        '<code>kapi</code> is a release candidate (<code>0.9.0-rc.1</code>) and Linux-only for now. There are no prebuilt binaries yet; you build from source or with Docker.',
       pathsLabel: 'Choose a setup path',
       pathDesktopTitle: 'Desktop (Linux)',
       pathDesktopDesc:

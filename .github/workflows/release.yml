@@ -59,8 +59,8 @@ jobs:
         if: github.ref_type == 'tag'
         run: |
           set -euo pipefail
-          if grep -Eq 'PUBLIC_KEY_HEX: &str = "0{64}";' crates/kapi-server/src/update.rs; then
-            echo "crates/kapi-server/src/update.rs içindeki PUBLIC_KEY_HEX hâlâ yer tutucu: önce scripts/update-key.py generate (docs/PAKETLEME.md)." >&2
+          if grep -Eq 'PUBLIC_KEY_HEX: &str = "0{64}";' crates/kapi-server/src/update/mod.rs; then
+            echo "crates/kapi-server/src/update/mod.rs içindeki PUBLIC_KEY_HEX hâlâ yer tutucu: önce scripts/update-key.py generate (docs/PAKETLEME.md)." >&2
             exit 1
           fi
 
@@ -259,7 +259,7 @@ jobs:
             echo "KAPI_UPDATE_SIGNING_KEY secret'ı tanımlı değil; imzasız sürüm yayımlanmaz (docs/PAKETLEME.md)." >&2
             exit 1
           fi
-          python3 scripts/update-key.py check-embedded --source crates/kapi-server/src/update.rs
+          python3 scripts/update-key.py check-embedded --source crates/kapi-server/src/update/mod.rs
           python3 scripts/update-key.py manifest --version "$VERSION" --released "$(date -u +%F)" \
             --dist dist --security-list packaging/security-releases.txt \
             --min-version-file packaging/min-version.txt --valid-days 180 --out dist/latest.json

@@ -6,7 +6,7 @@
     update-key.py manifest --version V ...     build latest.json (schema 2: issued, expires, min_version) from the release files
     update-key.py sign FILE --out FILE.sig     sign (key from $KAPI_UPDATE_SIGNING_KEY or --key-file)
     update-key.py verify FILE FILE.sig --public HEX
-    update-key.py check-embedded --source crates/kapi-server/src/update.rs
+    update-key.py check-embedded --source crates/kapi-server/src/update/mod.rs
                                                the key in the source is the real one and matches the secret
 
 Why Python and not the Rust core: the shipped `kapi` binary must never contain signing code, and the release
@@ -174,7 +174,7 @@ def cmd_generate(args):
     print(f"Özel anahtar yazıldı: {out} (mod 0600; ekrana yazdırılmadı)")
     print(f"Açık anahtar: {public}")
     print()
-    print("1. crates/kapi-server/src/update.rs içinde şunu değiştir:")
+    print("1. crates/kapi-server/src/update/mod.rs içinde şunu değiştir:")
     print(f'   pub const PUBLIC_KEY_HEX: &str = "{public}";')
     print("2. Özel anahtarı GitHub secret'ına koy (içerik ekrana çıkmaz):")
     print(f"   gh secret set {SECRET_ENV} --repo {REPO} < {out}")

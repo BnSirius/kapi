@@ -1,6 +1,6 @@
 # Sürüm Notları
 
-## Sonraki Sürüm Adayı (Taslak — sürüm numarası onay bekliyor)
+## v0.9.0-rc.1 (Sürüm Adayı)
 
 Bu belge, Dalga 1–5 kapsamında eklenen özellikleri, uyumluluk notlarını ve bilinen sınırlamaları özetler.
 Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI.md) ve
@@ -63,7 +63,7 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 
 ### English Summary
 
-**Next Release Candidate (Draft — version number pending approval)**
+**v0.9.0-rc.1 (Release Candidate)**
 
 - **API compatibility notes:** Strict query validation (`400 QUERY_INVALID`) on timeline, media detail and
   reviews endpoints; `pair_id` binding on sync invite/reject plus `POST /v1/sync/join-cancel` (`409` on

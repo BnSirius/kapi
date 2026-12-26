@@ -280,7 +280,7 @@ def test_embedded_key_check_refuses_the_placeholder_and_mismatches(tmp_path, mon
 
 
 def test_the_repository_still_ships_the_placeholder_until_the_owner_generates_a_key():
-    source = Path(__file__).resolve().parents[2] / "crates/kapi-server/src/update.rs"
+    source = Path(__file__).resolve().parents[2] / "crates/kapi-server/src/update/mod.rs"
     if not source.is_file():
         pytest.skip("crates/ is not mounted in this runner")
     key = tool.embedded_key(source)
