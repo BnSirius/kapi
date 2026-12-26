@@ -25,9 +25,11 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 DIST = os.path.join(REPO, "app", "dist")
+MOCK_MODULES = ("mock-stats.js", "mock-discover.js", "mock-setup.js", "mock-vds.js")
 TAGS = (
     '<script src="/app/mock/catalog.js"></script>\n'
-    '  <script src="/app/mock/mock.js"></script>\n  '
+    + "".join(f'  <script src="/app/mock/{name}"></script>\n' for name in MOCK_MODULES)
+    + '  <script src="/app/mock/mock.js"></script>\n  '
 )
 COLORS = {"music": "#f0506e", "watch": "#a98bfa", "games": "#25b9e8", "books": "#f5b13a"}
 
@@ -147,7 +149,8 @@ def main():
             shutil.rmtree(path)
     shutil.copytree(DIST, app_dir)
     os.makedirs(os.path.join(app_dir, "mock"))
-    shutil.copy(os.path.join(HERE, "mock.js"), os.path.join(app_dir, "mock", "mock.js"))
+    for name in (*MOCK_MODULES, "mock.js"):
+        shutil.copy(os.path.join(HERE, name), os.path.join(app_dir, "mock", name))
     with open(os.path.join(app_dir, "mock", "catalog.js"), "w", encoding="utf-8") as fh:
         fh.write("window.__KAPI_MOCK_CATALOG = " + json.dumps(catalog, ensure_ascii=False) + ";\n")
     with open(os.path.join(app_dir, "index.html"), "w", encoding="utf-8") as fh:
