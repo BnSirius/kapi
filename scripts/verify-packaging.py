@@ -415,8 +415,9 @@ def check_update_key_roundtrip() -> str:
             _require(manifest["min_version"] == "0.0.0", "min_version beklenenden farklı")
             _require(manifest_text.endswith("}\n") and ": " not in manifest_text, "manifest compact JSON değil")
             _require(len(manifest["artifacts"]) == 2, "manifest artifact sayısı 2 değil")
+            core_entry = next((a for a in manifest["artifacts"] if a["name"] == core_art.name), None)
             _require(
-                manifest["artifacts"][1]["sha256"] == hashlib.sha256(b"fake-core").hexdigest(),
+                core_entry is not None and core_entry["sha256"] == hashlib.sha256(b"fake-core").hexdigest(),
                 "manifest artifact sha256 uyuşmuyor",
             )
 

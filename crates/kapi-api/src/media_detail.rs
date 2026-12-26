@@ -124,6 +124,18 @@ fn title_item_key(title: &str) -> String {
     prefixed_item_key("title", title)
 }
 
+fn valid_meta_segment<'a>(
+    meta: &'a serde_json::Map<String, Value>,
+    keys: &[&str],
+) -> Option<&'a str> {
+    keys.iter().find_map(|key| {
+        meta.get(*key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| valid_id_segment(s))
+    })
+}
+
 fn book_item_key(event: &Event, canonical_title: &str) -> String {
     let meta = &event.meta;
     if let Some(id) = pos_i64(meta.get("hardcover_book_id"), i64::MAX)
@@ -131,26 +143,10 @@ fn book_item_key(event: &Event, canonical_title: &str) -> String {
     {
         return format!("hc:{id}");
     }
-    if let Some(slug) = meta
-        .get("hardcover_slug")
-        .and_then(Value::as_str)
-        .filter(|s| valid_id_segment(s))
-    {
-        return format!("hc:{slug}");
+    if let Some(hc) = valid_meta_segment(meta, &["hardcover_slug", "hardcover_id"]) {
+        return format!("hc:{hc}");
     }
-    if let Some(id) = meta
-        .get("hardcover_id")
-        .and_then(Value::as_str)
-        .filter(|s| valid_id_segment(s))
-    {
-        return format!("hc:{id}");
-    }
-    if let Some(isbn) = meta
-        .get("isbn_uid")
-        .or_else(|| meta.get("isbn"))
-        .and_then(Value::as_str)
-        .filter(|s| valid_id_segment(s))
-    {
+    if let Some(isbn) = valid_meta_segment(meta, &["isbn_uid", "isbn"]) {
         return format!("isbn:{isbn}");
     }
     let author = non_empty_str(meta.get("author")).or_else(|| non_empty_opt_str(&event.subtitle));

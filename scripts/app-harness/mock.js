@@ -696,7 +696,7 @@
             last_at: '2025-10-14T16:00:00Z',
             recent: [{ at: '2025-10-14T16:00:00Z', duration_s: null, label: 'Bitirildi' }],
           },
-          review_target: { kind: 'book', item_key: 'hardcover:' + (1000 + n), title: b.title },
+          review_target: { kind: 'book', item_key: 'hc:' + (1000 + n), title: b.title },
           review: null,
         };
       }

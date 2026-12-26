@@ -313,7 +313,9 @@ async fn public_gate_view_rules_spoiler_sorting_and_tombstone_delete() {
     assert!(p2["next_cursor"].is_null());
 
     // Book kind is accepted and returns an empty list when none are public.
-    let book_ok = world.send("GET", "/public/reviews?kind=book", &[], None).await;
+    let book_ok = world
+        .send("GET", "/public/reviews?kind=book", &[], None)
+        .await;
     assert_eq!(book_ok.status, 200);
     assert_eq!(book_ok.json()["items"].as_array().unwrap().len(), 0);
 
