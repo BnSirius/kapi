@@ -1,4 +1,4 @@
-/* İncelemeler arşiv sayfası (rv-). Mevcut /app tasarım belirteçlerini kullanır; sıfır CDN, sıfır satır içi stil. */
+/* İncelemeler arşiv sayfası (rv-). Ortak modal/form/spoiler stilleri components.css içindedir. */
 
 .rv-page { gap: var(--s-6); }
 
@@ -149,30 +149,11 @@
 }
 .rv-sort select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* ---- Düzenleme penceresi (modal) ---- */
-.rv-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  padding: var(--s-4);
-  background: rgb(5 7 12 / 0.72);
-  backdrop-filter: blur(8px);
-}
+/* ---- Düzenleme penceresi ---- */
 .rv-modal {
-  display: flex;
-  flex-direction: column;
   gap: var(--s-4);
-  width: min(100%, 620px);
-  max-height: min(92vh, 840px);
-  max-height: min(92dvh, 840px);
   overflow-y: auto;
   padding: var(--s-6);
-  border-radius: var(--r-xl);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-lg);
 }
 .rv-editor__head {
   display: flex;
@@ -190,161 +171,6 @@
   font-size: var(--fs-lg);
   font-weight: 800;
   letter-spacing: -0.02em;
-}
-.rv-editor__form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-4);
-}
-.rv-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.rv-field__label {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--s-2);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--text-2);
-}
-.rv-field__count {
-  font-weight: 500;
-  color: var(--text-3);
-}
-.rv-field__hint {
-  font-size: var(--fs-xs);
-  color: var(--text-3);
-}
-.rv-input,
-.rv-textarea {
-  width: 100%;
-  min-width: 0;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-family: var(--font);
-  padding: var(--s-2) var(--s-3);
-  transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
-}
-.rv-input { height: 40px; }
-.rv-textarea {
-  min-height: 120px;
-  resize: vertical;
-  line-height: var(--lh-body);
-}
-.rv-input:focus-visible,
-.rv-textarea:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-  border-color: var(--focus);
-}
-
-.rv-checks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--s-4);
-  padding-top: var(--s-1);
-}
-.rv-check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.rv-check input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
-}
-.rv-vis {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
-  border: 0;
-  padding: 0;
-  margin: 0;
-  min-width: 0;
-}
-.rv-vis legend {
-  padding: 0;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--text-2);
-}
-.rv-vis__opts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
-.rv-vis__opt {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px var(--s-3);
-  border-radius: var(--r-pill);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--text-2);
-  cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
-}
-.rv-vis__opt[data-checked='true'] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
-  color: var(--text);
-}
-.rv-vis__opt:has(input:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-.rv-vis__opt input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-}
-.rv-form-err {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  padding: var(--s-3);
-  border-radius: var(--r-sm);
-  border: 1px solid color-mix(in srgb, var(--neg) 40%, var(--border));
-  background: color-mix(in srgb, var(--neg) 12%, var(--surface));
-  color: var(--neg);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
-.rv-form-err svg { flex: none; }
-.rv-editor__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--s-2);
-  padding-top: var(--s-2);
-  border-top: 1px solid var(--border);
-}
-.rv-save-btn {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-color: transparent;
-}
-.rv-save-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 86%, var(--text));
 }
 
 /* ---- Liste ve kartlar ---- */
@@ -453,43 +279,6 @@
   font-weight: 600;
   color: var(--text-3);
 }
-.rv-card__body {
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-body);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* ---- Spoiler koruma ---- */
-.rv-spoiler {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-2);
-}
-.rv-spoiler__btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: var(--s-2);
-  width: 100%;
-  padding: var(--s-3);
-  border-radius: var(--r-md);
-  border: 1px dashed color-mix(in srgb, var(--warn) 55%, var(--border));
-  background: color-mix(in srgb, var(--warn) 10%, var(--surface-2));
-  color: var(--warn);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  text-align: left;
-  transition: background var(--dur-1) var(--ease);
-}
-.rv-spoiler__btn:hover {
-  background: color-mix(in srgb, var(--warn) 16%, var(--surface-2));
-}
-.rv-spoiler__btn:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
 
 /* ---- Kart aksiyonları ---- */
 .rv-card__foot {
@@ -508,23 +297,6 @@
   align-items: center;
   gap: var(--s-2);
 }
-.rv-confirm {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2);
-  font-size: var(--fs-xs);
-  color: var(--neg);
-  font-weight: 600;
-}
-.rv-danger-btn {
-  color: var(--neg);
-  border-color: color-mix(in srgb, var(--neg) 40%, var(--border));
-  background: color-mix(in srgb, var(--neg) 10%, transparent);
-}
-.rv-danger-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--neg) 20%, transparent);
-}
 
 .rv-more {
   display: flex;
@@ -538,7 +310,5 @@
   .rv-sort { justify-content: space-between; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rv-tab, .rv-input, .rv-textarea, .rv-vis__opt, .rv-card, .rv-spoiler__btn {
-    transition: none;
-  }
+  .rv-tab, .rv-card { transition: none; }
 }

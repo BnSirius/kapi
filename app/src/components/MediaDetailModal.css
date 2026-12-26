@@ -1,31 +1,9 @@
-/* Scrob tarzı medya ayrıntı penceresi (mdm-). Yalnız kapi tasarım belirteçleri; satır içi stil ve harici CDN yok. */
-
-.mdm-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  padding: var(--s-5);
-  background: rgb(5 7 12 / 0.72);
-  backdrop-filter: blur(8px);
-  animation: mdm-fade var(--dur-2) var(--ease) both;
-}
+/* Scrob tarzı medya ayrıntı penceresi (mdm-). Ortak modal/form/spoiler stilleri components.css içindedir. */
 
 .mdm-dialog {
-  position: relative;
-  display: flex;
-  flex-direction: column;
   width: min(100%, 820px);
   max-height: min(92vh, 900px);
   max-height: min(92dvh, 900px);
-  overflow: hidden;
-  border-radius: var(--r-xl);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-  isolation: isolate;
-  animation: mdm-rise var(--dur-2) var(--ease) both;
 }
 
 .mdm-dialog::before {
@@ -126,7 +104,8 @@
   line-height: var(--lh-body);
 }
 
-.mdm-chips {
+.mdm-chips,
+.mdm-genres {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -142,12 +121,6 @@
   color: var(--text-2);
   background: var(--surface-2);
   border: 1px solid var(--border);
-}
-
-.mdm-genres {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 .mdm-genre {
   padding: 2px 9px;
@@ -213,7 +186,7 @@
   color: var(--text-3);
 }
 
-/* ---- Bölüm başlığı ---- */
+/* ---- Bölüm başlığı & kişisel geçmiş ---- */
 .mdm-section {
   display: flex;
   flex-direction: column;
@@ -230,7 +203,6 @@
   gap: var(--s-2);
 }
 
-/* ---- Kişisel geçmiş ---- */
 .mdm-stats {
   display: flex;
   flex-wrap: wrap;
@@ -300,182 +272,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- İnceleme / Puanlama ---- */
-.mdm-review-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-4);
-}
-.mdm-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.mdm-field__label {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--s-2);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--text-2);
-}
-.mdm-field__count {
-  font-weight: 500;
-  color: var(--text-3);
-}
-.mdm-textarea {
-  width: 100%;
-  min-height: 96px;
-  resize: vertical;
-  padding: var(--s-3);
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text);
-  font-family: var(--font);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-body);
-}
-.mdm-textarea:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-  border-color: var(--focus);
-}
-
-.mdm-options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--s-4);
-}
-.mdm-check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.mdm-check input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
-}
-
-.mdm-vis {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-.mdm-vis legend {
-  padding: 0;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  color: var(--text-2);
-}
-.mdm-vis__opts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
-.mdm-vis__opt {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px var(--s-3);
-  border-radius: var(--r-pill);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--text-2);
-  cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
-}
-.mdm-vis__opt[data-checked='true'] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
-  color: var(--text);
-}
-.mdm-vis__opt:has(input:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-.mdm-vis__opt input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-}
-
-.mdm-feedback {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  padding: var(--s-2) var(--s-3);
-  border-radius: var(--r-sm);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
-.mdm-feedback--ok {
-  border: 1px solid color-mix(in srgb, var(--pos) 35%, var(--border));
-  background: color-mix(in srgb, var(--pos) 10%, var(--surface));
-  color: var(--text);
-}
-.mdm-feedback--ok svg { color: var(--pos); flex: none; }
-.mdm-feedback--err {
-  border: 1px solid color-mix(in srgb, var(--neg) 40%, var(--border));
-  background: color-mix(in srgb, var(--neg) 12%, var(--surface));
-  color: var(--neg);
-}
-.mdm-feedback--err svg { flex: none; }
-
-.mdm-form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-}
-.mdm-form-actions__right {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  margin-left: auto;
-}
-.mdm-save-btn {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-color: transparent;
-}
-.mdm-save-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 86%, var(--text));
-}
-.mdm-danger-btn {
-  color: var(--neg);
-  border-color: color-mix(in srgb, var(--neg) 40%, var(--border));
-  background: color-mix(in srgb, var(--neg) 10%, transparent);
-}
-.mdm-danger-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--neg) 20%, transparent);
-}
-.mdm-confirm {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--neg);
-}
-
-/* Salt okunur inceleme kartı */
+/* ---- Salt okunur inceleme kartı ---- */
 .mdm-readonly-review {
   display: flex;
   flex-direction: column;
@@ -509,31 +306,6 @@
   color: var(--warn);
   fill: var(--warn);
 }
-.mdm-review-body {
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-  line-height: var(--lh-body);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.mdm-spoiler-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  width: 100%;
-  padding: var(--s-3);
-  border-radius: var(--r-md);
-  border: 1px dashed color-mix(in srgb, var(--warn) 55%, var(--border));
-  background: color-mix(in srgb, var(--warn) 10%, var(--surface-2));
-  color: var(--warn);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  text-align: left;
-}
-.mdm-spoiler-btn:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
 
 /* ---- İskelet ---- */
 .mdm-skel {
@@ -553,9 +325,6 @@
   gap: var(--s-3);
   padding-top: var(--s-2);
 }
-
-@keyframes mdm-fade { from { opacity: 0; } }
-@keyframes mdm-rise { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
 
 @media (max-width: 720px) {
   .mdm-backdrop {
@@ -585,17 +354,5 @@
   }
   .mdm-skel {
     padding-right: 0;
-  }
-  .mdm-options {
-    flex-direction: column;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mdm-backdrop,
-  .mdm-dialog,
-  .mdm-vis__opt {
-    animation: none;
-    transition: none;
   }
 }

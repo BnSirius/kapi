@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getReadState, subscribeReadState, type ReadState } from './client';
 import {
-  getDiscoverCalendar, getDiscoverContinue, getDiscoverFollows, getSession, getInstanceRole, getDiscoverRecommendations, getDiscoverSimilar, getNow, getStatsDetail,
-  getStatsSeries, getStatsSummary, getStatsTop, type PeriodParams, type SeedParams, type SeriesParams, type TopParams,
+  deleteReview, getDiscoverCalendar, getDiscoverContinue, getDiscoverFollows, getSession, getInstanceRole,
+  getDiscoverRecommendations, getDiscoverSimilar, getNow, getStatsDetail, getStatsSeries, getStatsSummary,
+  getStatsTop, upsertReview, type PeriodParams, type SeedParams, type SeriesParams, type TopParams,
 } from './endpoints';
-import type { DetailSection } from './types';
+import type { DetailSection, ReviewItem, ReviewKind, ReviewPutBody } from './types';
 import { useQuery, type QueryOptions } from './useQuery';
 
 /**
@@ -27,6 +28,92 @@ export function useInstanceRole(): { role: 'server' | 'desktop' | undefined; loa
 /** Salt okunur oturum mu? Oturum bilgisi gelmeden ya da alınamazsa false (yönetim bağlantısı olduğu gibi kalır; sunucu yine 403 verir). */
 export function useReadOnly(): boolean {
   return useSession().data?.read_only === true;
+}
+
+/** Oturum inceleme/puan yazma yetkisine sahip mi (doğrulanmış owner ve salt okunur değil)? */
+export function useCanWriteSession(): boolean {
+  const session = useSession();
+  return Boolean(session.data?.authenticated && session.data?.kind === 'owner' && session.data?.read_only !== true);
+}
+
+export type ReviewMutationResult<T> =
+  | { status: 'ok'; data: T }
+  | { status: 'aborted' }
+  | { status: 'error'; error: unknown };
+
+/**
+ * İnceleme kaydetme/silme mutasyonlarını tek bir `AbortController` + nesil sayacıyla yönetir.
+ * Bileşen kaldırıldığında veya `resetKey` değiştiğinde süren istek iptal edilir ve durum sıfırlanır.
+ */
+export function useReviewMutations(resetKey?: unknown) {
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const writeAbortRef = useRef<AbortController | null>(null);
+  const writeGenRef = useRef(0);
+
+  useEffect(() => {
+    writeGenRef.current += 1;
+    writeAbortRef.current?.abort();
+    writeAbortRef.current = null;
+    setSaving(false);
+    setDeleting(false);
+    return () => {
+      writeGenRef.current += 1;
+      writeAbortRef.current?.abort();
+      writeAbortRef.current = null;
+    };
+  }, [resetKey]);
+
+  const save = useCallback(async (
+    kind: ReviewKind,
+    itemKey: string,
+    body: ReviewPutBody,
+  ): Promise<ReviewMutationResult<ReviewItem>> => {
+    const gen = ++writeGenRef.current;
+    writeAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    writeAbortRef.current = ctrl;
+    setSaving(true);
+    try {
+      const data = await upsertReview(kind, itemKey, body, { signal: ctrl.signal });
+      if (ctrl.signal.aborted || writeGenRef.current !== gen) return { status: 'aborted' };
+      return { status: 'ok', data };
+    } catch (error) {
+      if (ctrl.signal.aborted || writeGenRef.current !== gen) return { status: 'aborted' };
+      return { status: 'error', error };
+    } finally {
+      if (writeGenRef.current === gen) {
+        writeAbortRef.current = null;
+        setSaving(false);
+      }
+    }
+  }, []);
+
+  const remove = useCallback(async (
+    kind: ReviewKind,
+    itemKey: string,
+  ): Promise<ReviewMutationResult<void>> => {
+    const gen = ++writeGenRef.current;
+    writeAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    writeAbortRef.current = ctrl;
+    setDeleting(true);
+    try {
+      await deleteReview(kind, itemKey, { signal: ctrl.signal });
+      if (ctrl.signal.aborted || writeGenRef.current !== gen) return { status: 'aborted' };
+      return { status: 'ok', data: undefined };
+    } catch (error) {
+      if (ctrl.signal.aborted || writeGenRef.current !== gen) return { status: 'aborted' };
+      return { status: 'error', error };
+    } finally {
+      if (writeGenRef.current === gen) {
+        writeAbortRef.current = null;
+        setDeleting(false);
+      }
+    }
+  }, []);
+
+  return { saving, deleting, save, remove };
 }
 
 /** Dönem istatistikleri: `/v1/stats/summary`. */

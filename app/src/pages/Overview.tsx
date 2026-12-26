@@ -1,12 +1,12 @@
 import { ArrowUpRight } from 'lucide-react';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useNow, useStatsSeries, useStatsSummary } from '../api/hooks';
 import type { SeriesParams } from '../api/endpoints';
 import type { NowState, StatsSummary } from '../api/types';
 import {
-  CountUp, EmptyState, ErrorState, Heatmap, Hero, MediaDetailModal, Poster, RhythmDots, SectionHeader, Shelf, ShelfItem, Skeleton, StatCard,
-  type MediaDetailTarget,
+  CountUp, EmptyState, ErrorState, Heatmap, Hero, Poster, RhythmDots, SectionHeader, Shelf, ShelfItem, Skeleton, StatCard,
+  detailTargetFor, useMediaDetailModal, type OpenMediaDetailFn,
 } from '../components';
 import { formatDuration, formatNumber, formatRelative } from '../lib/format';
 import { addDays, compareLabelFor, formatDayKey, localToday, type ParsedPeriod } from '../lib/period';
@@ -182,7 +182,7 @@ function AllLink({ source }: { source: SourceKey }) {
 function Shelves({ summary, period, onOpenDetail }: {
   summary: StatsSummary;
   period: PeriodState;
-  onOpenDetail: (target: MediaDetailTarget, trigger: HTMLElement) => void;
+  onOpenDetail: OpenMediaDetailFn;
 }) {
   const [music, setMusic] = useState<'albums' | 'artists'>('albums');
   const [watch, setWatch] = useState<'shows' | 'movies'>('shows');
@@ -229,72 +229,66 @@ function Shelves({ summary, period, onOpenDetail }: {
               </>
             }
           >
-            {watchRows.map((row, i) => (
-              <ShelfItem key={`${watchKind}-${row.name}`} width={160}>
-                <RankCard
-                  row={row}
-                  rank={i}
-                  source="watch"
-                  ratio="2:3"
-                  unit={L('izleme', 'watches')}
-                  unitOne="watch"
-                  onOpen={row.image_event ? (el) => onOpenDetail({
-                    eventId: row.image_event!,
-                    scope: watchKind === 'shows' ? 'show' : 'event',
-                    fallbackTitle: row.name,
-                    source: 'watch',
-                  }, el) : undefined}
-                />
-              </ShelfItem>
-            ))}
+            {watchRows.map((row, i) => {
+              const target = detailTargetFor(row, watchKind === 'shows' ? 'show' : 'event', 'watch', row.name);
+              return (
+                <ShelfItem key={`${watchKind}-${row.name}`} width={160}>
+                  <RankCard
+                    row={row}
+                    rank={i}
+                    source="watch"
+                    ratio="2:3"
+                    unit={L('izleme', 'watches')}
+                    unitOne="watch"
+                    onOpen={target ? (el) => onOpenDetail(target, el) : undefined}
+                  />
+                </ShelfItem>
+              );
+            })}
           </Shelf>
         </Reveal>
       )}
       {gameRows.length > 0 && (
         <Reveal>
           <Shelf title={L('En çok oynadığın oyunlar', 'Most played games')} subtitle={period.label} className="ov-shelf" action={<AllLink source="games" />}>
-            {gameRows.map((row, i) => (
-              <ShelfItem key={row.name} width={264}>
-                <RankCard
-                  row={row}
-                  rank={i}
-                  source="games"
-                  ratio="16:9"
-                  unit={L('oturum', 'sessions')}
-                  unitOne="session"
-                  onOpen={row.image_event ? (el) => onOpenDetail({
-                    eventId: row.image_event!,
-                    scope: 'event',
-                    fallbackTitle: row.name,
-                    source: 'games',
-                  }, el) : undefined}
-                />
-              </ShelfItem>
-            ))}
+            {gameRows.map((row, i) => {
+              const target = detailTargetFor(row, 'event', 'games', row.name);
+              return (
+                <ShelfItem key={row.name} width={264}>
+                  <RankCard
+                    row={row}
+                    rank={i}
+                    source="games"
+                    ratio="16:9"
+                    unit={L('oturum', 'sessions')}
+                    unitOne="session"
+                    onOpen={target ? (el) => onOpenDetail(target, el) : undefined}
+                  />
+                </ShelfItem>
+              );
+            })}
           </Shelf>
         </Reveal>
       )}
       {bookRows.length > 0 && (
         <Reveal>
           <Shelf title={L('Okuduğun kitaplar', 'Books read')} subtitle={period.label} className="ov-shelf" action={<AllLink source="books" />}>
-            {bookRows.map((row, i) => (
-              <ShelfItem key={row.name} width={160}>
-                <RankCard
-                  row={row}
-                  rank={i}
-                  source="books"
-                  ratio="2:3"
-                  unit={L('bitirme', 'finishes')}
-                  unitOne="finish"
-                  onOpen={row.image_event ? (el) => onOpenDetail({
-                    eventId: row.image_event!,
-                    scope: 'event',
-                    fallbackTitle: row.name,
-                    source: 'books',
-                  }, el) : undefined}
-                />
-              </ShelfItem>
-            ))}
+            {bookRows.map((row, i) => {
+              const target = detailTargetFor(row, 'event', 'books', row.name);
+              return (
+                <ShelfItem key={row.name} width={160}>
+                  <RankCard
+                    row={row}
+                    rank={i}
+                    source="books"
+                    ratio="2:3"
+                    unit={L('bitirme', 'finishes')}
+                    unitOne="finish"
+                    onOpen={target ? (el) => onOpenDetail(target, el) : undefined}
+                  />
+                </ShelfItem>
+              );
+            })}
           </Shelf>
         </Reveal>
       )}
@@ -395,13 +389,7 @@ export function Overview() {
   const rhythmQ = useStatsSeries(range ? { start: formatDayKey(range.start), end: formatDayKey(range.end), bucket: 'hour' } satisfies SeriesParams : null);
   const heatQ = useStatsSeries({ start: formatDayKey(heat.from), end: formatDayKey(addDays(heat.to, 1)), bucket: 'day' });
 
-  const [detailTarget, setDetailTarget] = useState<MediaDetailTarget | null>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
-  const openDetail = useCallback((target: MediaDetailTarget, trigger: HTMLElement) => {
-    returnFocusRef.current = trigger;
-    setDetailTarget(target);
-  }, []);
-  const closeDetail = useCallback(() => setDetailTarget(null), []);
+  const { openDetail, modal } = useMediaDetailModal();
 
   // Özet, ritim ve ısı haritası aynı dönemden beslenir; hepsi başarısız olunca tek uyarı gösterilir.
   const failed = [summary, rhythmQ, heatQ].filter((q) => q.error);
@@ -427,7 +415,7 @@ export function Overview() {
       ) : null}
       {failed.length > 0 && <ErrorState error={firstError} onRetry={retryAll} />}
       {showRhythm && <Rhythm period={period} range={range} heat={heat} rhythmQ={rhythmQ} heatQ={heatQ} />}
-      <MediaDetailModal target={detailTarget} returnFocusTo={returnFocusRef.current} onClose={closeDetail} />
+      {modal}
     </div>
   );
 }

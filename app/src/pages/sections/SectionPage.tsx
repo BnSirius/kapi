@@ -1,9 +1,9 @@
 import { motion, useReducedMotion } from 'motion/react';
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useStatsDetail, type StatsDetail } from '../../api';
 import {
-  AreaSeries, BarSeries, CountUp, EmptyState, ErrorState, Hero, MediaDetailModal, Poster, SectionHeader, Skeleton, StatCard,
-  type MediaDetailTarget,
+  AreaSeries, BarSeries, CountUp, EmptyState, ErrorState, Hero, Poster, SectionHeader, Skeleton, StatCard,
+  detailTargetFor, useMediaDetailModal,
 } from '../../components';
 import { computeDelta, formatDelta, formatDuration, formatNumber } from '../../lib/format';
 import { compareLabelFor, periodDays } from '../../lib/period';
@@ -61,7 +61,10 @@ function SectionHero({ config, detail, stats, period, onOpenDetail }: { config: 
   const leader = lead ? detail.rankings[lead.kind]?.[0] : undefined;
   const Icon = config.icon;
   const name = leader && lead ? splitName(leader.name, lead.split) : null;
-  const canOpenLeader = Boolean(onOpenDetail && lead?.detailScope && leader?.image_event && name);
+  const leaderTarget = onOpenDetail && leader && lead && name
+    ? detailTargetFor(leader, lead.detailScope, config.source, name.title)
+    : null;
+  const canOpenLeader = Boolean(leaderTarget);
   return (
     <Hero source={config.source} size="lg" backdropEventId={lead?.visual === 'poster' ? leader?.image_event : undefined} className="k-sec-hero">
       <div className="k-sec-hero__top">
@@ -81,12 +84,12 @@ function SectionHero({ config, detail, stats, period, onOpenDetail }: { config: 
             <>
               <p className="k-sec-hero__kicker">{config.leaderLabel}</p>
               <h2 className="k-display k-sec-hero__title" title={leader.name}>
-                {canOpenLeader ? (
+                {onOpenDetail && leaderTarget ? (
                   <button
                     type="button"
                     className="k-sec-hero__trigger"
                     aria-label={L(`Ayrıntılar: ${leader.name}`, `Details: ${leader.name}`)}
-                    onClick={(e) => onOpenDetail!({ eventId: leader.image_event!, scope: lead!.detailScope, fallbackTitle: name.title, source: config.source }, e.currentTarget)}
+                    onClick={(e) => onOpenDetail(leaderTarget, e.currentTarget)}
                   >
                     {name.title}
                   </button>
@@ -240,17 +243,8 @@ export function SectionPage({ config }: { config: SectionConfig }) {
   const period = usePeriod();
   const params = useMemo(() => ({ period: period.key, compare: period.compare, limit: DETAIL_LIMIT }), [period.key, period.compare]);
   const q = useStatsDetail(config.section, params);
-  const [detailTarget, setDetailTarget] = useState<MediaDetailTarget | null>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const { openDetail, modal } = useMediaDetailModal();
   const hasDetailModal = useMemo(() => config.rankings.some((r) => Boolean(r.detailScope)), [config.rankings]);
-
-  const openDetail = useCallback<OpenDetailFn>((target, triggerEl) => {
-    returnFocusRef.current = triggerEl;
-    setDetailTarget(target);
-  }, []);
-  const closeDetail = useCallback(() => {
-    setDetailTarget(null);
-  }, []);
 
   if (q.error && !q.data) {
     return (
@@ -292,13 +286,7 @@ export function SectionPage({ config }: { config: SectionConfig }) {
       <Reveal i={3}>
         <RankingBoard detail={detail} specs={config.rankings} source={config.source} periodLabel={period.label} onOpenDetail={hasDetailModal ? openDetail : undefined} />
       </Reveal>
-      {hasDetailModal && (
-        <MediaDetailModal
-          target={detailTarget}
-          returnFocusTo={returnFocusRef.current}
-          onClose={closeDetail}
-        />
-      )}
+      {hasDetailModal && modal}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useStatsTop, type RankingRow, type StatsDetail } from '../../api';
 import { useDiscoverFollows } from '../../api/hooks';
-import { EmptyState, ErrorState, initialOf, Poster, SectionHeader, Shelf, ShelfItem, Skeleton, type MediaDetailTarget } from '../../components';
+import { EmptyState, ErrorState, initialOf, Poster, SectionHeader, Shelf, ShelfItem, Skeleton, detailTargetFor, type OpenMediaDetailFn } from '../../components';
 import { formatPercent } from '../../lib/format';
 import type { SourceKey } from '../../lib/sources';
 import { primaryText, RANK_PAGE, rankValue, secondaryText, splitName, TOP_COUNT, type RankSpec } from './model';
@@ -10,7 +10,7 @@ import { FollowButton } from '../FollowButton';
 
 /** Takip edilen başlıkların `tür:kimlik` kümesi (yok: liste henüz gelmedi ya da alınamadı). */
 type Followed = ReadonlySet<string> | undefined;
-export type OpenDetailFn = (target: MediaDetailTarget, triggerEl: HTMLElement | null) => void;
+export type OpenDetailFn = OpenMediaDetailFn;
 
 /** Takip düğmesi: yalnız `follow` türlü sıralamada ve kimliği bilinen satırda. */
 function RowFollow({ row, spec, followed, title }: { row: RankingRow; spec: RankSpec; followed: Followed; title: string }) {
@@ -44,11 +44,11 @@ export function RankList({ rows, spec, source, startAt = 1, max, total, classNam
         const v = rankValue(row, spec);
         const w = top > 0 ? Math.max(0.02, v / top) : 0;
         const second = secondaryText(row, spec);
-        const canOpen = Boolean(onOpenDetail && spec.detailScope && row.image_event);
+        const detailTarget = onOpenDetail ? detailTargetFor(row, spec.detailScope, source, title) : null;
         return (
           <li
             key={`${row.id ?? row.name}|${startAt + i}`}
-            className={canOpen ? 'k-rank__row k-rank__row--interactive' : 'k-rank__row'}
+            className={detailTarget ? 'k-rank__row k-rank__row--interactive' : 'k-rank__row'}
             style={{ ['--i' as string]: Math.min(i, 14) }}
           >
             <span className="k-rank__n k-num">{startAt + i}</span>
@@ -60,12 +60,12 @@ export function RankList({ rows, spec, source, startAt = 1, max, total, classNam
               <span className="k-rank__chip" aria-hidden="true">{initialOf(title)}</span>
             )}
             <span className="k-rank__main">
-              {canOpen ? (
+              {onOpenDetail && detailTarget ? (
                 <button
                   type="button"
                   className="k-rank__trigger"
                   aria-label={L(`Ayrıntılar: ${row.name}`, `Details: ${row.name}`)}
-                  onClick={(e) => onOpenDetail!({ eventId: row.image_event!, scope: spec.detailScope, fallbackTitle: title, source }, e.currentTarget)}
+                  onClick={(e) => onOpenDetail(detailTarget, e.currentTarget)}
                 >
                   <span className="k-rank__name" title={row.name}>{title}</span>
                   {sub && <span className="k-rank__sub">{sub}</span>}
@@ -102,21 +102,21 @@ function Shelfcards({ rows, spec, source, followed, onOpenDetail }: { rows: Rank
       {rows.map((row, i) => {
         const { title, sub } = splitName(row.name, spec.split);
         const second = secondaryText(row, spec);
-        const canOpen = Boolean(onOpenDetail && spec.detailScope && row.image_event);
+        const detailTarget = onOpenDetail ? detailTargetFor(row, spec.detailScope, source, title) : null;
         return (
           <ShelfItem key={`${row.id ?? row.name}|${i}`} width={spec.shelfWidth}>
-            <article className={canOpen ? 'k-rankcard k-rankcard--interactive' : 'k-rankcard'} data-round={spec.round || undefined} style={{ ['--i' as string]: i }}>
+            <article className={detailTarget ? 'k-rankcard k-rankcard--interactive' : 'k-rankcard'} data-round={spec.round || undefined} style={{ ['--i' as string]: i }}>
               <div className="k-rankcard__art">
                 <Poster title={title} source={source} ratio={spec.ratio ?? '2:3'} eventId={row.image_event} />
                 <span className="k-rankcard__n k-num" aria-hidden="true">{i + 1}</span>
               </div>
               <h3 className="k-rankcard__title" title={row.name}>
-                {canOpen ? (
+                {onOpenDetail && detailTarget ? (
                   <button
                     type="button"
                     className="k-rankcard__trigger"
                     aria-label={L(`Ayrıntılar: ${row.name}`, `Details: ${row.name}`)}
-                    onClick={(e) => onOpenDetail!({ eventId: row.image_event!, scope: spec.detailScope, fallbackTitle: title, source }, e.currentTarget)}
+                    onClick={(e) => onOpenDetail(detailTarget, e.currentTarget)}
                   >
                     {title}
                   </button>

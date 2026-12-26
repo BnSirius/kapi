@@ -13,4 +13,10 @@ export * from './Charts';
 export { CountUp } from './CountUp';
 export { PasswordInput } from './PasswordInput';
 export { RatingPicker } from './RatingPicker';
+export { Modal, type ModalProps } from './Modal';
+export {
+  InlineDeleteConfirm, ReviewForm, SpoilerText,
+  type InlineDeleteConfirmProps, type ReviewFormProps, type SpoilerTextProps,
+} from './ReviewForm';
 export { MediaDetailModal, type MediaDetailModalProps, type MediaDetailTarget } from './MediaDetailModal';
+export { detailTargetFor, useMediaDetailModal, type OpenMediaDetailFn } from './useMediaDetailModal';
