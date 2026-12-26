@@ -1,7 +1,6 @@
 //! Targeted tests for `sync_ledger`, `sync_apply`, and `sync_outbox` packet archive queries,
 //! including `Origin::Remote` and transaction-boundary enforcement.
-mod common;
-
+use crate::common;
 use common::create;
 use kapi_crypto::{kx_public_key, pq::MlKemKeypair, signing_public_key, Key};
 use kapi_model::{Event, EventKind, Utc};

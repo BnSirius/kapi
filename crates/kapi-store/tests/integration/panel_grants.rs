@@ -1,5 +1,5 @@
 //! K36: the VDS-side grant table. Synthetic vault, injected times.
-mod common;
+use crate::common;
 use common::golden::storage;
 use kapi_model::Utc;
 use kapi_store::panel_grants::{self as grants, Redeemed, IDLE_SECONDS};

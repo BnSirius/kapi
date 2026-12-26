@@ -1,6 +1,6 @@
 //! Migration 19 turns the stored one-shot `backfill_days_on_first_enable` into
 //! `backfill_on_first_enable` / `backfill_days`. Synthetic temporary vault only.
-mod common;
+use crate::common;
 use common::create;
 use kapi_store::Database;
 use serde_json::{json, Value};

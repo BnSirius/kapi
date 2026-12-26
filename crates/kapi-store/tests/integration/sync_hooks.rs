@@ -1,6 +1,6 @@
 //! Data paths → sync outbox (roadmap 5.4b): hooks, import-origin suppression, backpressure
 //! rollback and the baseline machinery. Synthetic temporary vaults only.
-mod common;
+use crate::common;
 use common::golden::{storage, Storage};
 use kapi_model::{Event, UsageHour, Utc};
 use kapi_store::ingest::{Clock, Ingest};

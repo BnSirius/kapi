@@ -1,0 +1,17 @@
+mod cli;
+mod config;
+mod demo;
+mod desktop;
+mod doctor;
+mod export;
+mod import;
+mod local_login;
+mod mcp;
+mod push;
+mod query;
+mod role;
+mod setup;
+mod source_replace;
+mod sync;
+mod update;
+mod wizard;

@@ -1,5 +1,5 @@
 //! `ownership::describe` names the collecting device only inside a sync group. Synthetic vault.
-mod common;
+use crate::common;
 use common::create;
 use kapi_model::Utc;
 use kapi_store::sync_outbox as outbox;

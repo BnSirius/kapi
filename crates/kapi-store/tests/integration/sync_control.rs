@@ -1,7 +1,7 @@
 //! Persistent trust and group genesis (step 5.8 part B): migration 14, the stored control
 //! chain, the owner-root wrap, fork/gap handling and the owner purge authorization wired
 //! into `delete_source_data`. Synthetic temporary vaults only.
-mod common;
+use crate::common;
 use common::create;
 use kapi_crypto::{kx_public_key, signing_public_key, Key, Secret};
 use kapi_model::{Event, Utc};

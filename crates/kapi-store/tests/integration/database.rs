@@ -1,5 +1,5 @@
 //! Rust tests of the cipher profile and the secret store.
-mod common;
+use crate::common;
 use common::{bootstrap, create, PASSWORD, TEST_KDF};
 use kapi_store::{Database, Error, Vault};
 use rusqlite::types::Value;

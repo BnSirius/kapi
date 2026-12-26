@@ -4,7 +4,7 @@
 //! `spec/` is not bound into the `--rust` sandbox, so the 30 cases are mirrored under
 //! `tests/golden/r2` and pinned to the SHA-256 sums of `spec/golden/SHA256SUMS`; when
 //! `spec/golden/r2` is visible it must be byte-identical to the mirror.
-mod common;
+use crate::common;
 use common::golden::{dump, normalized, secret_count, storage};
 use kapi_model::{Event, UsageHour, Utc};
 use kapi_store::ingest::Ingest;

@@ -1,7 +1,7 @@
 //! Sync outbox foundation (roadmap 5.4a): migration 12 and the transaction-aware outbox.
 //! Synthetic temporary vaults only; databases are really closed and reopened where the
 //! invariant is about durability.
-mod common;
+use crate::common;
 use common::create;
 use kapi_model::Utc;
 use kapi_store::sync_outbox::{

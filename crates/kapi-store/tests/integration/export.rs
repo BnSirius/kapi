@@ -2,7 +2,7 @@
 //! `kapi_store::export::POLICY` does not classify fails here, so a new migration cannot leak
 //! data into an export by accident (an unlisted column is never selected, but the test makes
 //! the omission a conscious decision). Synthetic vault only.
-mod common;
+use crate::common;
 use common::create;
 use kapi_store::export::{Excluded, POLICY};
 use kapi_store::Database;

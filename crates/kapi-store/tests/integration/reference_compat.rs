@@ -1,7 +1,7 @@
 //! Byte-level compatibility with the reference implementation.
 //! The reference's answers and the vault it wrote are frozen in `tests/fixtures/reference/`
 //! (see `common/reference.rs`); nothing here starts the reference.
-mod common;
+use crate::common;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use common::reference::{expected, fixture_copy};
 use common::{bootstrap, FixedKeyring, MemoryKeyring, NEW_PASSWORD, PASSWORD, TEST_KDF};

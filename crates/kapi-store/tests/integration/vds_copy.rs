@@ -1,6 +1,6 @@
 //! K37: deleting the downloaded full copy. Synthetic temporary vaults and hand-written rows
 //! only; the real importer round trip is covered in `kapi-sync-io/tests/copy.rs`.
-mod common;
+use crate::common;
 use common::golden::storage;
 use kapi_store::vds_copy::{delete_copy, Refusal, Removed};
 use kapi_store::vds_read_mode::{self, ReadMode};

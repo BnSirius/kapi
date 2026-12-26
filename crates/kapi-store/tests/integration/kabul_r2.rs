@@ -1,7 +1,7 @@
 //! spec/security/KABUL.md rows that land in R2, plus the store behaviour around them.
 //! Rust ports of the ingest, ownership, token and view tests
 //! and friends, on synthetic data only.
-mod common;
+use crate::common;
 use common::golden::{storage, Storage};
 use kapi_model::{Event, UsageHour, Utc};
 use kapi_store::ingest::{Clock, Ingest};

@@ -1,5 +1,5 @@
 //! Vault tests.
-mod common;
+use crate::common;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use common::{create, MemoryKeyring, NEW_PASSWORD, PASSWORD, TEST_KDF};
 use kapi_crypto::{format_recovery_key, parse_recovery_key, Key};

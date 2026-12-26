@@ -2,7 +2,7 @@
 //! outcome, and Rust can open and continue a file the reference wrote. The reference side is
 //! frozen: its answers and the vaults it wrote live in `tests/fixtures/reference/`
 //! (see `common/reference.rs`); nothing here starts the reference.
-mod common;
+use crate::common;
 use common::reference::{expected, fixture_copy};
 use common::{PASSWORD, TEST_KDF};
 use kapi_model::{Event, UsageHour, Utc};
