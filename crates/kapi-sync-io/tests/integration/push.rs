@@ -1,6 +1,6 @@
 //! HTTPS push (6.4) between synthetic vaults: the receiver functions are called in process
 //! through a loopback `PushTransport`; no socket, no real data, no service exists here.
-#[path = "../../kapi-api/tests/common/contract.rs"]
+#[path = "../../../kapi-api/tests/common/contract.rs"]
 mod contract;
 use kapi_model::{Event, Utc};
 use kapi_store::ingest::{Clock as IngestClock, Ingest};
