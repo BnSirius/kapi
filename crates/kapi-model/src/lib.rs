@@ -10,6 +10,7 @@ mod canonical;
 mod event;
 mod now;
 mod productivity;
+pub mod review;
 mod text;
 mod time;
 mod zone;

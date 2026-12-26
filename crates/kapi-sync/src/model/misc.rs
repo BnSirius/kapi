@@ -4,6 +4,10 @@ use super::field::{text_in, uint_in, Obj};
 use super::source_snapshot::SNAPSHOT_KINDS;
 use crate::canonical::{is_uuid, parse_timestamp};
 use crate::error::{Error, Result};
+use kapi_model::review::{
+    is_valid_body, is_valid_item_key, is_valid_rating, is_valid_title, ReviewKind, ReviewVisibility,
+};
+pub use kapi_model::review::{REVIEW_BODY_CHARS, REVIEW_ITEM_KEY_CHARS, REVIEW_TITLE_CHARS};
 use kapi_model::{nfkc, normalize, py_len, py_strip, valid_day, UsageKind};
 use serde_json::{json, Value};
 
@@ -367,11 +371,6 @@ impl FollowSet {
     }
 }
 
-/// Review field length bounds (characters); the same bounds as the store and HTTP routes.
-pub const REVIEW_ITEM_KEY_CHARS: usize = 128;
-pub const REVIEW_TITLE_CHARS: usize = 200;
-pub const REVIEW_BODY_CHARS: usize = 8000;
-
 /// One show/movie/game/book review & rating change (§4.11): the full current state of
 /// `(kind, item_key)` on the signer's device. Sourceless; the author is the packet signer.
 /// `tombstone: true` deletes the review across devices (clearing `title`, `rating`, `body`,
@@ -402,31 +401,6 @@ pub struct ReviewSet {
     pub changed_at: String,
 }
 
-fn review_item_key_ok(key: &str) -> bool {
-    (1..=REVIEW_ITEM_KEY_CHARS).contains(&key.len())
-        && key != "."
-        && key != ".."
-        && key
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b':'))
-}
-
-fn review_title_ok(title: &str) -> bool {
-    let chars = title.chars().count();
-    (1..=REVIEW_TITLE_CHARS).contains(&chars)
-        && !title.chars().any(char::is_control)
-        && title.split_whitespace().collect::<Vec<_>>().join(" ") == title
-}
-
-fn review_body_ok(body: &str) -> bool {
-    let chars = body.chars().count();
-    chars <= REVIEW_BODY_CHARS
-        && body.trim() == body
-        && !body
-            .chars()
-            .any(|c| c.is_control() && c != '\n' && c != '\t')
-}
-
 impl ReviewSet {
     pub fn from_value(value: &Value) -> Result<Self> {
         let mut o = Obj::new(value)?;
@@ -448,9 +422,9 @@ impl ReviewSet {
         parse_timestamp(&created_at)?;
         parse_timestamp(&updated_at)?;
         parse_timestamp(&changed_at)?;
-        let kind_ok = matches!(kind.as_str(), "show" | "movie" | "game" | "book");
-        let visibility_ok = matches!(visibility.as_str(), "private" | "public");
-        if !kind_ok || !visibility_ok || !review_item_key_ok(&item_key) {
+        let kind_ok = ReviewKind::parse(&kind).is_some();
+        let visibility_ok = ReviewVisibility::parse(&visibility).is_some();
+        if !kind_ok || !visibility_ok || !is_valid_item_key(&item_key) {
             return Err(Error::Schema);
         }
         if tombstone {
@@ -462,13 +436,12 @@ impl ReviewSet {
             {
                 return Err(Error::Schema);
             }
-        } else {
-            if !review_title_ok(&title)
-                || !review_body_ok(&body)
-                || (rating.is_none() && body.is_empty())
-            {
-                return Err(Error::Schema);
-            }
+        } else if !is_valid_title(&title)
+            || !is_valid_body(&body)
+            || !is_valid_rating(rating)
+            || (rating.is_none() && body.is_empty())
+        {
+            return Err(Error::Schema);
         }
         Ok(Self {
             kind,
