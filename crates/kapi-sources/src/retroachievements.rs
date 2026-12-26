@@ -5,21 +5,21 @@
 //! single [`Database::exclusive`] critical section with the never-store policy check, so a
 //! concurrent purge, credential change, pause or stop cannot be overtaken by an in-flight
 //! response.
-use crate::common::Invalid;
+use crate::common::{load_state, Invalid};
 use crate::error::{PollError, PollResult, RunnerResult, SourceError};
 use crate::http::{exchange, py_int, BoxFuture, Method, ReadError, Request, Transport};
 use crate::json::parse_unique;
+use crate::playtime::{object_of, GuardedWriter};
 use crate::settings::{err, Fields, Settings};
 use crate::source::{
     ConfigureEffects, ConnectionContext, Sleeper, Source, SourceContext, SourceStatus, State,
 };
 use kapi_model::{casefold, py_len, py_strip, Event, Utc};
-use kapi_store::ingest::{matches_rules, Ingest};
+use kapi_store::ingest::Ingest;
 use kapi_store::{Conn, Database};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use url::Url;
@@ -84,21 +84,6 @@ fn game_key(game_id: u64) -> String {
 
 fn sha_hex(text: &str) -> String {
     hex::encode(Sha256::digest(text.as_bytes()))
-}
-
-fn load(db: &Database, key: &str) -> kapi_store::Result<Option<Value>> {
-    db.read(|c| c.setting_json(key))
-}
-
-fn save(db: &Database, key: &str, value: &Value) -> kapi_store::Result<()> {
-    db.transaction(|c| c.put_setting_json(key, value))
-}
-
-fn object_of(value: Option<Value>) -> Map<String, Value> {
-    match value {
-        Some(Value::Object(map)) => map,
-        _ => Map::new(),
-    }
 }
 
 // ---- wire parsing ----------------------------------------------------------------------
@@ -309,12 +294,11 @@ impl<'a> Env<'a> {
 }
 
 pub struct RetroAchievements {
-    generation: AtomicU64,
+    guard: GuardedWriter,
     poll_lock: tokio::sync::Mutex<()>,
     http_lock: tokio::sync::Mutex<()>,
     retry_at: Mutex<Option<Utc>>,
     failures: Mutex<u32>,
-    rebaseline: AtomicBool,
 }
 
 impl Default for RetroAchievements {
@@ -326,31 +310,16 @@ impl Default for RetroAchievements {
 impl RetroAchievements {
     pub fn new() -> Self {
         Self {
-            generation: AtomicU64::new(0),
+            guard: GuardedWriter::new(),
             poll_lock: tokio::sync::Mutex::new(()),
             http_lock: tokio::sync::Mutex::new(()),
             retry_at: Mutex::new(None),
             failures: Mutex::new(0),
-            rebaseline: AtomicBool::new(false),
         }
-    }
-
-    fn gen(&self) -> u64 {
-        self.generation.load(Ordering::SeqCst)
     }
 
     fn check(&self, env: &Env<'_>, generation: u64) -> PollResult {
-        env.db.read(|_| Ok(()))?;
-        if generation != self.gen() {
-            return Err(PollError::Suspended);
-        }
-        if let Some(ctx) = env.live {
-            if !ctx.is_active() || !ctx.settings.enabled() || ctx.ingest.is_paused()? {
-                self.rebaseline.store(true, Ordering::SeqCst);
-                return Err(PollError::Suspended);
-            }
-        }
-        Ok(())
+        self.guard.check_live(env.db, env.live, generation)
     }
 
     fn credentials(&self, env: &Env<'_>) -> PollResult<(String, String)> {
@@ -466,60 +435,6 @@ impl RetroAchievements {
         }
     }
 
-    // ---- guarded state & ingest --------------------------------------------------------
-
-    fn guarded_in_tx(
-        ctx: &SourceContext,
-        game_id: u64,
-        names: &[String],
-        writes: &[(String, Value)],
-    ) -> kapi_store::Result<bool> {
-        ctx.db.transaction(|c| {
-            let rules = Ingest::store_rules(c)?;
-            let probe = [("game", names.to_vec()), ("title", names.to_vec())];
-            if matches_rules(&rules, &probe) {
-                c.delete_setting(&game_key(game_id))?;
-                return Ok(false);
-            }
-            for (key, value) in writes {
-                c.put_setting_json(key, value)?;
-            }
-            Ok(true)
-        })
-    }
-
-    fn guarded_state(
-        &self,
-        ctx: &SourceContext,
-        generation: u64,
-        game_id: u64,
-        names: &[String],
-        writes: &[(String, Value)],
-    ) -> R<bool> {
-        ctx.db.exclusive(|| -> R<bool> {
-            self.check(&Env::of(ctx), generation)?;
-            Ok(Self::guarded_in_tx(ctx, game_id, names, writes)?)
-        })
-    }
-
-    fn submit_guarded(
-        &self,
-        ctx: &SourceContext,
-        generation: u64,
-        game_id: u64,
-        names: &[String],
-        events: &[Event],
-    ) -> R<bool> {
-        ctx.db.exclusive(|| -> R<bool> {
-            self.check(&Env::of(ctx), generation)?;
-            if !Self::guarded_in_tx(ctx, game_id, names, &[])? {
-                return Ok(false);
-            }
-            ctx.ingest.submit_events(events)?;
-            Ok(true)
-        })
-    }
-
     fn game_state_json(game: &RecentGame, achievements_synced: u64) -> Value {
         json!({
             "game_id": game.game_id,
@@ -532,7 +447,7 @@ impl RetroAchievements {
     }
 
     async fn collect(&self, ctx: &SourceContext) -> R<()> {
-        let generation = self.gen();
+        let generation = self.guard.generation();
         let env = Env::of(ctx);
         self.check(&env, generation)?;
         let (username, _) = self.credentials(&env)?;
@@ -550,8 +465,8 @@ impl RetroAchievements {
         let recent = parse_recent_games(&raw_recent)?;
         self.check(&env, generation)?;
 
-        let mut state = object_of(load(&ctx.db, STATE_KEY)?);
-        if self.rebaseline.swap(false, Ordering::SeqCst) {
+        let mut state = object_of(load_state(&ctx.db, STATE_KEY)?);
+        if self.guard.take_rebaseline() {
             state.insert("rebaseline".into(), true.into());
         }
         let rebaseline = state.get("rebaseline").and_then(Value::as_bool) == Some(true);
@@ -561,7 +476,7 @@ impl RetroAchievements {
         for game in &recent {
             self.check(&env, generation)?;
             let key = game_key(game.game_id);
-            let previous = load(&ctx.db, &key)?.map(|v| object_of(Some(v)));
+            let previous = load_state(&ctx.db, &key)?.map(|v| object_of(Some(v)));
             let mut names = vec![game.title.clone()];
             if let Some(prev) = &previous {
                 if let Some(old_title) = prev.get("title").and_then(Value::as_str) {
@@ -570,7 +485,10 @@ impl RetroAchievements {
                     }
                 }
             }
-            if !self.guarded_state(ctx, generation, game.game_id, &names, &[])? {
+            if !self
+                .guard
+                .guarded_state(ctx, generation, &key, &names, &[])?
+            {
                 continue;
             }
             let prev_last_played = previous
@@ -613,7 +531,10 @@ impl RetroAchievements {
                         "num_possible": game.num_possible,
                     },
                 }))?;
-                if !self.submit_guarded(ctx, generation, game.game_id, &names, &[play_event])? {
+                if !self
+                    .guard
+                    .submit_events(ctx, generation, &key, &names, &[play_event])?
+                {
                     continue;
                 }
             }
@@ -623,8 +544,11 @@ impl RetroAchievements {
             } else {
                 prev_synced.min(game.num_achieved)
             };
-            let write = [(key, Self::game_state_json(game, synced))];
-            if !self.guarded_state(ctx, generation, game.game_id, &names, &write)? {
+            let write = [(key.clone(), Self::game_state_json(game, synced))];
+            if !self
+                .guard
+                .guarded_state(ctx, generation, &key, &names, &write)?
+            {
                 continue;
             }
 
@@ -640,8 +564,12 @@ impl RetroAchievements {
                 remaining_pending = true;
                 break;
             }
+            let key = game_key(game.game_id);
             self.check(&env, generation)?;
-            if !self.guarded_state(ctx, generation, game.game_id, &names, &[])? {
+            if !self
+                .guard
+                .guarded_state(ctx, generation, &key, &names, &[])?
+            {
                 continue;
             }
             progress_fetched += 1;
@@ -683,7 +611,10 @@ impl RetroAchievements {
                 }))?;
                 batch.push(event);
                 if batch.len() == EVENT_BATCH {
-                    if !self.submit_guarded(ctx, generation, game.game_id, &names, &batch)? {
+                    if !self
+                        .guard
+                        .submit_events(ctx, generation, &key, &names, &batch)?
+                    {
                         blocked = true;
                         break;
                     }
@@ -692,22 +623,22 @@ impl RetroAchievements {
             }
             if !blocked
                 && !batch.is_empty()
-                && !self.submit_guarded(ctx, generation, game.game_id, &names, &batch)?
+                && !self
+                    .guard
+                    .submit_events(ctx, generation, &key, &names, &batch)?
             {
                 blocked = true;
             }
             if !blocked {
-                let write = [(
-                    game_key(game.game_id),
-                    Self::game_state_json(&game, game.num_achieved),
-                )];
-                self.guarded_state(ctx, generation, game.game_id, &names, &write)?;
+                let write = [(key.clone(), Self::game_state_json(&game, game.num_achieved))];
+                self.guard
+                    .guarded_state(ctx, generation, &key, &names, &write)?;
             }
         }
 
-        self.check(&env, generation)?;
         state.insert("rebaseline".into(), false.into());
-        save(&ctx.db, STATE_KEY, &Value::Object(state))?;
+        self.guard
+            .save_checkpoint(ctx, generation, STATE_KEY, &Value::Object(state))?;
         *lock(&self.failures) = 0;
 
         let status = SourceStatus::new(
@@ -793,7 +724,7 @@ impl Source for RetroAchievements {
         new: &mut Settings,
         _now: Utc,
     ) -> RunnerResult<ConfigureEffects> {
-        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.guard.bump();
         let changed_account = !old.str("username").is_empty()
             && casefold(old.str("username")) != casefold(new.str("username"));
         if changed_account {
@@ -813,13 +744,13 @@ impl Source for RetroAchievements {
     }
 
     fn purge(&self, _db: &Database, ingest: &Ingest) -> RunnerResult<usize> {
-        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.guard.bump();
         let count = ingest.delete_source_data("retroachievements")?;
         Ok(count)
     }
 
     fn stop(&self) {
-        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.guard.bump();
     }
 
     fn poll<'a>(&'a self, ctx: &'a SourceContext) -> BoxFuture<'a, PollResult> {
@@ -839,7 +770,7 @@ impl Source for RetroAchievements {
         _candidate: &'a Map<String, Value>,
     ) -> BoxFuture<'a, RunnerResult<Value>> {
         Box::pin(async move {
-            let generation = self.gen();
+            let generation = self.guard.generation();
             let env = Env {
                 db: &ctx.db,
                 transport: &ctx.transport,
@@ -884,7 +815,7 @@ impl Source for RetroAchievements {
 
     fn paused<'a>(&'a self, _ctx: &'a SourceContext) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            self.rebaseline.store(true, Ordering::SeqCst);
+            self.guard.mark_rebaseline();
         })
     }
 }

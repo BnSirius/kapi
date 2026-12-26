@@ -23,6 +23,7 @@ pub mod listenbrainz;
 pub mod lutris;
 pub mod media;
 pub(crate) mod net_policy;
+pub(crate) mod playtime;
 pub mod retroachievements;
 pub mod runner;
 pub mod scrobble;

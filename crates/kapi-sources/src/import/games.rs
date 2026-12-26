@@ -1,5 +1,5 @@
 //! Backloggd CSV and HowLongToBeat (CSV or JSON) game history importers.
-use crate::import::csv::{CsvReader, HeaderMap};
+use crate::import::csv::{parse_csv, CsvSpec};
 use crate::import::{
     clamp_text, date_ymd, parse_date_or_year_utc, parse_rating, sha256_prefix, utf8_text,
     ImportError, ParseOutput, MAX_TEXT_CHARS,
@@ -10,6 +10,18 @@ use serde_json::{json, Map, Value};
 /// Upper sanity bound on single game playtime (100,000 hours in seconds).
 const MAX_PLAYTIME_SECONDS: i64 = 100_000 * 3_600;
 
+const BACKLOGGD_SPEC: CsvSpec = CsvSpec {
+    invalid_header_msg: "geçersiz Backloggd CSV başlığı",
+    missing_header_msg: "Backloggd CSV dosyasında Name/Title sütunu eksik",
+    required_headers: &[&["name", "title", "game"]],
+};
+
+const HLTB_SPEC: CsvSpec = CsvSpec {
+    invalid_header_msg: "geçersiz HLTB CSV başlığı",
+    missing_header_msg: "HLTB CSV dosyasında Title/game_name sütunu eksik",
+    required_headers: &[&["title", "game_name", "custom_title", "name"]],
+};
+
 /// Parses a Backloggd export CSV (`Name`/`Title`, `Rating`, `Status`/`Played`, `Playtime`,
 /// `Date`/`Updated`, optional `Platform`) into `game` span events.
 pub fn parse_backloggd_with_limit(
@@ -18,43 +30,18 @@ pub fn parse_backloggd_with_limit(
     max_records: usize,
 ) -> Result<ParseOutput, ImportError> {
     let text = utf8_text(bytes)?;
-    let mut reader = CsvReader::new(text);
-    let Some(header_res) = reader.next_row() else {
-        return Ok(ParseOutput::default());
-    };
-    let header_row =
-        header_res.map_err(|_| ImportError::InvalidFormat("geçersiz Backloggd CSV başlığı"))?;
-    let headers = HeaderMap::from_row(&header_row);
-    if !headers.has_any(&["name", "title", "game"]) {
-        return Err(ImportError::InvalidFormat(
-            "Backloggd CSV dosyasında Name/Title sütunu eksik",
-        ));
-    }
-
-    let mut out = ParseOutput::default();
-    let mut records = 0usize;
-    while let Some(row_res) = reader.next_row() {
-        records += 1;
-        if records > max_records {
-            return Err(ImportError::TooManyRecords { max_records });
-        }
-        let Ok(row) = row_res else {
-            out.skipped += 1;
-            continue;
-        };
-
+    parse_csv(text, max_records, BACKLOGGD_SPEC, |headers, row, events| {
         let Some(title) = headers
-            .get(&row, &["name", "title", "game"])
+            .get(row, &["name", "title", "game"])
             .and_then(|s| clamp_text(s, MAX_TEXT_CHARS))
         else {
-            out.skipped += 1;
-            continue;
+            return;
         };
         let status = headers
-            .get(&row, &["status", "played"])
+            .get(row, &["status", "played"])
             .map(|s| s.to_ascii_lowercase());
         let playtime_s = headers
-            .get(&row, &["playtime", "hours", "time played"])
+            .get(row, &["playtime", "hours", "time played"])
             .and_then(|s| parse_playtime_seconds(s, false));
 
         if let Some(ref st) = status {
@@ -63,27 +50,25 @@ pub fn parse_backloggd_with_limit(
                 "wishlist" | "backlog" | "want to play" | "unplayed" | "false" | "no"
             ) && playtime_s.unwrap_or(0) == 0
             {
-                out.skipped += 1;
-                continue;
+                return;
             }
         }
 
         let Some(at) = headers
             .get(
-                &row,
+                row,
                 &["date", "updated", "date played", "finished", "created"],
             )
             .and_then(parse_date_or_year_utc)
         else {
-            out.skipped += 1;
-            continue;
+            return;
         };
 
         let rating = headers
-            .get(&row, &["rating"])
+            .get(row, &["rating"])
             .and_then(|s| parse_rating(s, 10.0));
         let platform = headers
-            .get(&row, &["platform", "platforms"])
+            .get(row, &["platform", "platforms"])
             .and_then(|s| clamp_text(s, MAX_TEXT_CHARS));
 
         let duration_s = playtime_s.unwrap_or(0);
@@ -103,7 +88,7 @@ pub fn parse_backloggd_with_limit(
             meta.insert("platform".into(), Value::String(p.clone()));
         }
 
-        match Event::from_value(&json!({
+        if let Ok(event) = Event::from_value(&json!({
             "kind": "span",
             "type": "game",
             "source": "import_backloggd",
@@ -115,12 +100,9 @@ pub fn parse_backloggd_with_limit(
             "duration_s": duration_s,
             "meta": Value::Object(meta),
         })) {
-            Ok(event) => out.events.push(event),
-            Err(_) => out.skipped += 1,
+            events.push(event);
         }
-    }
-
-    Ok(out)
+    })
 }
 
 /// Parses HowLongToBeat exports in either CSV or JSON format into `game` span events.
@@ -146,41 +128,16 @@ fn parse_hltb_csv(
     device_id: &str,
     max_records: usize,
 ) -> Result<ParseOutput, ImportError> {
-    let mut reader = CsvReader::new(text);
-    let Some(header_res) = reader.next_row() else {
-        return Ok(ParseOutput::default());
-    };
-    let header_row =
-        header_res.map_err(|_| ImportError::InvalidFormat("geçersiz HLTB CSV başlığı"))?;
-    let headers = HeaderMap::from_row(&header_row);
-    if !headers.has_any(&["title", "game_name", "custom_title", "name"]) {
-        return Err(ImportError::InvalidFormat(
-            "HLTB CSV dosyasında Title/game_name sütunu eksik",
-        ));
-    }
-
-    let mut out = ParseOutput::default();
-    let mut records = 0usize;
-    while let Some(row_res) = reader.next_row() {
-        records += 1;
-        if records > max_records {
-            return Err(ImportError::TooManyRecords { max_records });
-        }
-        let Ok(row) = row_res else {
-            out.skipped += 1;
-            continue;
-        };
-
+    parse_csv(text, max_records, HLTB_SPEC, |headers, row, events| {
         let Some(title) = headers
-            .get(&row, &["title", "game_name", "custom_title", "name"])
+            .get(row, &["title", "game_name", "custom_title", "name"])
             .and_then(|s| clamp_text(s, MAX_TEXT_CHARS))
         else {
-            out.skipped += 1;
-            continue;
+            return;
         };
         let Some(at) = headers
             .get(
-                &row,
+                row,
                 &[
                     "date",
                     "comp_date",
@@ -191,25 +148,24 @@ fn parse_hltb_csv(
             )
             .and_then(parse_date_or_year_utc)
         else {
-            out.skipped += 1;
-            continue;
+            return;
         };
         let platform = headers
-            .get(&row, &["platform"])
+            .get(row, &["platform"])
             .and_then(|s| clamp_text(s, MAX_TEXT_CHARS));
         let hltb_id = headers
-            .get(&row, &["game_id", "id"])
+            .get(row, &["game_id", "id"])
             .and_then(|s| clamp_text(s, 64));
 
         // HLTB CSV playtime columns: `comp_main` / `play_time` may carry seconds or unit strings,
         // while `Playtime` / `Main Story` / `Completion` carry hours or unit strings.
         let duration_s = headers
-            .get(&row, &["playtime", "main story", "completion", "hours"])
+            .get(row, &["playtime", "main story", "completion", "hours"])
             .and_then(|s| parse_playtime_seconds(s, false))
             .or_else(|| {
                 headers
                     .get(
-                        &row,
+                        row,
                         &[
                             "comp_main",
                             "comp_plus",
@@ -222,12 +178,10 @@ fn parse_hltb_csv(
             })
             .unwrap_or(0);
 
-        match build_hltb_event(device_id, title, platform, hltb_id, at, duration_s) {
-            Some(event) => out.events.push(event),
-            None => out.skipped += 1,
+        if let Some(event) = build_hltb_event(device_id, title, platform, hltb_id, at, duration_s) {
+            events.push(event);
         }
-    }
-    Ok(out)
+    })
 }
 
 fn parse_hltb_json(

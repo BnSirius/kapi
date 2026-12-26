@@ -4,6 +4,8 @@
 //! commas, escaped double quotes (`""`), and multi-line quoted fields.
 //! Malformed rows are reported per-row so callers can skip and count them
 //! without panicking or allocating unbounded memory.
+use crate::import::{ImportError, ParseOutput};
+use kapi_model::Event;
 use std::collections::HashMap;
 
 /// Maximum bytes allowed for a single CSV field (256 KiB).
@@ -238,6 +240,62 @@ impl<'a> CsvReader<'a> {
             }
         }
     }
+}
+
+/// Header requirements and error messages for [`parse_csv`].
+pub struct CsvSpec {
+    pub invalid_header_msg: &'static str,
+    pub missing_header_msg: &'static str,
+    /// Each inner slice is a group of alternative column names (at least one must exist).
+    pub required_headers: &'static [&'static [&'static str]],
+}
+
+/// Bounded RFC 4180 CSV import driver.
+///
+/// Owns header initialization, required-column verification, record counting,
+/// overflow handling, malformed-row skipping, and `skipped` accounting for rows
+/// that emit no events.
+pub fn parse_csv<F>(
+    text: &str,
+    max_records: usize,
+    spec: CsvSpec,
+    mut on_row: F,
+) -> Result<ParseOutput, ImportError>
+where
+    F: FnMut(&HeaderMap, &[String], &mut Vec<Event>),
+{
+    let mut reader = CsvReader::new(text);
+    let Some(header_res) = reader.next_row() else {
+        return Ok(ParseOutput::default());
+    };
+    let header_row = header_res.map_err(|_| ImportError::InvalidFormat(spec.invalid_header_msg))?;
+    let headers = HeaderMap::from_row(&header_row);
+    if spec
+        .required_headers
+        .iter()
+        .any(|group| !headers.has_any(group))
+    {
+        return Err(ImportError::InvalidFormat(spec.missing_header_msg));
+    }
+
+    let mut out = ParseOutput::default();
+    let mut records = 0usize;
+    while let Some(row_res) = reader.next_row() {
+        records += 1;
+        if records > max_records {
+            return Err(ImportError::TooManyRecords { max_records });
+        }
+        let Ok(row) = row_res else {
+            out.skipped += 1;
+            continue;
+        };
+        let before = out.events.len();
+        on_row(&headers, &row, &mut out.events);
+        if out.events.len() == before {
+            out.skipped += 1;
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
