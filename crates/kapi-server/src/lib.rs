@@ -3,7 +3,7 @@
 //!
 //! Not yet (reported, never silently ignored): see `kapi_desktop::cli::SNI_BACKEND` for the tray UI backend.
 //! R7 added `--unlock-with-device`, `device …` (Secret Service via `kapi-desktop`), `autostart …`
-//! (systemd user unit) and the tray launch (`--no-tray`). Dalga 9 added isolated synthetic `--demo`.
+//! (systemd user unit), the tray launch (`--no-tray`), and isolated synthetic `--demo`.
 //! Source schedulers are wired in R5 through [`kapi_api::runner::RunnerFactory`] (see [`ServeOptions::runner_factory`]);
 //! `adapters` binds the real runner and media service.
 mod account_cli;
@@ -18,7 +18,6 @@ pub mod game_wrap_cli;
 pub mod host;
 mod import_cli;
 pub mod mcp;
-pub use mcp as mcp_cli;
 mod query_cli;
 mod serve;
 mod setup_code_cli;

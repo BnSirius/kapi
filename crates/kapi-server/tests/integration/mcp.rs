@@ -2,7 +2,7 @@
 //! Covers CLI safety checks, mocked stdio protocol/polling/errors, and an end-to-end
 //! loopback HTTP server with a restricted view token. Synthetic vault only.
 use kapi_model::{Event, UsageHour};
-use kapi_server::mcp_cli::{
+use kapi_server::mcp::{
     serve_stdio, validate_mcp_url, ApiReply, ClientError, HttpMcpClient, McpClient,
 };
 use kapi_server::{run, Env, ServeOptions, VERSION};
