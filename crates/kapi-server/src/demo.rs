@@ -24,34 +24,94 @@ pub const EXISTING_VAULT_ERROR: &str =
 const DAY_MICROS: i64 = 86_400 * 1_000_000;
 const HOUR_MICROS: i64 = 3_600 * 1_000_000;
 
+/// Verifies that `data_dir` is a real (non-symlink) directory carrying a real (non-symlink)
+/// `.kapi-demo` marker whose content matches [`DEMO_MARKER_CONTENT`].
+pub fn verify_demo_dir(data_dir: &Path) -> Result<(), String> {
+    let dir_meta = fs::symlink_metadata(data_dir).map_err(|_| EXISTING_VAULT_ERROR.to_owned())?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
+        return Err(EXISTING_VAULT_ERROR.to_owned());
+    }
+    let marker_path = data_dir.join(DEMO_MARKER_NAME);
+    let marker_meta =
+        fs::symlink_metadata(&marker_path).map_err(|_| EXISTING_VAULT_ERROR.to_owned())?;
+    if marker_meta.file_type().is_symlink() || !marker_meta.is_file() {
+        return Err(EXISTING_VAULT_ERROR.to_owned());
+    }
+    let content = fs::read_to_string(&marker_path).map_err(|_| EXISTING_VAULT_ERROR.to_owned())?;
+    if content != DEMO_MARKER_CONTENT {
+        return Err(EXISTING_VAULT_ERROR.to_owned());
+    }
+    Ok(())
+}
+
+/// Ensures an isolated `0o700` runtime directory inside `data_dir` so demo servers never write
+/// to the user's real `$XDG_RUNTIME_DIR/kapi/server-<port>.key`.
+pub fn ensure_demo_runtime_dir(data_dir: &Path) -> Result<std::path::PathBuf, String> {
+    let runtime_dir = data_dir.join(".runtime");
+    match fs::symlink_metadata(&runtime_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err("Demo çalışma dizini geçersiz.".to_owned());
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(&runtime_dir)
+                .map_err(|_| "Demo çalışma dizini oluşturulamadı.".to_owned())?;
+        }
+        Err(_) => return Err("Demo çalışma dizini okunamadı.".to_owned()),
+    }
+    set_dir_mode(&runtime_dir);
+    Ok(runtime_dir)
+}
+
 /// Guards `data_dir`, creates (and seeds) a fresh synthetic demo vault if absent, or unlocks
 /// an existing `.kapi-demo` vault with [`DEMO_PASSPHRASE`].
 pub fn prepare_demo_vault(data_dir: &Path, kdf: KdfParams) -> Result<Arc<Vault>, String> {
     let marker_path = data_dir.join(DEMO_MARKER_NAME);
-    if data_dir.exists() {
-        if !data_dir.is_dir() {
-            return Err(EXISTING_VAULT_ERROR.to_owned());
-        }
-        let has_marker = marker_path.is_file();
-        if !has_marker {
-            let mut entries = fs::read_dir(data_dir)
-                .map_err(|_| "Demo dizini okunamadı; boş bir --data-dir ver.".to_owned())?;
-            if entries.next().is_some() {
+    let has_valid_marker = match fs::symlink_metadata(data_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
                 return Err(EXISTING_VAULT_ERROR.to_owned());
             }
+            match fs::symlink_metadata(&marker_path) {
+                Ok(marker_meta) => {
+                    if marker_meta.file_type().is_symlink() || !marker_meta.is_file() {
+                        return Err(EXISTING_VAULT_ERROR.to_owned());
+                    }
+                    let content = fs::read_to_string(&marker_path)
+                        .map_err(|_| EXISTING_VAULT_ERROR.to_owned())?;
+                    if content != DEMO_MARKER_CONTENT {
+                        return Err(EXISTING_VAULT_ERROR.to_owned());
+                    }
+                    true
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    let mut entries = fs::read_dir(data_dir)
+                        .map_err(|_| "Demo dizini okunamadı; boş bir --data-dir ver.".to_owned())?;
+                    if entries.next().is_some() {
+                        return Err(EXISTING_VAULT_ERROR.to_owned());
+                    }
+                    set_dir_mode(data_dir);
+                    false
+                }
+                Err(_) => return Err(EXISTING_VAULT_ERROR.to_owned()),
+            }
         }
-    } else {
-        fs::create_dir_all(data_dir)
-            .map_err(|_| "Demo dizini oluşturulamadı; yolu ve izinleri kontrol et.".to_owned())?;
-        set_dir_mode(data_dir);
-    }
-
-    if !marker_path.is_file() {
-        write_marker(&marker_path)?;
-    }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(data_dir).map_err(|_| {
+                "Demo dizini oluşturulamadı; yolu ve izinleri kontrol et.".to_owned()
+            })?;
+            set_dir_mode(data_dir);
+            false
+        }
+        Err(_) => return Err(EXISTING_VAULT_ERROR.to_owned()),
+    };
 
     let keyfile_exists = data_dir.join(KEYFILE_NAME).is_file();
     if keyfile_exists {
+        if !has_valid_marker {
+            return Err(EXISTING_VAULT_ERROR.to_owned());
+        }
         let vault = Vault::open(data_dir)
             .map_err(|_| "Demo kasası açılamadı; dizini kontrol et.".to_owned())?;
         vault
@@ -63,6 +123,10 @@ pub fn prepare_demo_vault(data_dir: &Path, kdf: KdfParams) -> Result<Arc<Vault>,
         return Ok(vault);
     }
 
+    if data_dir.join("kapi.db").exists() {
+        return Err(EXISTING_VAULT_ERROR.to_owned());
+    }
+
     let (vault, _recovery) = Vault::create(data_dir, DEMO_PASSPHRASE, kdf)
         .map_err(|_| "Demo kasası oluşturulamadı.".to_owned())?;
     let db = Arc::new(
@@ -70,6 +134,9 @@ pub fn prepare_demo_vault(data_dir: &Path, kdf: KdfParams) -> Result<Arc<Vault>,
             .map_err(|_| "Demo veritabanı oluşturulamadı.".to_owned())?,
     );
     seed_demo_data(&db)?;
+    if !has_valid_marker {
+        write_marker(&marker_path)?;
+    }
     Ok(vault)
 }
 
@@ -83,18 +150,18 @@ fn set_dir_mode(path: &Path) {
 fn set_dir_mode(_path: &Path) {}
 
 fn write_marker(path: &Path) -> Result<(), String> {
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts
         .open(path)
         .map_err(|_| "Demo işaret dosyası yazılamadı.".to_owned())?;
     file.write_all(DEMO_MARKER_CONTENT.as_bytes())
         .map_err(|_| "Demo işaret dosyası yazılamadı.".to_owned())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
-    }
     Ok(())
 }
 

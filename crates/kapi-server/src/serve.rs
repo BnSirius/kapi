@@ -133,7 +133,8 @@ pub(crate) fn serve_command(cfg: ResolvedServeConfig, env: &mut Env, desktop: &D
     if demo {
         let _ = writeln!(
             env.err,
-            "kapi: DEMO modu — tamamen yapay veriyle çalışıyor (ağ ve yerel toplayıcılar kapalı).\n  http://{host}:{port}/app\n  http://{host}:{port}/panel\n  http://{host}:{port}/reviews"
+            "kapi: DEMO modu — tamamen yapay veriyle çalışıyor (ağ ve yerel toplayıcılar kapalı).\n  http://{host}:{port}/app\n  http://{host}:{port}/panel  (parola: {pass})\n  http://{host}:{port}/reviews",
+            pass = crate::demo::DEMO_PASSPHRASE,
         );
     }
     let options = ServeOptions {
@@ -324,6 +325,9 @@ async fn run_server_inner(
         }
         None => None,
     };
+    if demo {
+        crate::demo::verify_demo_dir(&options.data_dir).map_err(std::io::Error::other)?;
+    }
     let vault = match &setup {
         Some(_) => Vault::pending(&options.data_dir),
         None if setup_app.is_some() && !keyfile => Vault::pending(&options.data_dir),
@@ -331,6 +335,12 @@ async fn run_server_inner(
     }
     .map_err(|_| std::io::Error::other("vault"))?;
     let mut config = Config::new(&options.data_dir);
+    if demo {
+        config.runtime_dir = Some(
+            crate::demo::ensure_demo_runtime_dir(&options.data_dir)
+                .map_err(std::io::Error::other)?,
+        );
+    }
     if let Some(setup) = setup {
         let code =
             kapi_api::setup::generate_code().ok_or_else(|| std::io::Error::other("random"))?;

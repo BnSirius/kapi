@@ -49,9 +49,10 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 - **Çevrimdışı kurulum denetimi (`kapi doctor`):** Veri dizini izinlerini, kasa dosyalarını, masaüstü
   uygulamasını ve otomatik başlatma durumunu ağa çıkmadan ve kasayı açmadan denetleyen `kapi doctor` komutu
   eklendi (`--json` destekli).
-- **İzole yapay demo modu (`kapi serve --demo`):** Gerçek kasa dizinine, keyring'e, ağa ve yerel
-  toplayıcılara dokunmadan tamamen yapay verilerle önizleme yapmak için
-  `kapi serve --demo --data-dir /tmp/kapi-demo --no-tray` komutu eklendi.
+- **İzole yapay demo modu (`kapi serve --demo`):** Gerçek kasa dizinine, keyring'e, `$XDG_RUNTIME_DIR`
+  dizinine, ağa ve yerel toplayıcılara dokunmadan tamamen yapay verilerle önizleme yapmak için
+  `kapi serve --demo --data-dir /tmp/kapi-demo --no-tray` komutu eklendi (`/panel` giriş parolası:
+  `kapi-demo-passphrase`).
 
 ### Bilinen Sınırlamalar
 

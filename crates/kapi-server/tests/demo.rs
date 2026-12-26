@@ -100,7 +100,7 @@ fn demo_cli_rejects_unsafe_flag_combinations() {
 
 #[test]
 fn demo_refuses_existing_non_demo_vault_without_modifying_it() {
-    for filename in ["vault.db", kapi_store::KEYFILE_NAME] {
+    for filename in ["vault.db", "kapi.db", kapi_store::KEYFILE_NAME] {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join(filename);
         let original = b"untouched-user-vault-bytes";
@@ -111,6 +111,69 @@ fn demo_refuses_existing_non_demo_vault_without_modifying_it() {
         assert!(!dir.path().join(DEMO_MARKER_NAME).exists());
         assert_eq!(std::fs::read(&target).unwrap(), original);
     }
+
+    // Marker with invalid content is refused.
+    let bad_marker = tempfile::tempdir().unwrap();
+    std::fs::write(bad_marker.path().join(DEMO_MARKER_NAME), "fake\n").unwrap();
+    let err = prepare_demo_vault(bad_marker.path(), TEST_KDF).unwrap_err();
+    assert!(err.contains("mevcut kasa dizinini değiştiremez"), "{err}");
+
+    // Marker present with kapi.db but missing kapi.key is refused fail-closed.
+    let partial = tempfile::tempdir().unwrap();
+    std::fs::write(partial.path().join(DEMO_MARKER_NAME), DEMO_MARKER_CONTENT).unwrap();
+    std::fs::write(partial.path().join("kapi.db"), b"partial-db").unwrap();
+    let err = prepare_demo_vault(partial.path(), TEST_KDF).unwrap_err();
+    assert!(err.contains("mevcut kasa dizinini değiştiremez"), "{err}");
+
+    // Symlink data_dir or symlink `.kapi-demo` is refused on Unix.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let base = tempfile::tempdir().unwrap();
+        let real_dir = base.path().join("real");
+        std::fs::create_dir(&real_dir).unwrap();
+        let link_dir = base.path().join("link");
+        symlink(&real_dir, &link_dir).unwrap();
+        assert!(prepare_demo_vault(&link_dir, TEST_KDF).is_err());
+
+        let dir_with_link = base.path().join("with-link-marker");
+        std::fs::create_dir(&dir_with_link).unwrap();
+        let marker_target = base.path().join("external-marker");
+        std::fs::write(&marker_target, DEMO_MARKER_CONTENT).unwrap();
+        symlink(&marker_target, dir_with_link.join(DEMO_MARKER_NAME)).unwrap();
+        assert!(prepare_demo_vault(&dir_with_link, TEST_KDF).is_err());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_demo_server_refuses_directory_without_valid_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let options = ServeOptions {
+        data_dir: dir.path().to_path_buf(),
+        host: "127.0.0.1".into(),
+        port,
+        panel_dir: None,
+        role: Role::Desktop,
+        allowed_hosts: Vec::new(),
+        trusted_proxies: Vec::new(),
+        public_cors_origins: Vec::new(),
+        max_connections: None,
+        runner_factory: None,
+        media: None,
+        setup: None,
+        setup_app: None,
+        desktop_host: None,
+    };
+    let err = run_demo_server(options, listener, std::future::pending())
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("mevcut kasa dizinini değiştiremez"),
+        "{err}"
+    );
 }
 
 fn http_body(raw: &str) -> &str {
@@ -259,6 +322,22 @@ async fn demo_vault_seeds_synthetic_data_serves_api_and_reopens_cleanly() {
     let public_json: Value = serde_json::from_str(http_body(&public_resp)).unwrap();
     let public_reviews = public_json["items"].as_array().unwrap();
     assert_eq!(public_reviews.len(), 2, "{public_json}");
+
+    // `/reviews` and `/panel` HTML pages respond cleanly, and runtime identity stays inside data_dir/.runtime.
+    let reviews_html = get("/reviews", None).await;
+    assert!(
+        reviews_html.starts_with("HTTP/1.1 200 OK"),
+        "{reviews_html}"
+    );
+    let panel_html = get("/panel", None).await;
+    assert!(panel_html.starts_with("HTTP/1.1 200 OK"), "{panel_html}");
+    assert!(
+        data.join(".runtime")
+            .join("kapi")
+            .join(format!("server-{port}.key"))
+            .is_file(),
+        "demo identity key must be isolated inside data_dir/.runtime/kapi"
+    );
 
     let _ = stop.send(());
     server.await.unwrap().unwrap();
