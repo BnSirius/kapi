@@ -87,15 +87,15 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/connect-computer.js",
-      "sha256": "e0d02a6b7a5609d30ccc8010b21fe116d718611366bb5d79fb77fe43ba496e4a",
-      "size": 15899,
+      "sha256": "d3455cb1453a24359a1b7d35922359c39dc6b5018435abab977980e89fe3f166",
+      "size": 15501,
       "url": "/panel/assets/views/connect-computer.js"
     },
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/connection-test.js",
-      "sha256": "71aee00ae47e5f19704b26138e1f39d91637f4e2848732c59e5b5b0694b218b3",
-      "size": 634,
+      "sha256": "83b57ad0c50cb7a001457d32c735ce3af48f75590e3cad065c58c7a30462053d",
+      "size": 748,
       "url": "/panel/assets/views/connection-test.js"
     },
     {
@@ -115,8 +115,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/game-scrobble.js",
-      "sha256": "9ac9afe689d9bb73cf2ddfd40a29970e8d27bc66eeb09dc8be2674d403a867df",
-      "size": 7690,
+      "sha256": "41e2710f45a1c321fa8f6f77e902b30628a31139be17ed5e2bc96b5fe0ec0824",
+      "size": 5940,
       "url": "/panel/assets/views/game-scrobble.js"
     },
     {
@@ -150,8 +150,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/local-games.js",
-      "sha256": "de190c32d8e3c57423b32ceb4801da868d62a2766f442dea6a5a40f3b5386f3d",
-      "size": 11958,
+      "sha256": "edba6e4c21649f7f6c458c967a270400d72e8195643962f7030b95f172ce083e",
+      "size": 9925,
       "url": "/panel/assets/views/local-games.js"
     },
     {
@@ -164,8 +164,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/media.js",
-      "sha256": "ac607cc60e74d77f21b9e7a6b006687fc9177414f901c856e7e0355c04e679ac",
-      "size": 36876,
+      "sha256": "84c163ea386a9fdab4daa675b2858baf0b3b780c71a2819244027a9aa1da0651",
+      "size": 38607,
       "url": "/panel/assets/views/media.js"
     },
     {
@@ -206,8 +206,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/retroachievements.js",
-      "sha256": "f6fb9975a58fb6970dbeb6ade13b761c30e6a66d652483979ce8e151c943b807",
-      "size": 10380,
+      "sha256": "d0fd3b4f392a4335b429fc6c947ca4dbad16fffe7fe17648f6037e379c27338f",
+      "size": 8085,
       "url": "/panel/assets/views/retroachievements.js"
     },
     {
@@ -240,16 +240,23 @@
     },
     {
       "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/source-helpers.js",
+      "sha256": "126c4dd751cc519c6635244989e74822d5df422a696b0ea958cf58624cbcc006",
+      "size": 3614,
+      "url": "/panel/assets/views/source-helpers.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sources.js",
-      "sha256": "74b76938c1defe278ad73c51e6b50e4ec474a573fbf5e138bcaac7d44e79d1ee",
-      "size": 19871,
+      "sha256": "9b8c04db2989e049f83b3f12f0f6d47dd4c68b4a7d401f98b90b42bbabd24f2b",
+      "size": 18885,
       "url": "/panel/assets/views/sources.js"
     },
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/steam.js",
-      "sha256": "c655a50935c51f7c8901ef824ea5f74adb41c323481dd6633ca64d69bc65b8c9",
-      "size": 12452,
+      "sha256": "f188b8a1963b547acf29ab30c08d522b44208080a3caacc30f04d3ef44f55062",
+      "size": 10455,
       "url": "/panel/assets/views/steam.js"
     },
     {
@@ -289,9 +296,16 @@
     },
     {
       "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/sync-wizards.js",
+      "sha256": "ff8abec5bb2a43385e1dd9cefc5a36e475d37ba2ea2a30b3a9555888820515c4",
+      "size": 19238,
+      "url": "/panel/assets/views/sync-wizards.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sync.js",
-      "sha256": "07d2db0ce1c9f45d12a0df2394cdf2b44f36329dba93c7a2e722338c5d8fbd9b",
-      "size": 57291,
+      "sha256": "5d37ad8cbccba49b54a6b940ee285570d6a75dcf0251dfb2a8d914bbe55722b6",
+      "size": 38144,
       "url": "/panel/assets/views/sync.js"
     },
     {

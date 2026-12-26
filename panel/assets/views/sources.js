@@ -94,36 +94,39 @@ export async function sourcesView(ctx) {
     retroachievements: [need('username', 'ra-user', askUser, ['retroachievements_username_required']), need('api_key_set', 'ra-key', askKey)],
     hardcover: [need('token_set', 'hc-token', L('Önce Hardcover token’ını gir ve “Ayarları kaydet”e bas.', 'First enter the Hardcover token and press “Save settings”.'))],
   };
+  const views = [];
   const byName = {};
   const HISTORY = { lastfm: HISTORY_RULES.music, listenbrainz: HISTORY_RULES.music, maloja: HISTORY_RULES.music, koito: HISTORY_RULES.music, trakt: HISTORY_RULES.trakt };
   async function build(name, enabledId, title, description, factory, notice, chip) {
     const shell = sourceCardContext(root, { name, history: HISTORY[name], required: REQUIRED[name] });
     shells.push(shell);
     const view = await factory(shell.ctx);
+    views.push(view);
     const wrapped = shell.wrap(view.node, { title, description, enabledId, notice, chip });
     byName[name] = wrapped;
     cards.push(wrapped);
     return view;
   }
-  const lastfm = await build('lastfm', 'lf-enabled', 'Last.fm', L('Dinleme geçmişini ve o an çalan şarkıyı alır.', 'Fetches your listening history and the current track.'), lastfmCard, { text: L('1 Aralık 2026’dan beri Last.fm Pro üyeliği gerekir; ücretsiz seçenek: ListenBrainz.', 'Since 1 December 2026 a Last.fm Pro subscription is required; the free option is ListenBrainz.'), detail: L('1 Aralık 2026’dan beri Last.fm API’si veri çekmek için Last.fm Pro üyeliği istiyor: anahtarın sahibi olan hesap Pro değilse dinleme geçmişi ve anlık şarkı alınamaz. Scrobble göndermek ücretsiz hesapta da çalışır ama kapi buradan veri okuduğu için Pro gerekir. Pro’n yoksa ücretsiz alternatif olarak ListenBrainz kartını kullanabilirsin.', 'Since 1 December 2026 the Last.fm API requires a Last.fm Pro subscription to fetch data: if the account that owns the key isn’t Pro, listening history and the current track can’t be fetched. Sending scrobbles still works on a free account, but kapi reads data here, so Pro is required. Without Pro you can use the ListenBrainz card as a free alternative.') });
-  const listenbrainz = sources.some(item => item.name === 'listenbrainz') ? await build('listenbrainz', 'lb-enabled', 'ListenBrainz', L('Last.fm alternatifi; dinlemelerini ve anlık şarkıyı alır.', 'A Last.fm alternative; fetches your listens and the current track.'), listenbrainzCard) : null;
-  const maloja = sources.some(item => item.name === 'maloja') ? await build('maloja', 'ml-enabled', 'Maloja', L('Kendi Maloja sunucundaki dinleme geçmişini alır.', 'Fetches the listening history on your own Maloja server.'), malojaCard, null, ownChip) : null;
-  const koito = sources.some(item => item.name === 'koito') ? await build('koito', 'ko-enabled', 'Koito', L('Kendi Koito sunucundaki dinleme geçmişini ve anlık şarkıyı alır.', 'Fetches the listening history and current track on your own Koito server.'), koitoCard, null, ownChip) : null;
-  const steam = sources.some(item => item.name === 'steam') ? await build('steam', 'steam-enabled', 'Steam', L('Oyunlarını, oynama sürelerini ve başarımlarını alır.', 'Fetches your games, play time and achievements.'), steamCard) : null;
-  const retroachievements = sources.some(item => item.name === 'retroachievements') ? await build('retroachievements', 'ra-enabled', 'RetroAchievements', L('Son oynanan retro oyunları ve kazandığın başarımları alır.', 'Fetches recently played retro games and earned achievements.'), retroachievementsCard) : null;
-  const heroic = !server && sources.some(item => item.name === 'heroic') ? await build('heroic', 'heroic-enabled', 'Heroic', L('Yerel Heroic oyun sürelerini salt okunur alır.', 'Reads local Heroic game play time read-only.'), heroicCard) : null;
-  const lutris = !server && sources.some(item => item.name === 'lutris') ? await build('lutris', 'lutris-enabled', 'Lutris', L('Yerel Lutris oyun sürelerini (Steam hariç) salt okunur alır.', 'Reads local Lutris game play time (excluding Steam) read-only.'), lutrisCard) : null;
-  const gameScrobble = sources.some(item => item.name === 'game_scrobble') ? await build('game_scrobble', 'gs-enabled', L('Oyun scrobble', 'Game scrobble'), L('Harici başlatıcılardan ve kapi game-wrap’ten oyun oturumlarını alır.', 'Accepts game sessions from external launchers and kapi game-wrap.'), gameScrobbleCard) : null;
-  const hardcover = sources.some(item => item.name === 'hardcover') ? await build('hardcover', 'hc-enabled', 'Hardcover', L('Kitaplarını, okuma durumlarını ve bitirmelerini alır.', 'Fetches your books, reading statuses and finishes.'), hardcoverCard) : null;
-  const trakt = sources.some(item => item.name === 'trakt') ? await build('trakt', 'trakt-enabled', 'Trakt', L('Dizi ve film izlemelerini, ilerlemeyi ve puanları alır.', 'Fetches your show and movie watches, progress and ratings.'), traktCard) : null;
-  let superproductivity, media;
+  await build('lastfm', 'lf-enabled', 'Last.fm', L('Dinleme geçmişini ve o an çalan şarkıyı alır.', 'Fetches your listening history and the current track.'), lastfmCard, { text: L('1 Aralık 2026’dan beri Last.fm Pro üyeliği gerekir; ücretsiz seçenek: ListenBrainz.', 'Since 1 December 2026 a Last.fm Pro subscription is required; the free option is ListenBrainz.'), detail: L('1 Aralık 2026’dan beri Last.fm API’si veri çekmek için Last.fm Pro üyeliği istiyor: anahtarın sahibi olan hesap Pro değilse dinleme geçmişi ve anlık şarkı alınamaz. Scrobble göndermek ücretsiz hesapta da çalışır ama kapi buradan veri okuduğu için Pro gerekir. Pro’n yoksa ücretsiz alternatif olarak ListenBrainz kartını kullanabilirsin.', 'Since 1 December 2026 the Last.fm API requires a Last.fm Pro subscription to fetch data: if the account that owns the key isn’t Pro, listening history and the current track can’t be fetched. Sending scrobbles still works on a free account, but kapi reads data here, so Pro is required. Without Pro you can use the ListenBrainz card as a free alternative.') });
+  if (sources.some(item => item.name === 'listenbrainz')) await build('listenbrainz', 'lb-enabled', 'ListenBrainz', L('Last.fm alternatifi; dinlemelerini ve anlık şarkıyı alır.', 'A Last.fm alternative; fetches your listens and the current track.'), listenbrainzCard);
+  if (sources.some(item => item.name === 'maloja')) await build('maloja', 'ml-enabled', 'Maloja', L('Kendi Maloja sunucundaki dinleme geçmişini alır.', 'Fetches the listening history on your own Maloja server.'), malojaCard, null, ownChip);
+  if (sources.some(item => item.name === 'koito')) await build('koito', 'ko-enabled', 'Koito', L('Kendi Koito sunucundaki dinleme geçmişini ve anlık şarkıyı alır.', 'Fetches the listening history and current track on your own Koito server.'), koitoCard, null, ownChip);
+  if (sources.some(item => item.name === 'steam')) await build('steam', 'steam-enabled', 'Steam', L('Oyunlarını, oynama sürelerini ve başarımlarını alır.', 'Fetches your games, play time and achievements.'), steamCard);
+  if (sources.some(item => item.name === 'retroachievements')) await build('retroachievements', 'ra-enabled', 'RetroAchievements', L('Son oynanan retro oyunları ve kazandığın başarımları alır.', 'Fetches recently played retro games and earned achievements.'), retroachievementsCard);
+  if (!server && sources.some(item => item.name === 'heroic')) await build('heroic', 'heroic-enabled', 'Heroic', L('Yerel Heroic oyun sürelerini salt okunur alır.', 'Reads local Heroic game play time read-only.'), heroicCard);
+  if (!server && sources.some(item => item.name === 'lutris')) await build('lutris', 'lutris-enabled', 'Lutris', L('Yerel Lutris oyun sürelerini (Steam hariç) salt okunur alır.', 'Reads local Lutris game play time (excluding Steam) read-only.'), lutrisCard);
+  if (sources.some(item => item.name === 'game_scrobble')) await build('game_scrobble', 'gs-enabled', L('Oyun scrobble', 'Game scrobble'), L('Harici başlatıcılardan ve kapi game-wrap’ten oyun oturumlarını alır.', 'Accepts game sessions from external launchers and kapi game-wrap.'), gameScrobbleCard);
+  if (sources.some(item => item.name === 'hardcover')) await build('hardcover', 'hc-enabled', 'Hardcover', L('Kitaplarını, okuma durumlarını ve bitirmelerini alır.', 'Fetches your books, reading statuses and finishes.'), hardcoverCard);
+  if (sources.some(item => item.name === 'trakt')) await build('trakt', 'trakt-enabled', 'Trakt', L('Dizi ve film izlemelerini, ilerlemeyi ve puanları alır.', 'Fetches your show and movie watches, progress and ratings.'), traktCard);
+  let media;
   try {
-    superproductivity = !server && sources.some(item => item.name === 'superproductivity') ? await build('superproductivity', 'sp-enabled', 'Super Productivity', L('Görevlerini ve günlük çalışma sürelerini alır.', 'Fetches your tasks and daily work time.'), superproductivityCard) : null;
+    if (!server && sources.some(item => item.name === 'superproductivity')) await build('superproductivity', 'sp-enabled', 'Super Productivity', L('Görevlerini ve günlük çalışma sürelerini alır.', 'Fetches your tasks and daily work time.'), superproductivityCard);
     const { mediaCards } = await import('./media.js');
     media = await mediaCards(root);
+    views.push(media);
   } catch (error) {
     shells.forEach(shell => shell.dispose());
-    lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); retroachievements?.dispose(); heroic?.dispose(); lutris?.dispose(); gameScrobble?.dispose(); hardcover?.dispose(); superproductivity?.dispose();
+    views.forEach(view => view?.dispose?.());
     throw error;
   }
   if (status.reason) awCard.append(el('p', { class: 'hint' }, reasonText(status.reason)));
@@ -131,9 +134,6 @@ export async function sourcesView(ctx) {
   byName.activitywatch = aw.wrap(awCard, { title: 'ActivityWatch', description: L('Uygulama ve tarayıcı kullanım sürelerini alır.', 'Fetches app and browser usage time.'), enabledId: 'aw-enabled' });
   // Kategoriye göre gruplar; boş grup gizlenir. Zenginleştirme kartlarının rengi `enrich`.
   media.nodes.forEach(item => { if (!item.getAttribute?.('data-source')) item.setAttribute('data-source', 'enrich'); });
-  // Cover Art Archive ayrı kart değil, MusicBrainz kartının parçası: arama "cover"/"kapak"/"Cover Art" ile onu bulur.
-  media.nodes[1]?.setAttribute('data-keywords', 'cover art archive coverartarchive cover kapak albüm kapağı');
-  media.nodes[2]?.setAttribute('data-keywords', 'igdb twitch oyun game cover kapak');
   const groupDefs = [
     [L('Müzik', 'Music'), ['listenbrainz', 'maloja', 'koito', 'lastfm'].map(name => byName[name])],
     [L('Dizi ve film', 'Shows and movies'), [byName.trakt]],
@@ -170,7 +170,7 @@ export async function sourcesView(ctx) {
   search.addEventListener('input', apply);
   const toolbar = el('div', { class: 'source-toolbar' }, search, el('div', { class: 'segmented', role: 'group', 'aria-label': L('Durum filtresi', 'Status filter') }, ...chips));
   node.append(...(sources.some(item => item.server_role_disabled === true) ? [serverLockNote()] : []), toolbar, groupsBox, empty);
-  const originalDispose = () => { shells.forEach(shell => shell.dispose()); closeDialog(); lastfm.dispose(); listenbrainz?.dispose(); maloja?.dispose(); koito?.dispose(); trakt?.dispose(); steam?.dispose(); retroachievements?.dispose(); heroic?.dispose(); lutris?.dispose(); gameScrobble?.dispose(); hardcover?.dispose(); superproductivity?.dispose(); media.dispose(); };
+  const originalDispose = () => { shells.forEach(shell => shell.dispose()); closeDialog(); views.forEach(view => view?.dispose?.()); };
   groupsBox.addEventListener('sourcestate', apply);
   apply();
   return { node, dispose: originalDispose, update: state => shells.forEach(shell => shell.update(state?.status)) };

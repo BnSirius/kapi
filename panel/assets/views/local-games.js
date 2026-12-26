@@ -1,7 +1,9 @@
 import { L } from '../i18n.js';
 import { stateLabel } from '../format.js';
-import { el, card, button, actions, check, field, errorBox, submit, confirmAction, more } from './ui.js';
-import { reasonText, knownReason, fieldReasonText } from './reasons.js';
+import { el, card, actions, check, field, errorBox, submit, more } from './ui.js';
+import { reasonText, knownReason } from './reasons.js';
+import { connectionTest } from './connection-test.js';
+import { sourceRequestError, createSourceClient, deleteSourceDataButton } from './source-helpers.js';
 
 const SPECS = {
   heroic: {
@@ -64,15 +66,11 @@ const SPECS = {
   },
 };
 
-function requestFailureText(error, spec) {
-  if (error?.status === 400) return fieldReasonText(error.reason) ?? spec.actionError;
-  if (error?.status === 401) return L('Oturum sona erdi. Yeniden giriş yap.', 'Your session has ended. Sign in again.');
-  if (error?.status === 403) return L('İşlem doğrulanamadı. Sayfayı yenileyip yeniden dene.', 'The action couldn’t be verified. Refresh the page and try again.');
-  if (error?.status === 409) return L('Bu kaynak bu rolde kullanılamaz.', 'This source can’t be used in this role.');
-  if (error?.status === 429) return L('Çok fazla deneme. Biraz bekleyip yeniden dene.', 'Too many attempts. Wait a moment and try again.');
-  if (error?.status === 503) return L('kapi kilitli. Yeniden giriş yap.', 'kapi is locked. Sign in again.');
-  return spec.actionError;
-}
+const requestFailure = (error, spec) => new Error(sourceRequestError(error, {
+  400: spec.actionError,
+  409: L('Bu kaynak bu rolde kullanılamaz.', 'This source can’t be used in this role.'),
+  fallback: spec.actionError,
+}));
 
 async function localGameCard(ctx, name) {
   const spec = SPECS[name];
@@ -82,9 +80,7 @@ async function localGameCard(ctx, name) {
   if (!response?.settings || typeof response.settings !== 'object' || Array.isArray(response.settings)) {
     throw new Error(spec.readError);
   }
-  let disposed = false;
-  let closeDialog = () => {};
-  const alive = () => !disposed && !ctx.signal?.aborted;
+  const client = createSourceClient(ctx, { onError: failure => requestFailure(failure, spec) });
   const settings = { ...response.settings };
   const enabled = check(`${spec.id}-enabled`, spec.enabledLabel, Boolean(settings.enabled), spec.enabledHint);
   const pathInput = el('input', {
@@ -108,7 +104,6 @@ async function localGameCard(ctx, name) {
   const reason = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const saved = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const error = errorBox();
-  const testResult = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   function update(current) {
     const fresh = current?.settings;
     if (!fresh || typeof fresh !== 'object' || Array.isArray(fresh)) throw new Error(spec.readError);
@@ -120,38 +115,23 @@ async function localGameCard(ctx, name) {
     reason.textContent = current.status?.reason ? reasonText(current.status.reason) : '';
   }
   update(response);
-  async function request(path, options = {}) {
-    if (!alive()) throw new DOMException(L('İptal edildi', 'Cancelled'), 'AbortError');
-    try {
-      const result = await ctx.api(path, options);
-      if (!alive()) throw new DOMException(L('İptal edildi', 'Cancelled'), 'AbortError');
-      return result;
-    } catch (failure) {
-      if (!alive() || failure?.name === 'AbortError') throw new DOMException(L('İptal edildi', 'Cancelled'), 'AbortError');
-      throw new Error(requestFailureText(failure, spec));
-    }
-  }
   const pathCandidate = () => ({ [spec.pathKey]: pathInput.value.trim() || null });
   const save = el('button', { type: 'submit', class: 'primary' }, L('Ayarları kaydet', 'Save settings'));
-  const test = button(L('Bağlantıyı dene', 'Test connection'), () => submit(test, testResult, async () => {
-    testResult.hidden = false;
-    testResult.textContent = L('Kontrol ediliyor…', 'Checking…');
-    const result = await request(`/v1/sources/${name}/test`, { method: 'POST', body: pathCandidate() });
+  const test = connectionTest(ctx, name, pathCandidate, result => {
     if (result?.ok === true) {
       const count = Number.isSafeInteger(result.game_count) && result.game_count >= 0 ? result.game_count : null;
-      testResult.textContent = count !== null
+      return count !== null
         ? L(`${spec.title} okunabiliyor · ${count} oyun bulundu. Ayarlar kaydedilmedi.`, `${spec.title} is readable · ${count} games found. Settings weren’t saved.`)
         : L(`${spec.title} okunabiliyor. Ayarlar kaydedilmedi.`, `${spec.title} is readable. Settings weren’t saved.`);
-      return;
     }
-    testResult.textContent = knownReason(result?.reason) ?? L(`${spec.title} kontrol edilemedi. Yolu ve dosya izinlerini kontrol et.`, `Couldn’t check ${spec.title}. Check the path and file permissions.`);
-  }));
+    return knownReason(result?.reason) ?? L(`${spec.title} kontrol edilemedi. Yolu ve dosya izinlerini kontrol et.`, `Couldn’t check ${spec.title}. Check the path and file permissions.`);
+  }, { request: client.request, pendingText: L('Kontrol ediliyor…', 'Checking…') });
   const form = el('form', { class: 'settings-form', onSubmit: event => {
     event.preventDefault();
     submit(save, error, async () => {
       saved.textContent = '';
       const body = { ...settings, enabled: enabled.input.checked, poll_seconds: Number(poll.value), ...pathCandidate() };
-      const current = await request(`/v1/sources/${name}`, { method: 'PUT', body });
+      const current = await client.request(`/v1/sources/${name}`, { method: 'PUT', body });
       update(current);
       saved.textContent = L('Ayarlar kaydedildi.', 'Settings saved.');
       ctx.refreshOverview();
@@ -160,33 +140,16 @@ async function localGameCard(ctx, name) {
   field(`${spec.id}-path`, spec.pathLabel, pathInput, spec.pathHint),
   more(L('Gelişmiş', 'Advanced'),
     field(`${spec.id}-poll`, L('Yoklama aralığı (saniye)', 'Polling interval (seconds)'), poll, L('30–86400 saniye. Varsayılan: 300 saniye.', '30–86400 seconds. Default: 300 seconds.'))),
-  error, actions(save, test), testResult, saved);
-  const remove = button(spec.deleteButton, () => {
-    if (!alive()) return;
-    closeDialog();
-    closeDialog = confirmAction({
-      title: spec.deleteTitle,
-      description: spec.deleteDescription,
-      label: L('Veriyi sil', 'Delete data'),
-      notify: ctx.notify,
-      action: async () => {
-        const result = await request(`/v1/sources/${name}/data`, { method: 'DELETE' });
-        ctx.notify(L(`${Number.isFinite(result?.deleted) ? result.deleted : 'İlgili'} kayıt silindi.`, `${Number.isFinite(result?.deleted) ? result.deleted : 'The related'} records deleted.`));
-        ctx.refreshOverview();
-      },
-    });
-  }, 'danger-outline');
-  const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    closeDialog();
-    ctx.signal?.removeEventListener('abort', dispose);
-  };
-  ctx.signal?.addEventListener('abort', dispose, { once: true });
-  if (ctx.signal?.aborted) dispose();
+  error, actions(save, test.button), test.result, saved);
+  const remove = deleteSourceDataButton(client, {
+    name,
+    buttonLabel: spec.deleteButton,
+    title: spec.deleteTitle,
+    description: spec.deleteDescription,
+  });
   return {
     node: card(spec.title, el('div', { class: 'section-meta' }, el('span', { class: 'eyebrow' }, L('Oyun · yerel', 'Game · local')), badge), el('p', {}, spec.intro), el('p', { class: 'hint' }, spec.localHint), reason, form, actions(remove)),
-    dispose,
+    dispose: client.dispose,
   };
 }
 

@@ -98,8 +98,8 @@ test('provider switches serialize fresh config, preserve foreign settings and ne
   byId(music, 'media-user-agent').value = 'kapi/1 (unsaved@example.org)';
   await Promise.all([providerSwitch(tmdb).handlers.click(), providerSwitch(music).handlers.click()]);
   assert.deepEqual(f.writes().map(call => call.body), [
-    { tmdb_enabled: true, music_enabled: false, user_agent: 'kapi/1 (saved@example.org)' },
-    { tmdb_enabled: true, music_enabled: true, user_agent: 'kapi/1 (saved@example.org)' },
+    { tmdb_enabled: true, music_enabled: false, igdb_enabled: false, user_agent: 'kapi/1 (saved@example.org)' },
+    { tmdb_enabled: true, music_enabled: true, igdb_enabled: false, user_agent: 'kapi/1 (saved@example.org)' },
   ]);
   assert.equal(providerSwitch(tmdb).attrs['aria-checked'], 'true');
   assert.equal(providerSwitch(music).attrs['aria-checked'], 'true');
@@ -146,11 +146,11 @@ test('each save reads current settings, preserves other edits and never sends st
   byId(music, 'media-music').checked = true;
   byId(music, 'media-user-agent').value = 'kapi/1 (maintainer@example.org)';
   await submit(music);
-  assert.deepEqual(f.writes()[0].body, { tmdb_enabled: false, music_enabled: true, user_agent: 'kapi/1 (maintainer@example.org)' });
+  assert.deepEqual(f.writes()[0].body, { tmdb_enabled: false, music_enabled: true, igdb_enabled: false, user_agent: 'kapi/1 (maintainer@example.org)' });
   assert.equal(byId(tmdb, 'media-token').value, 'fixture-private-token');
   assert.equal(byId(tmdb, 'media-tmdb').checked, true);
   await submit(tmdb);
-  assert.deepEqual(f.writes()[1].body, { tmdb_enabled: true, music_enabled: true, user_agent: 'kapi/1 (maintainer@example.org)', tmdb_token: 'fixture-private-token' });
+  assert.deepEqual(f.writes()[1].body, { tmdb_enabled: true, music_enabled: true, igdb_enabled: false, user_agent: 'kapi/1 (maintainer@example.org)', tmdb_token: 'fixture-private-token' });
   assert.equal(f.writes()[1].ref.tmdb_token, undefined);
   assert.equal(byId(tmdb, 'media-token').value, '');
   assert.doesNotMatch(tmdb.textContent, /fixture-private-token/);
@@ -513,7 +513,7 @@ test('the automatic-enrichment card shows the state, toggles only its own flag a
   f.state.config = { ...f.state.config, tmdb_enabled: true, music_enabled: true, user_agent: 'kapi/1 (maintainer@example.org)', auto: { last_round_at: 1_790_000_000, last_round_processed: 4, total_processed: 12, last_error: 'rate_limited' } };
   input.checked = false;
   await input.handlers.change();
-  assert.deepEqual(f.writes()[0].body, { tmdb_enabled: true, music_enabled: true, user_agent: 'kapi/1 (maintainer@example.org)', auto_enabled: false });
+  assert.deepEqual(f.writes()[0].body, { tmdb_enabled: true, music_enabled: true, igdb_enabled: false, user_agent: 'kapi/1 (maintainer@example.org)', auto_enabled: false });
   assert.equal(f.state.config.auto_enabled, false);
   assert.match(auto.textContent, /Kapalı/);
   assert.equal(auto.attrs['data-enabled'], 'false');
@@ -574,7 +574,7 @@ test('an empty User-Agent is allowed (default shown as placeholder); a bad one g
   assert.equal(agent.placeholder, 'kapi/0.1.0 (https://github.com/BnSirius/kapi)');
   byId(music, 'media-music').checked = true;
   await submit(music);
-  assert.deepEqual(f.writes()[0].body, { tmdb_enabled: false, music_enabled: true, user_agent: '' });
+  assert.deepEqual(f.writes()[0].body, { tmdb_enabled: false, music_enabled: true, igdb_enabled: false, user_agent: '' });
   const before = f.writes().length;
   agent.value = 'kapi/1 (iki bosluk var)';
   await submit(music);

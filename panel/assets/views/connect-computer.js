@@ -1,6 +1,7 @@
 import { L } from '../i18n.js';
 import { el, text, button, actions, errorBox, field, submit, explain } from './ui.js';
 import { fingerprintBlock, messageBox } from './sync-text.js';
+import { createCancelSlot } from './sync-wizards.js';
 
 /** Docker kurulumunda veri dizini `/data`; grup kurulurken önerilen senkron klasörü. */
 export const DEFAULT_FOLDER = '/data/senkron';
@@ -41,38 +42,28 @@ export function connectPhase(status, memory = {}) {
  * `api`: kapsamlı istemci (path, options). `poll()` bir yoklama turunu hemen çalıştırır (testler için).
  */
 export function connectComputer({ api, signal, origin = () => globalThis.location?.origin, onConnected = () => {}, pollMs = POLL_MS } = {}) {
-  let disposed = false, status = null, invite = null, timer = null, polling = false, signature = '', attemptSeq = 0, cancelController = null;
+  let disposed = false, status = null, invite = null, timer = null, polling = false, signature = '';
   const memory = { approved: false, expired: false };
   const boxes = [];
   const alive = () => !disposed && !signal?.aborted;
-  const abortCancel = () => { cancelController?.abort(); cancelController = null; };
+  const cancelSlot = createCancelSlot({ alive });
   const host = el('div', { class: 'stack wz-connect' });
   const note = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
   const secret = (label, hint) => { const box = messageBox(label, hint); boxes.push(box); return box; };
   const wipe = () => { for (const box of boxes) box.wipe(); boxes.length = 0; };
 
   const post = (path, body = {}) => api(path, { method: 'POST', body });
-  const cancelPairing = (targetPairId, btn, error, doneNote) => submit(btn, error, async () => {
-    abortCancel();
-    const mySeq = attemptSeq;
-    const controller = new AbortController();
-    cancelController = controller;
-    try {
-      await api('/v1/sync/reject', { method: 'POST', body: targetPairId ? { pair_id: targetPairId } : {}, signal: controller.signal });
-    } catch (err) {
-      if (err?.name === 'AbortError' || !alive() || mySeq !== attemptSeq) return;
-      throw err;
-    } finally {
-      if (cancelController === controller) cancelController = null;
-    }
-    if (!alive() || mySeq !== attemptSeq) return;
-    invite = null;
-    memory.approved = false;
-    memory.expired = false;
-    wipe();
-    note.textContent = doneNote;
-    await pollOnce();
-  }, { explain });
+  const cancelPairing = (targetPairId, btn, error, doneNote) => submit(btn, error, () => cancelSlot.run(
+    signal => api('/v1/sync/reject', { method: 'POST', body: targetPairId ? { pair_id: targetPairId } : {}, signal }),
+    async () => {
+      invite = null;
+      memory.approved = false;
+      memory.expired = false;
+      wipe();
+      note.textContent = doneNote;
+      await pollOnce();
+    },
+  ), { explain });
   const devices = () => (Array.isArray(status?.devices) ? status.devices.filter(item => item && item.is_self !== true && item.status === 'active') : []);
   const deviceList = () => (devices().length
     ? el('div', {}, el('p', { class: 'eyebrow' }, L('Bağlı bilgisayarlar', 'Connected computers')), el('ul', { class: 'wz-devices' }, devices().map(item => el('li', {}, el('strong', {}, text(item.name, L('Adsız cihaz', 'Unnamed device'))), ' ', el('span', { class: 'badge good' }, L('bağlı', 'connected'))))))
@@ -111,8 +102,7 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
       }
       const result = await post('/v1/sync/invite', { url: origin() });
       if (!alive()) return;
-      abortCancel();
-      attemptSeq++;
+      cancelSlot.invalidate();
       memory.approved = false;
       memory.expired = false;
       note.textContent = '';
@@ -242,6 +232,6 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
       host.replaceChildren(failure);
     }
   })();
-  const dispose = () => { disposed = true; abortCancel(); clearInterval(timer); timer = null; wipe(); };
+  const dispose = () => { disposed = true; cancelSlot.abort(); clearInterval(timer); timer = null; wipe(); };
   return { node: host, ready, poll, dispose, get phase() { return connectPhase(status, memory); }, get devices() { return devices(); } };
 }
