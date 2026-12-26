@@ -295,4 +295,15 @@ pub const MIGRATIONS: &[&[&str]] = &[
     &[
         r##"INSERT OR IGNORE INTO source_owners SELECT 'game_scrobble', owner, 0 FROM source_owners WHERE source = 'activitywatch'"##,
     ],
+    // Migration 31 (Rust-native): Reviews now also support `kind = 'book'`. The CHECK constraint
+    // is widened by rebuilding the `reviews` table while preserving existing rows and recreating
+    // its index. Re-runnable: a leftover copy target is dropped first.
+    &[
+        r##"DROP TABLE IF EXISTS reviews_new"##,
+        r##"CREATE TABLE reviews_new (kind TEXT NOT NULL CHECK (kind IN ('show', 'movie', 'game', 'book')), item_key TEXT NOT NULL, title TEXT NOT NULL, rating INTEGER CHECK (rating IS NULL OR rating BETWEEN 1 AND 10), body TEXT NOT NULL DEFAULT '', spoiler INTEGER NOT NULL DEFAULT 0 CHECK (spoiler IN (0, 1)), visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'public')), tombstone INTEGER NOT NULL DEFAULT 0 CHECK (tombstone IN (0, 1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, changed_at TEXT NOT NULL, by TEXT NOT NULL DEFAULT '', PRIMARY KEY (kind, item_key))"##,
+        r##"INSERT INTO reviews_new (kind, item_key, title, rating, body, spoiler, visibility, tombstone, created_at, updated_at, changed_at, by) SELECT kind, item_key, title, rating, body, spoiler, visibility, tombstone, created_at, updated_at, changed_at, by FROM reviews"##,
+        r##"DROP TABLE reviews"##,
+        r##"ALTER TABLE reviews_new RENAME TO reviews"##,
+        r##"CREATE INDEX IF NOT EXISTS reviews_public_updated ON reviews (visibility, tombstone, updated_at DESC)"##,
+    ],
 ];

@@ -741,7 +741,7 @@ fn seed_demo_data(db: &Arc<Database>) -> Result<(), String> {
         .upsert_usage(&usage_rows)
         .map_err(|_| "Demo ekran kullanımı eklenemedi.".to_owned())?;
 
-    // ---- Reviews: 3 synthetic reviews (show, movie, game) ----
+    // ---- Reviews: 4 synthetic reviews (show, movie, game, book) ----
     let now_ts = now.timestamp();
     let review_inputs = [
         UpsertInput {
@@ -773,6 +773,16 @@ fn seed_demo_data(db: &Arc<Database>) -> Result<(), String> {
                 .to_owned(),
             spoiler: false,
             visibility: Visibility::Private,
+        },
+        UpsertInput {
+            kind: ReviewKind::Book,
+            item_key: "hc:880001".to_owned(),
+            title: "Zamanın Kenarında Notlar".to_owned(),
+            rating: Some(9),
+            body: "Dijital hafıza ve gündelik zaman algısı üzerine sakin ama düşündürücü denemeler."
+                .to_owned(),
+            spoiler: false,
+            visibility: Visibility::Public,
         },
     ];
     db.transaction(|c| {

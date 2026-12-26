@@ -372,13 +372,13 @@ pub const REVIEW_ITEM_KEY_CHARS: usize = 128;
 pub const REVIEW_TITLE_CHARS: usize = 200;
 pub const REVIEW_BODY_CHARS: usize = 8000;
 
-/// One show/movie/game review & rating change (§4.11): the full current state of
+/// One show/movie/game/book review & rating change (§4.11): the full current state of
 /// `(kind, item_key)` on the signer's device. Sourceless; the author is the packet signer.
 /// `tombstone: true` deletes the review across devices (clearing `title`, `rating`, `body`,
 /// `spoiler` and forcing `visibility: "private"`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewSet {
-    /// `show` | `movie` | `game`.
+    /// `show` | `movie` | `game` | `book`.
     pub kind: String,
     /// Canonical item identifier (1..=128 chars, no control chars, no `/` or `\`).
     pub item_key: String,
@@ -448,7 +448,7 @@ impl ReviewSet {
         parse_timestamp(&created_at)?;
         parse_timestamp(&updated_at)?;
         parse_timestamp(&changed_at)?;
-        let kind_ok = matches!(kind.as_str(), "show" | "movie" | "game");
+        let kind_ok = matches!(kind.as_str(), "show" | "movie" | "game" | "book");
         let visibility_ok = matches!(visibility.as_str(), "private" | "public");
         if !kind_ok || !visibility_ok || !review_item_key_ok(&item_key) {
             return Err(Error::Schema);
@@ -527,5 +527,34 @@ impl Redacted {
     }
     pub fn to_value(&self) -> Value {
         json!({})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn review_set_accepts_book_kind_and_rejects_unknown_kind() {
+        let base = json!({
+            "kind": "book",
+            "item_key": "hc:42",
+            "title": "Dune",
+            "rating": 9,
+            "body": "Great worldbuilding.",
+            "spoiler": false,
+            "visibility": "public",
+            "tombstone": false,
+            "created_at": "2026-11-28T10:00:00.000000Z",
+            "updated_at": "2026-11-28T10:00:00.000000Z",
+            "changed_at": "2026-11-28T10:00:00.000000Z",
+        });
+        let parsed = ReviewSet::from_value(&base).expect("book review must parse");
+        assert_eq!(parsed.kind, "book");
+        assert_eq!(parsed.to_value(), base);
+
+        let mut bad = base.clone();
+        bad["kind"] = json!("podcast");
+        assert!(ReviewSet::from_value(&bad).is_err());
     }
 }

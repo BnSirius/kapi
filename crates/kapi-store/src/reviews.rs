@@ -1,4 +1,4 @@
-//! Show, movie and game reviews & ratings with opt-in public visibility and E2EE sync.
+//! Show, movie, game and book reviews & ratings with opt-in public visibility and E2EE sync.
 //!
 //! * Default visibility is ALWAYS [`Visibility::Private`].
 //! * Synchronization is last-writer-wins per `(kind, item_key)` via the sourceless
@@ -36,6 +36,7 @@ pub enum Kind {
     Show,
     Movie,
     Game,
+    Book,
 }
 
 impl Kind {
@@ -44,6 +45,7 @@ impl Kind {
             Self::Show => "show",
             Self::Movie => "movie",
             Self::Game => "game",
+            Self::Book => "book",
         }
     }
 
@@ -52,6 +54,7 @@ impl Kind {
             "show" => Some(Self::Show),
             "movie" => Some(Self::Movie),
             "game" => Some(Self::Game),
+            "book" => Some(Self::Book),
             _ => None,
         }
     }
@@ -273,6 +276,7 @@ pub fn is_hidden_by_rules(review: &Review, rules: &[(String, String)]) -> bool {
     let applicable_fields: &[&str] = match review.kind {
         Kind::Show | Kind::Movie => &["title", "show"],
         Kind::Game => &["title", "game"],
+        Kind::Book => &["title"],
     };
     rules.iter().any(|(field, value_key)| {
         applicable_fields.contains(&field.as_str())
@@ -998,5 +1002,64 @@ mod tests {
             .unwrap();
         assert!(raw.tombstone);
         assert!(raw.changed_at.as_str() > T3);
+    }
+
+    #[test]
+    fn book_kind_round_trips_and_respects_title_hide_rule() {
+        let (_dir, _v, db) = open_db();
+        let views = ViewStore::new(&db);
+        views
+            .update("public", "Public", &["read"], &[], &[], Some(true), false)
+            .unwrap();
+        views.rule("public", "title", "Gizli Kitap", false).unwrap();
+
+        assert_eq!(Kind::parse("book"), Some(Kind::Book));
+        assert_eq!(Kind::Book.name(), "book");
+
+        db.transaction(|c| {
+            upsert(
+                c,
+                &UpsertInput {
+                    kind: Kind::Book,
+                    item_key: "hc:42".into(),
+                    title: "Dune".into(),
+                    rating: Some(10),
+                    body: "Klasik bilim kurgu.".into(),
+                    spoiler: false,
+                    visibility: Visibility::Public,
+                },
+                T1,
+            )?;
+            upsert(
+                c,
+                &UpsertInput {
+                    kind: Kind::Book,
+                    item_key: "hc:43".into(),
+                    title: "Gizli Kitap".into(),
+                    rating: Some(5),
+                    body: "Gizlenmeli.".into(),
+                    spoiler: false,
+                    visibility: Visibility::Public,
+                },
+                T1,
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+        let page = db
+            .read(|c| {
+                list_public(
+                    c,
+                    &ListFilter {
+                        kind: Some(Kind::Book),
+                        ..ListFilter::default()
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].kind, Kind::Book);
+        assert_eq!(page.items[0].item_key, "hc:42");
     }
 }

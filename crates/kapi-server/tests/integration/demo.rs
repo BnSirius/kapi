@@ -304,7 +304,7 @@ async fn demo_vault_seeds_synthetic_data_serves_api_and_reopens_cleanly() {
         );
     }
 
-    // `/v1/reviews` returns all 3 seeded reviews (including private and spoiler).
+    // `/v1/reviews` returns all 4 seeded reviews (show, movie, game, book; including private and spoiler).
     let reviews_resp = get("/v1/reviews", Some(&token)).await;
     assert!(
         reviews_resp.starts_with("HTTP/1.1 200 OK"),
@@ -312,7 +312,13 @@ async fn demo_vault_seeds_synthetic_data_serves_api_and_reopens_cleanly() {
     );
     let reviews_json: Value = serde_json::from_str(http_body(&reviews_resp)).unwrap();
     let all_reviews = reviews_json["items"].as_array().unwrap();
-    assert_eq!(all_reviews.len(), 3, "{reviews_json}");
+    assert_eq!(all_reviews.len(), 4, "{reviews_json}");
+    for kind in ["show", "movie", "game", "book"] {
+        assert!(
+            all_reviews.iter().any(|r| r["kind"] == kind),
+            "missing review kind `{kind}`: {reviews_json}"
+        );
+    }
     assert!(all_reviews.iter().any(|r| r["visibility"] == "private"));
     assert!(all_reviews.iter().any(|r| r["spoiler"] == true));
 
@@ -321,7 +327,8 @@ async fn demo_vault_seeds_synthetic_data_serves_api_and_reopens_cleanly() {
     assert!(public_resp.starts_with("HTTP/1.1 200 OK"), "{public_resp}");
     let public_json: Value = serde_json::from_str(http_body(&public_resp)).unwrap();
     let public_reviews = public_json["items"].as_array().unwrap();
-    assert_eq!(public_reviews.len(), 2, "{public_json}");
+    assert_eq!(public_reviews.len(), 3, "{public_json}");
+    assert!(public_reviews.iter().any(|r| r["kind"] == "book"));
 
     // `/reviews` and `/panel` HTML pages respond cleanly, and runtime identity stays inside data_dir/.runtime.
     let reviews_html = get("/reviews", None).await;

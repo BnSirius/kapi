@@ -312,10 +312,15 @@ async fn public_gate_view_rules_spoiler_sorting_and_tombstone_delete() {
     assert_ne!(p1["items"][0]["item_key"], p2["items"][0]["item_key"]);
     assert!(p2["next_cursor"].is_null());
 
+    // Book kind is accepted and returns an empty list when none are public.
+    let book_ok = world.send("GET", "/public/reviews?kind=book", &[], None).await;
+    assert_eq!(book_ok.status, 200);
+    assert_eq!(book_ok.json()["items"].as_array().unwrap().len(), 0);
+
     // Strict input & query validation (P.3).
     for bad_query in [
         "/public/reviews?unknown=1",
-        "/public/reviews?kind=book",
+        "/public/reviews?kind=podcast",
         "/public/reviews?limit=101",
         "/v1/reviews?bogus=1",
         "/v1/reviews?limit=201",

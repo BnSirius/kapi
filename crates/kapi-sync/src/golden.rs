@@ -763,7 +763,7 @@ fn review_set_is_strict() {
     }
     // bad fields
     for (key, bad) in [
-        ("kind", json!("book")),
+        ("kind", json!("podcast")),
         ("item_key", json!("")),
         ("item_key", json!("a/b")),
         ("item_key", json!("..")),

@@ -3502,7 +3502,8 @@
         "enum": [
           "show",
           "movie",
-          "game"
+          "game",
+          "book"
         ],
         "type": "string"
       },

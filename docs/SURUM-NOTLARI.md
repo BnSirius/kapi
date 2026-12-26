@@ -38,7 +38,7 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 - **Tek seferlik geçmiş içe aktarma (`kapi import`):** Spotify, Goodreads, StoryGraph, Letterboxd, Backloggd
   ve HowLongToBeat dışa aktarım dosyaları için çevrimdışı, idempotent içe aktarıcılar eklendi.
 - **E2EE incelemeler ve sıfır-CDN `/reviews` vitrini:** Uçtan uca şifreli senkron (`review.set`) ile cihazlar
-  arası eşlenen dizi/film/oyun incelemeleri, `/app/incelemeler` sayfası ve `public` görünümüne bağlı,
+  arası eşlenen dizi/film/oyun/kitap incelemeleri, `/app/incelemeler` sayfası ve `public` görünümüne bağlı,
   sıfır-CDN/katı CSP'li `/reviews` herkese açık vitrini eklendi.
 - **Scrob tarzı medya detay penceresi ve inceleme arşivi:** `/app` içinde dizi, film, bölüm, oyun veya
   kitaplara tıklandığında önbellekteki metadata/özeti (`GET /v1/media/events/{event_id}/detail`) ve kişisel
@@ -57,9 +57,6 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 ### Bilinen Sınırlamalar
 
 - **Yalnız Linux:** Masaüstü, tepsi ve sunucu derlemeleri şu aşamada yalnızca Linux'ta desteklenir.
-- **Kitaplarda inceleme desteği yok:** Medya detay penceresi kitaplar (`read`) için yalnızca önbellekteki
-  metadata ve kişisel okuma geçmişini gösterir (`review_target: null`); incelemeler ve 1–10 puanlama
-  yalnızca dizi (`show`), film (`movie`) ve oyunları (`game`) kapsar.
 
 ---
 
@@ -78,5 +75,4 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
   zero-CDN `/reviews` showcase; Scrob-style media detail modal (`GET /v1/media/events/{event_id}/detail`)
   with in-place 1–10 rating/reviewing; explicit pairing cancel; offline read-only `kapi doctor`;
   isolated synthetic `kapi serve --demo --data-dir /tmp/kapi-demo --no-tray` preview mode.
-- **Known limitations:** Linux-only; books are metadata/history-only in the detail modal (reviews cover shows, movies
-  and games).
+- **Known limitations:** Linux-only. Books are supported in reviews (`kind: "book"`) across store, E2EE sync, API, `/reviews` showcase, and `--demo`.

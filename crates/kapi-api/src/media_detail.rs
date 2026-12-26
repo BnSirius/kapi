@@ -94,8 +94,8 @@ fn valid_id_segment(raw: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b':' | b'-'))
 }
 
-fn title_item_key(title: &str) -> String {
-    let norm = normalize(title);
+fn prefixed_item_key(prefix: &str, text: &str) -> String {
+    let norm = normalize(text);
     let mut slug = String::new();
     let mut prev_dash = false;
     for ch in norm.chars() {
@@ -114,9 +114,49 @@ fn title_item_key(title: &str) -> String {
     let digest = hex::encode(Sha256::digest(norm.as_bytes()));
     let short_hash = &digest[..8];
     if slug.is_empty() {
-        format!("title:{short_hash}")
+        format!("{prefix}:{short_hash}")
     } else {
-        format!("title:{slug}-{short_hash}")
+        format!("{prefix}:{slug}-{short_hash}")
+    }
+}
+
+fn title_item_key(title: &str) -> String {
+    prefixed_item_key("title", title)
+}
+
+fn book_item_key(event: &Event, canonical_title: &str) -> String {
+    let meta = &event.meta;
+    if let Some(id) = pos_i64(meta.get("hardcover_book_id"), i64::MAX)
+        .or_else(|| pos_i64(meta.get("hardcover_id"), i64::MAX))
+    {
+        return format!("hc:{id}");
+    }
+    if let Some(slug) = meta
+        .get("hardcover_slug")
+        .and_then(Value::as_str)
+        .filter(|s| valid_id_segment(s))
+    {
+        return format!("hc:{slug}");
+    }
+    if let Some(id) = meta
+        .get("hardcover_id")
+        .and_then(Value::as_str)
+        .filter(|s| valid_id_segment(s))
+    {
+        return format!("hc:{id}");
+    }
+    if let Some(isbn) = meta
+        .get("isbn_uid")
+        .or_else(|| meta.get("isbn"))
+        .and_then(Value::as_str)
+        .filter(|s| valid_id_segment(s))
+    {
+        return format!("isbn:{isbn}");
+    }
+    let author = non_empty_str(meta.get("author")).or_else(|| non_empty_opt_str(&event.subtitle));
+    match author {
+        Some(a) => prefixed_item_key("book", &format!("{canonical_title} {a}")),
+        None => prefixed_item_key("book", canonical_title),
     }
 }
 
@@ -127,7 +167,7 @@ fn derive_review_target(
     canonical_title: &str,
 ) -> Option<ReviewTarget> {
     let (kind, item_key) = match media_type {
-        MediaType::Book => return None,
+        MediaType::Book => (ReviewKind::Book, book_item_key(event, canonical_title)),
         MediaType::Show | MediaType::Episode => {
             let key = tmdb_id
                 .map(|id| format!("tmdb:{id}"))

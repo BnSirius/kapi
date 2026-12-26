@@ -925,14 +925,14 @@ Oturumun kendi ömrü panel oturumuyla aynıdır (1 sa boşta / 12 sa mutlak).
 
 ### 5.16 İncelemeler ve Herkese Açık Vitrin (`reviews`; Rust'a özgü)
 
-Dizi (`show`), film (`movie`) ve oyun (`game`) incelemeleri ile 1–10 puanları; varsayılan görünürlük **her zaman**
+Dizi (`show`), film (`movie`), oyun (`game`) ve kitap (`book`) incelemeleri ile 1–10 puanları; varsayılan görünürlük **her zaman**
 `private`'dır, E2EE senkron (`review.set`) ile cihazlar arası eşlenir ve isteğe bağlı olarak `public` görünümü
 üzerinden herkese açık vitrinde (`/reviews`) yayımlanır.
 
-* **Yol parametreleri:** `kind` ∈ `{show, movie, game}`, `item_key` ASCII `[A-Za-z0-9._~:-]{1,128}` (`.` ve `..`
+* **Yol parametreleri:** `kind` ∈ `{show, movie, game, book}`, `item_key` ASCII `[A-Za-z0-9._~:-]{1,128}` (`.` ve `..`
   reddedilir). Geçersiz `kind` veya `item_key` → `404`.
 * **`GET /v1/reviews`** (`read`, bearer / owner-session / app-session; `vds_readable()`):
-  * Sorgu parametreleri (bilinmeyen veya yinelenen parametre `400 QUERY_INVALID`): `kind` (`show|movie|game`),
+  * Sorgu parametreleri (bilinmeyen veya yinelenen parametre `400 QUERY_INVALID`): `kind` (`show|movie|game|book`),
     `visibility` (`private|public`; kısıtlı görünüm `visibility=private` isterse `403`), `min_rating` (`1..=10`),
     `sort` (`updated` varsayılan | `rating`), `limit` (`1..=200`, varsayılan `50`), `cursor` (opak `next_cursor`).
   * Sahip (`owner`) `private` ve `public` tüm canlı kayıtları görür; kısıtlı görünümler yalnız `visibility == "public"`
@@ -1192,9 +1192,10 @@ Okuma uçları **asla ağa çıkmaz**; yalnızca önbelleği okur. Yönetim uçl
     `episode` için ana dizinin `overview` yedeğine düşer).
   * `history`: görünümle süzülmüş kişisel geçmiş (`count`, `total_seconds`, `first_at`, `last_at`,
     `recent`: en çok 10 `{at, duration_s, label}`).
-  * `review_target`: `show`/`movie`/`game` (ve `episode`, ana dizi için `kind: "show"` olarak) için
+  * `review_target`: `show`/`movie`/`game`/`book` (ve `episode`, ana dizi için `kind: "show"` olarak) için
     kanonik `{kind, item_key, title}` (`tmdb:<id>`, `steam:<id>`, `ra:<id>`, `heroic:<app_name>`,
-    `lutris:<slug>` veya `title:<slug>-<hash8>` / `title:<hash8>`), `book` için `null`.
+    `lutris:<slug>`, `hc:<id|slug>`, `isbn:<kod>`, `book:<slug>-<hash8>` / `book:<hash8>` veya
+    `title:<slug>-<hash8>` / `title:<hash8>`).
   * `review`: görünüme bağlı `ReviewItem` veya `null` (sahip/kısıtlı görünüm görünürlük ve gizleme
     kurallarına uyar).
 * `GET …/image` → `200 image/jpeg` (önbellekteki bayt'lar; sunucu üst sınırı 512 KiB ve ≤4096×4096, ≤12 000 000 piksel; görsel yoksa `404`). Ek başlıklar:

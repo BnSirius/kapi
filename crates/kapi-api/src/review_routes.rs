@@ -1,4 +1,4 @@
-//! Show, movie and game reviews & ratings routes and the embedded public showcase.
+//! Show, movie, game and book reviews & ratings routes and the embedded public showcase.
 //!
 //! * `GET /v1/reviews` — owner sees all (`private` + `public`); restricted views see only
 //!   `public` reviews allowed by their `view_rules` (asking for `visibility=private` is `403`).

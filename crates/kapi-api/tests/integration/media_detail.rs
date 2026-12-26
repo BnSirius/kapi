@@ -497,7 +497,7 @@ async fn game_detail_igdb_cache_uncached_and_item_keys() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn book_detail_has_null_review_target_and_counts_history() {
+async fn book_detail_returns_review_target_and_counts_history() {
     let contract = Contract { doc: load() };
     let world = World::new();
     world.unlock().await;
@@ -530,7 +530,52 @@ async fn book_detail_has_null_review_target_and_counts_history() {
         "duration_s": null,
         "meta": {"hardcover_book_id": 42, "author": "Frank Herbert", "status": "read"},
     }));
-    world.live().ingest.submit_events(&[b1, b2]).unwrap();
+    let b_slug = ev(json!({
+        "id": "book-slug",
+        "kind": "instant",
+        "type": "read",
+        "source": "hardcover",
+        "device_id": "d1",
+        "dedup_key": "hardcover:bslug",
+        "title": "Hyperion",
+        "subtitle": "Dan Simmons",
+        "started_at": T1,
+        "duration_s": null,
+        "meta": {"hardcover_slug": "hyperion", "author": "Dan Simmons"},
+    }));
+    let b_isbn = ev(json!({
+        "id": "book-isbn",
+        "kind": "instant",
+        "type": "read",
+        "source": "hardcover",
+        "device_id": "d1",
+        "dedup_key": "hardcover:bisbn",
+        "title": "Foundation",
+        "subtitle": "Isaac Asimov",
+        "started_at": T1,
+        "duration_s": null,
+        "meta": {"isbn_uid": "978-0-553-29335-7", "author": "Isaac Asimov"},
+    }));
+    let b_fallback = ev(json!({
+        "id": "book-fallback",
+        "kind": "instant",
+        "type": "read",
+        "source": "hardcover",
+        "device_id": "d1",
+        "dedup_key": "hardcover:bfallback",
+        "title": "Kısa Bir Kitap!",
+        "subtitle": "Yazar Adı",
+        "started_at": T1,
+        "duration_s": null,
+        "meta": {"author": "Yazar Adı"},
+    }));
+    world
+        .live()
+        .ingest
+        .submit_events(&[b1, b2, b_slug, b_isbn, b_fallback])
+        .unwrap();
+
+    save_review(&world, Kind::Book, "hc:42", "Dune", Visibility::Public);
 
     let reply = world
         .send(
@@ -551,8 +596,48 @@ async fn book_detail_has_null_review_target_and_counts_history() {
     assert_eq!(bj["metadata"]["author"], "Frank Herbert");
     assert_eq!(bj["history"]["count"], 2);
     assert!(bj["history"]["total_seconds"].is_null());
-    assert!(bj["review_target"].is_null());
-    assert!(bj["review"].is_null());
+    assert_eq!(
+        bj["review_target"],
+        json!({"kind": "book", "item_key": "hc:42", "title": "Dune"})
+    );
+    assert_eq!(bj["review"]["kind"], "book");
+    assert_eq!(bj["review"]["item_key"], "hc:42");
+
+    for (id, expected_key) in [
+        ("book-slug", "hc:hyperion"),
+        ("book-isbn", "isbn:978-0-553-29335-7"),
+    ] {
+        let r = world
+            .send(
+                "GET",
+                &format!("/v1/media/events/{id}/detail"),
+                &[("authorization", read)],
+                None,
+            )
+            .await;
+        assert_eq!(r.status, 200, "{id}");
+        contract.check("GET", "/v1/media/events/{event_id}/detail", &r);
+        let j = r.json();
+        assert_eq!(j["review_target"]["kind"], "book");
+        assert_eq!(j["review_target"]["item_key"], expected_key);
+    }
+
+    let fb = world
+        .send(
+            "GET",
+            "/v1/media/events/book-fallback/detail",
+            &[("authorization", read)],
+            None,
+        )
+        .await;
+    assert_eq!(fb.status, 200);
+    contract.check("GET", "/v1/media/events/{event_id}/detail", &fb);
+    let fb_key = fb.json()["review_target"]["item_key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(fb_key.starts_with("book:"), "{fb_key}");
+    assert!(kapi_store::reviews::validate_item_key(&fb_key).is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread")]
