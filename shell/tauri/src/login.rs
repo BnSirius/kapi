@@ -284,6 +284,18 @@ mod tests {
     }
 
     #[test]
+    fn all_local_state_pages_are_present_and_non_empty() {
+        for page in [
+            include_str!("../dist/kilitli.html"),
+            include_str!("../dist/cekirdek.html"),
+            include_str!("../dist/hata.html"),
+            include_str!("../dist/kurulum-hata.html"),
+        ] {
+            assert!(!page.trim().is_empty());
+        }
+    }
+
+    #[test]
     fn the_panel_opens_only_for_a_verified_core() {
         use kapi_desktop::model::Kind;
         assert!(!Kind::Unreachable.panel_openable());

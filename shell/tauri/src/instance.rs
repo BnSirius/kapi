@@ -263,4 +263,75 @@ mod tests {
             "the lock is free once the instance ends"
         );
     }
+
+    #[test]
+    fn signal_show_retries_until_the_listener_binds() {
+        let root = runtime();
+        let shown = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&shown);
+        let dir = root.path().to_path_buf();
+        let handle = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(40));
+            Listener::start(Some(&dir), 8771, move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            })
+            .unwrap()
+        });
+        signal_show(Some(root.path()), 8771, 10, Duration::from_millis(20)).unwrap();
+        let _listener = handle.join().unwrap();
+        assert_eq!(shown.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn oversized_request_is_ignored() {
+        let root = runtime();
+        let shown = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&shown);
+        let _listener = Listener::start(Some(root.path()), 8772, move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+        let path = socket_path(Some(root.path()), 8772).unwrap();
+        let stream = UnixStream::connect(&path).unwrap();
+        stream.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
+        let payload = format!("{}\n", "x".repeat(64));
+        (&stream).write_all(payload.as_bytes()).unwrap();
+        let mut reply = String::new();
+        let _ = BufReader::new(&stream).read_line(&mut reply);
+        assert!(reply.is_empty());
+        assert_eq!(shown.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn quit_releases_lock_and_socket_for_a_later_launch() {
+        use kapi_desktop::lifecycle::TrayLock;
+        let root = runtime();
+        let mut first = TrayLock::new(8773, Some(root.path())).unwrap();
+        assert!(first.acquire().unwrap());
+        let shown = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&shown);
+        let listener = Listener::start(Some(root.path()), 8773, move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+        let path = socket_path(Some(root.path()), 8773).unwrap();
+        assert!(path.exists());
+
+        // Second launch fails to take the lock and asks the running instance to show its window.
+        let mut second = TrayLock::new(8773, Some(root.path())).unwrap();
+        assert!(!second.acquire().unwrap());
+        signal_show(Some(root.path()), 8773, 3, NOW).unwrap();
+        assert_eq!(shown.load(Ordering::SeqCst), 1);
+
+        // Quit sequence from main.rs: drop listener, close lock.
+        drop(listener);
+        first.close();
+        assert!(!path.exists(), "socket removed on quit");
+
+        // A later launch acquires the lock and owns a fresh socket.
+        assert!(second.acquire().unwrap());
+        let _restarted = Listener::start(Some(root.path()), 8773, || {}).unwrap();
+        signal_show(Some(root.path()), 8773, 3, NOW).unwrap();
+        assert_eq!(shown.load(Ordering::SeqCst), 1);
+    }
 }

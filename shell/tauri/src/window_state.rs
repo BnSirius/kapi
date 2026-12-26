@@ -256,4 +256,28 @@ mod tests {
             AllowExit
         );
     }
+
+    #[test]
+    fn closing_during_initial_show_cancels_the_presentation() {
+        let mut s = tray_mode();
+        assert_eq!(s.apply(Show), Fetch);
+        assert_eq!(s.apply(WindowDestroyed), None);
+        assert_eq!(s.apply(FetchDone), None);
+        assert!(!s.has_window());
+    }
+
+    #[test]
+    fn quit_while_fetching_blocks_presentation_and_allows_exit() {
+        let mut s = tray_mode();
+        assert_eq!(s.apply(Show), Fetch);
+        assert_eq!(s.apply(Quit), Exit);
+        assert_eq!(s.apply(FetchDone), None);
+        assert!(!s.has_window());
+        assert_eq!(
+            s.apply(ExitRequested {
+                programmatic: false
+            }),
+            AllowExit
+        );
+    }
 }

@@ -733,4 +733,47 @@ mod tests {
         let stuck = wait_until_idle(|| Phase::Running, |_| {}, 4);
         assert!(!stuck, "gives up and lets the normal path report core down");
     }
+
+    // ---- host lifecycle ----
+
+    #[test]
+    fn host_blocks_setup_while_installing_and_resets_on_install_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::new(dir.path().to_path_buf(), 8799, "127.0.0.1".into());
+        assert_eq!(host.phase(), Phase::Idle);
+        assert!(!host.setup_running());
+
+        host.set_phase(Phase::Installing);
+        assert_eq!(host.phase(), Phase::Installing);
+        assert!(!host.setup_running());
+        assert!(
+            !host.start_setup(|_| {}),
+            "never spawns a second setup core during install"
+        );
+
+        host.install_done();
+        assert_eq!(host.phase(), Phase::Idle);
+    }
+
+    #[test]
+    fn closing_child_stdin_stops_the_process() {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "cat >/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take();
+        let mut wrapped = RealChild(child);
+        assert_eq!(wrapped.try_wait(), None, "alive while stdin stays open");
+        // Drop the pipe write end (same effect as Host/shell exiting).
+        drop(stdin);
+        let end = watch(
+            &mut wrapped,
+            || VaultState::Pending,
+            || std::thread::sleep(Duration::from_millis(10)),
+        );
+        assert_eq!(end, End::Stopped);
+    }
 }
