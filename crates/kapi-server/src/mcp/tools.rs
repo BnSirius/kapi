@@ -1,6 +1,7 @@
 //! Single source of truth for MCP tool definitions, typed arguments, shared validation
 //! constraints, and endpoint construction.
 use super::client::{call_api, McpClient};
+use kapi_model::timeline::{parse_event_types_csv, validate_time_interval};
 use kapi_model::{valid_day, EventType, Utc, Zone};
 use kapi_store::stats::{top_kind, Period};
 use kapi_store::summaries::ALL_RANKS;
@@ -344,24 +345,21 @@ fn parse_tool_call(name: &str, args: &Map<String, Value>) -> Result<ToolCall, To
                     Utc::parse(s).map_err(|_| bad_args("end saat dilimli ISO-8601 zamanı olmalı."))
                 })
                 .transpose()?;
-            if let (Some(a), Some(b)) = (start, end) {
-                if a >= b {
-                    return Err(bad_args("start değeri end değerinden önce olmalı."));
-                }
-            }
-            let event_type = match opt_str(args, "type")? {
-                None => None,
-                Some("") => return Err(bad_args("Geçersiz olay türü.")),
-                Some(raw) => {
-                    let mut validated = Vec::new();
-                    for part in raw.split(',') {
-                        let parsed =
-                            EventType::parse(part).ok_or(bad_args("Geçersiz olay türü."))?;
-                        validated.push(parsed.as_str());
-                    }
-                    Some(validated.join(","))
-                }
-            };
+            validate_time_interval(start, end)
+                .map_err(|_| bad_args("start değeri end değerinden önce olmalı."))?;
+            let event_type = opt_str(args, "type")?
+                .map(|raw| {
+                    parse_event_types_csv(raw)
+                        .map(|items| {
+                            items
+                                .into_iter()
+                                .map(EventType::as_str)
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        })
+                        .map_err(|_| bad_args("Geçersiz olay türü."))
+                })
+                .transpose()?;
             let cursor = match opt_str(args, "cursor")? {
                 None => None,
                 Some(c) if !c.is_empty() && c.chars().count() <= MAX_CURSOR_LEN => {

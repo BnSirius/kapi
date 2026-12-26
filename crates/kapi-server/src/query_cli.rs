@@ -8,6 +8,7 @@
 use crate::cli_parse::QueryArgs;
 use crate::{open, CliError, Env, Outcome, GENERIC};
 use kapi_api::bridge::{device_name, kview, Policy};
+use kapi_model::timeline::{parse_event_types_csv, validate_time_interval};
 use kapi_model::{EventType, Utc, Zone};
 use kapi_store::queries::{self, Timeline, UsageRange};
 use kapi_store::views::ViewStore;
@@ -84,20 +85,15 @@ fn parse_event_types(
             "--type yalnız --kind timeline ile kullanılabilir.",
         ));
     }
-    if text.is_empty() {
-        return Err(CliError::new(
-            "--type geçerli olay türleri içermeli (listen, watch, read, game, achievement, rating, work).",
-        ));
-    }
-    let mut parsed = Vec::new();
-    for part in text.split(',') {
-        let event_type = EventType::parse(part).ok_or_else(|| {
+    let parsed = parse_event_types_csv(text)
+        .map_err(|_| {
             CliError::new(
                 "--type geçerli olay türleri içermeli (listen, watch, read, game, achievement, rating, work).",
             )
-        })?;
-        parsed.push(event_type.as_str());
-    }
+        })?
+        .into_iter()
+        .map(EventType::as_str)
+        .collect();
     Ok(Some(parsed))
 }
 
@@ -152,11 +148,8 @@ pub(crate) fn run(args: &QueryArgs, data_dir: &Path, env: &mut Env) -> Outcome {
             "--start ve --end --kind now ile kullanılamaz.",
         ));
     }
-    if let (Some(first), Some(last)) = (start, end) {
-        if first >= last {
-            return Err(CliError::new("--start, --end değerinden önce olmalı."));
-        }
-    }
+    validate_time_interval(start, end)
+        .map_err(|_| CliError::new("--start, --end değerinden önce olmalı."))?;
     let limit = parse_limit(args.limit.as_deref())?;
 
     let opened = open(data_dir, env)?;

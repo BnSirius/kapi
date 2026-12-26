@@ -48,6 +48,18 @@ fn text(value: Option<&Value>) -> Option<String> {
         .then(|| kapi_model::normalize(text))
 }
 
+/// Construct a content-only TMDB target (`movie`, `show`, `season`, or `episode`).
+pub fn tmdb_target(kind: &str, ids: Vec<i64>) -> Target {
+    Target {
+        provider: "tmdb",
+        kind: kind.to_owned(),
+        ids,
+        artist: String::new(),
+        title: String::new(),
+        album: String::new(),
+    }
+}
+
 pub fn target_for(event: &Event) -> Option<Target> {
     use kapi_model::{EventType, Source};
     let meta = &event.meta;
@@ -55,18 +67,10 @@ pub fn target_for(event: &Event) -> Option<Target> {
         && matches!(event.event_type, EventType::Watch | EventType::Rating)
     {
         let kind = meta.get("type").and_then(Value::as_str);
-        let blank = |kind: &str, ids: Vec<i64>| Target {
-            provider: "tmdb",
-            kind: kind.to_owned(),
-            ids,
-            artist: String::new(),
-            title: String::new(),
-            album: String::new(),
-        };
         match kind {
             Some(kind @ ("movie" | "show")) => {
                 return integer(meta.get("tmdb_id"), 1, 2_147_483_647)
-                    .map(|id| blank(kind, vec![id]));
+                    .map(|id| tmdb_target(kind, vec![id]));
             }
             Some(kind @ ("episode" | "season")) => {
                 let mut ids = vec![
@@ -76,7 +80,7 @@ pub fn target_for(event: &Event) -> Option<Target> {
                 if kind == "episode" {
                     ids.push(integer(meta.get("episode"), 0, 100_000)?);
                 }
-                return Some(blank(kind, ids));
+                return Some(tmdb_target(kind, ids));
             }
             _ => {}
         }

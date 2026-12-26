@@ -896,3 +896,200 @@ async fn restricted_view_isolation_query_validation_and_unsupported_types() {
         contract.check("GET", "/v1/media/events/{event_id}/detail", &bad);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn same_title_books_and_games_with_distinct_ids_do_not_merge_history() {
+    let contract = Contract { doc: load() };
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let read = tokens.read.as_str();
+
+    let book_a = ev(json!({
+        "id": "book-same-a",
+        "kind": "instant",
+        "type": "read",
+        "source": "hardcover",
+        "device_id": "d1",
+        "dedup_key": "hardcover:same-a",
+        "title": "Mirage",
+        "subtitle": "Author One",
+        "started_at": T0,
+        "duration_s": null,
+        "meta": {"isbn_uid": "978-0-000-00001-1", "author": "Author One"},
+    }));
+    let book_b = ev(json!({
+        "id": "book-same-b",
+        "kind": "instant",
+        "type": "read",
+        "source": "hardcover",
+        "device_id": "d1",
+        "dedup_key": "hardcover:same-b",
+        "title": "Mirage",
+        "subtitle": "Author Two",
+        "started_at": T1,
+        "duration_s": null,
+        "meta": {"isbn_uid": "978-0-000-00002-8", "author": "Author Two"},
+    }));
+    let book_c = ev(json!({
+        "id": "book-same-c",
+        "kind": "instant",
+        "type": "read",
+        "source": "hardcover",
+        "device_id": "d1",
+        "dedup_key": "hardcover:same-c",
+        "title": "Mirage",
+        "subtitle": "Author Three",
+        "started_at": T2,
+        "duration_s": null,
+        "meta": {"author": "Author Three"},
+    }));
+    let book_d = ev(json!({
+        "id": "book-same-d",
+        "kind": "instant",
+        "type": "read",
+        "source": "hardcover",
+        "device_id": "d1",
+        "dedup_key": "hardcover:same-d",
+        "title": "Mirage",
+        "subtitle": "Author Four",
+        "started_at": T3,
+        "duration_s": null,
+        "meta": {"author": "Author Four"},
+    }));
+    let game_a = ev(json!({
+        "id": "game-same-a",
+        "kind": "span",
+        "type": "game",
+        "source": "steam",
+        "device_id": "d1",
+        "dedup_key": "steam:same-a",
+        "title": "Echo",
+        "subtitle": null,
+        "started_at": T0,
+        "duration_s": 1200,
+        "meta": {"appid": 1001, "platform": "Steam"},
+    }));
+    let game_b = ev(json!({
+        "id": "game-same-b",
+        "kind": "span",
+        "type": "game",
+        "source": "steam",
+        "device_id": "d1",
+        "dedup_key": "steam:same-b",
+        "title": "Echo",
+        "subtitle": null,
+        "started_at": T1,
+        "duration_s": 2400,
+        "meta": {"appid": 2002, "platform": "Steam"},
+    }));
+    world
+        .live()
+        .ingest
+        .submit_events(&[book_a, book_b, book_c, book_d, game_a, game_b])
+        .unwrap();
+
+    for (id, expected_key) in [
+        ("book-same-a", "isbn:978-0-000-00001-1"),
+        ("book-same-b", "isbn:978-0-000-00002-8"),
+        ("game-same-a", "steam:1001"),
+        ("game-same-b", "steam:2002"),
+    ] {
+        let reply = world
+            .send(
+                "GET",
+                &format!("/v1/media/events/{id}/detail"),
+                &[("authorization", read)],
+                None,
+            )
+            .await;
+        assert_eq!(reply.status, 200, "{id}");
+        contract.check("GET", "/v1/media/events/{event_id}/detail", &reply);
+        let j = reply.json();
+        assert_eq!(j["history"]["count"], 1, "{id} should not merge history");
+        assert_eq!(j["review_target"]["item_key"], expected_key, "{id}");
+    }
+
+    let r_c = world
+        .send(
+            "GET",
+            "/v1/media/events/book-same-c/detail",
+            &[("authorization", read)],
+            None,
+        )
+        .await;
+    let r_d = world
+        .send(
+            "GET",
+            "/v1/media/events/book-same-d/detail",
+            &[("authorization", read)],
+            None,
+        )
+        .await;
+    assert_eq!(r_c.status, 200);
+    assert_eq!(r_d.status, 200);
+    assert_eq!(r_c.json()["history"]["count"], 1);
+    assert_eq!(r_d.json()["history"]["count"], 1);
+    assert_ne!(
+        r_c.json()["review_target"]["item_key"],
+        r_d.json()["review_target"]["item_key"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn older_item_history_is_aggregated_across_multiple_scan_batches() {
+    let contract = Contract { doc: load() };
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let read = tokens.read.as_str();
+
+    let mut events = Vec::with_capacity(601);
+    events.push(ev(json!({
+        "id": "mov-old",
+        "kind": "span",
+        "type": "watch",
+        "source": "trakt",
+        "device_id": "d1",
+        "dedup_key": "trakt:mov-old",
+        "title": "Old Classic",
+        "subtitle": null,
+        "started_at": "2026-01-01T00:00:00Z",
+        "duration_s": 5400,
+        "meta": {"type": "movie", "tmdb_id": 77777, "year": 1999},
+    })));
+    let base = Utc::parse("2026-02-01T00:00:00Z").unwrap();
+    for i in 0..600_i64 {
+        let ts = base.checked_add_seconds(i * 60).unwrap().timestamp();
+        events.push(ev(json!({
+            "id": format!("noise-{i}"),
+            "kind": "span",
+            "type": "watch",
+            "source": "trakt",
+            "device_id": "d1",
+            "dedup_key": format!("trakt:noise-{i}"),
+            "title": format!("Other Movie {i}"),
+            "subtitle": null,
+            "started_at": ts,
+            "duration_s": 3600,
+            "meta": {"type": "movie", "tmdb_id": 100_000 + i},
+        })));
+    }
+    world.live().ingest.submit_events(&events).unwrap();
+
+    let reply = world
+        .send(
+            "GET",
+            "/v1/media/events/mov-old/detail",
+            &[("authorization", read)],
+            None,
+        )
+        .await;
+    assert_eq!(reply.status, 200);
+    contract.check("GET", "/v1/media/events/{event_id}/detail", &reply);
+    let body = reply.json();
+    assert_eq!(body["history"]["count"], 1);
+    assert_eq!(body["history"]["total_seconds"], 5400);
+    assert_eq!(body["history"]["first_at"], "2026-01-01T00:00:00.000000Z");
+    assert_eq!(body["history"]["last_at"], "2026-01-01T00:00:00.000000Z");
+}

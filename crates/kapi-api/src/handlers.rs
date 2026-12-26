@@ -11,6 +11,7 @@ use crate::owner_gate::{OwnerDenied, OwnerGate};
 use crate::sessions::Admission;
 use crate::state::{dbf, AppState, Live};
 use crate::util::{ascii_int, empty, json_response, raw_json, Resp};
+use kapi_model::timeline::{parse_event_types_csv, validate_time_interval};
 use kapi_model::{normalize, EventType, Utc};
 use kapi_store::productivity::{snapshots, SnapshotKind, SnapshotQuery};
 use kapi_store::queries::{self, Timeline, UsageRange};
@@ -286,23 +287,16 @@ pub fn timeline(state: S, ctx: &Ctx) -> R {
         let view = kview(&store_view)?;
         let start = ctx.query.get("start").map(parse_time).transpose()?;
         let end = ctx.query.get("end").map(parse_time).transpose()?;
-        if let (Some(first), Some(last)) = (start, end) {
-            if first >= last {
-                return Err(Fail::query_invalid());
-            }
-        }
-        let types: Option<Vec<&str>> = match ctx.query.get("type") {
-            None => None,
-            Some(text) => Some(
-                text.split(',')
-                    .map(|t| {
-                        EventType::parse(t)
-                            .map(EventType::as_str)
-                            .ok_or_else(Fail::query_invalid)
-                    })
-                    .collect::<Result<_, _>>()?,
-            ),
-        };
+        validate_time_interval(start, end).map_err(|_| Fail::query_invalid())?;
+        let types: Option<Vec<&str>> = ctx
+            .query
+            .get("type")
+            .map(|text| {
+                parse_event_types_csv(text)
+                    .map(|items| items.into_iter().map(EventType::as_str).collect())
+                    .map_err(|_| Fail::query_invalid())
+            })
+            .transpose()?;
         let limit =
             ascii_int(ctx.query.get("limit").unwrap_or("50")).ok_or_else(Fail::query_invalid)?;
         let policy = Policy(view.clone());

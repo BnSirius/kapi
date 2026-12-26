@@ -10,10 +10,12 @@ use crate::{Conn, Database, Error, Result};
 use base64::alphabet;
 use base64::engine::{general_purpose::GeneralPurposeConfig, DecodePaddingMode, GeneralPurpose};
 use base64::Engine;
+use kapi_model::timeline::parse_event_types_csv;
 use kapi_model::{json_text, Event, EventType, NowState, Utc};
 use rusqlite::ToSql;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use std::ops::ControlFlow;
 
 pub const TIMELINE_ROW_BUDGET: usize = 4096;
 pub const TIMELINE_SQL_STEPS: i64 = 2_000_000;
@@ -106,15 +108,13 @@ pub fn timeline(
     }
     let mut selected: Option<BTreeSet<String>> = match &query.types {
         None => None,
+        Some(types) if types.is_empty() => Some(BTreeSet::new()),
         Some(types) => Some(
-            types
-                .iter()
-                .map(|t| {
-                    EventType::parse(t)
-                        .map(|t| t.as_str().to_owned())
-                        .ok_or_else(|| Error::Value("Geçersiz olay türü".into()))
-                })
-                .collect::<Result<_>>()?,
+            parse_event_types_csv(&types.join(","))
+                .map_err(|e| Error::Value(e.0))?
+                .into_iter()
+                .map(|t| t.as_str().to_owned())
+                .collect(),
         ),
     };
     let restricted = query.view.filter(|v| v.id != "owner");
@@ -237,6 +237,62 @@ fn visible_timeline(
     // Neither EOF nor a visible lookahead is known: never emit a partial page or a
     // cursor derived from a hidden row, even when the range has exactly 4096 rows.
     Err(Error::QueryBudget)
+}
+
+/// Stream events of a single `EventType` in newest-first order `(started_at DESC, id DESC)` in
+/// fixed-size keyset batches without materializing the full history in memory.
+///
+/// For restricted views, each row is filtered through `policy.event_allowed` before invoking
+/// `visit`. There is no hard page cap, so older items are never silently dropped behind unrelated
+/// events of the same type.
+pub fn scan_events_of_type<F>(
+    db: &Database,
+    event_type: EventType,
+    view: Option<&View>,
+    policy: Option<&dyn ViewPolicy>,
+    mut visit: F,
+) -> Result<()>
+where
+    F: FnMut(Event) -> ControlFlow<()>,
+{
+    const BATCH_SIZE: usize = 512;
+    let restricted = view.filter(|v| v.id != "owner");
+    if let Some(v) = restricted {
+        if !v.visible_event_types().contains(event_type.as_str()) {
+            return Ok(());
+        }
+        if policy.is_none() {
+            return Err(Error::Invalid);
+        }
+    }
+    let mut after: Option<(String, String)> = None;
+    loop {
+        let mut clauses = vec!["type = ?".to_owned()];
+        let mut parameters = vec![event_type.as_str().to_owned()];
+        if let Some((date, id)) = &after {
+            clauses.push("(started_at < ? OR (started_at = ? AND id < ?))".to_owned());
+            parameters.extend([date.clone(), date.clone(), id.clone()]);
+        }
+        let batch = db.read(|c| fetch_events(c, &where_of(&clauses), &parameters, BATCH_SIZE))?;
+        let batch_len = batch.len();
+        let last = batch
+            .last()
+            .map(|e| (e.started_at.timestamp(), e.id.clone()));
+        for event in batch {
+            if let (Some(v), Some(p)) = (restricted, policy) {
+                if !p.event_allowed(v, &event) {
+                    continue;
+                }
+            }
+            if visit(event).is_break() {
+                return Ok(());
+            }
+        }
+        if batch_len < BATCH_SIZE {
+            return Ok(());
+        }
+        after = last;
+    }
 }
 
 /// One event by identifier (R4: SSE `event` frames and media targets).

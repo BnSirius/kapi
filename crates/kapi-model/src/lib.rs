@@ -13,6 +13,7 @@ mod productivity;
 pub mod review;
 mod text;
 mod time;
+pub mod timeline;
 mod zone;
 
 pub use canonical::{json_text, py_float_repr};
