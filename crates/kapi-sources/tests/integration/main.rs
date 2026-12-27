@@ -13,6 +13,7 @@ mod image_proxy;
 mod lifecycle;
 mod local_games;
 mod media;
+mod mpris_jellyfin;
 mod r5_golden;
 mod retroachievements;
 mod risk8;
