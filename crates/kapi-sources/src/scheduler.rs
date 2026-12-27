@@ -402,7 +402,7 @@ pub fn classify_poll_error(source_failure_reason: &str, error: &PollError) -> Ro
         PollError::Suspended => RoundOutcome::Paused,
         PollError::Source(source_error) => RoundOutcome::Failure {
             reason: source_error.reason.clone(),
-            retry_after_s: None,
+            retry_after_s: source_error.retry_after_s(),
             auth_error: is_permanent_auth_reason(&source_error.reason),
         },
         PollError::Other(_) => RoundOutcome::Failure {

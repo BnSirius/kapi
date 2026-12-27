@@ -2,11 +2,24 @@
 use std::fmt;
 
 /// A content-free source failure. Reasons are chosen by code, never from remote data.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SourceError {
     pub reason: String,
     pub unreachable: bool,
     pub degraded: bool,
+    retry_after_s: Option<u64>,
+}
+impl fmt::Debug for SourceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut s = f.debug_struct("SourceError");
+        s.field("reason", &self.reason)
+            .field("unreachable", &self.unreachable)
+            .field("degraded", &self.degraded);
+        if let Some(secs) = self.retry_after_s {
+            s.field("retry_after_s", &secs);
+        }
+        s.finish()
+    }
 }
 impl SourceError {
     pub fn new(reason: &str) -> Self {
@@ -14,6 +27,7 @@ impl SourceError {
             reason: reason.to_owned(),
             unreachable: false,
             degraded: false,
+            retry_after_s: None,
         }
     }
     pub fn unreachable(reason: &str) -> Self {
@@ -33,7 +47,15 @@ impl SourceError {
             reason: reason.to_owned(),
             unreachable,
             degraded,
+            retry_after_s: None,
         }
+    }
+    pub fn with_retry_after(mut self, secs: u64) -> Self {
+        self.retry_after_s = Some(secs);
+        self
+    }
+    pub fn retry_after_s(&self) -> Option<u64> {
+        self.retry_after_s
     }
     /// The state a failed round publishes.
     pub fn state(&self) -> &'static str {

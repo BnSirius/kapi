@@ -322,6 +322,22 @@ fn mpris_and_jellyfin_settings_validation() {
         ))
         .is_err());
     assert!(jf.validate(map_of(json!({"enabled": true, "base_url": "https://media.example.com", "user_id": uid, "poll_seconds": 10}))).is_err());
+    // Reject quotes and backslashes in API key (header injection protection)
+    assert!(jf
+        .validate(map_of(
+            json!({"enabled": true, "base_url": "https://media.example.com", "user_id": uid, "api_key": "abc\"def"})
+        ))
+        .is_err());
+    assert!(jf
+        .validate(map_of(
+            json!({"enabled": true, "base_url": "https://media.example.com", "user_id": uid, "api_key": "abc\\def"})
+        ))
+        .is_err());
+    assert!(jf
+        .validate(map_of(
+            json!({"enabled": true, "base_url": "https://media.example.com", "user_id": uid, "api_key": "valid-key_123"})
+        ))
+        .is_ok());
 }
 
 #[tokio::test]

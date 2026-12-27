@@ -21,7 +21,11 @@ fn sf(o: &Map<String, Value>, k: &str) -> Option<String> {
 }
 pub(super) fn validate_api_key(value: &str) -> RunnerResult<String> {
     let key = py_strip(value);
-    if py_len(key) > 512 || key.chars().any(|c| !('!'..='~').contains(&c)) {
+    if py_len(key) > 512
+        || key
+            .chars()
+            .any(|c| !('!'..='~').contains(&c) || matches!(c, '"' | '\\'))
+    {
         return Err(err("Geçersiz API anahtarı"));
     }
     Ok(key.to_owned())

@@ -301,6 +301,29 @@ fn permanent_auth_error_halts_until_settings_change_or_trigger() {
 }
 
 #[test]
+fn source_error_retry_after_flows_through_classify_to_scheduler() {
+    let t0 = utc(2026, 12, 1, 14, 0, 0);
+    let mut sched = SchedulerState::new("listenbrainz", 10, t0);
+    sched.set_enabled(true);
+
+    let err = SourceError::degraded("http_429").with_retry_after(120);
+    assert_eq!(err.retry_after_s(), Some(120));
+    let outcome = classify_poll_error("fallback", &PollError::Source(err));
+    assert_eq!(
+        outcome,
+        RoundOutcome::Failure {
+            reason: "http_429".into(),
+            retry_after_s: Some(120),
+            auth_error: false,
+        }
+    );
+
+    let delay = sched.record_outcome(outcome, t0).unwrap();
+    assert!(delay >= 120, "expected Retry-After >= 120, got {delay}");
+    assert_eq!(sched.next_delay(t0), Some(delay));
+}
+
+#[test]
 fn daily_budget_exhaustion_and_utc_midnight_rollover() {
     let t0 = utc(2026, 12, 1, 23, 50, 0); // 600s before UTC midnight
     let mut sched = SchedulerState::with_config(

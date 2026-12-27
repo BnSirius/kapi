@@ -119,6 +119,13 @@ impl DbusMprisBackend {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| fail())?;
+        let reader = child.stdout.take().map(|out| {
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let res = out.take(MAX_CMD_BYTES as u64 + 1).read_to_end(&mut buf);
+                res.map(|_| buf)
+            })
+        });
         let deadline = Instant::now() + CMD_TIMEOUT;
         loop {
             match child.try_wait() {
@@ -129,16 +136,17 @@ impl DbusMprisBackend {
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
+                    if let Some(handle) = reader {
+                        let _ = handle.join();
+                    }
                     return Err(fail());
                 }
             }
         }
-        let mut buf = Vec::new();
-        if let Some(out) = child.stdout.take() {
-            out.take(MAX_CMD_BYTES as u64 + 1)
-                .read_to_end(&mut buf)
-                .map_err(|_| fail())?;
-        }
+        let buf = match reader {
+            Some(handle) => handle.join().map_err(|_| fail())?.map_err(|_| fail())?,
+            None => Vec::new(),
+        };
         if buf.len() > MAX_CMD_BYTES {
             return Err(fail());
         }
