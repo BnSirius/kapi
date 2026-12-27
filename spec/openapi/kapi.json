@@ -557,6 +557,126 @@
         ],
         "type": "object"
       },
+      "BackupCreateBody": {
+        "additionalProperties": false,
+        "properties": {
+          "prune": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "BackupCreateOk": {
+        "additionalProperties": false,
+        "properties": {
+          "backup": {
+            "$ref": "#/components/schemas/BackupEntry"
+          },
+          "pruned": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "backup",
+          "pruned"
+        ],
+        "type": "object"
+      },
+      "BackupEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "size_bytes",
+          "sha256",
+          "verified"
+        ],
+        "type": "object"
+      },
+      "BackupListOk": {
+        "additionalProperties": false,
+        "properties": {
+          "backups": {
+            "items": {
+              "$ref": "#/components/schemas/BackupEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "backups"
+        ],
+        "type": "object"
+      },
+      "BackupVerifyBody": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "BackupVerifyOk": {
+        "additionalProperties": false,
+        "properties": {
+          "encrypted": {
+            "type": "boolean"
+          },
+          "events_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "integrity": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "schema_version": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "ok",
+          "encrypted",
+          "integrity",
+          "schema_version",
+          "events_count",
+          "size_bytes",
+          "sha256"
+        ],
+        "type": "object"
+      },
       "CalendarEpisode": {
         "additionalProperties": false,
         "description": "Yaklaşan bölüm: takip edilen ya da geçmişten türeyen (ve takibi bırakılmamış) dizi.",
@@ -7426,6 +7546,170 @@
         ],
         "type": "object"
       },
+      "SystemHealthOk": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "schema_version": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sources": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "status": {
+            "type": "string"
+          },
+          "vault": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "vault",
+          "schema_version",
+          "role",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "SystemJobEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "running"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "active",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SystemJobsOk": {
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/SystemJobEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs"
+        ],
+        "type": "object"
+      },
+      "SystemMetricsOk": {
+        "additionalProperties": false,
+        "properties": {
+          "backups_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "events_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "media_items_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reviews_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "schema_version": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sources_count": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "events_count",
+          "reviews_count",
+          "media_items_count",
+          "backups_count",
+          "sources_count"
+        ],
+        "type": "object"
+      },
+      "SystemStorageOk": {
+        "additionalProperties": false,
+        "properties": {
+          "backups_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "backups_total_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "db_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "events_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "media_items_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reviews_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "schema_version": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "wal_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "db_bytes",
+          "wal_bytes",
+          "backups_count",
+          "backups_total_bytes",
+          "events_count",
+          "reviews_count",
+          "media_items_count",
+          "schema_version"
+        ],
+        "type": "object"
+      },
       "TimelinePage": {
         "additionalProperties": false,
         "properties": {
@@ -11994,6 +12278,195 @@
         "x-kapi-body-limit": 256,
         "x-kapi-host-checked": true,
         "x-kapi-setup-only": true
+      }
+    },
+    "/v1/backups": {
+      "get": {
+        "operationId": "listBackups",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupListOk"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Şifreli yedek dosyalarını listele.",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin"
+        }
+      },
+      "post": {
+        "operationId": "createBackup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupCreateBody"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupCreateOk"
+                }
+              }
+            },
+            "description": "Yedek oluşturuldu."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Şifreli SQLCipher yedeği oluştur (isteğe bağlı prune).",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin"
+        },
+        "x-kapi-body-limit": 1024
+      }
+    },
+    "/v1/backups/{id}/verify": {
+      "post": {
+        "operationId": "verifyBackup",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupVerifyBody"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupVerifyOk"
+                }
+              }
+            },
+            "description": "Doğrulandı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Şifreli yedeğin anahtar çözme ve bütünlük doğrulamasını yap.",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin"
+        },
+        "x-kapi-body-limit": 256
       }
     },
     "/v1/changes": {
@@ -20678,6 +21151,194 @@
           ],
           "scope": "admin",
           "view": "owner"
+        }
+      }
+    },
+    "/v1/system/health": {
+      "get": {
+        "operationId": "getSystemHealth",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemHealthOk"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Yönetici sistem sağlık özeti (kişisel içerik veya sır içermez).",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin"
+        }
+      }
+    },
+    "/v1/system/jobs": {
+      "get": {
+        "operationId": "getSystemJobs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemJobsOk"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Çalışan veya boşta olan iş hatlarının sade özeti.",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin"
+        }
+      }
+    },
+    "/v1/system/metrics": {
+      "get": {
+        "operationId": "getSystemMetrics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemMetricsOk"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Temel operasyonel sayaçlar (kişisel içerik veya sır içermez).",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin"
+        }
+      }
+    },
+    "/v1/system/storage": {
+      "get": {
+        "operationId": "getSystemStorage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStorageOk"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Veritabanı, WAL, yedek ve tablo sayısı özeti.",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin"
         }
       }
     },

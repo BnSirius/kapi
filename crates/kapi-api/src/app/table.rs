@@ -453,6 +453,18 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     get("/v1/webhooks", WebhooksList, AUTH_OWNER),
     post("/v1/webhooks", WebhooksCreate, AUTH_OWNER).json(16_384),
     delete("/v1/webhooks/{}", WebhooksDelete, AUTH_OWNER),
+    // Admin system diagnostics and encrypted backups (owner/admin only).
+    get("/v1/system/health", SystemHealth, AUTH_OWNER),
+    get("/v1/system/storage", SystemStorage, AUTH_OWNER),
+    get("/v1/system/jobs", SystemJobs, AUTH_OWNER),
+    get("/v1/system/metrics", SystemMetrics, AUTH_OWNER),
+    get("/v1/backups", BackupsList, AUTH_OWNER),
+    post("/v1/backups", BackupsCreate, AUTH_OWNER)
+        .pw()
+        .json_empty(1024),
+    post("/v1/backups/{}/verify", BackupsVerify, AUTH_OWNER)
+        .pw()
+        .json_empty(256),
 ];
 
 const _: () = {
@@ -507,7 +519,7 @@ fn openapi_path(pattern: &str) -> String {
                 let name = match out.last().map(String::as_str) {
                     Some("sources") => "name",
                     Some("media") => "id",
-                    Some("tokens" | "views" | "jobs" | "grants" | "webhooks") => "id",
+                    Some("tokens" | "views" | "jobs" | "grants" | "webhooks" | "backups") => "id",
                     Some("pair") => "pair_id",
                     Some("events") => "event_id",
                     Some("discover" | "follows" | "titles" | "reviews") => "kind",

@@ -199,12 +199,19 @@ pub(crate) enum Route {
     WebhooksList,
     WebhooksCreate,
     WebhooksDelete,
+    SystemHealth,
+    SystemStorage,
+    SystemJobs,
+    SystemMetrics,
+    BackupsList,
+    BackupsCreate,
+    BackupsVerify,
 }
 
 impl Route {
-    /// Total number of `Route` variants (`WebhooksDelete` is kept last; the compile-time
+    /// Total number of `Route` variants (`BackupsVerify` is kept last; the compile-time
     /// `TABLE` check and exhaustive `dispatch` match prevent omitting a variant).
-    pub(crate) const COUNT: usize = Self::WebhooksDelete as usize + 1;
+    pub(crate) const COUNT: usize = Self::BackupsVerify as usize + 1;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -342,5 +342,12 @@ pub(super) async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, row: &'static RoutePol
         WebhooksList => blocking(state, &ctx, crate::changes_routes::list_webhooks).await,
         WebhooksCreate => blocking(state, &ctx, crate::changes_routes::create_webhook).await,
         WebhooksDelete => blocking(state, &ctx, crate::changes_routes::delete_webhook).await,
+        SystemHealth => blocking(state, &ctx, crate::system_routes::health).await,
+        SystemStorage => blocking(state, &ctx, crate::system_routes::storage).await,
+        SystemJobs => blocking(state, &ctx, crate::system_routes::jobs).await,
+        SystemMetrics => blocking(state, &ctx, crate::system_routes::metrics).await,
+        BackupsList => blocking(state, &ctx, crate::system_routes::list_backups).await,
+        BackupsCreate => crate::system_routes::create_backup(state, ctx).await,
+        BackupsVerify => crate::system_routes::verify_backup(state, ctx).await,
     }
 }

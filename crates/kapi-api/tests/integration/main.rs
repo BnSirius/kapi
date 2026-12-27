@@ -41,6 +41,7 @@ mod sync_autopair;
 mod sync_panel;
 mod sync_push;
 mod sync_worker;
+mod system_backups;
 mod timezone;
 mod titles;
 mod track_length;

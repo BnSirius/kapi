@@ -358,6 +358,13 @@ ayrıntısı §5'te, gruplanmış ve test referanslıdır. OpenAPI'de **bulunmay
 | Wh1\* | `GET /v1/webhooks` | B,C | admin | owner | — | 200 (secret dönmez) |
 | Wh2\* | `POST /v1/webhooks` | B,C | admin | owner | 16384 | 201 (secret yalnız burada 1 kez döner) |
 | Wh3\* | `DELETE /v1/webhooks/{id}` | B,C | admin | owner | — | 204 / 404 |
+| Sy1\* | `GET /v1/system/health` | B,C | admin | owner | — | 200 (kişisel içerik/sır yok) / 404 |
+| Sy2\* | `GET /v1/system/storage` | B,C | admin | owner | — | 200 / 404 |
+| Sy3\* | `GET /v1/system/jobs` | B,C | admin | owner | — | 200 (kişisel içerik yok) / 404 |
+| Sy4\* | `GET /v1/system/metrics` | B,C | admin | owner | — | 200 (kişisel içerik/sır yok) / 404 |
+| Yd1\* | `GET /v1/backups` | B,C | admin | owner | — | 200 / 404 |
+| Yd2\* | `POST /v1/backups` | B,C | admin | owner (parola) | 1024 | 200 / 409 / 404 |
+| Yd3\* | `POST /v1/backups/{id}/verify` | B,C | admin | owner (parola) | 256 | 200 / 400 / 404 / 422 |
 
 OpenAPI'deki işlem sayısı **58** (`spec/openapi/openapi.json`, 45 farklı yol); tablo 1–58 bunlardır.
 Şema dışı kalan üç satır (59–61) toplam **4 kayıtlı rota** ekler: `/openapi.json` (`GET`

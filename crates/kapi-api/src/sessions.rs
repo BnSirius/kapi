@@ -410,6 +410,10 @@ impl Admission {
         Some(AdmissionGuard(Arc::clone(&self.inner)))
     }
 
+    pub fn active(&self) -> usize {
+        lock(&self.inner).2
+    }
+
     #[cfg(test)]
     pub(crate) fn limits(&self) -> (f64, f64, usize) {
         (self.burst, self.rate, self.max_active)
