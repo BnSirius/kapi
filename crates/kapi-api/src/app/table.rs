@@ -448,6 +448,11 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     post("/v1/ingest/now", IngestNow, INGEST)
         .json(INGEST_NOW_LIM)
         .admit(Admission::Ingest),
+    // Incremental change feed & opt-in signed webhooks.
+    get("/v1/changes", ChangesList, AUTH_READ),
+    get("/v1/webhooks", WebhooksList, AUTH_OWNER),
+    post("/v1/webhooks", WebhooksCreate, AUTH_OWNER).json(16_384),
+    delete("/v1/webhooks/{}", WebhooksDelete, AUTH_OWNER),
 ];
 
 const _: () = {
@@ -502,7 +507,7 @@ fn openapi_path(pattern: &str) -> String {
                 let name = match out.last().map(String::as_str) {
                     Some("sources") => "name",
                     Some("media") => "id",
-                    Some("tokens" | "views" | "jobs" | "grants") => "id",
+                    Some("tokens" | "views" | "jobs" | "grants" | "webhooks") => "id",
                     Some("pair") => "pair_id",
                     Some("events") => "event_id",
                     Some("discover" | "follows" | "titles" | "reviews") => "kind",

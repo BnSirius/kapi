@@ -7,6 +7,7 @@
 pub const MIN_PASSWORD: usize = 8;
 
 pub mod catalog;
+pub mod changes;
 mod database;
 pub mod device;
 pub mod export;
@@ -42,6 +43,7 @@ pub mod vds_cache;
 pub mod vds_copy;
 pub mod vds_read_mode;
 pub mod views;
+pub mod webhooks;
 pub use database::{Conn, Database, DeviceIdSource, Origin};
 pub use kapi_crypto::KdfParams;
 pub use stored_trust::StoredTrust;

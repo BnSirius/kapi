@@ -162,6 +162,12 @@ pub fn upsert(c: &Conn<'_>, input: &UpsertInput, now: &str) -> Result<Review> {
         by,
     };
     write_row(c, &review)?;
+    crate::changes::append_change_in(
+        c,
+        "review.updated",
+        &format!("{}:{}", review.kind.name(), review.item_key),
+        None,
+    )?;
     after_local(c, &review, &now_ts)?;
     Ok(review)
 }
@@ -188,6 +194,12 @@ pub fn delete(c: &Conn<'_>, kind: Kind, item_key: &str, now: &str) -> Result<boo
         by,
     );
     write_row(c, &tomb)?;
+    crate::changes::append_change_in(
+        c,
+        "review.deleted",
+        &format!("{}:{}", kind.name(), tomb.item_key),
+        None,
+    )?;
     after_local(c, &tomb, &now_ts)?;
     Ok(true)
 }

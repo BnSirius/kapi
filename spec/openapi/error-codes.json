@@ -119,6 +119,11 @@
     "routes": "DELETE /v1/vds/copy",
     "status": 409
   },
+  "CURSOR_EXPIRED": {
+    "meaning": "Değişiklik akışı imleci görünüm kuralları değiştiği için geçersizleşti",
+    "routes": "GET /v1/changes",
+    "status": 409
+  },
   "DEVICE_KEYRING_TIMEOUT": {
     "meaning": "Anahtar zinciri 20 sn içinde yanıt vermedi; yeniden denenebilir",
     "routes": "POST /v1/device/key",

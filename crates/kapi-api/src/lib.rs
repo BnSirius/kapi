@@ -11,6 +11,7 @@ pub mod auth_routes;
 pub mod bridge;
 pub mod bus;
 pub mod catalog_routes;
+pub mod changes_routes;
 pub mod codes;
 pub mod cors;
 pub mod device_key;

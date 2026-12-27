@@ -6,6 +6,7 @@ mod audit_6_x;
 mod audit_7_0;
 mod audit_p7;
 mod catalog;
+mod changes_webhooks;
 mod cidr;
 mod contract;
 mod data_accuracy_p0;

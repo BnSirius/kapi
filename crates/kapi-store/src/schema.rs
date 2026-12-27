@@ -319,4 +319,11 @@ pub const MIGRATIONS: &[&[&str]] = &[
         r##"CREATE INDEX IF NOT EXISTS events_media_item_time ON events (media_item_id, started_at DESC, id DESC) WHERE media_item_id IS NOT NULL"##,
         r##"CREATE INDEX IF NOT EXISTS media_items_kind_norm ON media_items (kind, norm_title)"##,
     ],
+    // Migration 33 (Rust-native, additive): incremental change feed (`change_log`) and opt-in
+    // signed webhooks (`webhooks`).
+    &[
+        r##"CREATE TABLE IF NOT EXISTS change_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, entity_id TEXT NOT NULL, event_type TEXT, created_at INTEGER NOT NULL)"##,
+        r##"CREATE INDEX IF NOT EXISTS change_log_created ON change_log (created_at)"##,
+        r##"CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, events_json TEXT NOT NULL, secret_hex TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"##,
+    ],
 ];

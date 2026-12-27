@@ -195,12 +195,16 @@ pub(crate) enum Route {
     IngestEvent,
     IngestBatch,
     IngestNow,
+    ChangesList,
+    WebhooksList,
+    WebhooksCreate,
+    WebhooksDelete,
 }
 
 impl Route {
-    /// Total number of `Route` variants (`IngestNow` is kept last; the compile-time
+    /// Total number of `Route` variants (`WebhooksDelete` is kept last; the compile-time
     /// `TABLE` check and exhaustive `dispatch` match prevent omitting a variant).
-    pub(crate) const COUNT: usize = Self::IngestNow as usize + 1;
+    pub(crate) const COUNT: usize = Self::WebhooksDelete as usize + 1;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

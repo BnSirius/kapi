@@ -338,5 +338,9 @@ pub(super) async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, row: &'static RoutePol
         IngestEvent => blocking(state, &ctx, ingest::submit_event).await,
         IngestBatch => blocking(state, &ctx, ingest::submit_batch).await,
         IngestNow => ingest::submit_now(state, ctx).await,
+        ChangesList => blocking(state, &ctx, crate::changes_routes::list_changes).await,
+        WebhooksList => blocking(state, &ctx, crate::changes_routes::list_webhooks).await,
+        WebhooksCreate => blocking(state, &ctx, crate::changes_routes::create_webhook).await,
+        WebhooksDelete => blocking(state, &ctx, crate::changes_routes::delete_webhook).await,
     }
 }

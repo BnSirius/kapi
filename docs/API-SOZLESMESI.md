@@ -354,6 +354,10 @@ ayrıntısı §5'te, gruplanmış ve test referanslıdır. OpenAPI'de **bulunmay
 | Ku9\* | `GET`, `POST /v1/device/key` | B,C | admin | owner | 256 | 200 (7.4d onarım) |
 | Gu1\* | `GET`, `PUT /v1/update` | B,C | admin | owner | 256 (`PUT`) | 200 / 404 (güncelleme hizmeti yok) |
 | Gu2\* | `POST /v1/update/check` | B,C | admin | owner | — | 200 / 404 / 409 `UPDATE_DISABLED` / 429 + `Retry-After` |
+| Dk1\* | `GET /v1/changes` | B,C | read | token | — | 200 / 400 `QUERY_INVALID` / 409 `CURSOR_EXPIRED` |
+| Wh1\* | `GET /v1/webhooks` | B,C | admin | owner | — | 200 (secret dönmez) |
+| Wh2\* | `POST /v1/webhooks` | B,C | admin | owner | 16384 | 201 (secret yalnız burada 1 kez döner) |
+| Wh3\* | `DELETE /v1/webhooks/{id}` | B,C | admin | owner | — | 204 / 404 |
 
 OpenAPI'deki işlem sayısı **58** (`spec/openapi/openapi.json`, 45 farklı yol); tablo 1–58 bunlardır.
 Şema dışı kalan üç satır (59–61) toplam **4 kayıtlı rota** ekler: `/openapi.json` (`GET`

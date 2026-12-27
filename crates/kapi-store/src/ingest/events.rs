@@ -205,6 +205,12 @@ impl Ingest {
             if let Some(sync) = sync {
                 sync.event_put(c, event)?;
             }
+            crate::changes::append_change_in(
+                c,
+                "event.created",
+                &event.id,
+                Some(event.event_type.as_str()),
+            )?;
             return Ok(EventWrite::Inserted);
         };
         if stored_source != event.source.as_str() || stored_key != key {

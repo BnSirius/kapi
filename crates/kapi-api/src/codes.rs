@@ -69,6 +69,7 @@ pub const VDS_UNAVAILABLE: &str = "VDS_UNAVAILABLE";
 pub const COPY_ACTIVE: &str = "COPY_ACTIVE";
 pub const COPY_FOLDER: &str = "COPY_FOLDER";
 pub const COPY_SERVER: &str = "COPY_SERVER";
+pub const CURSOR_EXPIRED: &str = "CURSOR_EXPIRED";
 pub const RECOVERY_WRONG: &str = "RECOVERY_WRONG";
 pub const PAIR_UNKNOWN: &str = "PAIR_UNKNOWN";
 // K59: the VDS owner refused the automatic pairing (`join-step` answers `state: failed`)
@@ -162,6 +163,7 @@ pub const OWN: &[&str] = &[
     COPY_ACTIVE,
     COPY_FOLDER,
     COPY_SERVER,
+    CURSOR_EXPIRED,
     RECOVERY_WRONG,
     PAIR_UNKNOWN,
     PAIR_REJECTED,

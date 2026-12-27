@@ -659,14 +659,7 @@
         "type": "object"
       },
       "CatalogSearchItem": {
-        "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "title",
-          "subtitle",
-          "release_year"
-        ],
+        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string"
@@ -674,8 +667,11 @@
           "kind": {
             "type": "string"
           },
-          "title": {
-            "type": "string"
+          "release_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "subtitle": {
             "type": [
@@ -683,40 +679,91 @@
               "null"
             ]
           },
-          "release_year": {
-            "type": [
-              "integer",
-              "null"
-            ]
+          "title": {
+            "type": "string"
           }
         },
-        "additionalProperties": false
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "subtitle",
+          "release_year"
+        ],
+        "type": "object"
       },
       "CatalogSearchResult": {
-        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogSearchItem"
+            },
+            "type": "array"
+          },
+          "query": {
+            "type": "string"
+          },
+          "reviews": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
         "required": [
           "query",
           "items",
           "reviews"
         ],
+        "type": "object"
+      },
+      "ChangeEntry": {
+        "additionalProperties": false,
         "properties": {
-          "query": {
+          "created_at": {
+            "type": "integer"
+          },
+          "id": {
             "type": "string"
           },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CatalogSearchItem"
-            }
+          "seq": {
+            "type": "integer"
           },
-          "reviews": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
+          "type": {
+            "type": "string"
           }
         },
-        "additionalProperties": false
+        "required": [
+          "seq",
+          "type",
+          "id",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ChangesPage": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeEntry"
+            },
+            "type": "array"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "changes",
+          "next_cursor",
+          "has_more"
+        ],
+        "type": "object"
       },
       "ContinueItem": {
         "additionalProperties": false,
@@ -2493,7 +2540,48 @@
         "type": "object"
       },
       "MediaItemChild": {
-        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "play_count": {
+            "type": "integer"
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "release_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "total_seconds": {
+            "type": "integer"
+          }
+        },
         "required": [
           "id",
           "kind",
@@ -2505,57 +2593,17 @@
           "total_seconds",
           "last_at"
         ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "subtitle": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "release_year": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "position": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "play_count": {
-            "type": "integer"
-          },
-          "total_seconds": {
-            "type": "integer"
-          },
-          "last_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
+        "type": "object"
       },
       "MediaItemChildren": {
-        "type": "object",
-        "required": [
-          "parent_id",
-          "season",
-          "items"
-        ],
+        "additionalProperties": false,
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MediaItemChild"
+            },
+            "type": "array"
+          },
           "parent_id": {
             "type": "string"
           },
@@ -2564,18 +2612,78 @@
               "integer",
               "null"
             ]
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MediaItemChild"
-            }
           }
         },
-        "additionalProperties": false
+        "required": [
+          "parent_id",
+          "season",
+          "items"
+        ],
+        "type": "object"
       },
       "MediaItemDetail": {
-        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "children_summary": {
+            "type": "object"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "history_summary": {
+            "$ref": "#/components/schemas/MediaItemHistorySummary"
+          },
+          "id": {
+            "type": "string"
+          },
+          "identifiers": {
+            "items": {
+              "$ref": "#/components/schemas/MediaItemIdentifier"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "show",
+              "season",
+              "episode",
+              "movie",
+              "game",
+              "book",
+              "artist",
+              "album",
+              "track"
+            ],
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "release_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "review": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        },
         "required": [
           "id",
           "kind",
@@ -2590,85 +2698,19 @@
           "created_at",
           "updated_at"
         ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "show",
-              "season",
-              "episode",
-              "movie",
-              "game",
-              "book",
-              "artist",
-              "album",
-              "track"
-            ]
-          },
-          "title": {
-            "type": "string"
-          },
-          "subtitle": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "release_year": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "identifiers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MediaItemIdentifier"
-            }
-          },
-          "metadata": {
-            "type": "object"
-          },
-          "children_summary": {
-            "type": "object"
-          },
-          "history_summary": {
-            "$ref": "#/components/schemas/MediaItemHistorySummary"
-          },
-          "review": {
-            "type": [
-              "object",
-              "null"
-            ]
-          },
-          "created_at": {
-            "type": "integer"
-          },
-          "updated_at": {
-            "type": "integer"
-          }
-        },
-        "additionalProperties": false
+        "type": "object"
       },
       "MediaItemHistory": {
-        "type": "object",
-        "required": [
-          "media_item_id",
-          "items",
-          "next_cursor"
-        ],
+        "additionalProperties": false,
         "properties": {
-          "media_item_id": {
-            "type": "string"
-          },
           "items": {
-            "type": "array",
             "items": {
               "$ref": "#/components/schemas/MediaItemHistoryEntry"
-            }
+            },
+            "type": "array"
+          },
+          "media_item_id": {
+            "type": "string"
           },
           "next_cursor": {
             "type": [
@@ -2677,10 +2719,44 @@
             ]
           }
         },
-        "additionalProperties": false
+        "required": [
+          "media_item_id",
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
       },
       "MediaItemHistoryEntry": {
-        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "duration_s": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
         "required": [
           "id",
           "type",
@@ -2690,50 +2766,12 @@
           "started_at",
           "duration_s"
         ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          },
-          "source": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "subtitle": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "started_at": {
-            "type": "string"
-          },
-          "duration_s": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
+        "type": "object"
       },
       "MediaItemHistorySummary": {
-        "type": "object",
-        "required": [
-          "count",
-          "total_seconds",
-          "first_at",
-          "last_at"
-        ],
+        "additionalProperties": false,
         "properties": {
           "count": {
-            "type": "integer"
-          },
-          "total_seconds": {
             "type": "integer"
           },
           "first_at": {
@@ -2747,16 +2785,21 @@
               "string",
               "null"
             ]
+          },
+          "total_seconds": {
+            "type": "integer"
           }
         },
-        "additionalProperties": false
+        "required": [
+          "count",
+          "total_seconds",
+          "first_at",
+          "last_at"
+        ],
+        "type": "object"
       },
       "MediaItemIdentifier": {
-        "type": "object",
-        "required": [
-          "scheme",
-          "value"
-        ],
+        "additionalProperties": false,
         "properties": {
           "scheme": {
             "type": "string"
@@ -2765,7 +2808,11 @@
             "type": "string"
           }
         },
-        "additionalProperties": false
+        "required": [
+          "scheme",
+          "value"
+        ],
+        "type": "object"
       },
       "MediaMetadata": {
         "additionalProperties": false,
@@ -9098,6 +9145,144 @@
         ],
         "type": "object"
       },
+      "WebhookCreateBody": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_local": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "enum": [
+                "event.created",
+                "review.updated",
+                "review.deleted",
+                "source.failed",
+                "sync.completed"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "events"
+        ],
+        "type": "object"
+      },
+      "WebhookCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "url",
+          "events",
+          "enabled",
+          "created_at",
+          "updated_at",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "WebhookList": {
+        "additionalProperties": false,
+        "properties": {
+          "webhooks": {
+            "items": {
+              "$ref": "#/components/schemas/WebhookPublic"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "webhooks"
+        ],
+        "type": "object"
+      },
+      "WebhookPublic": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "url",
+          "events",
+          "enabled",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "WizardProgress": {
         "additionalProperties": false,
         "description": "Sihirbazın kaldığı yer (kasa ayarı `setup.wizard`); yalnız yarıda kalan kurulumu sürdürmek içindir. Varsayılan: `step: recovery`, `recovery_ack: false`, `skipped: []`.",
@@ -10179,6 +10364,12 @@
         "name": "Authorization",
         "type": "apiKey"
       },
+      "ingestToken": {
+        "description": "`Bearer <kapi token>` (veya `Token`); tek başına `ingest:<name>` kapsamı gerekir (`admin` kapsamaz, yerleşik kaynak adları reddedilir).",
+        "in": "header",
+        "name": "Authorization",
+        "type": "apiKey"
+      },
       "lbToken": {
         "description": "`Token <kapi token>` (veya `Bearer`); `scrobble.write` kapsamı gerekir.",
         "in": "header",
@@ -10200,12 +10391,6 @@
         "description": "Masaüstü sihirbazının tek kullanımlık *kurulum oturumu* (7.4a; `kapi serve --setup-app`): kabuk `POST /v1/app/setup-login` ile kod alır, pencere `GET /app/local-login?code=…&step=2` ile çereze çevirir (`kapi_app` HttpOnly + `kapi_app_csrf`). TCP eşi ve `Host` loopback, doğrudan atlama; GET dışı yöntemlerde `X-Kapi-CSRF` = `kapi_app_csrf` çerezi gerekir, `Origin` varsa eşleşmeli. Yalnız sihirbaz uçlarına ve dar bir yönetim kümesine (kaynak bağlama, TMDB, ayarlar, cihaz, kurtarma anahtarı yenileme) yetkilidir; diğer her uç `403 PASSWORD_REQUIRED`.",
         "in": "cookie",
         "name": "kapi_app",
-        "type": "apiKey"
-      },
-      "ingestToken": {
-        "description": "`Bearer <kapi token>` (veya `Token`); tek başına `ingest:<name>` kapsamı gerekir (`admin` kapsamaz, yerleşik kaynak adları reddedilir).",
-        "in": "header",
-        "name": "Authorization",
         "type": "apiKey"
       }
     }
@@ -11809,6 +11994,76 @@
         "x-kapi-body-limit": 256,
         "x-kapi-host-checked": true,
         "x-kapi-setup-only": true
+      }
+    },
+    "/v1/changes": {
+      "get": {
+        "operationId": "listChanges",
+        "parameters": [
+          {
+            "description": "Önceki yanıttan alınan `<view_fingerprint>:<last_seq>` biçimindeki imleç.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sayfa başına en fazla değişiklik sayısı (1..=200, varsayılan 50).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesPage"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Artımlı imleç tabanlı değişiklik akışı.",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "read"
+        }
       }
     },
     "/v1/device": {
@@ -13978,31 +14233,30 @@
     },
     "/v1/media/{id}": {
       "get": {
-        "operationId": "getMediaItem",
-        "summary": "Kalıcı medya öğesi birleşik detayı.",
         "description": "Ağa çıkmaz: media_items kaydını, tanımlayıcıları, media_cache birleştirmesini, alt öğe ve geçmiş özetini, varsa incelemeyi döndürür. Bilinmeyen sorgu parametresi reddedilir.",
+        "operationId": "getMediaItem",
         "parameters": [
           {
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
-              "type": "string",
+              "maxLength": 200,
               "minLength": 1,
-              "maxLength": 200
+              "type": "string"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Başarılı.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MediaItemDetail"
                 }
               }
-            }
+            },
+            "description": "Başarılı."
           },
           "400": {
             "$ref": "#/components/responses/Error400"
@@ -14033,6 +14287,7 @@
             "appSession": []
           }
         ],
+        "summary": "Kalıcı medya öğesi birleşik detayı.",
         "x-kapi-auth": {
           "principals": [
             "bearer",
@@ -14046,18 +14301,17 @@
     },
     "/v1/media/{id}/children": {
       "get": {
-        "operationId": "getMediaItemChildren",
-        "summary": "Medya öğesi alt hiyerarşisi (sezon/bölüm veya albüm/parça).",
         "description": "İsteğe bağlı season parametresiyle bir dizinin belirli sezonundaki bölümleri döndürür. Bilinmeyen sorgu parametresi reddedilir.",
+        "operationId": "getMediaItemChildren",
         "parameters": [
           {
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
-              "type": "string",
+              "maxLength": 200,
               "minLength": 1,
-              "maxLength": 200
+              "type": "string"
             }
           },
           {
@@ -14065,22 +14319,22 @@
             "name": "season",
             "required": false,
             "schema": {
-              "type": "integer",
+              "maximum": 10000,
               "minimum": 1,
-              "maximum": 10000
+              "type": "integer"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Başarılı.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MediaItemChildren"
                 }
               }
-            }
+            },
+            "description": "Başarılı."
           },
           "400": {
             "$ref": "#/components/responses/Error400"
@@ -14111,6 +14365,7 @@
             "appSession": []
           }
         ],
+        "summary": "Medya öğesi alt hiyerarşisi (sezon/bölüm veya albüm/parça).",
         "x-kapi-auth": {
           "principals": [
             "bearer",
@@ -14124,18 +14379,17 @@
     },
     "/v1/media/{id}/history": {
       "get": {
-        "operationId": "getMediaItemHistory",
-        "summary": "Medya öğesi indeksli ve imleçli geçmişi.",
         "description": "events_media_item_time indeksini kullanan sayfalı geçmiş yanıtı. Bilinmeyen sorgu parametresi reddedilir.",
+        "operationId": "getMediaItemHistory",
         "parameters": [
           {
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
-              "type": "string",
+              "maxLength": 200,
               "minLength": 1,
-              "maxLength": 200
+              "type": "string"
             }
           },
           {
@@ -14143,10 +14397,10 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "type": "integer",
-              "minimum": 1,
+              "default": 25,
               "maximum": 100,
-              "default": 25
+              "minimum": 1,
+              "type": "integer"
             }
           },
           {
@@ -14154,21 +14408,21 @@
             "name": "cursor",
             "required": false,
             "schema": {
-              "type": "string",
-              "maxLength": 512
+              "maxLength": 512,
+              "type": "string"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Başarılı.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MediaItemHistory"
                 }
               }
-            }
+            },
+            "description": "Başarılı."
           },
           "400": {
             "$ref": "#/components/responses/Error400"
@@ -14199,6 +14453,7 @@
             "appSession": []
           }
         ],
+        "summary": "Medya öğesi indeksli ve imleçli geçmişi.",
         "x-kapi-auth": {
           "principals": [
             "bearer",
@@ -15609,18 +15864,17 @@
     },
     "/v1/search": {
       "get": {
-        "operationId": "searchCatalog",
-        "summary": "Medya kataloğu ve incelemelerde görünüm kapsamlı yerel arama.",
         "description": "Zorunlu q parametresi ile media_items ve reviews üzerinde görünüm kurallarına uyan arama yapar. Bilinmeyen sorgu parametresi reddedilir.",
+        "operationId": "searchCatalog",
         "parameters": [
           {
             "in": "query",
             "name": "q",
             "required": true,
             "schema": {
-              "type": "string",
+              "maxLength": 200,
               "minLength": 1,
-              "maxLength": 200
+              "type": "string"
             }
           },
           {
@@ -15628,7 +15882,6 @@
             "name": "kind",
             "required": false,
             "schema": {
-              "type": "string",
               "enum": [
                 "show",
                 "season",
@@ -15639,7 +15892,8 @@
                 "artist",
                 "album",
                 "track"
-              ]
+              ],
+              "type": "string"
             }
           },
           {
@@ -15647,23 +15901,23 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "type": "integer",
-              "minimum": 1,
+              "default": 20,
               "maximum": 50,
-              "default": 20
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Başarılı.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CatalogSearchResult"
                 }
               }
-            }
+            },
+            "description": "Başarılı."
           },
           "400": {
             "$ref": "#/components/responses/Error400"
@@ -15694,6 +15948,7 @@
             "appSession": []
           }
         ],
+        "summary": "Medya kataloğu ve incelemelerde görünüm kapsamlı yerel arama.",
         "x-kapi-auth": {
           "principals": [
             "bearer",
@@ -22012,6 +22267,165 @@
           "scope": "admin"
         },
         "x-kapi-body-limit": 16384
+      }
+    },
+    "/v1/webhooks": {
+      "get": {
+        "operationId": "listWebhooks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookList"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Kayıtlı webhook listesi (secret dönmez).",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin"
+        }
+      },
+      "post": {
+        "operationId": "createWebhook",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookCreateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookCreated"
+                }
+              }
+            },
+            "description": "Oluşturuldu (secret yalnız bu yanıtta bir kez döner)."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "İsteğe bağlı imzalı webhook oluştur.",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin"
+        },
+        "x-kapi-body-limit": 16384
+      }
+    },
+    "/v1/webhooks/{id}": {
+      "delete": {
+        "operationId": "deleteWebhook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Başarılı, gövde yok."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Webhook sil.",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin"
+        }
       }
     },
     "/v1/wrapped/{year}": {
