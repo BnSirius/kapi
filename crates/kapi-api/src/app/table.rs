@@ -182,6 +182,10 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
         AUTH_READ_APP,
     )
     .vds_readable(),
+    get("/v1/media/{}/children", MediaItemChildren, AUTH_READ_APP).vds_readable(),
+    get("/v1/media/{}/history", MediaItemHistory, AUTH_READ_APP).vds_readable(),
+    get("/v1/media/{}", MediaItemDetail, AUTH_READ_APP).vds_readable(),
+    get("/v1/search", Search, AUTH_READ_APP).vds_readable(),
     get("/public/media/events/{}/image", PublicMediaImage, PUBLIC).admit(Admission::PublicMedia),
     get("/v1/media/events/{}/image", MediaImage, AUTH_READ).media_slot(),
     // 7.0.3 image proxy (docs/GORSEL-PROXY.md): the client names an event, never a URL
@@ -485,6 +489,7 @@ fn openapi_path(pattern: &str) -> String {
             "{}" => {
                 let name = match out.last().map(String::as_str) {
                     Some("sources") => "name",
+                    Some("media") => "id",
                     Some("tokens" | "views" | "jobs" | "grants") => "id",
                     Some("pair") => "pair_id",
                     Some("events") => "event_id",

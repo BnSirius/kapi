@@ -1,5 +1,6 @@
 mod common;
 
+mod catalog;
 mod database;
 mod db_compat;
 mod export;

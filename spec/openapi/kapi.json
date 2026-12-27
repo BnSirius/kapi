@@ -9611,6 +9611,341 @@
           "total"
         ],
         "type": "object"
+      },
+      "MediaItemIdentifier": {
+        "type": "object",
+        "required": [
+          "scheme",
+          "value"
+        ],
+        "properties": {
+          "scheme": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemHistorySummary": {
+        "type": "object",
+        "required": [
+          "count",
+          "total_seconds",
+          "first_at",
+          "last_at"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "total_seconds": {
+            "type": "integer"
+          },
+          "first_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemDetail": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "subtitle",
+          "release_year",
+          "identifiers",
+          "metadata",
+          "children_summary",
+          "history_summary",
+          "review",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "show",
+              "season",
+              "episode",
+              "movie",
+              "game",
+              "book",
+              "artist",
+              "album",
+              "track"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaItemIdentifier"
+            }
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "children_summary": {
+            "type": "object"
+          },
+          "history_summary": {
+            "$ref": "#/components/schemas/MediaItemHistorySummary"
+          },
+          "review": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemChild": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "subtitle",
+          "release_year",
+          "position",
+          "play_count",
+          "total_seconds",
+          "last_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "play_count": {
+            "type": "integer"
+          },
+          "total_seconds": {
+            "type": "integer"
+          },
+          "last_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemChildren": {
+        "type": "object",
+        "required": [
+          "parent_id",
+          "season",
+          "items"
+        ],
+        "properties": {
+          "parent_id": {
+            "type": "string"
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaItemChild"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemHistoryEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "source",
+          "title",
+          "subtitle",
+          "started_at",
+          "duration_s"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "duration_s": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemHistory": {
+        "type": "object",
+        "required": [
+          "media_item_id",
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "media_item_id": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaItemHistoryEntry"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CatalogSearchItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "subtitle",
+          "release_year"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CatalogSearchResult": {
+        "type": "object",
+        "required": [
+          "query",
+          "items",
+          "reviews"
+        ],
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogSearchItem"
+            }
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {
@@ -13248,6 +13583,240 @@
         }
       }
     },
+    "/v1/media/{id}": {
+      "get": {
+        "operationId": "getMediaItem",
+        "summary": "Kalıcı medya öğesi birleşik detayı.",
+        "description": "Ağa çıkmaz: media_items kaydını, tanımlayıcıları, media_cache birleştirmesini, alt öğe ve geçmiş özetini, varsa incelemeyi döndürür. Bilinmeyen sorgu parametresi reddedilir.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaItemDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
+      }
+    },
+    "/v1/media/{id}/children": {
+      "get": {
+        "operationId": "getMediaItemChildren",
+        "summary": "Medya öğesi alt hiyerarşisi (sezon/bölüm veya albüm/parça).",
+        "description": "İsteğe bağlı season parametresiyle bir dizinin belirli sezonundaki bölümleri döndürür. Bilinmeyen sorgu parametresi reddedilir.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "in": "query",
+            "name": "season",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaItemChildren"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
+      }
+    },
+    "/v1/media/{id}/history": {
+      "get": {
+        "operationId": "getMediaItemHistory",
+        "summary": "Medya öğesi indeksli ve imleçli geçmişi.",
+        "description": "events_media_item_time indeksini kullanan sayfalı geçmiş yanıtı. Bilinmeyen sorgu parametresi reddedilir.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaItemHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
+      }
+    },
     "/v1/now": {
       "get": {
         "operationId": "getNow",
@@ -14643,6 +15212,104 @@
           "scope": "admin"
         },
         "x-kapi-body-limit": 16384
+      }
+    },
+    "/v1/search": {
+      "get": {
+        "operationId": "searchCatalog",
+        "summary": "Medya kataloğu ve incelemelerde görünüm kapsamlı yerel arama.",
+        "description": "Zorunlu q parametresi ile media_items ve reviews üzerinde görünüm kurallarına uyan arama yapar. Bilinmeyen sorgu parametresi reddedilir.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "show",
+                "season",
+                "episode",
+                "movie",
+                "game",
+                "book",
+                "artist",
+                "album",
+                "track"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Başarılı.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogSearchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "read"
+            ]
+          },
+          {
+            "ownerSession": []
+          },
+          {
+            "appSession": []
+          }
+        ],
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session",
+            "app-session"
+          ],
+          "scope": "read",
+          "view": "token"
+        }
       }
     },
     "/v1/settings": {

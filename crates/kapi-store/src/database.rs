@@ -556,6 +556,13 @@ impl Database {
     pub fn path(&self) -> &Path {
         &self.path
     }
+    /// Run non-blocking WAL checkpoint and SQLite planner statistics optimization.
+    pub fn run_maintenance(&self) -> Result<()> {
+        self.with_connection(|c| {
+            c.execute_batch("PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize;")?;
+            self.permissions()
+        })
+    }
     fn permissions(&self) -> Result<()> {
         for suffix in ["", "-wal", "-shm"] {
             let path = PathBuf::from(format!("{}{suffix}", self.path.display()));

@@ -101,10 +101,23 @@ impl Ingest {
                 return Ok(EventWrite::Conflict);
             }
             let ended = event.ended_at()?.map(Utc::timestamp);
+            let media_item_id = if matches!(
+                event.event_type,
+                kapi_model::EventType::Watch
+                    | kapi_model::EventType::Game
+                    | kapi_model::EventType::Read
+                    | kapi_model::EventType::Listen
+            ) {
+                crate::catalog::resolve_event_item(c, event, now.micros().div_euclid(1_000_000))
+                    .ok()
+                    .flatten()
+            } else {
+                None
+            };
             c.execute(
                 "INSERT INTO events (id, kind, type, source, device_id, dedup_key, content_key, \
                  title, subtitle, started_at, duration_s, ended_at, meta_json, created_at, \
-                 updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 updated_at, media_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 params![
                     event.id,
                     event.kind.as_str(),
@@ -120,7 +133,8 @@ impl Ingest {
                     ended,
                     metadata,
                     at,
-                    at
+                    at,
+                    media_item_id
                 ],
             )?;
             if let Some(sync) = sync {

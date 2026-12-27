@@ -62,6 +62,13 @@ fn dump_all(db: &Database) -> Value {
             .filter(|e| !e[1].as_str().unwrap().starts_with("summary_media_genres_"))
             // migration 28's reviews table and index have no reference twin (purely additive)
             .filter(|e| e[1] != "reviews" && e[2] != "reviews")
+            // migration 32's persistent media catalog tables and index have no reference twin (purely additive)
+            .filter(|e| {
+                !matches!(
+                    e[2].as_str().unwrap_or_default(),
+                    "media_items" | "media_identifiers" | "media_relations"
+                ) && e[1] != "events_media_item_time"
+            })
             .map(|mut e| {
                 // migration 18 appends two columns to the transient `summary_groups` (no reference twin)
                 if e[0] == "table" && e[1] == "summary_groups" {
@@ -72,6 +79,11 @@ fn dump_all(db: &Database) -> Value {
                 if e[0] == "table" && e[1] == "media_cache" {
                     let sql = e[3].as_str().unwrap();
                     e[3] = Value::String(sql.replace(", event_at REAL NOT NULL DEFAULT 0", ""));
+                }
+                // migration 32 appends `media_item_id` to `events` (no reference twin)
+                if e[0] == "table" && e[1] == "events" {
+                    let sql = e[3].as_str().unwrap();
+                    e[3] = Value::String(sql.replace(", media_item_id TEXT", ""));
                 }
                 e
             })
@@ -98,6 +110,9 @@ fn dump_all(db: &Database) -> Value {
                     }
                     if name == "schema_version" {
                         item.insert("version".into(), REFERENCE_VERSION.into());
+                    }
+                    if name == "events" {
+                        item.remove("media_item_id");
                     }
                     Ok(Value::Object(item))
                 })?;
@@ -298,7 +313,7 @@ fn migrations_are_verbatim_reference() {
         .map(|group| group.to_vec())
         .collect();
     assert_eq!(reference["migrations"], json!(rust));
-    assert_eq!(MIGRATIONS.len(), 31);
+    assert_eq!(MIGRATIONS.len(), 32);
 }
 
 #[test]
@@ -306,7 +321,7 @@ fn fresh_databases_have_identical_schema_and_seed_rows() {
     let root = tempfile::tempdir().unwrap();
     let (vault, db) = create_new(&root.path().join("rust"));
     let ours = dump_all(&db);
-    assert_eq!(db.schema_version().unwrap(), Some(31));
+    assert_eq!(db.schema_version().unwrap(), Some(32));
     vault.lock();
     let theirs = expected("fresh");
     assert_eq!(
@@ -326,7 +341,7 @@ fn reference_v10_database_migrates_to_the_same_v11_in_rust() {
     assert_eq!(theirs["version"], 11);
 
     let (vault, db) = open_existing(&source);
-    assert_eq!(db.schema_version().unwrap(), Some(31));
+    assert_eq!(db.schema_version().unwrap(), Some(32));
     let ours = dump_all(&db);
     vault.lock();
     assert_eq!(
@@ -350,7 +365,7 @@ fn rust_migration_is_idempotent_and_refuses_unknown_versions() {
     let before = dump_all(&db);
     db.migrate(&|| Ok("other".into())).unwrap();
     assert_eq!(normalized(before), normalized(dump_all(&db)));
-    db.execute("UPDATE schema_version SET version = 32", [])
+    db.execute("UPDATE schema_version SET version = 33", [])
         .unwrap();
     let error = db.migrate(&|| Ok("x".into())).unwrap_err();
     assert_eq!(error.to_string(), "Desteklenmeyen şema sürümü");

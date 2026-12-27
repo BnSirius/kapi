@@ -62,6 +62,8 @@ fn old_backfill_key_is_converted_and_everything_else_is_kept() {
         "ALTER TABLE sync_devices DROP COLUMN kx_pq_pk",
         "ALTER TABLE sync_pair_owner DROP COLUMN kx_pq_pk",
         "ALTER TABLE media_cache DROP COLUMN event_at",
+        "DROP INDEX IF EXISTS events_media_item_time",
+        "ALTER TABLE events DROP COLUMN media_item_id",
     ] {
         db.execute(sql, []).unwrap();
     }
@@ -69,7 +71,7 @@ fn old_backfill_key_is_converted_and_everything_else_is_kept() {
         .unwrap();
     db.close();
     let db = Arc::new(Database::open(vault.clone(), path).unwrap());
-    assert_eq!(db.schema_version().unwrap(), Some(31));
+    assert_eq!(db.schema_version().unwrap(), Some(32));
 
     assert_eq!(
         stored(&db, "source:lastfm").unwrap(),
@@ -104,6 +106,8 @@ fn old_backfill_key_is_converted_and_everything_else_is_kept() {
         "ALTER TABLE sync_devices DROP COLUMN kx_pq_pk",
         "ALTER TABLE sync_pair_owner DROP COLUMN kx_pq_pk",
         "ALTER TABLE media_cache DROP COLUMN event_at",
+        "DROP INDEX IF EXISTS events_media_item_time",
+        "ALTER TABLE events DROP COLUMN media_item_id",
     ] {
         db.execute(sql, []).unwrap();
     }

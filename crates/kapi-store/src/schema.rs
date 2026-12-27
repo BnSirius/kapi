@@ -306,4 +306,17 @@ pub const MIGRATIONS: &[&[&str]] = &[
         r##"ALTER TABLE reviews_new RENAME TO reviews"##,
         r##"CREATE INDEX IF NOT EXISTS reviews_public_updated ON reviews (visibility, tombstone, updated_at DESC)"##,
     ],
+    // Migration 32 (Rust-native, additive): persistent media catalog (`media_items`,
+    // `media_identifiers`, `media_relations`), nullable `events.media_item_id`, and covering
+    // indexes for indexed history pagination and title lookups.
+    &[
+        r##"CREATE TABLE IF NOT EXISTS media_items (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('show','season','episode','movie','game','book','artist','album','track')), title TEXT NOT NULL, norm_title TEXT NOT NULL, subtitle TEXT, release_year INTEGER, meta_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"##,
+        r##"CREATE TABLE IF NOT EXISTS media_identifiers (scheme TEXT NOT NULL, value TEXT NOT NULL, media_item_id TEXT NOT NULL REFERENCES media_items(id) ON DELETE CASCADE, PRIMARY KEY (scheme, value))"##,
+        r##"CREATE INDEX IF NOT EXISTS media_identifiers_item ON media_identifiers (media_item_id)"##,
+        r##"CREATE TABLE IF NOT EXISTS media_relations (parent_id TEXT NOT NULL REFERENCES media_items(id) ON DELETE CASCADE, child_id TEXT NOT NULL REFERENCES media_items(id) ON DELETE CASCADE, rel TEXT NOT NULL CHECK (rel IN ('season_of','episode_of','album_of','track_of')), position INTEGER, PRIMARY KEY (parent_id, child_id, rel))"##,
+        r##"CREATE INDEX IF NOT EXISTS media_relations_parent ON media_relations (parent_id, rel, position)"##,
+        r##"ALTER TABLE events ADD COLUMN media_item_id TEXT"##,
+        r##"CREATE INDEX IF NOT EXISTS events_media_item_time ON events (media_item_id, started_at DESC, id DESC) WHERE media_item_id IS NOT NULL"##,
+        r##"CREATE INDEX IF NOT EXISTS media_items_kind_norm ON media_items (kind, norm_title)"##,
+    ],
 ];

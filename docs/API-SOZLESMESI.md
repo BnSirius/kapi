@@ -1727,3 +1727,9 @@ P.1 sırasında kodla belge arasında bulunan farklar. Burada yazılanlar **kodu
     `POST /v1/setup/device-key`, `GET|PUT /v1/setup/wizard`, `POST /v1/setup/finish` vardır; `GET|POST /v1/setup` kodsuz, kurulum oturumlu ikinci biçim kazanır; onarım için
     her çekirdekte `GET|POST /v1/device/key`. Yeni kodlar: `SETUP_STAGE`, `SETUP_NEEDS_DEVICE_KEY_ACK`, `SETUP_KEYRING_UNAVAILABLE`, `SETUP_KEYRING_TIMEOUT`,
     `DEVICE_KEYRING_UNAVAILABLE`, `DEVICE_KEYRING_TIMEOUT`. Bkz. §5.14.
+19. **Kalıcı medya kataloğu ve yerel arama.** Tüm uçlar `read` kapsamlıdır (`appSession` ve `vds_readable` destekli), ağa çıkmaz ve görünüm kurallarını uygular (bilinmeyen sorgu parametresi `400 QUERY_INVALID`):
+    - `GET /v1/media/{id}`: birleşik detay (`media_item`, tanımlayıcılar, önbellekteki `media_cache` ile birleşmiş metadata, alt öğe özeti, görünüm-süzgeçli geçmiş özeti, varsa inceleme). Gizli/yok `404`.
+    - `GET /v1/media/{id}/children?season=N`: `media_relations` üzerinden sezon/bölüm veya albüm/parça listesi ve görünüm-süzgeçli izlenme/dinlenme sayısı.
+    - `GET /v1/media/{id}/history?limit=&cursor=`: `events_media_item_time` indeksini kullanan imleç tabanlı sayfalı geçmiş (`limit` 1–100, varsayılan 25).
+    - `GET /v1/search?q=&kind=&limit=`: `media_items` ve `reviews` üzerinde görünüm kurallarına uyan yerel arama (`q` zorunlu ve 1–200 karakter, `limit` 1–50, varsayılan 20).
+
