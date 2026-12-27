@@ -1,11 +1,8 @@
-//! Integration tests for MPRIS (mock D-Bus backend) and Jellyfin (mock HTTP transport).
-//! Never touches real D-Bus, keyring, user directories, or live network services.
+//! Integration tests for Jellyfin (mock HTTP transport).
+//! Never touches keyring, user directories, or live network services.
 use crate::support::{at, storage, Storage, DEVICE};
 use kapi_sources::http::{Body, BoxFuture, Headers, Request, Response, Transport, TransportError};
 use kapi_sources::jellyfin::{Jellyfin, INGEST_SOURCE as JF_SOURCE, SECRET_NAME as JF_SECRET};
-use kapi_sources::mpris::{
-    Mpris, MprisBackend, MprisSnapshot, PlaybackStatus, INGEST_SOURCE as MP_SOURCE,
-};
 use kapi_sources::source::{ConnectionContext, Source, SourceContext, SourceStatus};
 use kapi_sources::Settings;
 use serde_json::{json, Map, Value};
@@ -52,25 +49,6 @@ fn conn_ctx(
         clock: store.clock.clone(),
         transport,
         sleep: no_sleep(),
-    }
-}
-
-struct MockBackend {
-    players: Mutex<Result<Vec<MprisSnapshot>, String>>,
-}
-impl MockBackend {
-    fn new(players: Vec<MprisSnapshot>) -> Arc<Self> {
-        Arc::new(Self {
-            players: Mutex::new(Ok(players)),
-        })
-    }
-    fn set(&self, players: Vec<MprisSnapshot>) {
-        *self.players.lock().unwrap() = Ok(players);
-    }
-}
-impl MprisBackend for MockBackend {
-    fn list_players(&self) -> Result<Vec<MprisSnapshot>, String> {
-        self.players.lock().unwrap().clone()
     }
 }
 
@@ -159,133 +137,8 @@ fn now_payload(store: &Storage, slot: &str) -> Option<(String, Value)> {
         .unwrap()
 }
 
-fn track(bus: &str, title: &str, artist: &str, pos: i64, len: i64) -> MprisSnapshot {
-    MprisSnapshot {
-        bus_name: bus.into(),
-        identity: None,
-        status: PlaybackStatus::Playing,
-        is_video: false,
-        title: title.into(),
-        artists: vec![artist.into()],
-        album: Some("Test Album".into()),
-        length_s: Some(len),
-        position_s: Some(pos),
-        track_id: Some(format!("/track/{title}")),
-    }
-}
-
-#[tokio::test]
-async fn mpris_now_scrobble_threshold_and_ignore_filter() {
-    let store = storage(DEVICE);
-    let backend = MockBackend::new(vec![track(
-        "org.mpris.MediaPlayer2.spotify",
-        "Song A",
-        "Artist A",
-        0,
-        180,
-    )]);
-    let mpris = Mpris::with_backend(backend.clone());
-    let settings = mpris
-        .validate(map_of(json!({
-            "enabled": true, "poll_seconds": 15, "min_seconds": 30,
-            "allow_players": [], "ignore_players": ["firefox"]
-        })))
-        .unwrap();
-    let http = RawHttp::json(vec![]);
-    let (ctx, _) = source_ctx(&store, settings, http);
-
-    // Active playback -> listening now slot
-    mpris.poll(&ctx).await.unwrap();
-    let (src, payload) = now_payload(&store, "listening").unwrap();
-    assert_eq!(src, MP_SOURCE);
-    assert_eq!(payload["title"], "Song A");
-
-    // Advance 45s (>= min_seconds=30) and switch to Song B -> Song A emitted
-    store.set_time(at().checked_add_seconds(45).unwrap());
-    backend.set(vec![track(
-        "org.mpris.MediaPlayer2.spotify",
-        "Song A",
-        "Artist A",
-        45,
-        180,
-    )]);
-    mpris.poll(&ctx).await.unwrap();
-    store.set_time(at().checked_add_seconds(50).unwrap());
-    backend.set(vec![track(
-        "org.mpris.MediaPlayer2.spotify",
-        "Song B",
-        "Artist B",
-        0,
-        200,
-    )]);
-    mpris.poll(&ctx).await.unwrap();
-    let events = event_rows(&store);
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].0, "listen");
-    assert_eq!(events[0].2, "Song A");
-
-    // Short skip (10s < min_seconds=30 and < 50% of 200s) -> NO event emitted
-    store.set_time(at().checked_add_seconds(60).unwrap());
-    backend.set(vec![track(
-        "org.mpris.MediaPlayer2.spotify",
-        "Song B",
-        "Artist B",
-        10,
-        200,
-    )]);
-    mpris.poll(&ctx).await.unwrap();
-    backend.set(vec![]);
-    mpris.poll(&ctx).await.unwrap();
-    assert_eq!(event_rows(&store).len(), 1);
-    assert!(now_payload(&store, "listening").is_none());
-
-    // Ignored player (firefox) -> neither now nor event
-    backend.set(vec![track(
-        "org.mpris.MediaPlayer2.firefox",
-        "Ignored",
-        "Browser",
-        100,
-        120,
-    )]);
-    mpris.poll(&ctx).await.unwrap();
-    assert!(now_payload(&store, "listening").is_none());
-    assert_eq!(event_rows(&store).len(), 1);
-}
-
-#[tokio::test]
-async fn mpris_privacy_pause_writes_nothing() {
-    let store = storage(DEVICE);
-    let backend = MockBackend::new(vec![track(
-        "org.mpris.MediaPlayer2.mpv",
-        "Secret",
-        "Hidden",
-        60,
-        100,
-    )]);
-    let mpris = Mpris::with_backend(backend);
-    let settings = mpris
-        .validate(map_of(json!({"enabled": true, "min_seconds": 15})))
-        .unwrap();
-    store.ingest.pause(Some(60)).unwrap();
-    let (ctx, _) = source_ctx(&store, settings, RawHttp::json(vec![]));
-    mpris.poll(&ctx).await.unwrap();
-    assert!(now_payload(&store, "listening").is_none());
-    assert!(event_rows(&store).is_empty());
-}
-
 #[test]
-fn mpris_and_jellyfin_settings_validation() {
-    let mpris = Mpris::with_backend(MockBackend::new(vec![]));
-    assert!(mpris.validate(map_of(json!({"poll_seconds": 5}))).is_err());
-    assert!(mpris
-        .validate(map_of(json!({"poll_seconds": 301})))
-        .is_err());
-    assert!(mpris.validate(map_of(json!({"min_seconds": 10}))).is_err());
-    assert!(mpris.validate(map_of(json!({"min_seconds": 601}))).is_err());
-    assert!(mpris
-        .validate(map_of(json!({"unknown_key": true})))
-        .is_err());
-
+fn jellyfin_settings_validation() {
     let jf = Jellyfin::new();
     let uid = "0123456789abcdef0123456789abcdef";
     // Valid HTTPS & private/loopback HTTP

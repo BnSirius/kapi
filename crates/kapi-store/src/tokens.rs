@@ -21,7 +21,7 @@ pub const GAME_SCROBBLE_WRITE: &str = "game_scrobble.write";
 /// and never implied by `admin`.
 pub const INGEST_PREFIX: &str = "ingest:";
 /// Built-in source names that cannot be claimed by a generic `ingest:<name>` token.
-pub const RESERVED_INGEST_NAMES: [&str; 16] = [
+pub const RESERVED_INGEST_NAMES: [&str; 15] = [
     "activitywatch",
     "lastfm",
     "listenbrainz",
@@ -36,7 +36,6 @@ pub const RESERVED_INGEST_NAMES: [&str; 16] = [
     "scrobble",
     "hardcover",
     "superproductivity",
-    "mpris",
     "jellyfin",
 ];
 pub const SCOPES: [&str; 5] = [
