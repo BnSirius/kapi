@@ -6,6 +6,7 @@
 /// Minimum number of Unicode scalar values for a new vault password.
 pub const MIN_PASSWORD: usize = 8;
 
+pub mod backups;
 pub mod catalog;
 pub mod changes;
 mod database;
