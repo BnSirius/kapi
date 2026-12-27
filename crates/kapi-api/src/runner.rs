@@ -40,6 +40,10 @@ pub trait SourceHost: Send + Sync {
     fn available(&self) -> Vec<String>;
     /// `{name: SourceStatus}` as wire JSON.
     fn status(&self) -> Value;
+    /// Operational health snapshots (secret-free) as a JSON array.
+    fn health_snapshots(&self) -> Value {
+        serde_json::json!([])
+    }
     fn settings(&self, name: &str) -> Value;
     /// Present only when the runner supports ownership (`hasattr(runner, "ownership")`).
     fn ownership(&self, _name: &str) -> Option<Value> {

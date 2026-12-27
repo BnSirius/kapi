@@ -17,6 +17,7 @@ mod game_scrobble;
 mod golden_r4;
 mod golden_r6;
 mod image;
+mod ingest_and_health;
 mod input_limits;
 mod kabul;
 mod lifecycle_e2e;

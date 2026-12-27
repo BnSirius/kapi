@@ -44,6 +44,9 @@ impl SourceHost for RunnerHost {
     fn status(&self) -> Value {
         self.0.status_value().unwrap_or_else(|_| json!({}))
     }
+    fn health_snapshots(&self) -> Value {
+        serde_json::to_value(self.0.health_snapshots()).unwrap_or_else(|_| json!([]))
+    }
     fn settings(&self, name: &str) -> Value {
         self.0.get_settings(name).unwrap_or(Value::Null)
     }

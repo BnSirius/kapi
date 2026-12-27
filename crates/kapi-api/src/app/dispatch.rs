@@ -11,6 +11,7 @@ use crate::grant_scope::Class as Grant;
 use crate::handlers::{self as h, S};
 use crate::http::{Ctx, Fail, R};
 use crate::image_routes as images;
+use crate::ingest_routes as ingest;
 use crate::media_routes as media;
 use crate::panel;
 use crate::review_routes as reviews;
@@ -158,6 +159,7 @@ pub(super) async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, row: &'static RoutePol
         Pause => blocking(state, &ctx, h::pause).await,
         Resume => blocking(state, &ctx, h::resume).await,
         ListSources => blocking(state, &ctx, sources::list_sources).await,
+        SourcesHealth => blocking(state, &ctx, sources::sources_health).await,
         GetSource => blocking(state, &ctx, sources::get_source).await,
         PutSource => sources::put_source(state, ctx).await,
         DeleteSourceData => sources::delete_source(state, ctx).await,
@@ -333,5 +335,8 @@ pub(super) async fn dispatch(state: S<'_>, ctx: Arc<Ctx>, row: &'static RoutePol
         ScrobblePlayingNow => blocking(state, &ctx, scrobble::user_playing_now).await,
         GameScrobbleSubmit => game_scrobble::submit(state, ctx).await,
         GameScrobbleValidate => blocking(state, &ctx, game_scrobble::validate).await,
+        IngestEvent => blocking(state, &ctx, ingest::submit_event).await,
+        IngestBatch => blocking(state, &ctx, ingest::submit_batch).await,
+        IngestNow => ingest::submit_now(state, ctx).await,
     }
 }

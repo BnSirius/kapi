@@ -7,6 +7,7 @@ mod events;
 mod privacy;
 mod usage;
 
+pub use events::EventOutcome;
 pub(crate) use events::EventWrite;
 pub use privacy::{matches_rules, RULE_FIELDS};
 

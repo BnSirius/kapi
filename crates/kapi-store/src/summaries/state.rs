@@ -273,7 +273,9 @@ pub(super) fn add_event(
     if !counted && duration.is_none() {
         return Ok(());
     }
-    let kind = type_index(event.event_type);
+    let Some(kind) = type_index(event.event_type) else {
+        return Ok(());
+    };
     state.totals[kind].record(counted, estimated, duration);
     if counted {
         if let Some(extras) = state.extras.as_mut() {

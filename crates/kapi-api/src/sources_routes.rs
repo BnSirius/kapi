@@ -171,6 +171,18 @@ pub fn get_source(state: S<'_>, ctx: &Ctx) -> R {
     })
 }
 
+/// `GET /v1/sources/health`: secret-free operational health snapshots (owner + admin only).
+pub fn sources_health(state: S<'_>, ctx: &Ctx) -> R {
+    state.with_state(|| {
+        OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?;
+        let sources = match state.runner() {
+            Some(runner) => runner.health_snapshots(),
+            None => json!([]),
+        };
+        ok(&json!({ "sources": sources }))
+    })
+}
+
 fn runner_error(fail: SourceFail) -> Fail {
     match fail {
         SourceFail::Conflict => Fail::new(409),

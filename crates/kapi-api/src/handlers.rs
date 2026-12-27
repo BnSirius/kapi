@@ -15,7 +15,6 @@ use kapi_model::timeline::{parse_event_types_csv, validate_time_interval};
 use kapi_model::{normalize, EventType, Utc};
 use kapi_store::productivity::{snapshots, SnapshotKind, SnapshotQuery};
 use kapi_store::queries::{self, Timeline, UsageRange};
-use kapi_store::tokens::SCOPES;
 use kapi_store::views::{View as StoreView, NOW_SLOTS};
 use kapi_store::{device, ownership, Error as StoreError};
 use serde_json::{json, Map, Value};
@@ -521,7 +520,10 @@ pub fn create_token(state: S, ctx: &Ctx) -> R {
     let body = object(ctx, &["name", "scopes", "view"])?;
     let name = req_str(&body, "name")?;
     let scopes = str_list(&body, "scopes")?;
-    if scopes.iter().any(|s| !SCOPES.contains(&s.as_str())) {
+    if scopes
+        .iter()
+        .any(|s| !kapi_store::tokens::is_valid_scope(s.as_str()))
+    {
         return Err(Fail::field_invalid());
     }
     let view = if body.contains_key("view") {

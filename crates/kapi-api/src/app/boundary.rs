@@ -5,6 +5,7 @@ use super::table::MatchedPolicy;
 use crate::first_run;
 use crate::game_scrobble;
 use crate::http::{Client, Ctx, Fail};
+use crate::ingest_routes;
 use crate::panel;
 use crate::scrobble;
 use crate::sessions::host_ok;
@@ -171,12 +172,12 @@ pub(super) async fn run(
             return Ok(reject(429, &[("retry-after", "1")]));
         }
     }
-    // Scrobble submissions: authenticate from the headers and take a slot BEFORE the body
-    // is read; the slot is held until the response is built.
+    // Scrobble and generic ingest submissions: authenticate from the headers and take a slot
+    // BEFORE the body is read; the slot is held until the response is built.
     let mut _scrobble_slot = None;
     if matches!(
         matched.admission(),
-        Admission::ScrobbleSubmit | Admission::GameScrobbleSubmit
+        Admission::ScrobbleSubmit | Admission::GameScrobbleSubmit | Admission::Ingest
     ) {
         let early = Arc::new(Ctx {
             method: method.to_owned(),
@@ -190,10 +191,11 @@ pub(super) async fn run(
             owner_read: false,
             policy: matched.row(),
         });
-        let admitted = if matched.admission() == Admission::ScrobbleSubmit {
-            scrobble::preauth(state, &early).await
-        } else {
-            game_scrobble::preauth(state, &early).await
+        let admitted = match matched.admission() {
+            Admission::ScrobbleSubmit => scrobble::preauth(state, &early).await,
+            Admission::GameScrobbleSubmit => game_scrobble::preauth(state, &early).await,
+            Admission::Ingest => ingest_routes::preauth(state, &early).await,
+            _ => unreachable!(),
         };
         match admitted {
             Ok(slot) => _scrobble_slot = Some(slot),

@@ -3,8 +3,9 @@ use super::policy::{
     delete, get, post, put, Admission, HostCheck, Route, RoutePolicy, ANON, AUTH_CONTROL,
     AUTH_OWNER, AUTH_OWNER_CONTROL, AUTH_OWNER_LOCAL, AUTH_OWNER_SETUP, AUTH_READ, AUTH_READ_APP,
     AUTH_READ_OR_CONTROL, AUTH_UPDATE_CHECK, AUTH_UPDATE_GET, AUTH_VDS_READ, CAPSULE_CT, CAP_LIM,
-    CONTROL_CT, CTL_LIM, DEVICE, GAME_SCROBBLE, GAME_SCROBBLE_LIM, LB_LIM, LB_READ, LB_WRITE,
-    LOCAL_CTRL, LOGOUT, PACKET_CT, PKT_LIM, PUBLIC, PW_SESSION, SETUP_ENTRY, SETUP_SESSION,
+    CONTROL_CT, CTL_LIM, DEVICE, GAME_SCROBBLE, GAME_SCROBBLE_LIM, INGEST, INGEST_BATCH_LIM,
+    INGEST_EVENT_LIM, INGEST_NOW_LIM, LB_LIM, LB_READ, LB_WRITE, LOCAL_CTRL, LOGOUT, PACKET_CT,
+    PKT_LIM, PUBLIC, PW_SESSION, SETUP_ENTRY, SETUP_SESSION,
 };
 use crate::first_run::StageGate;
 use Route::*;
@@ -32,6 +33,7 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
         .policy_mutation(),
     post("/v1/resume", Resume, AUTH_CONTROL).json_empty(16_384),
     get("/v1/sources", ListSources, AUTH_OWNER_SETUP),
+    get("/v1/sources/health", SourcesHealth, AUTH_OWNER),
     get("/v1/sources/{}", GetSource, AUTH_OWNER_SETUP),
     put("/v1/sources/{}", PutSource, AUTH_OWNER_SETUP).json(16_384),
     delete("/v1/sources/{}/data", DeleteSourceData, AUTH_OWNER)
@@ -436,6 +438,16 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
         GameScrobbleValidate,
         GAME_SCROBBLE,
     ),
+    // Generic push ingest API; isolated `ingest:<name>` tokens only.
+    post("/v1/ingest/events", IngestEvent, INGEST)
+        .json(INGEST_EVENT_LIM)
+        .admit(Admission::Ingest),
+    post("/v1/ingest/batch", IngestBatch, INGEST)
+        .json(INGEST_BATCH_LIM)
+        .admit(Admission::Ingest),
+    post("/v1/ingest/now", IngestNow, INGEST)
+        .json(INGEST_NOW_LIM)
+        .admit(Admission::Ingest),
 ];
 
 const _: () = {

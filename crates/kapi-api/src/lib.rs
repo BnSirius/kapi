@@ -24,6 +24,7 @@ pub mod handlers;
 pub mod http;
 pub mod identity;
 pub mod image_routes;
+pub mod ingest_routes;
 pub mod media_auto;
 pub mod media_detail;
 pub mod media_routes;

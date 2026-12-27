@@ -117,7 +117,11 @@ fn table_policy_invariants_hold() {
                 assert_eq!(row.grant, Grant::NoSession);
                 assert_eq!(row.host, HostCheck::Always);
             }
-            Auth::Anon | Auth::DeviceSignature | Auth::ListenBrainz { .. } | Auth::GameScrobble => {
+            Auth::Anon
+            | Auth::DeviceSignature
+            | Auth::ListenBrainz { .. }
+            | Auth::GameScrobble
+            | Auth::Ingest => {
                 assert_eq!(row.grant, Grant::NoSession);
             }
         }
@@ -134,6 +138,9 @@ fn table_policy_invariants_hold() {
         }
         if row.admission == Admission::GameScrobbleSubmit {
             assert_eq!(row.route, GameScrobbleSubmit);
+        }
+        if row.admission == Admission::Ingest {
+            assert!(matches!(row.route, IngestEvent | IngestBatch | IngestNow));
         }
         match row.stage {
             StageGate::SetupOrWizard => {

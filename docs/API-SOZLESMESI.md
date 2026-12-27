@@ -1732,4 +1732,8 @@ P.1 sırasında kodla belge arasında bulunan farklar. Burada yazılanlar **kodu
     - `GET /v1/media/{id}/children?season=N`: `media_relations` üzerinden sezon/bölüm veya albüm/parça listesi ve görünüm-süzgeçli izlenme/dinlenme sayısı.
     - `GET /v1/media/{id}/history?limit=&cursor=`: `events_media_item_time` indeksini kullanan imleç tabanlı sayfalı geçmiş (`limit` 1–100, varsayılan 25).
     - `GET /v1/search?q=&kind=&limit=`: `media_items` ve `reviews` üzerinde görünüm kurallarına uyan yerel arama (`q` zorunlu ve 1–200 karakter, `limit` 1–50, varsayılan 20).
+20. **Genel Amaçlı Veri Gönderme (Ingest) API'si ve Kaynak Sağlığı:**
+    - `ingest:<name>` kapsamı (`<name>`: `^[a-z][a-z0-9_-]{1,31}$`) yalnız tek başına verilebilir, yerleşik kaynak adlarını kabul etmez ve `admin` tarafından kapsanmaz.
+    - `POST /v1/ingest/events` (gövde ≤ 65 536 bayt), `POST /v1/ingest/batch` (en fazla 100 olay, gövde ≤ 262 144 bayt), `POST /v1/ingest/now` (gövde ≤ 16 384 bayt, `ExpiringPresence` zaman aşımı). Kimlik doğrulama ve ayrı hız sınırlayıcı gövde ayrıştırmasından önce çalışır.
+    - `GET /v1/sources/health`: yalnız `owner` görünümü ve `admin` yetkisi (`401` kimliksiz, `403` yetersiz kapsam, `404` kısıtlı görünüm); gizli anahtar/parola içermeyen `{ "sources": [...] }` sağlık özetlerini döner.
 

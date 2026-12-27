@@ -306,15 +306,22 @@ struct Fixture {
     bearer: String,
     lb: String,
     game_scrobble: String,
+    ingest: String,
 }
 
 impl Fixture {
     async fn new() -> Self {
-        let world = World::new();
+        let world = World::with(Options {
+            configure: Some(Box::new(|cfg| {
+                cfg.ingest_api.burst = 1000.0;
+                cfg.ingest_api.rate = 1000.0;
+            })),
+            ..Options::default()
+        });
         world.app.state.identity.start();
         world.unlock().await;
         world.seed();
-        let (all, lb, gs) = {
+        let (all, lb, gs, ing) = {
             let live = world.live();
             // The public view and the scrobble intakes are switched on so their routes are
             // exercised, not just answered with "off".
@@ -346,13 +353,17 @@ impl Fixture {
             let gs = store
                 .create_token("limits-gs", &["game_scrobble.write"], "owner")
                 .unwrap();
-            (all, lb, gs)
+            let ing = store
+                .create_token("limits-ingest", &["ingest:input_test"], "owner")
+                .unwrap();
+            (all, lb, gs, ing)
         };
         Self {
             world,
             bearer: format!("Bearer {all}"),
             lb: format!("Token {lb}"),
             game_scrobble: format!("Bearer {gs}"),
+            ingest: format!("Bearer {ing}"),
         }
     }
     fn auth_for(&self, op: &Op) -> Option<String> {
@@ -360,6 +371,8 @@ impl Fixture {
             Some(self.lb.clone())
         } else if op.template.starts_with("/v1/games/scrobble") {
             Some(self.game_scrobble.clone())
+        } else if op.template.starts_with("/v1/ingest/") {
+            Some(self.ingest.clone())
         } else if op.principals.iter().any(|p| p == "bearer") {
             Some(self.bearer.clone())
         } else if op.principals.iter().any(|p| p == "local-control") {

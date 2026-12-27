@@ -47,6 +47,7 @@ string_enum!(Source {
     ImportLetterboxd => "import_letterboxd",
     ImportBackloggd => "import_backloggd",
     ImportHltb => "import_hltb",
+    Ingest => "ingest",
     Demo => "demo",
 });
 string_enum!(EventType {
@@ -57,6 +58,7 @@ string_enum!(EventType {
     Achievement => "achievement",
     Rating => "rating",
     Work => "work",
+    Custom => "custom",
 });
 string_enum!(EventKind { Span => "span", Instant => "instant" });
 string_enum!(UsageKind { App => "app", Domain => "domain" });

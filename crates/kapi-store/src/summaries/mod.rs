@@ -80,15 +80,16 @@ pub(crate) fn by_seconds(kind: usize) -> bool {
 }
 
 /// Index into the per-type arrays (`TYPE_KEYS`).
-pub(super) fn type_index(kind: EventType) -> usize {
+pub(super) fn type_index(kind: EventType) -> Option<usize> {
     match kind {
-        EventType::Listen => 0,
-        EventType::Watch => 1,
-        EventType::Read => 2,
-        EventType::Game => 3,
-        EventType::Achievement => 4,
-        EventType::Rating => 5,
-        EventType::Work => 6,
+        EventType::Listen => Some(0),
+        EventType::Watch => Some(1),
+        EventType::Read => Some(2),
+        EventType::Game => Some(3),
+        EventType::Achievement => Some(4),
+        EventType::Rating => Some(5),
+        EventType::Work => Some(6),
+        EventType::Custom => None,
     }
 }
 

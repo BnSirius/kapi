@@ -2,6 +2,7 @@
 use crate::first_run::StageGate;
 use crate::game_scrobble;
 use crate::grant_scope::Class as Grant;
+use crate::ingest_routes;
 use crate::scrobble;
 
 #[repr(usize)]
@@ -16,6 +17,7 @@ pub(crate) enum Route {
     Pause,
     Resume,
     ListSources,
+    SourcesHealth,
     GetSource,
     PutSource,
     DeleteSourceData,
@@ -190,12 +192,15 @@ pub(crate) enum Route {
     ScrobblePlayingNow,
     GameScrobbleSubmit,
     GameScrobbleValidate,
+    IngestEvent,
+    IngestBatch,
+    IngestNow,
 }
 
 impl Route {
-    /// Total number of `Route` variants (`GameScrobbleValidate` is kept last; the compile-time
+    /// Total number of `Route` variants (`IngestNow` is kept last; the compile-time
     /// `TABLE` check and exhaustive `dispatch` match prevent omitting a variant).
-    pub(crate) const COUNT: usize = Self::GameScrobbleValidate as usize + 1;
+    pub(crate) const COUNT: usize = Self::IngestNow as usize + 1;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -239,6 +244,8 @@ pub(crate) enum Auth {
     ListenBrainz { require_scrobble_write: bool },
     /// Game scrobble intake `Authorization: Bearer|Token <kapi token>` (`game_scrobble.write`).
     GameScrobble,
+    /// Generic ingest intake `Authorization: Bearer|Token <kapi token>` (isolated `ingest:<name>`).
+    Ingest,
     /// Owner password panel cookie session only (bearer tokens, grant/app sessions refused).
     PasswordSessionOnly,
     /// Standard `AppState::authorize` route (Bearer / panel cookie w/ CSRF / app session w/ CSRF).
@@ -265,6 +272,7 @@ pub(super) const LB_READ: Auth = Auth::ListenBrainz {
     require_scrobble_write: false,
 };
 pub(super) const GAME_SCROBBLE: Auth = Auth::GameScrobble;
+pub(super) const INGEST: Auth = Auth::Ingest;
 
 pub(super) const PACKET_CT: &str = kapi_sync_io::https::PACKET_CONTENT_TYPE;
 pub(super) const CONTROL_CT: &str = kapi_sync_io::https::CONTROL_CONTENT_TYPE;
@@ -274,6 +282,9 @@ pub(super) const CTL_LIM: usize = kapi_sync_io::trust::MAX_CONTROL_BYTES;
 pub(super) const CAP_LIM: usize = kapi_sync_io::pull::MAX_CAPSULE_BYTES;
 pub(super) const LB_LIM: usize = scrobble::MAX_BODY_BYTES;
 pub(super) const GAME_SCROBBLE_LIM: usize = game_scrobble::MAX_BODY_BYTES;
+pub(super) const INGEST_EVENT_LIM: usize = ingest_routes::MAX_EVENT_BODY_BYTES;
+pub(super) const INGEST_BATCH_LIM: usize = ingest_routes::MAX_BATCH_BODY_BYTES;
+pub(super) const INGEST_NOW_LIM: usize = ingest_routes::MAX_NOW_BODY_BYTES;
 
 pub(super) const AUTH_READ: Auth = Auth::Authorized {
     scope: Scope::Read,
@@ -406,6 +417,7 @@ pub(crate) enum Admission {
     PublicMedia,
     ScrobbleSubmit,
     GameScrobbleSubmit,
+    Ingest,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -457,7 +469,8 @@ const fn default_grant(auth: Auth) -> Grant {
         | Auth::LocalControl
         | Auth::DeviceSignature
         | Auth::ListenBrainz { .. }
-        | Auth::GameScrobble => Grant::NoSession,
+        | Auth::GameScrobble
+        | Auth::Ingest => Grant::NoSession,
     }
 }
 
@@ -473,6 +486,7 @@ const fn default_host(auth: Auth) -> HostCheck {
         | Auth::DeviceSignature
         | Auth::ListenBrainz { .. }
         | Auth::GameScrobble
+        | Auth::Ingest
         | Auth::Authorized { .. } => HostCheck::OnCookie,
     }
 }

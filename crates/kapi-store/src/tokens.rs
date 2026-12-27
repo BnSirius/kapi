@@ -17,6 +17,28 @@ pub const SCROBBLE_WRITE: &str = "scrobble.write";
 /// `game_scrobble.write` is the narrow game scrobble intake scope: it is honoured only by
 /// `/v1/games/scrobble*` and, unlike every other scope, is **not** implied by `admin`.
 pub const GAME_SCROBBLE_WRITE: &str = "game_scrobble.write";
+/// Prefix for generic scoped ingest tokens (`ingest:<name>`). Isolated like scrobble scopes
+/// and never implied by `admin`.
+pub const INGEST_PREFIX: &str = "ingest:";
+/// Built-in source names that cannot be claimed by a generic `ingest:<name>` token.
+pub const RESERVED_INGEST_NAMES: [&str; 16] = [
+    "activitywatch",
+    "lastfm",
+    "listenbrainz",
+    "maloja",
+    "koito",
+    "trakt",
+    "steam",
+    "retroachievements",
+    "heroic",
+    "lutris",
+    "game_scrobble",
+    "scrobble",
+    "hardcover",
+    "superproductivity",
+    "mpris",
+    "jellyfin",
+];
 pub const SCOPES: [&str; 5] = [
     "admin",
     "read",
@@ -24,6 +46,36 @@ pub const SCOPES: [&str; 5] = [
     SCROBBLE_WRITE,
     GAME_SCROBBLE_WRITE,
 ];
+
+/// Validates `<name>` against `^[a-z][a-z0-9_-]{1,31}$` and rejects built-in source names.
+pub fn is_valid_ingest_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if !(2..=32).contains(&bytes.len()) || !bytes[0].is_ascii_lowercase() {
+        return false;
+    }
+    if !bytes[1..]
+        .iter()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-')
+    {
+        return false;
+    }
+    !RESERVED_INGEST_NAMES.contains(&name)
+}
+
+/// Parses an `ingest:<name>` scope string, returning `<name>` when valid and non-reserved.
+pub fn parse_ingest_scope(scope: &str) -> Option<&str> {
+    let name = scope.strip_prefix(INGEST_PREFIX)?;
+    is_valid_ingest_name(name).then_some(name)
+}
+
+/// Returns `true` if `scope` is either a fixed scope or a valid `ingest:<name>` scope.
+pub fn is_valid_scope(scope: &str) -> bool {
+    SCOPES.contains(&scope) || parse_ingest_scope(scope).is_some()
+}
+
+fn is_isolated_scope(scope: &str) -> bool {
+    scope == SCROBBLE_WRITE || scope == GAME_SCROBBLE_WRITE || scope.starts_with(INGEST_PREFIX)
+}
 const INFO_COLUMNS: &str = "id, name, scopes_json, view, created_at, last_used_at, revoked_at";
 const MINUTE_MICROS: i64 = 60_000_000;
 
@@ -44,6 +96,15 @@ impl TokenInfo {
     /// The scope was granted by name; `admin` does not stand in for it.
     pub fn has_explicit(&self, scope: &str) -> bool {
         self.scopes.contains(scope)
+    }
+    /// If this token holds exactly one valid `ingest:<name>` scope, returns `<name>`.
+    /// Never matches `admin` or multi-scope tokens.
+    pub fn ingest_source(&self) -> Option<&str> {
+        if self.scopes.len() != 1 {
+            return None;
+        }
+        let only = self.scopes.iter().next()?;
+        parse_ingest_scope(only)
     }
 }
 
@@ -120,11 +181,10 @@ impl<'a> TokenStore<'a> {
             || py_strip(view).is_empty()
             || view.chars().count() > 200
             || selected.is_empty()
-            || !selected.iter().all(|s| SCOPES.contains(s))
+            || !selected.iter().all(|s| is_valid_scope(s))
             // Narrow intake tokens are pasted into third-party clients/launchers: they must carry
             // nothing else, or that client could read and manage the vault.
-            || ((selected.contains(SCROBBLE_WRITE) || selected.contains(GAME_SCROBBLE_WRITE))
-                && selected.len() > 1)
+            || (selected.iter().any(|s| is_isolated_scope(s)) && selected.len() > 1)
         {
             return Err(invalid());
         }

@@ -658,6 +658,66 @@
         ],
         "type": "object"
       },
+      "CatalogSearchItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "subtitle",
+          "release_year"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CatalogSearchResult": {
+        "type": "object",
+        "required": [
+          "query",
+          "items",
+          "reviews"
+        ],
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogSearchItem"
+            }
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "ContinueItem": {
         "additionalProperties": false,
         "properties": {
@@ -1406,6 +1466,198 @@
         ],
         "type": "object"
       },
+      "IngestBatchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/IngestEventBody"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "type": "object"
+      },
+      "IngestBatchOk": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "deduplicated": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "paused": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted",
+          "deduplicated",
+          "paused"
+        ],
+        "type": "object"
+      },
+      "IngestEventBody": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "duration_s": {
+            "maximum": 86400,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "external_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "subtitle": {
+            "maxLength": 500,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": {
+            "pattern": "^[a-z][a-z0-9_-]{1,31}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "external_id",
+          "title",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "IngestEventOk": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "enum": [
+              0,
+              1
+            ],
+            "type": "integer"
+          },
+          "deduplicated": {
+            "enum": [
+              0,
+              1
+            ],
+            "type": "integer"
+          },
+          "event_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paused": {
+            "enum": [
+              0,
+              1
+            ],
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted",
+          "deduplicated",
+          "paused",
+          "event_id"
+        ],
+        "type": "object"
+      },
+      "IngestNowBody": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "slot": {
+            "enum": [
+              "music",
+              "watch",
+              "game",
+              "read",
+              "custom"
+            ],
+            "type": "string"
+          },
+          "subtitle": {
+            "maxLength": 500,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "maximum": 3600,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slot"
+        ],
+        "type": "object"
+      },
+      "IngestNowOk": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "slot": {
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "slot",
+          "active"
+        ],
+        "type": "object"
+      },
       "JobPending": {
         "additionalProperties": false,
         "description": "Hesap bitmedi; aynı `job_id` ile `GET /v1/summary/jobs/{id}` çağır.",
@@ -1960,206 +2212,6 @@
         },
         "type": "object"
       },
-      "MediaMetadata": {
-        "additionalProperties": false,
-        "description": "Önbellek meta verisi: kapi-sources `media.rs` kaydıdır, sağlayıcı yanıtı AYNEN geçmez (yalnız bu alanlar). `image` yalnız önbellekte görsel varsa API tarafından eklenir. Test: `kapi-sources/tests/media.rs::produced_records_satisfy_the_documented_schemas`.",
-        "properties": {
-          "artist_image": {
-            "type": "null"
-          },
-          "artist_image_reason": {
-            "type": "string"
-          },
-          "attribution": {
-            "description": "Sağlayıcı atıf metni (tmdb veya igdb `ready`).",
-            "type": "string"
-          },
-          "cached": {
-            "description": "Yalnız `unavailable`: sonuç önbellekten gösterildi, yeni istek gönderilmedi.",
-            "type": "boolean"
-          },
-          "cover_image_id": {
-            "description": "IGDB kapak görsel kimliği (`^[a-z0-9_]{1,64}$`); görsel vekilinin (`/v1/image/events/{id}`) kaynağı.",
-            "type": "string"
-          },
-          "cover_source": {
-            "description": "Albüm kapağının kaynağı (yalnız musicbrainz `ready`, kapak bulunduysa). Görsel vekili buna göre referans türetir; yoksa `release_mbid` (Cover Art Archive) varsayılır.",
-            "enum": [
-              "coverartarchive",
-              "lastfm"
-            ],
-            "type": "string"
-          },
-          "developer": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "duration_s": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "duration_scope": {
-            "description": "`movie|season|episode|typical_episode` (yalnız tmdb).",
-            "type": "string"
-          },
-          "episode_name": {
-            "description": "Bölüm adı (yalnız tmdb `episode`, en çok 200 karakter).",
-            "type": "string"
-          },
-          "episodes_count": {
-            "description": "Toplam bölüm sayısı (yalnız tmdb `show`).",
-            "minimum": 1,
-            "type": "integer"
-          },
-          "genres": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "image": {
-            "additionalProperties": false,
-            "properties": {
-              "content_type": {
-                "type": "string"
-              },
-              "height": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "url": {
-                "type": "string"
-              },
-              "width": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "content_type",
-              "height",
-              "url",
-              "width"
-            ],
-            "type": "object"
-          },
-          "image_kind": {
-            "enum": [
-              "poster",
-              "album_cover",
-              "cover"
-            ],
-            "type": "string"
-          },
-          "image_provider": {
-            "const": "coverartarchive",
-            "type": "string"
-          },
-          "image_scope": {
-            "type": "string"
-          },
-          "kind": {
-            "description": "tmdb: `movie|show|season|episode`; musicbrainz: `music`; igdb: `game`.",
-            "type": "string"
-          },
-          "lastfm": {
-            "description": "Yalnız kapaksız müzik kaydı: kayıt anında Last.fm anahtarı vardı mı. `false` iken anahtar eklenince kayıt bir kez yeniden açılır.",
-            "type": "boolean"
-          },
-          "lastfm_image": {
-            "description": "`cover_source=lastfm` iken Last.fm albüm kapağı dosya adı: `<32 küçük hex>.(jpg|png|gif|webp)` (yer tutucu yıldız asla).",
-            "type": "string"
-          },
-          "limited_host": {
-            "description": "Yalnız `unavailable` + `rate_limited`: hız sınırı veren hostun adı (yalnız host).",
-            "type": "string"
-          },
-          "limited_status": {
-            "description": "Yalnız `rate_limited`: hız sınırının durumu.",
-            "enum": [
-              "429",
-              "503",
-              "lastfm_29"
-            ],
-            "type": "string"
-          },
-          "overview": {
-            "description": "İçerik özeti (tmdb veya igdb, en çok 1500 karakter; igdb'de boşsa `null`).",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "poster_path": {
-            "description": "`/<alnum>.jpg|png`; görsel vekilinin (`/v1/image/events/{id}`) kaynağı.",
-            "type": "string"
-          },
-          "provider": {
-            "enum": [
-              "tmdb",
-              "musicbrainz",
-              "igdb"
-            ],
-            "type": "string"
-          },
-          "reason": {
-            "description": "Yalnız `unavailable`: sabit neden kodu (`invalid_response`, `rate_limited`, `unsafe_url`...).",
-            "type": "string"
-          },
-          "rejected_host": {
-            "description": "Yalnız `unavailable` + `unsafe_url` (yalnız sahip görünümü): reddedilen yönlendirme hedefinin host adı; yol/sorgu yok.",
-            "type": "string"
-          },
-          "release_mbid": {
-            "type": "string"
-          },
-          "release_year": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "retry_in": {
-            "description": "Yalnız `unavailable`: yeniden denenebilmesine kalan yaklaşık saniye (önbellekten gelen kayıtta önbellek süresine göre).",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "seasons_count": {
-            "description": "Toplam sezon sayısı (yalnız tmdb `show`).",
-            "minimum": 1,
-            "type": "integer"
-          },
-          "show_overview": {
-            "description": "Ana dizi özeti (yalnız tmdb `episode`/`season`, en çok 1500 karakter).",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "ready",
-              "not_found",
-              "unavailable"
-            ],
-            "type": "string"
-          },
-          "tagline": {
-            "description": "Slogan (yalnız tmdb `movie`/`show`, en çok 200 karakter).",
-            "type": "string"
-          }
-        },
-        "required": [
-          "provider",
-          "status"
-        ],
-        "type": "object"
-      },
       "MediaEventDetail": {
         "additionalProperties": false,
         "description": "Görünüm kapsamlı olay medya detayı (`GET /v1/media/events/{event_id}/detail`). Ağa çıkmaz.",
@@ -2437,6 +2489,481 @@
           "subtitle",
           "title",
           "tmdb_id"
+        ],
+        "type": "object"
+      },
+      "MediaItemChild": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "subtitle",
+          "release_year",
+          "position",
+          "play_count",
+          "total_seconds",
+          "last_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "play_count": {
+            "type": "integer"
+          },
+          "total_seconds": {
+            "type": "integer"
+          },
+          "last_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemChildren": {
+        "type": "object",
+        "required": [
+          "parent_id",
+          "season",
+          "items"
+        ],
+        "properties": {
+          "parent_id": {
+            "type": "string"
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaItemChild"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemDetail": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "subtitle",
+          "release_year",
+          "identifiers",
+          "metadata",
+          "children_summary",
+          "history_summary",
+          "review",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "show",
+              "season",
+              "episode",
+              "movie",
+              "game",
+              "book",
+              "artist",
+              "album",
+              "track"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaItemIdentifier"
+            }
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "children_summary": {
+            "type": "object"
+          },
+          "history_summary": {
+            "$ref": "#/components/schemas/MediaItemHistorySummary"
+          },
+          "review": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemHistory": {
+        "type": "object",
+        "required": [
+          "media_item_id",
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "media_item_id": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaItemHistoryEntry"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemHistoryEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "source",
+          "title",
+          "subtitle",
+          "started_at",
+          "duration_s"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "duration_s": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemHistorySummary": {
+        "type": "object",
+        "required": [
+          "count",
+          "total_seconds",
+          "first_at",
+          "last_at"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "total_seconds": {
+            "type": "integer"
+          },
+          "first_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaItemIdentifier": {
+        "type": "object",
+        "required": [
+          "scheme",
+          "value"
+        ],
+        "properties": {
+          "scheme": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaMetadata": {
+        "additionalProperties": false,
+        "description": "Önbellek meta verisi: kapi-sources `media.rs` kaydıdır, sağlayıcı yanıtı AYNEN geçmez (yalnız bu alanlar). `image` yalnız önbellekte görsel varsa API tarafından eklenir. Test: `kapi-sources/tests/media.rs::produced_records_satisfy_the_documented_schemas`.",
+        "properties": {
+          "artist_image": {
+            "type": "null"
+          },
+          "artist_image_reason": {
+            "type": "string"
+          },
+          "attribution": {
+            "description": "Sağlayıcı atıf metni (tmdb veya igdb `ready`).",
+            "type": "string"
+          },
+          "cached": {
+            "description": "Yalnız `unavailable`: sonuç önbellekten gösterildi, yeni istek gönderilmedi.",
+            "type": "boolean"
+          },
+          "cover_image_id": {
+            "description": "IGDB kapak görsel kimliği (`^[a-z0-9_]{1,64}$`); görsel vekilinin (`/v1/image/events/{id}`) kaynağı.",
+            "type": "string"
+          },
+          "cover_source": {
+            "description": "Albüm kapağının kaynağı (yalnız musicbrainz `ready`, kapak bulunduysa). Görsel vekili buna göre referans türetir; yoksa `release_mbid` (Cover Art Archive) varsayılır.",
+            "enum": [
+              "coverartarchive",
+              "lastfm"
+            ],
+            "type": "string"
+          },
+          "developer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_s": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "duration_scope": {
+            "description": "`movie|season|episode|typical_episode` (yalnız tmdb).",
+            "type": "string"
+          },
+          "episode_name": {
+            "description": "Bölüm adı (yalnız tmdb `episode`, en çok 200 karakter).",
+            "type": "string"
+          },
+          "episodes_count": {
+            "description": "Toplam bölüm sayısı (yalnız tmdb `show`).",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "image": {
+            "additionalProperties": false,
+            "properties": {
+              "content_type": {
+                "type": "string"
+              },
+              "height": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "url": {
+                "type": "string"
+              },
+              "width": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "content_type",
+              "height",
+              "url",
+              "width"
+            ],
+            "type": "object"
+          },
+          "image_kind": {
+            "enum": [
+              "poster",
+              "album_cover",
+              "cover"
+            ],
+            "type": "string"
+          },
+          "image_provider": {
+            "const": "coverartarchive",
+            "type": "string"
+          },
+          "image_scope": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "tmdb: `movie|show|season|episode`; musicbrainz: `music`; igdb: `game`.",
+            "type": "string"
+          },
+          "lastfm": {
+            "description": "Yalnız kapaksız müzik kaydı: kayıt anında Last.fm anahtarı vardı mı. `false` iken anahtar eklenince kayıt bir kez yeniden açılır.",
+            "type": "boolean"
+          },
+          "lastfm_image": {
+            "description": "`cover_source=lastfm` iken Last.fm albüm kapağı dosya adı: `<32 küçük hex>.(jpg|png|gif|webp)` (yer tutucu yıldız asla).",
+            "type": "string"
+          },
+          "limited_host": {
+            "description": "Yalnız `unavailable` + `rate_limited`: hız sınırı veren hostun adı (yalnız host).",
+            "type": "string"
+          },
+          "limited_status": {
+            "description": "Yalnız `rate_limited`: hız sınırının durumu.",
+            "enum": [
+              "429",
+              "503",
+              "lastfm_29"
+            ],
+            "type": "string"
+          },
+          "overview": {
+            "description": "İçerik özeti (tmdb veya igdb, en çok 1500 karakter; igdb'de boşsa `null`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "poster_path": {
+            "description": "`/<alnum>.jpg|png`; görsel vekilinin (`/v1/image/events/{id}`) kaynağı.",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "tmdb",
+              "musicbrainz",
+              "igdb"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "Yalnız `unavailable`: sabit neden kodu (`invalid_response`, `rate_limited`, `unsafe_url`...).",
+            "type": "string"
+          },
+          "rejected_host": {
+            "description": "Yalnız `unavailable` + `unsafe_url` (yalnız sahip görünümü): reddedilen yönlendirme hedefinin host adı; yol/sorgu yok.",
+            "type": "string"
+          },
+          "release_mbid": {
+            "type": "string"
+          },
+          "release_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "retry_in": {
+            "description": "Yalnız `unavailable`: yeniden denenebilmesine kalan yaklaşık saniye (önbellekten gelen kayıtta önbellek süresine göre).",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "seasons_count": {
+            "description": "Toplam sezon sayısı (yalnız tmdb `show`).",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "show_overview": {
+            "description": "Ana dizi özeti (yalnız tmdb `episode`/`season`, en çok 1500 karakter).",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "not_found",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "tagline": {
+            "description": "Slogan (yalnız tmdb `movie`/`show`, en çok 200 karakter).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "status"
         ],
         "type": "object"
       },
@@ -3445,6 +3972,29 @@
         ],
         "type": "object"
       },
+      "RetroAchievementsSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "maxLength": 128,
+            "type": "string",
+            "writeOnly": true
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "poll_seconds": {
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          },
+          "username": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ReviewItem": {
         "additionalProperties": false,
         "properties": {
@@ -3610,29 +4160,6 @@
           "field",
           "value"
         ],
-        "type": "object"
-      },
-      "RetroAchievementsSettings": {
-        "additionalProperties": false,
-        "properties": {
-          "api_key": {
-            "maxLength": 128,
-            "type": "string",
-            "writeOnly": true
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "poll_seconds": {
-            "maximum": 86400,
-            "minimum": 60,
-            "type": "integer"
-          },
-          "username": {
-            "maxLength": 64,
-            "type": "string"
-          }
-        },
         "type": "object"
       },
       "ScrobbleSettings": {
@@ -4407,6 +4934,21 @@
             "activitywatch"
           ]
         }
+      },
+      "SourcesHealthOk": {
+        "additionalProperties": false,
+        "properties": {
+          "sources": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "type": "object"
       },
       "StatsComparison": {
         "additionalProperties": false,
@@ -9611,341 +10153,6 @@
           "total"
         ],
         "type": "object"
-      },
-      "MediaItemIdentifier": {
-        "type": "object",
-        "required": [
-          "scheme",
-          "value"
-        ],
-        "properties": {
-          "scheme": {
-            "type": "string"
-          },
-          "value": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "MediaItemHistorySummary": {
-        "type": "object",
-        "required": [
-          "count",
-          "total_seconds",
-          "first_at",
-          "last_at"
-        ],
-        "properties": {
-          "count": {
-            "type": "integer"
-          },
-          "total_seconds": {
-            "type": "integer"
-          },
-          "first_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "last_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "MediaItemDetail": {
-        "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "title",
-          "subtitle",
-          "release_year",
-          "identifiers",
-          "metadata",
-          "children_summary",
-          "history_summary",
-          "review",
-          "created_at",
-          "updated_at"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "show",
-              "season",
-              "episode",
-              "movie",
-              "game",
-              "book",
-              "artist",
-              "album",
-              "track"
-            ]
-          },
-          "title": {
-            "type": "string"
-          },
-          "subtitle": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "release_year": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "identifiers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MediaItemIdentifier"
-            }
-          },
-          "metadata": {
-            "type": "object"
-          },
-          "children_summary": {
-            "type": "object"
-          },
-          "history_summary": {
-            "$ref": "#/components/schemas/MediaItemHistorySummary"
-          },
-          "review": {
-            "type": [
-              "object",
-              "null"
-            ]
-          },
-          "created_at": {
-            "type": "integer"
-          },
-          "updated_at": {
-            "type": "integer"
-          }
-        },
-        "additionalProperties": false
-      },
-      "MediaItemChild": {
-        "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "title",
-          "subtitle",
-          "release_year",
-          "position",
-          "play_count",
-          "total_seconds",
-          "last_at"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "subtitle": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "release_year": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "position": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "play_count": {
-            "type": "integer"
-          },
-          "total_seconds": {
-            "type": "integer"
-          },
-          "last_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "MediaItemChildren": {
-        "type": "object",
-        "required": [
-          "parent_id",
-          "season",
-          "items"
-        ],
-        "properties": {
-          "parent_id": {
-            "type": "string"
-          },
-          "season": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MediaItemChild"
-            }
-          }
-        },
-        "additionalProperties": false
-      },
-      "MediaItemHistoryEntry": {
-        "type": "object",
-        "required": [
-          "id",
-          "type",
-          "source",
-          "title",
-          "subtitle",
-          "started_at",
-          "duration_s"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          },
-          "source": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "subtitle": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "started_at": {
-            "type": "string"
-          },
-          "duration_s": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "MediaItemHistory": {
-        "type": "object",
-        "required": [
-          "media_item_id",
-          "items",
-          "next_cursor"
-        ],
-        "properties": {
-          "media_item_id": {
-            "type": "string"
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MediaItemHistoryEntry"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "CatalogSearchItem": {
-        "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "title",
-          "subtitle",
-          "release_year"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "subtitle": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "release_year": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "CatalogSearchResult": {
-        "type": "object",
-        "required": [
-          "query",
-          "items",
-          "reviews"
-        ],
-        "properties": {
-          "query": {
-            "type": "string"
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CatalogSearchItem"
-            }
-          },
-          "reviews": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          }
-        },
-        "additionalProperties": false
       }
     },
     "securitySchemes": {
@@ -9993,6 +10200,12 @@
         "description": "Masaüstü sihirbazının tek kullanımlık *kurulum oturumu* (7.4a; `kapi serve --setup-app`): kabuk `POST /v1/app/setup-login` ile kod alır, pencere `GET /app/local-login?code=…&step=2` ile çereze çevirir (`kapi_app` HttpOnly + `kapi_app_csrf`). TCP eşi ve `Host` loopback, doğrudan atlama; GET dışı yöntemlerde `X-Kapi-CSRF` = `kapi_app_csrf` çerezi gerekir, `Origin` varsa eşleşmeli. Yalnız sihirbaz uçlarına ve dar bir yönetim kümesine (kaynak bağlama, TMDB, ayarlar, cihaz, kurtarma anahtarı yenileme) yetkilidir; diğer her uç `403 PASSWORD_REQUIRED`.",
         "in": "cookie",
         "name": "kapi_app",
+        "type": "apiKey"
+      },
+      "ingestToken": {
+        "description": "`Bearer <kapi token>` (veya `Token`); tek başına `ingest:<name>` kapsamı gerekir (`admin` kapsamaz, yerleşik kaynak adları reddedilir).",
+        "in": "header",
+        "name": "Authorization",
         "type": "apiKey"
       }
     }
@@ -12890,6 +13103,186 @@
           "scope": "read",
           "view": "token"
         }
+      }
+    },
+    "/v1/ingest/batch": {
+      "post": {
+        "operationId": "postIngestBatch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestBatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestBatchOk"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "ingestToken": []
+          }
+        ],
+        "summary": "Toplu genel olay gönderme (en fazla 100 olay).",
+        "x-kapi-auth": {
+          "note": "`Authorization: Bearer <kapi token>` (Token şeması da kabul); yalnız tekil `ingest:<name>` kapsamı.",
+          "principals": [
+            "ingest-token"
+          ],
+          "scope": "ingest:<name>"
+        },
+        "x-kapi-body-limit": 262144,
+        "x-kapi-limits": {
+          "events": 100
+        }
+      }
+    },
+    "/v1/ingest/events": {
+      "post": {
+        "operationId": "postIngestEvent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestEventBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestEventOk"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "ingestToken": []
+          }
+        ],
+        "summary": "Tek genel olay gönderme (ingest:<name>).",
+        "x-kapi-auth": {
+          "note": "`Authorization: Bearer <kapi token>` (Token şeması da kabul); yalnız tekil `ingest:<name>` kapsamı.",
+          "principals": [
+            "ingest-token"
+          ],
+          "scope": "ingest:<name>"
+        },
+        "x-kapi-body-limit": 65536
+      }
+    },
+    "/v1/ingest/now": {
+      "post": {
+        "operationId": "postIngestNow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestNowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestNowOk"
+                }
+              }
+            },
+            "description": "Başarılı."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "ingestToken": []
+          }
+        ],
+        "summary": "Anlık durum güncelleme veya temizleme (zaman aşımlı).",
+        "x-kapi-auth": {
+          "note": "`Authorization: Bearer <kapi token>` (Token şeması da kabul); yalnız tekil `ingest:<name>` kapsamı.",
+          "principals": [
+            "ingest-token"
+          ],
+          "scope": "ingest:<name>"
+        },
+        "x-kapi-body-limit": 16384
       }
     },
     "/v1/lock": {
@@ -15912,6 +16305,53 @@
           }
         ],
         "summary": "Kaynak listesi.",
+        "x-kapi-auth": {
+          "principals": [
+            "bearer",
+            "owner-session"
+          ],
+          "scope": "admin"
+        }
+      }
+    },
+    "/v1/sources/health": {
+      "get": {
+        "operationId": "getSourcesHealth",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcesHealthOk"
+                }
+              }
+            },
+            "description": "Kayıtlı kaynakların gizli bilgi içermeyen sağlık özetleri."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": [
+              "admin"
+            ]
+          },
+          {
+            "ownerSession": []
+          }
+        ],
+        "summary": "Kaynak sağlık özetlerini getir (yalnız owner + admin).",
         "x-kapi-auth": {
           "principals": [
             "bearer",

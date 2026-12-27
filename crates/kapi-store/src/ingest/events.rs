@@ -1,6 +1,6 @@
 //! Event writes shared by submitted and replicated records.
 
-use super::{event_from_row, value_error, Ingest, IngestResult, EVENT_COLUMNS};
+use super::{event_from_row, matches_rules, value_error, Ingest, IngestResult, EVENT_COLUMNS};
 use crate::sync_hooks::Emitter;
 use crate::{Conn, Error, Origin, Result};
 use kapi_model::{json_text, normalize, Event, Source, Utc};
@@ -28,6 +28,16 @@ pub(crate) enum EventWrite {
     Unchanged { canonical_id: String },
     /// The dedup key identifies incompatible content, or a remote id is already in use.
     Conflict,
+}
+
+/// Per-event outcome returned by [`Ingest::submit_events_detailed`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EventOutcome {
+    Inserted { event_id: String },
+    Updated { event_id: String },
+    Deduplicated { event_id: String },
+    Paused,
+    Blocked,
 }
 
 impl Ingest {
@@ -65,6 +75,61 @@ impl Ingest {
         self.notify("now", cleared.into_iter().map(Value::String).collect());
         self.notify("event", changed);
         Ok(result)
+    }
+
+    /// Same privacy, pause, and deduplication pipeline as [`Self::submit_events`], but reports
+    /// a per-event outcome (including canonical `event_id` and active/historical pause status).
+    pub fn submit_events_detailed(&self, events: &[Event]) -> Result<Vec<EventOutcome>> {
+        let mut outcomes = Vec::with_capacity(events.len());
+        let (mut changed, mut cleared) = (Vec::new(), Vec::new());
+        self.tx(|c| {
+            let current = self.now();
+            let sync = Emitter::open(c, current)?;
+            if self.paused(c, current)? {
+                outcomes.resize(events.len(), EventOutcome::Paused);
+                cleared = Self::clear_now(c)?;
+                return Ok(());
+            }
+            let rules = Self::store_rules(c)?;
+            for event in events {
+                if event.started_at.micros_since(current) > 24 * super::HOUR_MICROS {
+                    outcomes.push(EventOutcome::Blocked);
+                    continue;
+                }
+                if Self::event_paused(c, event)? {
+                    outcomes.push(EventOutcome::Paused);
+                    continue;
+                }
+                if matches_rules(&rules, &Self::event_probe_of(event)) {
+                    outcomes.push(EventOutcome::Blocked);
+                    continue;
+                }
+                match Self::write_event(c, event, current, sync.as_ref())? {
+                    EventWrite::Inserted => {
+                        changed.push(Value::String(event.id.clone()));
+                        outcomes.push(EventOutcome::Inserted {
+                            event_id: event.id.clone(),
+                        });
+                    }
+                    EventWrite::Updated { canonical_id } => {
+                        changed.push(Value::String(canonical_id.clone()));
+                        outcomes.push(EventOutcome::Updated {
+                            event_id: canonical_id,
+                        });
+                    }
+                    EventWrite::Unchanged { canonical_id } => {
+                        outcomes.push(EventOutcome::Deduplicated {
+                            event_id: canonical_id,
+                        });
+                    }
+                    EventWrite::Conflict => outcomes.push(EventOutcome::Blocked),
+                }
+            }
+            Ok(())
+        })?;
+        self.notify("now", cleared.into_iter().map(Value::String).collect());
+        self.notify("event", changed);
+        Ok(outcomes)
     }
 
     /// Writes a policy-checked event in the caller's transaction. The first row

@@ -18,6 +18,7 @@ use crate::game_scrobble::{GameScrobbleConfig, GameScrobbleState};
 use crate::handlers::PublicState;
 use crate::http::{Ctx, Fail};
 use crate::identity::ServerIdentity;
+use crate::ingest_routes::{IngestConfig, IngestState};
 use crate::media_auto::MediaState;
 use crate::panel_grant::GrantState;
 use crate::role::Role;
@@ -197,6 +198,7 @@ pub struct Config {
     pub summary: SummaryConfig,
     pub scrobble: ScrobbleConfig,
     pub game_scrobble: GameScrobbleConfig,
+    pub ingest_api: IngestConfig,
     pub export: ExportConfig,
     /// The process role (`kapi serve --role server`), reported as `instance_role` by
     /// `GET /v1/panel/session` and `GET /v1/sync/status`. Default = desktop; set it with
@@ -264,6 +266,7 @@ impl Config {
             summary: SummaryConfig::default(),
             scrobble: ScrobbleConfig::default(),
             game_scrobble: GameScrobbleConfig::default(),
+            ingest_api: IngestConfig::default(),
             export: ExportConfig::default(),
             role: Role::Desktop,
         }
@@ -325,6 +328,7 @@ pub struct AppState {
     pub policy_sends: PolicySends,
     pub scrobble: ScrobbleState,
     pub game_scrobble: GameScrobbleState,
+    pub ingest_api: IngestState,
     pub discover: DiscoverState,
     /// 7.6 (K31 cache mode): serialisation and back-off of the reads this computer sends to
     /// its VDS.
@@ -379,6 +383,7 @@ impl AppState {
         };
         let scrobble = ScrobbleState::new(&cfg.scrobble);
         let game_scrobble = GameScrobbleState::new(&cfg.game_scrobble);
+        let ingest_api = IngestState::new(&cfg.ingest_api);
         let export = ExportState::new(&cfg.export);
         let pair_gate = kapi_sync_io::PushGate::new(cfg.sync.pair_limits);
         Arc::new_cyclic(|me| {
@@ -399,6 +404,7 @@ impl AppState {
                 policy_sends: PolicySends::default(),
                 scrobble,
                 game_scrobble,
+                ingest_api,
                 discover: DiscoverState::default(),
                 vds_reads: Default::default(),
                 pair_gate,
