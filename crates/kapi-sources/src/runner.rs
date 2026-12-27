@@ -17,6 +17,7 @@
 //! `off / collected_elsewhere`. ActivityWatch is always local (a per-device collector).
 use crate::error::{PollError, RunnerError, RunnerResult};
 use crate::http::Transport;
+use crate::scheduler::{classify_poll_error, RoundOutcome, SchedulerState, SourceHealthSnapshot};
 use crate::settings::Settings;
 use crate::source::{
     ConfigureEffects, Handover, Publisher, Sleeper, Source, SourceContext, SourceStatus, State,
@@ -39,6 +40,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 struct Running {
     handle: JoinHandle<()>,
     cancel: watch::Sender<bool>,
+    wake: Arc<tokio::sync::Notify>,
     context: Arc<SourceContext>,
 }
 
@@ -46,6 +48,7 @@ struct Running {
 struct State_ {
     running: HashMap<String, Running>,
     statuses: HashMap<String, SourceStatus>,
+    schedulers: HashMap<String, SchedulerState>,
 }
 
 pub struct SourceRunner {
@@ -104,17 +107,27 @@ impl SourceRunner {
         sleep: Sleeper,
         sources: Vec<Arc<dyn Source>>,
     ) -> Self {
+        let now = (clock)();
+        let sources: BTreeMap<String, Arc<dyn Source>> = sources
+            .into_iter()
+            .map(|s| (s.name().to_owned(), s))
+            .collect();
+        let schedulers = sources
+            .keys()
+            .map(|name| (name.clone(), SchedulerState::new(name, 5, now)))
+            .collect();
         Self {
             db,
             ingest,
             clock,
             transport,
             sleep,
-            sources: sources
-                .into_iter()
-                .map(|s| (s.name().to_owned(), s))
-                .collect(),
-            state: Arc::default(),
+            sources,
+            state: Arc::new(Mutex::new(State_ {
+                running: HashMap::new(),
+                statuses: HashMap::new(),
+                schedulers,
+            })),
             started: AtomicBool::new(false),
             gate: tokio::sync::Mutex::new(()),
         }
@@ -286,11 +299,20 @@ impl SourceRunner {
         }
         // Synchronous cancellation prevents an old in-flight request being applied after
         // disabling; `reload` awaits the cleanup before starting a replacement.
+        let now = (self.clock)();
         {
             let mut state = lock(&self.state);
+            let scheduler = state
+                .schedulers
+                .entry(name.to_owned())
+                .or_insert_with(|| SchedulerState::new(name, new.poll_seconds(), now));
+            scheduler.set_base_poll_seconds(new.poll_seconds());
+            scheduler.set_enabled(new.enabled());
+            scheduler.on_settings_changed(now);
             if let Some(running) = state.running.get(name) {
                 running.context.active.store(false, Ordering::SeqCst);
                 let _ = running.cancel.send(true);
+                running.wake.notify_waiters();
             }
             state.statuses.remove(name);
         }
@@ -390,14 +412,66 @@ impl SourceRunner {
         })
     }
 
+    /// Operational health snapshot for every registered source (secret-free).
+    pub fn health_snapshots(&self) -> Vec<SourceHealthSnapshot> {
+        let now = (self.clock)();
+        let names = self.available();
+        let enabled_map: HashMap<String, (bool, u64)> = names
+            .iter()
+            .filter_map(|name| {
+                self.settings(name)
+                    .ok()
+                    .map(|s| (name.clone(), (s.enabled(), s.poll_seconds())))
+            })
+            .collect();
+        let mut state = lock(&self.state);
+        names
+            .into_iter()
+            .map(|name| {
+                let scheduler = state
+                    .schedulers
+                    .entry(name.clone())
+                    .or_insert_with(|| SchedulerState::new(&name, 5, now));
+                if let Some(&(enabled, poll_seconds)) = enabled_map.get(&name) {
+                    scheduler.set_base_poll_seconds(poll_seconds);
+                    scheduler.set_enabled(enabled);
+                }
+                scheduler.snapshot(now)
+            })
+            .collect()
+    }
+
+    /// Manually trigger an immediate poll for `name`, clearing `auth_halted` and idle backoff.
+    pub fn trigger(&self, name: &str) -> RunnerResult<()> {
+        self.source(name)?;
+        let now = (self.clock)();
+        let mut state = lock(&self.state);
+        let scheduler = state
+            .schedulers
+            .entry(name.to_owned())
+            .or_insert_with(|| SchedulerState::new(name, 5, now));
+        scheduler.trigger(now);
+        if let Some(running) = state.running.get(name) {
+            running.wake.notify_waiters();
+        }
+        Ok(())
+    }
+
     async fn stop_source(&self, name: &str) -> RunnerResult<()> {
         let source = self.source(name)?.clone();
-        let running = lock(&self.state).running.remove(name);
+        let running = {
+            let mut state = lock(&self.state);
+            if let Some(scheduler) = state.schedulers.get_mut(name) {
+                scheduler.set_enabled(false);
+            }
+            state.running.remove(name)
+        };
         // Deactivate + invalidate under the gate so no guarded write can slip in after.
         self.db.exclusive(|| {
             if let Some(running) = &running {
                 running.context.active.store(false, Ordering::SeqCst);
                 let _ = running.cancel.send(true);
+                running.wake.notify_waiters();
             }
             source.stop();
         });
@@ -416,6 +490,17 @@ impl SourceRunner {
         if !settings.enabled() || !ownership::is_local(&self.db, name)? {
             return Ok(());
         }
+        let now = (self.clock)();
+        let wake = Arc::new(tokio::sync::Notify::new());
+        {
+            let mut state = lock(&self.state);
+            let scheduler = state
+                .schedulers
+                .entry(name.to_owned())
+                .or_insert_with(|| SchedulerState::new(name, settings.poll_seconds(), now));
+            scheduler.set_base_poll_seconds(settings.poll_seconds());
+            scheduler.set_enabled(true);
+        }
         let context = Arc::new(SourceContext {
             db: self.db.clone(),
             ingest: self.ingest.clone(),
@@ -427,12 +512,19 @@ impl SourceRunner {
             sleep: self.sleep.clone(),
         });
         let (cancel, receiver) = watch::channel(false);
-        let handle = tokio::spawn(run_source(source, context.clone(), receiver));
+        let handle = tokio::spawn(run_source(
+            source,
+            context.clone(),
+            receiver,
+            self.state.clone(),
+            wake.clone(),
+        ));
         lock(&self.state).running.insert(
             name.to_owned(),
             Running {
                 handle,
                 cancel,
+                wake,
                 context,
             },
         );
@@ -463,6 +555,10 @@ impl SourceRunner {
         self.source(name)?;
         let _guard = self.gate.lock().await;
         self.stop_source(name).await?;
+        let now = (self.clock)();
+        if let Some(scheduler) = lock(&self.state).schedulers.get_mut(name) {
+            scheduler.on_settings_changed(now);
+        }
         if self.started.load(Ordering::SeqCst) {
             self.start_source(name)?;
         }
@@ -622,24 +718,129 @@ async fn cancelled(receiver: &mut watch::Receiver<bool>) {
     }
 }
 
+fn source_event_count(db: &Database, source: &str) -> Option<u64> {
+    db.read(|c| {
+        c.one(
+            "SELECT COUNT(*) FROM events WHERE source = ?1",
+            rusqlite::params![source],
+            |r| r.get::<_, i64>(0),
+        )
+    })
+    .ok()
+    .flatten()
+    .map(|count| count.max(0) as u64)
+}
+
+fn source_has_active_now(db: &Database, source: &str) -> bool {
+    db.read(|c| {
+        c.one(
+            "SELECT 1 FROM now_state WHERE source = ?1 LIMIT 1",
+            rusqlite::params![source],
+            |_| Ok(()),
+        )
+    })
+    .ok()
+    .flatten()
+    .is_some()
+}
+
+async fn wait_for_next(
+    cancel: &mut watch::Receiver<bool>,
+    wake: &tokio::sync::Notify,
+    ctx: &SourceContext,
+    delay: Option<u64>,
+) -> bool {
+    match delay {
+        Some(seconds) => {
+            tokio::select! {
+                () = cancelled(cancel) => false,
+                () = wake.notified() => true,
+                () = ctx.sleep(seconds) => true,
+            }
+        }
+        None => {
+            tokio::select! {
+                () = cancelled(cancel) => false,
+                () = wake.notified() => true,
+            }
+        }
+    }
+}
+
 async fn run_source(
     source: Arc<dyn Source>,
     ctx: Arc<SourceContext>,
     mut cancel: watch::Receiver<bool>,
+    state: Arc<Mutex<State_>>,
+    wake: Arc<tokio::sync::Notify>,
 ) {
+    let name = source.name();
     while ctx.is_active() && !*cancel.borrow() {
+        let now = ctx.now();
+        let (can_poll, pre_delay) = {
+            let mut guard = lock(&state);
+            let scheduler = guard
+                .schedulers
+                .entry(name.to_owned())
+                .or_insert_with(|| SchedulerState::new(name, ctx.settings.poll_seconds(), now));
+            (scheduler.can_poll(now), scheduler.next_delay(now))
+        };
+        if !can_poll {
+            if !wait_for_next(&mut cancel, &wake, &ctx, pre_delay).await {
+                break;
+            }
+            continue;
+        }
+        let is_local = ownership::is_local(&ctx.db, name).unwrap_or(false);
+        let is_paused = ctx.ingest.is_paused().unwrap_or(false);
+        let before_events = if is_local && !is_paused {
+            source_event_count(&ctx.db, name)
+        } else {
+            None
+        };
         let round = async {
             tokio::time::timeout(source.round_timeout(), run_round(source.as_ref(), &ctx))
                 .await
                 .unwrap_or_else(|_| Err(PollError::Other("timeout".into())))
         };
-        tokio::select! {
+        let next_delay = tokio::select! {
             () = cancelled(&mut cancel) => break,
-            outcome = round => handle_outcome(source.as_ref(), &ctx, outcome).await,
-        }
-        tokio::select! {
-            () = cancelled(&mut cancel) => break,
-            () = ctx.sleep(ctx.settings.poll_seconds()) => {}
+            outcome = round => {
+                let scheduler_outcome = if !is_local {
+                    None
+                } else if is_paused {
+                    Some(RoundOutcome::Paused)
+                } else {
+                    match &outcome {
+                        Ok(()) => {
+                            let after_events = source_event_count(&ctx.db, name);
+                            let new_events = match (before_events, after_events) {
+                                (Some(before), Some(after)) => after.saturating_sub(before),
+                                _ => 0,
+                            };
+                            let active = source_has_active_now(&ctx.db, name);
+                            Some(RoundOutcome::Success { new_events, active })
+                        }
+                        Err(err) => Some(classify_poll_error(source.failure_reason(), err)),
+                    }
+                };
+                handle_outcome(source.as_ref(), &ctx, outcome).await;
+                let finish = ctx.now();
+                let mut guard = lock(&state);
+                let scheduler = guard
+                    .schedulers
+                    .entry(name.to_owned())
+                    .or_insert_with(|| {
+                        SchedulerState::new(name, ctx.settings.poll_seconds(), finish)
+                    });
+                match scheduler_outcome {
+                    Some(item) => scheduler.record_outcome(item, finish),
+                    None => Some(ctx.settings.poll_seconds()),
+                }
+            }
+        };
+        if !wait_for_next(&mut cancel, &wake, &ctx, next_delay).await {
+            break;
         }
     }
     source.close(&ctx).await;

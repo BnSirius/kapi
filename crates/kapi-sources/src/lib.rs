@@ -26,6 +26,7 @@ pub(crate) mod net_policy;
 pub(crate) mod playtime;
 pub mod retroachievements;
 pub mod runner;
+pub mod scheduler;
 pub mod scrobble;
 pub mod selfhosted;
 pub mod settings;
@@ -39,6 +40,7 @@ pub use desktop_names::DesktopNames;
 pub use error::{PollError, PollResult, RunnerError, RunnerResult, SourceError};
 pub use http::{ReqwestTransport, Transport};
 pub use runner::{default_sources, SourceRunner};
+pub use scheduler::{RoundOutcome, SchedulerConfig, SchedulerState, SourceHealthSnapshot};
 pub use settings::Settings;
 pub use source::{
     ConfigureEffects, ConnectionContext, Source, SourceContext, SourceStatus, State, WatcherStatus,

@@ -16,6 +16,7 @@ mod media;
 mod r5_golden;
 mod retroachievements;
 mod risk8;
+mod scheduler;
 mod scrobble;
 mod selfhosted;
 mod source_shapes;
