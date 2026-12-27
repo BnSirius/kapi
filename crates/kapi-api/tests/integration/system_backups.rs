@@ -113,13 +113,22 @@ async fn backup_create_list_verify_cycle_and_invalid_ids() {
         .send("POST", "/v1/backups", &auth, Some(json!({"prune": true})))
         .await;
     assert_eq!(created2.status, 200);
-    assert!(created2.json()["pruned"].is_u64());
+    let c2 = created2.json();
+    let id2 = c2["backup"]["id"].as_str().unwrap().to_owned();
+    assert!(c2["pruned"].is_u64());
 
-    // List now contains at least one backup (including the newly created one).
+    // List now contains at least one newly created backup (same-second prune keeps the
+    // highest-sorting id for the day).
     let listed = world.send("GET", "/v1/backups", &auth, None).await;
     assert_eq!(listed.status, 200);
     let items = listed.json()["backups"].as_array().unwrap().clone();
-    assert!(items.iter().any(|e| e["id"] == id));
+    let id = items
+        .iter()
+        .find(|e| e["id"] == id || e["id"] == id2)
+        .expect("at least one newly created backup must remain")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     // Verify succeeds for the real encrypted backup.
     let verified = world

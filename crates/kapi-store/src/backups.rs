@@ -416,13 +416,28 @@ pub fn storage_snapshot(data_dir: &Path, db: &Database) -> BResult<StorageSnapsh
     stat_no_symlink(data_dir)?;
     stat_no_symlink(&backups_dir)?;
     let (backups_count, backups_total_bytes) = if backups_dir.exists() {
-        let entries = BackupManager::new(data_dir.to_path_buf()).list_backups()?;
-        (
-            entries.len(),
-            entries
-                .iter()
-                .fold(0u64, |a, e| a.saturating_add(e.size_bytes)),
-        )
+        let mut count = 0usize;
+        let mut total = 0u64;
+        for item in fs::read_dir(&backups_dir)? {
+            let item = item?;
+            let fname = item.file_name();
+            let Some(_id) = fname
+                .to_str()
+                .and_then(|n| n.strip_suffix(".db"))
+                .filter(|s| safe_id(s))
+            else {
+                continue;
+            };
+            let Ok(Some(meta)) = stat_no_symlink(&item.path()) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            count += 1;
+            total = total.saturating_add(meta.len());
+        }
+        (count, total)
     } else {
         (0, 0)
     };

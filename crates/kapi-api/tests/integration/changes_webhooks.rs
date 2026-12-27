@@ -317,12 +317,18 @@ async fn webhooks_auth_one_time_secret_validation_signing_and_delete() {
         403
     );
 
-    // Reject public http://, userinfo, invalid event
+    // Reject public http://, userinfo, invalid event, port 0, metadata, and SSRF targets
     for bad in [
         json!({"name": "h1", "url": "http://example.com/hook", "events": ["event.created"]}),
         json!({"name": "h2", "url": "https://user:pass@example.com/hook", "events": ["event.created"]}),
         json!({"name": "h3", "url": "https://example.com/hook", "events": ["unknown.event"]}),
         json!({"name": "h4", "url": "http://127.0.0.1:9999/hook", "events": ["event.created"]}),
+        json!({"name": "h5", "url": "https://169.254.169.254/hook", "events": ["event.created"]}),
+        json!({"name": "h6", "url": "https://127.0.0.1/hook", "events": ["event.created"]}),
+        json!({"name": "h7", "url": "https://[::ffff:169.254.169.254]/hook", "events": ["event.created"]}),
+        json!({"name": "h8", "url": "https://example.com:0/hook", "events": ["event.created"]}),
+        json!({"name": "h9", "url": "https://169.254.169.254/hook", "events": ["event.created"], "allow_local": true}),
+        json!({"name": "h10", "url": "https://[::ffff:169.254.169.254]/hook", "events": ["event.created"], "allow_local": true}),
     ] {
         let r = world
             .send(

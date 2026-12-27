@@ -260,3 +260,124 @@ async fn catalog_view_isolation_auth_and_error_handling() {
         .await;
     assert_eq!(missing.status, 404);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn public_view_without_rules_cannot_see_game_items() {
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let admin = tokens.admin.as_str();
+    let read = tokens.read.as_str();
+
+    // Verify `public` view has empty rules by default (regression for #1), and enable it so a
+    // token can be bound to it.
+    let public_view = world
+        .send("GET", "/v1/views/public", &[("Authorization", admin)], None)
+        .await;
+    assert_eq!(public_view.status, 200);
+    let pv = public_view.json();
+    assert!(pv["rules"].as_array().unwrap().is_empty());
+    let enable_reply = world
+        .send(
+            "PUT",
+            "/v1/views/public",
+            &[("Authorization", admin)],
+            Some(json!({
+                "name": pv["name"],
+                "event_types": pv["event_types"],
+                "now_slots": pv["now_slots"],
+                "usage_kinds": pv["usage_kinds"],
+                "show_device_names": pv["show_device_names"],
+                "enabled": true
+            })),
+        )
+        .await;
+    assert_eq!(enable_reply.status, 200);
+
+    // Create a read token bound to the `public` view.
+    let tok_reply = world
+        .send(
+            "POST",
+            "/v1/tokens",
+            &[("Authorization", admin)],
+            Some(json!({
+                "name": "public-catalog-tok",
+                "scopes": ["read"],
+                "view": "public"
+            })),
+        )
+        .await;
+    assert_eq!(tok_reply.status, 201);
+    let public_bearer = format!("Bearer {}", tok_reply.json()["token"].as_str().unwrap());
+
+    // Seed a game event (creates a game media item linked to a history event).
+    let game_event = json!({
+        "id": "cat-game-1",
+        "kind": "span",
+        "type": "game",
+        "source": "steam",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "dedup_key": "steam:cat-game-1",
+        "title": "Hades II",
+        "started_at": "2026-11-02T20:00:00Z",
+        "duration_s": 3600,
+        "meta": {}
+    });
+    let live = world.app.state.live().unwrap();
+    live.ingest
+        .submit_events(&[kapi_model::Event::from_value(&game_event).unwrap()])
+        .unwrap();
+
+    let game_id: String = live
+        .db
+        .read(|c| {
+            c.one(
+                "SELECT media_item_id FROM events WHERE id = 'cat-game-1'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+        .unwrap();
+
+    // Owner sees the game item.
+    assert_eq!(
+        world
+            .send(
+                "GET",
+                &format!("/v1/media/{game_id}"),
+                &[("Authorization", read)],
+                None
+            )
+            .await
+            .status,
+        200
+    );
+
+    // Public view (empty rules) must NOT see the game item on any catalog or search route.
+    for path in [
+        format!("/v1/media/{game_id}"),
+        format!("/v1/media/{game_id}/children"),
+        format!("/v1/media/{game_id}/history"),
+    ] {
+        let reply = world
+            .send(
+                "GET",
+                &path,
+                &[("Authorization", public_bearer.as_str())],
+                None,
+            )
+            .await;
+        assert_eq!(reply.status, 404, "expected 404 for public on {path}");
+    }
+    let search_reply = world
+        .send(
+            "GET",
+            "/v1/search?q=hades",
+            &[("Authorization", public_bearer.as_str())],
+            None,
+        )
+        .await;
+    assert_eq!(search_reply.status, 200);
+    assert!(search_reply.json()["items"].as_array().unwrap().is_empty());
+}

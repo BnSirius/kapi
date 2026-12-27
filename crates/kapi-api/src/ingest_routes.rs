@@ -403,7 +403,7 @@ fn submit_now_blocking(state: S, ctx: &Ctx) -> Result<(String, bool, Option<Arme
             Some(Value::Bool(flag)) => *flag,
             Some(_) => return Err(Fail::field_type()),
         };
-        let presence_key = format!("{ingest_name}:{db_slot}");
+        let presence_key = db_slot.to_owned();
         let presence = state.ingest_api.presence(&presence_key);
         if !active {
             presence.commit_clear(|| {

@@ -79,6 +79,9 @@ impl AppState {
         // or restart (its expiry timer is process-local).
         let _ = live.ingest.clear_now_if_source("listening", "scrobble");
         let _ = live.ingest.clear_now_if_source("game", "game_scrobble");
+        for slot in ["listening", "watching", "game", "app"] {
+            let _ = live.ingest.clear_now_if_source(slot, "ingest");
+        }
         Ok(())
     }
 
@@ -267,6 +270,7 @@ impl AppState {
             self.bus.close("locked", Value::Null);
             self.forget_all_sessions();
         });
+        self.ingest_api.abort_all();
         let poll = lock(&self.poll_task).take();
         if let Some(poll) = poll {
             poll.abort();

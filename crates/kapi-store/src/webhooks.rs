@@ -41,27 +41,66 @@ pub struct CreatedWebhook {
     pub secret: String,
 }
 
-fn is_local_or_lan_host(host: &str) -> bool {
-    let bare = host
-        .strip_prefix('[')
+fn bare_host(host: &str) -> &str {
+    host.strip_prefix('[')
         .and_then(|s| s.strip_suffix(']'))
-        .unwrap_or(host);
-    if bare.eq_ignore_ascii_case("localhost") {
-        return true;
-    }
-    let Ok(ip) = bare.parse::<IpAddr>() else {
-        return false;
-    };
+        .unwrap_or(host)
+}
+
+fn canonical_ip(ip: IpAddr) -> IpAddr {
     match ip {
-        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
-        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local(),
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
+        v4 => v4,
     }
 }
 
-/// Validate a webhook destination URL.
+fn is_always_forbidden_ip(ip: IpAddr) -> bool {
+    match canonical_ip(ip) {
+        IpAddr::V4(v4) => {
+            v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast() || v4.is_link_local()
+        }
+        IpAddr::V6(v6) => v6.is_unspecified() || v6.is_multicast() || v6.is_unicast_link_local(),
+    }
+}
+
+fn is_private_or_loopback_ip(ip: IpAddr) -> bool {
+    match canonical_ip(ip) {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
+        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local(),
+    }
+}
+
+fn is_local_hostname(host: &str) -> bool {
+    let lower = bare_host(host).trim_end_matches('.').to_ascii_lowercase();
+    lower == "localhost" || lower.ends_with(".localhost") || lower.ends_with(".local")
+}
+
+fn is_local_or_lan_host(host: &str) -> bool {
+    if is_local_hostname(host) {
+        return true;
+    }
+    bare_host(host)
+        .parse::<IpAddr>()
+        .is_ok_and(is_private_or_loopback_ip)
+}
+
+fn validate_port(port_str: &str) -> Result<()> {
+    let port = port_str
+        .parse::<u16>()
+        .map_err(|_| Error::Value("Geçersiz webhook URL".into()))?;
+    if port == 0 {
+        return Err(Error::Value("Geçersiz webhook URL".into()));
+    }
+    Ok(())
+}
+
+/// Validate a webhook destination URL with strict SSRF checks.
 ///
-/// Only `https://` is permitted by default. `http://` is rejected on public hosts and allowed
-/// only when `allow_local` is `true` and the target host is loopback or private LAN.
+/// Unspecified, multicast, broadcast, and link-local / cloud metadata addresses (including
+/// IPv4-mapped IPv6 forms) and port `0` are always rejected. When `allow_local` is `false`,
+/// loopback, private (RFC1918/ULA), `localhost`, and `.local` destinations are rejected for
+/// both `http://` and `https://`. `http://` is permitted only when `allow_local` is `true`
+/// and the destination is loopback/LAN.
 pub fn validate_webhook_url(raw: &str, allow_local: bool) -> Result<String> {
     let url = raw.trim();
     if url.is_empty() || url.len() > MAX_WEBHOOK_URL_CHARS {
@@ -91,21 +130,34 @@ pub fn validate_webhook_url(raw: &str, allow_local: bool) -> Result<String> {
             let Some(port) = after.strip_prefix(':') else {
                 return Err(Error::Value("Geçersiz webhook URL".into()));
             };
-            if port.parse::<u16>().is_err() {
-                return Err(Error::Value("Geçersiz webhook URL".into()));
-            }
+            validate_port(port)?;
         }
         &authority[..=end]
     } else if let Some((h, port)) = authority.split_once(':') {
-        if h.is_empty() || port.parse::<u16>().is_err() {
+        if h.is_empty() {
             return Err(Error::Value("Geçersiz webhook URL".into()));
         }
+        validate_port(port)?;
         h
     } else {
         authority
     };
     if host.is_empty() || host.contains('\\') {
         return Err(Error::Value("Geçersiz webhook URL".into()));
+    }
+    if let Ok(ip) = bare_host(host).parse::<IpAddr>() {
+        if is_always_forbidden_ip(ip) {
+            return Err(Error::Value("Bu webhook adresi kullanılamaz".into()));
+        }
+        if !allow_local && is_private_or_loopback_ip(ip) {
+            return Err(Error::Value(
+                "Yerel ağ webhook adresi allow_local gerektirir".into(),
+            ));
+        }
+    } else if !allow_local && is_local_hostname(host) {
+        return Err(Error::Value(
+            "Yerel webhook adresi allow_local gerektirir".into(),
+        ));
     }
     if scheme == "http" && !(allow_local && is_local_or_lan_host(host)) {
         return Err(Error::Value(

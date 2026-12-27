@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 pub const DEFAULT_LIMIT: usize = 50;
 pub const MAX_LIMIT: usize = 200;
 const FINGERPRINT_HEX_LEN: usize = 16;
+const MAX_SCAN_ROWS: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChangesError {
@@ -195,6 +196,7 @@ pub fn list_changes(
     let result: Result<ChangePage> = db.read(|c| {
         let mut out = Vec::with_capacity(limit);
         let batch_size = limit.clamp(50, 500) as i64;
+        let mut scanned: usize = 0;
         let mut has_more = false;
 
         loop {
@@ -217,10 +219,11 @@ pub fn list_changes(
             }
             let exhausted = (rows.len() as i64) < batch_size;
             for row in rows {
-                if out.len() >= limit {
+                if out.len() >= limit || scanned >= MAX_SCAN_ROWS {
                     has_more = true;
                     break;
                 }
+                scanned += 1;
                 last_seq = row.seq;
                 if change_visible(c, view, &allowed_types, &row)? {
                     out.push(ChangeEntry {
@@ -231,7 +234,7 @@ pub fn list_changes(
                     });
                 }
             }
-            if has_more || exhausted {
+            if has_more || exhausted || scanned >= MAX_SCAN_ROWS {
                 break;
             }
         }

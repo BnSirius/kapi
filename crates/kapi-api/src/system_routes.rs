@@ -68,12 +68,13 @@ pub fn health(state: S, ctx: &Ctx) -> R {
 
 /// `GET /v1/system/storage`: aggregate database, WAL, backup, and table-count metrics.
 pub fn storage(state: S, ctx: &Ctx) -> R {
-    state.with_state(|| {
+    let (data_dir, db) = state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
         ctx.query.only(&[])?;
-        let snapshot = storage_snapshot(&state.cfg.data_dir, &live.db).map_err(backup_fail)?;
-        ok(&json!(snapshot))
-    })
+        Ok::<_, Fail>((state.cfg.data_dir.clone(), Arc::clone(&live.db)))
+    })?;
+    let snapshot = storage_snapshot(&data_dir, &db).map_err(backup_fail)?;
+    ok(&json!(snapshot))
 }
 
 /// `GET /v1/system/jobs`: aggregate state of background/async job lanes (no personal content).
@@ -102,36 +103,43 @@ pub fn jobs(state: S, ctx: &Ctx) -> R {
 
 /// `GET /v1/system/metrics`: basic operational counters (no personal content or secrets).
 pub fn metrics(state: S, ctx: &Ctx) -> R {
-    state.with_state(|| {
+    let (data_dir, db, sources_count) = state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
         ctx.query.only(&[])?;
-        let snapshot = storage_snapshot(&state.cfg.data_dir, &live.db).map_err(backup_fail)?;
         let sources_count = state.runner().map_or(0, |runner| runner.available().len());
-        ok(&json!({
-            "schema_version": snapshot.schema_version,
-            "events_count": snapshot.events_count,
-            "reviews_count": snapshot.reviews_count,
-            "media_items_count": snapshot.media_items_count,
-            "backups_count": snapshot.backups_count,
-            "sources_count": sources_count,
-        }))
-    })
+        Ok::<_, Fail>((
+            state.cfg.data_dir.clone(),
+            Arc::clone(&live.db),
+            sources_count,
+        ))
+    })?;
+    let snapshot = storage_snapshot(&data_dir, &db).map_err(backup_fail)?;
+    ok(&json!({
+        "schema_version": snapshot.schema_version,
+        "events_count": snapshot.events_count,
+        "reviews_count": snapshot.reviews_count,
+        "media_items_count": snapshot.media_items_count,
+        "backups_count": snapshot.backups_count,
+        "sources_count": sources_count,
+    }))
 }
 
 /// `GET /v1/backups`: lists encrypted backup files under `<data_dir>/backups/`.
 pub fn list_backups(state: S, ctx: &Ctx) -> R {
-    state.with_state(|| {
+    let data_dir = state.with_state(|| {
         OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?;
         ctx.query.only(&[])?;
-        let backups = BackupManager::new(state.cfg.data_dir.clone())
-            .list_backups()
-            .map_err(backup_fail)?;
-        ok(&json!({ "backups": backups }))
-    })
+        Ok::<_, Fail>(state.cfg.data_dir.clone())
+    })?;
+    let backups = BackupManager::new(data_dir)
+        .list_backups()
+        .map_err(backup_fail)?;
+    ok(&json!({ "backups": backups }))
 }
 
 /// `POST /v1/backups`: creates an encrypted backup (and optionally prunes with default policy).
 pub async fn create_backup(state: S<'_>, ctx: C) -> R {
+    let _guard = state.lifecycle().await;
     let (data_dir, db, prune) = {
         let state = Arc::clone(state);
         let ctx = Arc::clone(&ctx);
@@ -170,6 +178,7 @@ pub async fn create_backup(state: S<'_>, ctx: C) -> R {
 
 /// `POST /v1/backups/{id}/verify`: verifies encryption, vault-key decryption and integrity.
 pub async fn verify_backup(state: S<'_>, ctx: C) -> R {
+    let _guard = state.lifecycle().await;
     let (data_dir, vault, id) = {
         let state = Arc::clone(state);
         let ctx = Arc::clone(&ctx);

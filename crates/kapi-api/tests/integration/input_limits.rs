@@ -50,6 +50,7 @@ fn rejects_unknown_query(template: &str) -> bool {
         || template == "/v1/webhooks"
         || template == "/v1/webhooks/{id}"
         || template.starts_with("/v1/system/")
+        || template == "/v1/sources/health"
         || template == "/v1/backups"
         || template == "/v1/backups/{id}/verify"
         || template == "/public/reviews"

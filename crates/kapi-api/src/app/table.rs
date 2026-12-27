@@ -451,8 +451,13 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     // Incremental change feed & opt-in signed webhooks.
     get("/v1/changes", ChangesList, AUTH_READ),
     get("/v1/webhooks", WebhooksList, AUTH_OWNER),
-    post("/v1/webhooks", WebhooksCreate, AUTH_OWNER).json(16_384),
-    delete("/v1/webhooks/{}", WebhooksDelete, AUTH_OWNER),
+    post("/v1/webhooks", WebhooksCreate, AUTH_OWNER)
+        .pw()
+        .json(16_384)
+        .policy_mutation(),
+    delete("/v1/webhooks/{}", WebhooksDelete, AUTH_OWNER)
+        .pw()
+        .policy_mutation(),
     // Admin system diagnostics and encrypted backups (owner/admin only).
     get("/v1/system/health", SystemHealth, AUTH_OWNER),
     get("/v1/system/storage", SystemStorage, AUTH_OWNER),

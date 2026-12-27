@@ -24,12 +24,15 @@ const HISTORY_SCAN_BATCH: usize = 128;
 const HISTORY_ROW_BUDGET: usize = 4096;
 
 fn item_hidden_by_view(item: &MediaItem, view: &View) -> bool {
-    if view.id == "owner" || view.rules.is_empty() {
+    if view.id == "owner" {
         return false;
     }
     let allowed = view.visible_event_types();
     if !item.kind.event_types().iter().any(|t| allowed.contains(*t)) {
         return true;
+    }
+    if view.rules.is_empty() {
+        return false;
     }
     let norm_sub = item.subtitle.as_deref().map(normalize).unwrap_or_default();
     let fields: &[&str] = match item.kind {
@@ -238,9 +241,47 @@ fn event_ids_summary(
     }))
 }
 
-fn children_summary(c: &Conn<'_>, item: &MediaItem) -> Result<Value> {
+fn count_visible_children(c: &Conn<'_>, parent_id: &str, rel: &str, view: &View) -> Result<i64> {
+    let ids: Vec<String> = c.all(
+        "SELECT child_id FROM media_relations WHERE parent_id = ? AND rel = ?",
+        params![parent_id, rel],
+        |r| r.get(0),
+    )?;
+    let mut count = 0i64;
+    for child_id in ids {
+        if let Some(child) = load_item(c, &child_id)? {
+            if !item_hidden_by_view(&child, view) {
+                count += 1;
+            }
+        }
+    }
+    Ok(count)
+}
+
+fn children_summary(c: &Conn<'_>, item: &MediaItem, view: &View) -> Result<Value> {
+    let restricted = view.id != "owner";
     match item.kind {
         MediaKind::Show => {
+            if restricted {
+                let season_ids: Vec<String> = c.all(
+                    "SELECT child_id FROM media_relations WHERE parent_id = ? AND rel = 'season_of'",
+                    [item.id.as_str()],
+                    |r| r.get(0),
+                )?;
+                let mut seasons = 0i64;
+                let mut episodes = 0i64;
+                for season_id in season_ids {
+                    let Some(season) = load_item(c, &season_id)? else {
+                        continue;
+                    };
+                    if item_hidden_by_view(&season, view) {
+                        continue;
+                    }
+                    seasons += 1;
+                    episodes += count_visible_children(c, &season_id, "episode_of", view)?;
+                }
+                return Ok(json!({ "season_count": seasons, "episode_count": episodes }));
+            }
             let seasons: i64 = c
                 .one(
                     "SELECT COUNT(*) FROM media_relations WHERE parent_id = ? AND rel = 'season_of'",
@@ -260,33 +301,42 @@ fn children_summary(c: &Conn<'_>, item: &MediaItem) -> Result<Value> {
             Ok(json!({ "season_count": seasons, "episode_count": episodes }))
         }
         MediaKind::Season => {
-            let episodes: i64 = c
-                .one(
+            let episodes: i64 = if restricted {
+                count_visible_children(c, &item.id, "episode_of", view)?
+            } else {
+                c.one(
                     "SELECT COUNT(*) FROM media_relations WHERE parent_id = ? AND rel = 'episode_of'",
                     [item.id.as_str()],
                     |r| r.get(0),
                 )?
-                .unwrap_or(0);
+                .unwrap_or(0)
+            };
             Ok(json!({ "episode_count": episodes }))
         }
         MediaKind::Album => {
-            let tracks: i64 = c
-                .one(
+            let tracks: i64 = if restricted {
+                count_visible_children(c, &item.id, "track_of", view)?
+            } else {
+                c.one(
                     "SELECT COUNT(*) FROM media_relations WHERE parent_id = ? AND rel = 'track_of'",
                     [item.id.as_str()],
                     |r| r.get(0),
                 )?
-                .unwrap_or(0);
+                .unwrap_or(0)
+            };
             Ok(json!({ "track_count": tracks }))
         }
         MediaKind::Artist => {
-            let albums: i64 = c
-                .one(
+            let albums: i64 = if restricted {
+                count_visible_children(c, &item.id, "album_of", view)?
+            } else {
+                c.one(
                     "SELECT COUNT(*) FROM media_relations WHERE parent_id = ? AND rel = 'album_of'",
                     [item.id.as_str()],
                     |r| r.get(0),
                 )?
-                .unwrap_or(0);
+                .unwrap_or(0)
+            };
             Ok(json!({ "album_count": albums }))
         }
         _ => Ok(json!({})),
@@ -318,7 +368,7 @@ pub fn get_detail(
         }
     }
     let history = event_ids_summary(c, id, view, policy)?;
-    let children = children_summary(c, &item)?;
+    let children = children_summary(c, &item, view)?;
     let review = find_matching_review(c, &item, &identifiers, view)?;
     let idents_json: Vec<Value> = identifiers
         .iter()
@@ -648,19 +698,35 @@ pub fn search(
         .take(limit)
         .map(|item| item.to_summary_value())
         .collect();
-    let review_filter = reviews::ListFilter {
-        kind: kind_opt.and_then(MediaKind::review_kind),
-        limit: (limit * 4).min(reviews::MAX_LIMIT),
-        ..Default::default()
+    let matching_reviews: Vec<Value> = if kind_opt.is_some_and(|k| k.review_kind().is_none()) {
+        Vec::new()
+    } else {
+        let allowed_types = (view.id != "owner").then(|| view.visible_event_types());
+        let review_filter = reviews::ListFilter {
+            kind: kind_opt.and_then(MediaKind::review_kind),
+            limit: (limit * 4).min(reviews::MAX_LIMIT),
+            ..Default::default()
+        };
+        let page = reviews::list(c, view, &review_filter)?;
+        page.items
+            .into_iter()
+            .filter(|r| {
+                if let Some(allowed) = &allowed_types {
+                    let needed = match r.kind {
+                        reviews::Kind::Show | reviews::Kind::Movie => "watch",
+                        reviews::Kind::Game => "game",
+                        reviews::Kind::Book => "read",
+                    };
+                    if !allowed.contains(needed) {
+                        return false;
+                    }
+                }
+                normalize(&r.title).contains(&norm) || normalize(&r.body).contains(&norm)
+            })
+            .take(limit)
+            .map(|r| r.to_api_value())
+            .collect()
     };
-    let page = reviews::list(c, view, &review_filter)?;
-    let matching_reviews: Vec<Value> = page
-        .items
-        .into_iter()
-        .filter(|r| normalize(&r.title).contains(&norm) || normalize(&r.body).contains(&norm))
-        .take(limit)
-        .map(|r| r.to_api_value())
-        .collect();
     Ok(json!({
         "query": query.trim(),
         "items": items,

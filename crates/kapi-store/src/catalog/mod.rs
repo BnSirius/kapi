@@ -75,9 +75,9 @@ impl MediaKind {
 
     pub(crate) fn event_types(self) -> &'static [&'static str] {
         match self {
-            Self::Show | Self::Season | Self::Episode | Self::Movie => &["watch", "rating"],
-            Self::Game => &["game", "achievement", "rating"],
-            Self::Book => &["read", "rating"],
+            Self::Show | Self::Season | Self::Episode | Self::Movie => &["watch"],
+            Self::Game => &["game", "achievement"],
+            Self::Book => &["read"],
             Self::Artist | Self::Album | Self::Track => &["listen"],
         }
     }

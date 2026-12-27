@@ -175,6 +175,7 @@ pub fn get_source(state: S<'_>, ctx: &Ctx) -> R {
 pub fn sources_health(state: S<'_>, ctx: &Ctx) -> R {
     state.with_state(|| {
         OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?;
+        ctx.query.only(&[])?;
         let sources = match state.runner() {
             Some(runner) => runner.health_snapshots(),
             None => json!([]),
