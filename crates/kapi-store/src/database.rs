@@ -406,19 +406,7 @@ impl Database {
     }
     /// Current `schema_version` (None for a brand-new file).
     pub fn schema_version(&self) -> Result<Option<i64>> {
-        self.read(|c| {
-            let present = c
-                .one(
-                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'",
-                    [],
-                    |_| Ok(()),
-                )?
-                .is_some();
-            if !present {
-                return Ok(None);
-            }
-            c.one("SELECT version FROM schema_version", [], |r| r.get(0))
-        })
+        self.read(|c| Ok(schema_version_raw(c.connection)?))
     }
     /// Run `f` while holding the database's exclusion gate (re-entrant, per thread).
     ///
@@ -517,20 +505,7 @@ impl Database {
         connection
             .execute_batch(&pragma)
             .map_err(|_| Error::Invalid)?;
-        connection.execute_batch(
-            "PRAGMA cipher_page_size = 4096;
-             PRAGMA kdf_iter = 256000;
-             PRAGMA cipher_use_hmac = ON;
-             PRAGMA cipher_hmac_algorithm = HMAC_SHA512;
-             PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512;
-             PRAGMA cipher_plaintext_header_size = 0;
-             PRAGMA cipher_memory_security = ON;
-             PRAGMA temp_store = MEMORY;
-             PRAGMA foreign_keys = ON;
-             PRAGMA busy_timeout = 5000;
-             PRAGMA synchronous = FULL;
-             PRAGMA secure_delete = ON;",
-        )?;
+        apply_sqlcipher_pragmas(&connection, true)?;
         connection.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))?;
         if let Some(done) = first.as_mut() {
             **done = true;
@@ -692,6 +667,56 @@ impl Database {
                 .collect::<rusqlite::Result<_>>()?)
         })
     }
+}
+
+/// Apply the mandatory SQLCipher profile pragmas shared between live DB opens and backup
+/// verification. When `full_rw` is true, also apply write-path durability and FK pragmas.
+pub(crate) fn apply_sqlcipher_pragmas(
+    connection: &Connection,
+    full_rw: bool,
+) -> rusqlite::Result<()> {
+    connection.execute_batch(
+        "PRAGMA cipher_page_size = 4096;
+         PRAGMA kdf_iter = 256000;
+         PRAGMA cipher_use_hmac = ON;
+         PRAGMA cipher_hmac_algorithm = HMAC_SHA512;
+         PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512;
+         PRAGMA cipher_plaintext_header_size = 0;
+         PRAGMA cipher_memory_security = ON;
+         PRAGMA temp_store = MEMORY;",
+    )?;
+    if full_rw {
+        connection.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA busy_timeout = 5000;
+             PRAGMA synchronous = FULL;
+             PRAGMA secure_delete = ON;",
+        )?;
+    }
+    Ok(())
+}
+
+/// Read `schema_version` from a raw SQLite connection (`None` if the table is absent or empty).
+pub(crate) fn schema_version_raw(connection: &Connection) -> rusqlite::Result<Option<i64>> {
+    let present = connection
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if !present {
+        return Ok(None);
+    }
+    connection
+        .query_row("SELECT version FROM schema_version", [], |r| r.get(0))
+        .optional()
+}
+
+/// Current `schema_version` on `c` (`0` when the table is absent or empty).
+pub fn schema_version(c: &Conn<'_>) -> Result<i64> {
+    Ok(schema_version_raw(c.connection)?.unwrap_or(0))
 }
 
 fn now_micros() -> Result<i64> {

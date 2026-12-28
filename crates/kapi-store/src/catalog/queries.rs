@@ -1,29 +1,85 @@
-//! Read queries for the persistent media catalog: detail, hierarchy children, indexed cursor
-//! history pagination, and view-scoped local search.
-use super::{load_identifiers, load_item, validate_id, MediaIdentifier, MediaItem, MediaKind};
-use crate::ingest::{event_from_row, EVENT_COLUMNS};
+//! Read queries for the persistent media catalog: detail, hierarchy children, and shared
+//! view/privacy helpers.
+use super::history::{HISTORY_ROW_BUDGET, HISTORY_SCAN_BATCH};
+use super::{
+    load_identifiers, load_item, media_item_from_row, validate_id, MediaIdentifier, MediaItem,
+    MediaKind,
+};
+use crate::ingest::{event_from_row, matches_rules, EVENT_COLUMNS};
 use crate::media_target::{tmdb_target, Target};
 use crate::queries::ViewPolicy;
 use crate::reviews;
 use crate::views::View;
 use crate::{Conn, Error, Result};
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine;
-use kapi_model::{normalize, Event, Utc};
+use kapi_model::Event;
 use rusqlite::params;
-use rusqlite::types::Value as SqlValue;
-use serde_json::{json, Map, Value};
+use serde::Serialize;
+use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
-pub const DEFAULT_HISTORY_LIMIT: usize = 25;
-pub const MAX_HISTORY_LIMIT: usize = 100;
-pub const DEFAULT_SEARCH_LIMIT: usize = 20;
-pub const MAX_SEARCH_LIMIT: usize = 50;
-const MAX_CURSOR_BYTES: usize = 512;
-const HISTORY_SCAN_BATCH: usize = 128;
-const HISTORY_ROW_BUDGET: usize = 4096;
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct IdentifierView {
+    pub scheme: String,
+    pub value: String,
+}
 
-fn item_hidden_by_view(item: &MediaItem, view: &View) -> bool {
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct HistorySummary {
+    pub count: i64,
+    pub total_seconds: i64,
+    pub first_at: Option<String>,
+    pub last_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+pub struct ChildrenSummary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub season_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub episode_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track_count: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub album_count: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct MediaDetail {
+    pub id: String,
+    pub kind: &'static str,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub release_year: Option<i64>,
+    pub identifiers: Vec<IdentifierView>,
+    pub metadata: Value,
+    pub children_summary: ChildrenSummary,
+    pub history_summary: HistorySummary,
+    pub review: Option<Value>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ChildItem {
+    pub id: String,
+    pub kind: &'static str,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub release_year: Option<i64>,
+    pub position: Option<i64>,
+    pub play_count: i64,
+    pub total_seconds: i64,
+    pub last_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ChildrenPage {
+    pub parent_id: String,
+    pub season: Option<i64>,
+    pub items: Vec<ChildItem>,
+}
+
+pub(super) fn item_hidden_by_view(item: &MediaItem, view: &View) -> bool {
     if view.id == "owner" {
         return false;
     }
@@ -34,29 +90,33 @@ fn item_hidden_by_view(item: &MediaItem, view: &View) -> bool {
     if view.rules.is_empty() {
         return false;
     }
-    let norm_sub = item.subtitle.as_deref().map(normalize).unwrap_or_default();
-    let fields: &[&str] = match item.kind {
-        MediaKind::Show | MediaKind::Season | MediaKind::Episode | MediaKind::Movie => {
-            &["title", "show"]
-        }
-        MediaKind::Game => &["title", "game"],
-        MediaKind::Book => &["title"],
-        MediaKind::Artist => &["artist", "title"],
-        MediaKind::Album | MediaKind::Track => &["title", "artist"],
+    let mut titles = vec![item.title.clone()];
+    if let Some(sub) = &item.subtitle {
+        titles.push(sub.clone());
+    }
+    let artist = match item.kind {
+        MediaKind::Artist => vec![item.title.clone()],
+        MediaKind::Album | MediaKind::Track => item.subtitle.clone().into_iter().collect(),
+        _ => Vec::new(),
     };
-    view.rules.iter().any(|(field, value_key)| {
-        if !fields.contains(&field.as_str()) {
-            return false;
-        }
-        if field == "title" {
-            return item.norm_title.contains(value_key.as_str())
-                || (!norm_sub.is_empty() && norm_sub.contains(value_key.as_str()));
-        }
-        if field == "artist" && !norm_sub.is_empty() && value_key == &norm_sub {
-            return true;
-        }
-        value_key == &item.norm_title || (!norm_sub.is_empty() && value_key == &norm_sub)
-    })
+    let show = matches!(
+        item.kind,
+        MediaKind::Show | MediaKind::Season | MediaKind::Episode | MediaKind::Movie
+    )
+    .then(|| titles.clone())
+    .unwrap_or_default();
+    let game = if item.kind == MediaKind::Game {
+        vec![item.title.clone()]
+    } else {
+        Vec::new()
+    };
+    let probe = [
+        ("artist", artist),
+        ("title", titles),
+        ("show", show),
+        ("game", game),
+    ];
+    matches_rules(&view.rules, &probe)
 }
 
 fn cache_target_for_item(item: &MediaItem, identifiers: &[MediaIdentifier]) -> Option<Target> {
@@ -150,7 +210,7 @@ fn event_ids_summary(
     item_id: &str,
     view: &View,
     policy: Option<&dyn ViewPolicy>,
-) -> Result<Value> {
+) -> Result<HistorySummary> {
     if view.id == "owner" {
         let row = c.one(
             "SELECT COUNT(*), COALESCE(SUM(COALESCE(duration_s, 0)), 0), MIN(started_at), MAX(started_at) \
@@ -166,26 +226,27 @@ fn event_ids_summary(
             },
         )?;
         let (count, total_seconds, first_at, last_at) = row.unwrap_or((0, 0, None, None));
-        return Ok(json!({
-            "count": count,
-            "total_seconds": total_seconds,
-            "first_at": first_at,
-            "last_at": last_at,
-        }));
+        return Ok(HistorySummary {
+            count,
+            total_seconds,
+            first_at,
+            last_at,
+        });
     }
     let Some(policy) = policy else {
-        return Ok(json!({
-            "count": 0,
-            "total_seconds": 0,
-            "first_at": null,
-            "last_at": null,
-        }));
+        return Ok(HistorySummary {
+            count: 0,
+            total_seconds: 0,
+            first_at: None,
+            last_at: None,
+        });
     };
     let mut count: i64 = 0;
     let mut total_seconds: i64 = 0;
     let mut first_at: Option<String> = None;
     let mut last_at: Option<String> = None;
     let mut after: Option<(String, String)> = None;
+    let mut scanned = 0usize;
     loop {
         let rows: Vec<Event> = match &after {
             None => c
@@ -216,6 +277,7 @@ fn event_ids_summary(
         if fetched == 0 {
             break;
         }
+        scanned += fetched;
         for event in &rows {
             if policy.event_allowed(view, event) {
                 count += 1;
@@ -227,21 +289,30 @@ fn event_ids_summary(
                 first_at = Some(ts);
             }
         }
-        if fetched < HISTORY_SCAN_BATCH {
+        if fetched < HISTORY_SCAN_BATCH || scanned >= HISTORY_ROW_BUDGET {
             break;
         }
         let last = &rows[fetched - 1];
         after = Some((last.started_at.timestamp(), last.id.clone()));
     }
-    Ok(json!({
-        "count": count,
-        "total_seconds": total_seconds,
-        "first_at": first_at,
-        "last_at": last_at,
-    }))
+    Ok(HistorySummary {
+        count,
+        total_seconds,
+        first_at,
+        last_at,
+    })
 }
 
-fn count_visible_children(c: &Conn<'_>, parent_id: &str, rel: &str, view: &View) -> Result<i64> {
+fn count_children(c: &Conn<'_>, parent_id: &str, rel: &str, view: &View) -> Result<i64> {
+    if view.id == "owner" {
+        return Ok(c
+            .one(
+                "SELECT COUNT(*) FROM media_relations WHERE parent_id = ? AND rel = ?",
+                params![parent_id, rel],
+                |r| r.get(0),
+            )?
+            .unwrap_or(0));
+    }
     let ids: Vec<String> = c.all(
         "SELECT child_id FROM media_relations WHERE parent_id = ? AND rel = ?",
         params![parent_id, rel],
@@ -258,11 +329,10 @@ fn count_visible_children(c: &Conn<'_>, parent_id: &str, rel: &str, view: &View)
     Ok(count)
 }
 
-fn children_summary(c: &Conn<'_>, item: &MediaItem, view: &View) -> Result<Value> {
-    let restricted = view.id != "owner";
+fn children_summary(c: &Conn<'_>, item: &MediaItem, view: &View) -> Result<ChildrenSummary> {
     match item.kind {
         MediaKind::Show => {
-            if restricted {
+            if view.id != "owner" {
                 let season_ids: Vec<String> = c.all(
                     "SELECT child_id FROM media_relations WHERE parent_id = ? AND rel = 'season_of'",
                     [item.id.as_str()],
@@ -278,17 +348,15 @@ fn children_summary(c: &Conn<'_>, item: &MediaItem, view: &View) -> Result<Value
                         continue;
                     }
                     seasons += 1;
-                    episodes += count_visible_children(c, &season_id, "episode_of", view)?;
+                    episodes += count_children(c, &season_id, "episode_of", view)?;
                 }
-                return Ok(json!({ "season_count": seasons, "episode_count": episodes }));
+                return Ok(ChildrenSummary {
+                    season_count: Some(seasons),
+                    episode_count: Some(episodes),
+                    ..Default::default()
+                });
             }
-            let seasons: i64 = c
-                .one(
-                    "SELECT COUNT(*) FROM media_relations WHERE parent_id = ? AND rel = 'season_of'",
-                    [item.id.as_str()],
-                    |r| r.get(0),
-                )?
-                .unwrap_or(0);
+            let seasons = count_children(c, &item.id, "season_of", view)?;
             let episodes: i64 = c
                 .one(
                     "SELECT COUNT(*) FROM media_relations r \
@@ -298,48 +366,25 @@ fn children_summary(c: &Conn<'_>, item: &MediaItem, view: &View) -> Result<Value
                     |r| r.get(0),
                 )?
                 .unwrap_or(0);
-            Ok(json!({ "season_count": seasons, "episode_count": episodes }))
+            Ok(ChildrenSummary {
+                season_count: Some(seasons),
+                episode_count: Some(episodes),
+                ..Default::default()
+            })
         }
-        MediaKind::Season => {
-            let episodes: i64 = if restricted {
-                count_visible_children(c, &item.id, "episode_of", view)?
-            } else {
-                c.one(
-                    "SELECT COUNT(*) FROM media_relations WHERE parent_id = ? AND rel = 'episode_of'",
-                    [item.id.as_str()],
-                    |r| r.get(0),
-                )?
-                .unwrap_or(0)
-            };
-            Ok(json!({ "episode_count": episodes }))
-        }
-        MediaKind::Album => {
-            let tracks: i64 = if restricted {
-                count_visible_children(c, &item.id, "track_of", view)?
-            } else {
-                c.one(
-                    "SELECT COUNT(*) FROM media_relations WHERE parent_id = ? AND rel = 'track_of'",
-                    [item.id.as_str()],
-                    |r| r.get(0),
-                )?
-                .unwrap_or(0)
-            };
-            Ok(json!({ "track_count": tracks }))
-        }
-        MediaKind::Artist => {
-            let albums: i64 = if restricted {
-                count_visible_children(c, &item.id, "album_of", view)?
-            } else {
-                c.one(
-                    "SELECT COUNT(*) FROM media_relations WHERE parent_id = ? AND rel = 'album_of'",
-                    [item.id.as_str()],
-                    |r| r.get(0),
-                )?
-                .unwrap_or(0)
-            };
-            Ok(json!({ "album_count": albums }))
-        }
-        _ => Ok(json!({})),
+        MediaKind::Season => Ok(ChildrenSummary {
+            episode_count: Some(count_children(c, &item.id, "episode_of", view)?),
+            ..Default::default()
+        }),
+        MediaKind::Album => Ok(ChildrenSummary {
+            track_count: Some(count_children(c, &item.id, "track_of", view)?),
+            ..Default::default()
+        }),
+        MediaKind::Artist => Ok(ChildrenSummary {
+            album_count: Some(count_children(c, &item.id, "album_of", view)?),
+            ..Default::default()
+        }),
+        _ => Ok(ChildrenSummary::default()),
     }
 }
 
@@ -349,7 +394,7 @@ pub fn get_detail(
     id: &str,
     view: &View,
     policy: Option<&dyn ViewPolicy>,
-) -> Result<Option<Value>> {
+) -> Result<Option<MediaDetail>> {
     validate_id(id)?;
     let Some(item) = load_item(c, id)? else {
         return Ok(None);
@@ -367,27 +412,30 @@ pub fn get_detail(
             }
         }
     }
-    let history = event_ids_summary(c, id, view, policy)?;
-    let children = children_summary(c, &item, view)?;
+    let history_summary = event_ids_summary(c, id, view, policy)?;
+    let children_summary = children_summary(c, &item, view)?;
     let review = find_matching_review(c, &item, &identifiers, view)?;
-    let idents_json: Vec<Value> = identifiers
-        .iter()
-        .map(|i| json!({ "scheme": i.scheme, "value": i.value }))
+    let idents = identifiers
+        .into_iter()
+        .map(|i| IdentifierView {
+            scheme: i.scheme,
+            value: i.value,
+        })
         .collect();
-    Ok(Some(json!({
-        "id": item.id,
-        "kind": item.kind.as_str(),
-        "title": item.title,
-        "subtitle": item.subtitle,
-        "release_year": item.release_year,
-        "identifiers": idents_json,
-        "metadata": Value::Object(merged_meta),
-        "children_summary": children,
-        "history_summary": history,
-        "review": review,
-        "created_at": item.created_at,
-        "updated_at": item.updated_at,
-    })))
+    Ok(Some(MediaDetail {
+        id: item.id,
+        kind: item.kind.as_str(),
+        title: item.title,
+        subtitle: item.subtitle,
+        release_year: item.release_year,
+        identifiers: idents,
+        metadata: Value::Object(merged_meta),
+        children_summary,
+        history_summary,
+        review,
+        created_at: item.created_at,
+        updated_at: item.updated_at,
+    }))
 }
 
 /// Hierarchy children for `GET /v1/media/{id}/children` (optional `?season=N`).
@@ -397,7 +445,7 @@ pub fn list_children(
     season_opt: Option<i64>,
     view: &View,
     policy: Option<&dyn ViewPolicy>,
-) -> Result<Option<Value>> {
+) -> Result<Option<ChildrenPage>> {
     validate_id(id)?;
     let Some(item) = load_item(c, id)? else {
         return Ok(None);
@@ -413,11 +461,11 @@ pub fn list_children(
             params![id, season_num],
             |r| r.get::<_, String>(0),
         )? else {
-            return Ok(Some(json!({
-                "parent_id": id,
-                "season": season_num,
-                "items": [],
-            })));
+            return Ok(Some(ChildrenPage {
+                parent_id: id.to_owned(),
+                season: Some(season_num),
+                items: Vec::new(),
+            }));
         };
         (season_id, "episode_of")
     } else {
@@ -427,15 +475,65 @@ pub fn list_children(
             MediaKind::Artist => "album_of",
             MediaKind::Album => "track_of",
             _ => {
-                return Ok(Some(json!({
-                    "parent_id": id,
-                    "season": season_opt,
-                    "items": [],
-                })));
+                return Ok(Some(ChildrenPage {
+                    parent_id: id.to_owned(),
+                    season: season_opt,
+                    items: Vec::new(),
+                }));
             }
         };
         (id.to_owned(), rel)
     };
+
+    if view.id == "owner" {
+        let rows = c.all(
+            "SELECT m.id, m.kind, m.title, m.norm_title, m.subtitle, m.release_year, \
+                    m.meta_json, m.created_at, m.updated_at, r.position, \
+                    COUNT(e.id), COALESCE(SUM(COALESCE(e.duration_s, 0)), 0), MAX(e.started_at) \
+             FROM media_relations r \
+             JOIN media_items m ON m.id = r.child_id \
+             LEFT JOIN events e ON e.media_item_id = m.id \
+             WHERE r.parent_id = ? AND r.rel = ? \
+             GROUP BY m.id, r.position \
+             ORDER BY r.position IS NULL ASC, r.position ASC, m.norm_title ASC",
+            params![target_parent_id, rel],
+            |r| {
+                let child = media_item_from_row(r)?;
+                Ok((
+                    child,
+                    r.get::<_, Option<i64>>(9)?,
+                    r.get::<_, i64>(10)?,
+                    r.get::<_, i64>(11)?,
+                    r.get::<_, Option<String>>(12)?,
+                ))
+            },
+        )?;
+        let mut items = Vec::with_capacity(rows.len());
+        for (child, position, play_count, total_seconds, last_at) in rows {
+            let child = match child {
+                Ok(c) => c,
+                Err(Error::Invalid) => continue,
+                Err(e) => return Err(e),
+            };
+            items.push(ChildItem {
+                id: child.id,
+                kind: child.kind.as_str(),
+                title: child.title,
+                subtitle: child.subtitle,
+                release_year: child.release_year,
+                position,
+                play_count,
+                total_seconds,
+                last_at,
+            });
+        }
+        return Ok(Some(ChildrenPage {
+            parent_id: id.to_owned(),
+            season: season_opt,
+            items,
+        }));
+    }
+
     let rows: Vec<(String, Option<i64>)> = c.all(
         "SELECT r.child_id, r.position FROM media_relations r \
          JOIN media_items m ON m.id = r.child_id \
@@ -453,283 +551,21 @@ pub fn list_children(
             continue;
         }
         let summary = event_ids_summary(c, &child.id, view, policy)?;
-        items.push(json!({
-            "id": child.id,
-            "kind": child.kind.as_str(),
-            "title": child.title,
-            "subtitle": child.subtitle,
-            "release_year": child.release_year,
-            "position": position,
-            "play_count": summary["count"],
-            "total_seconds": summary["total_seconds"],
-            "last_at": summary["last_at"],
-        }));
+        items.push(ChildItem {
+            id: child.id,
+            kind: child.kind.as_str(),
+            title: child.title,
+            subtitle: child.subtitle,
+            release_year: child.release_year,
+            position,
+            play_count: summary.count,
+            total_seconds: summary.total_seconds,
+            last_at: summary.last_at,
+        });
     }
-    Ok(Some(json!({
-        "parent_id": id,
-        "season": season_opt,
-        "items": items,
-    })))
-}
-
-fn encode_history_cursor(event: &Event) -> String {
-    let payload = json!({
-        "started_at": event.started_at.timestamp(),
-        "id": event.id,
-        "v": 1,
-    });
-    URL_SAFE_NO_PAD.encode(payload.to_string().as_bytes())
-}
-
-fn decode_history_cursor(cursor: &str) -> Result<(String, String)> {
-    let bad = || Error::Value("Geçersiz imleç".into());
-    if cursor.is_empty() || cursor.len() > MAX_CURSOR_BYTES {
-        return Err(bad());
-    }
-    let raw = URL_SAFE_NO_PAD.decode(cursor).map_err(|_| bad())?;
-    let val: Value = serde_json::from_slice(&raw).map_err(|_| bad())?;
-    let map = val.as_object().ok_or_else(bad)?;
-    if map.get("v").and_then(Value::as_i64) != Some(1) {
-        return Err(bad());
-    }
-    let started_at = map
-        .get("started_at")
-        .and_then(Value::as_str)
-        .ok_or_else(bad)?;
-    Utc::parse(started_at).map_err(|_| bad())?;
-    let id = map
-        .get("id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(bad)?;
-    Ok((started_at.to_owned(), id.to_owned()))
-}
-
-fn event_to_history_item(event: &Event) -> Value {
-    json!({
-        "id": event.id,
-        "type": event.event_type.as_str(),
-        "source": event.source.as_str(),
-        "title": event.title,
-        "subtitle": event.subtitle,
-        "started_at": event.started_at.timestamp(),
-        "duration_s": event.duration_s,
-    })
-}
-
-/// Cursor-paginated indexed history for `GET /v1/media/{id}/history`.
-/// Always filters `WHERE media_item_id = ?` so SQLite uses `events_media_item_time`.
-pub fn list_history(
-    c: &Conn<'_>,
-    id: &str,
-    view: &View,
-    policy: Option<&dyn ViewPolicy>,
-    limit: usize,
-    cursor: Option<&str>,
-) -> Result<Option<Value>> {
-    validate_id(id)?;
-    let limit = limit.clamp(1, MAX_HISTORY_LIMIT);
-    let mut after = match cursor {
-        Some(text) => Some(decode_history_cursor(text)?),
-        None => None,
-    };
-    let Some(item) = load_item(c, id)? else {
-        return Ok(None);
-    };
-    if item_hidden_by_view(&item, view) {
-        return Ok(None);
-    }
-    let restricted = view.id != "owner";
-    let mut out: Vec<Event> = Vec::with_capacity(limit + 1);
-    let mut scanned = 0usize;
-    loop {
-        let batch_size = if restricted {
-            (limit + 1).clamp(32, HISTORY_SCAN_BATCH)
-        } else {
-            limit + 1
-        };
-        let rows: Vec<Event> = match &after {
-            None => c
-                .all(
-                    &format!(
-                        "SELECT {EVENT_COLUMNS} FROM events WHERE media_item_id = ? \
-                         ORDER BY started_at DESC, id DESC LIMIT ?"
-                    ),
-                    params![id, batch_size as i64],
-                    event_from_row,
-                )?
-                .into_iter()
-                .collect::<Result<_>>()?,
-            Some((ts, eid)) => c
-                .all(
-                    &format!(
-                        "SELECT {EVENT_COLUMNS} FROM events WHERE media_item_id = ? \
-                         AND (started_at < ? OR (started_at = ? AND id < ?)) \
-                         ORDER BY started_at DESC, id DESC LIMIT ?"
-                    ),
-                    params![id, ts, ts, eid, batch_size as i64],
-                    event_from_row,
-                )?
-                .into_iter()
-                .collect::<Result<_>>()?,
-        };
-        let fetched = rows.len();
-        scanned += fetched;
-        for event in &rows {
-            if !restricted || policy.is_some_and(|p| p.event_allowed(view, event)) {
-                out.push(event.clone());
-                if out.len() > limit {
-                    break;
-                }
-            }
-        }
-        if out.len() > limit || fetched < batch_size || scanned >= HISTORY_ROW_BUDGET {
-            break;
-        }
-        let last = &rows[fetched - 1];
-        after = Some((last.started_at.timestamp(), last.id.clone()));
-    }
-    let has_more = out.len() > limit;
-    if has_more {
-        out.truncate(limit);
-    }
-    let next_cursor = if has_more {
-        out.last().map(encode_history_cursor)
-    } else {
-        None
-    };
-    let items: Vec<Value> = out.iter().map(event_to_history_item).collect();
-    Ok(Some(json!({
-        "media_item_id": id,
-        "items": items,
-        "next_cursor": next_cursor,
-    })))
-}
-
-fn escape_like(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        if matches!(ch, '\\' | '%' | '_') {
-            out.push('\\');
-        }
-        out.push(ch);
-    }
-    out
-}
-
-/// View-scoped local search over `media_items` and `reviews` for `GET /v1/search`.
-pub fn search(
-    c: &Conn<'_>,
-    query: &str,
-    kind_opt: Option<MediaKind>,
-    view: &View,
-    limit: usize,
-) -> Result<Value> {
-    let norm = normalize(query);
-    if norm.is_empty() || norm.chars().count() > 200 {
-        return Err(Error::Value("Geçersiz arama sorgusu".into()));
-    }
-    let limit = limit.clamp(1, MAX_SEARCH_LIMIT);
-    let pattern = format!("%{}%", escape_like(&norm));
-    let mut item_sql = String::from(
-        "SELECT id, kind, title, norm_title, subtitle, release_year, meta_json, created_at, updated_at \
-         FROM media_items WHERE norm_title LIKE ?1 ESCAPE '\\'",
-    );
-    let mut item_args: Vec<SqlValue> = vec![SqlValue::Text(pattern.clone())];
-    if let Some(kind) = kind_opt {
-        item_args.push(SqlValue::Text(kind.as_str().to_owned()));
-        item_sql.push_str(&format!(" AND kind = ?{}", item_args.len()));
-    }
-    let fetch_limit = (limit * 4).min(200) as i64;
-    item_args.push(SqlValue::Integer(fetch_limit));
-    item_sql.push_str(&format!(
-        " ORDER BY updated_at DESC, id ASC LIMIT ?{}",
-        item_args.len()
-    ));
-    let raw_items: Vec<MediaItem> = c
-        .all(&item_sql, rusqlite::params_from_iter(item_args), |r| {
-            let kind_str: String = r.get(1)?;
-            let meta_json: String = r.get(6)?;
-            Ok((
-                r.get::<_, String>(0)?,
-                kind_str,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, Option<i64>>(5)?,
-                meta_json,
-                r.get::<_, i64>(7)?,
-                r.get::<_, i64>(8)?,
-            ))
-        })?
-        .into_iter()
-        .filter_map(
-            |(
-                id,
-                kind_str,
-                title,
-                norm_title,
-                subtitle,
-                release_year,
-                meta_json,
-                created_at,
-                updated_at,
-            )| {
-                let kind = MediaKind::parse(&kind_str)?;
-                let meta =
-                    serde_json::from_str(&meta_json).unwrap_or_else(|_| Value::Object(Map::new()));
-                Some(MediaItem {
-                    id,
-                    kind,
-                    title,
-                    norm_title,
-                    subtitle,
-                    release_year,
-                    meta,
-                    created_at,
-                    updated_at,
-                })
-            },
-        )
-        .collect();
-    let items: Vec<Value> = raw_items
-        .into_iter()
-        .filter(|item| !item_hidden_by_view(item, view))
-        .take(limit)
-        .map(|item| item.to_summary_value())
-        .collect();
-    let matching_reviews: Vec<Value> = if kind_opt.is_some_and(|k| k.review_kind().is_none()) {
-        Vec::new()
-    } else {
-        let allowed_types = (view.id != "owner").then(|| view.visible_event_types());
-        let review_filter = reviews::ListFilter {
-            kind: kind_opt.and_then(MediaKind::review_kind),
-            limit: (limit * 4).min(reviews::MAX_LIMIT),
-            ..Default::default()
-        };
-        let page = reviews::list(c, view, &review_filter)?;
-        page.items
-            .into_iter()
-            .filter(|r| {
-                if let Some(allowed) = &allowed_types {
-                    let needed = match r.kind {
-                        reviews::Kind::Show | reviews::Kind::Movie => "watch",
-                        reviews::Kind::Game => "game",
-                        reviews::Kind::Book => "read",
-                    };
-                    if !allowed.contains(needed) {
-                        return false;
-                    }
-                }
-                normalize(&r.title).contains(&norm) || normalize(&r.body).contains(&norm)
-            })
-            .take(limit)
-            .map(|r| r.to_api_value())
-            .collect()
-    };
-    Ok(json!({
-        "query": query.trim(),
-        "items": items,
-        "reviews": matching_reviews,
+    Ok(Some(ChildrenPage {
+        parent_id: id.to_owned(),
+        season: season_opt,
+        items,
     }))
 }

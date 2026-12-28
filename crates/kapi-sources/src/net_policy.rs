@@ -1,6 +1,6 @@
 //! URL, DNS and image format checks for upstream media requests.
 use crate::http::{BoxFuture, Request, Transport, IO_TIMEOUT};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
 use std::sync::Arc;
 
 /// Last.fm's grey "no image" star: the same hash for every album Last.fm has no art for.
@@ -339,44 +339,9 @@ pub(crate) fn redirect_matches_release(url: &str, release: &str) -> bool {
 
 // ---- production transport ----------------------------------------------------------------------
 
-/// The reference `ipaddress.is_global` (and not multicast).
+/// Whether `address` is a globally routable IP address (delegated to `kapi_model::is_global_ip`).
 pub fn is_global(address: IpAddr) -> bool {
-    match address {
-        IpAddr::V4(a) => v4_global(a),
-        IpAddr::V6(a) => v6_global(a),
-    }
-}
-fn v4_global(a: Ipv4Addr) -> bool {
-    let o = a.octets();
-    !(a.is_unspecified()
-        || a.is_loopback()
-        || a.is_link_local()
-        || a.is_private()
-        || a.is_broadcast()
-        || a.is_multicast()
-        || o[0] == 0
-        || (o[0] == 100 && (64..128).contains(&o[1]))
-        || (o[0] == 192 && o[1] == 0 && o[2] == 0 && o[3] != 9 && o[3] != 10)
-        || (o[0] == 192 && o[1] == 0 && o[2] == 2)
-        || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
-        || (o[0] == 198 && o[1] == 51 && o[2] == 100)
-        || (o[0] == 203 && o[1] == 0 && o[2] == 113)
-        || o[0] >= 240)
-}
-fn v6_global(a: Ipv6Addr) -> bool {
-    if let Some(mapped) = a.to_ipv4_mapped() {
-        return v4_global(mapped);
-    }
-    let s = a.segments();
-    !(a.is_unspecified()
-        || a.is_loopback()
-        || a.is_multicast()
-        || (s[0] & 0xfe00) == 0xfc00
-        || (s[0] & 0xffc0) == 0xfe80
-        || (s[0] == 0x2001 && s[1] == 0x0db8)
-        || (s[0] == 0x2001 && s[1] < 0x200 && !matches!(s[1], 1..=3))
-        || (s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 1)
-        || (s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && s[3] == 0))
+    kapi_model::is_global_ip(address)
 }
 
 type DnsError = Box<dyn std::error::Error + Send + Sync>;

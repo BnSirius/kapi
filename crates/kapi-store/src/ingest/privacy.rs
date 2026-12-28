@@ -8,6 +8,13 @@ use std::sync::atomic::Ordering;
 
 pub const RULE_FIELDS: [&str; 6] = ["artist", "title", "show", "app", "domain", "game"];
 
+/// Why an event was rejected by the storage policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BlockReason {
+    Paused,
+    Blocked,
+}
+
 /// The reference `_matches`: candidates are normalized here; `title` rules are substring
 /// matches, all others equality.
 pub fn matches_rules(rules: &[(String, String)], probe: &[(&str, Vec<String>)]) -> bool {
@@ -128,6 +135,27 @@ impl Ingest {
         }
     }
 
+    /// Storage policy reason for one event: more than 24 h in the future, an instant inside a
+    /// historical pause, a span overlapping a historical pause, or a never-store rule
+    /// (artist/title/show/game paths).
+    pub(crate) fn event_block_reason(
+        c: &Conn<'_>,
+        rules: &[(String, String)],
+        event: &Event,
+        now: Utc,
+    ) -> Result<Option<BlockReason>> {
+        if event.started_at.micros_since(now) > 24 * HOUR_MICROS {
+            return Ok(Some(BlockReason::Blocked));
+        }
+        if Self::event_paused(c, event)? {
+            return Ok(Some(BlockReason::Paused));
+        }
+        if matches_rules(rules, &Self::event_probe_of(event)) {
+            return Ok(Some(BlockReason::Blocked));
+        }
+        Ok(None)
+    }
+
     /// Storage policy for one event: more than 24 h in the future, an instant inside a
     /// historical pause, a span overlapping a historical pause, or a never-store rule
     /// (artist/title/show/game paths).
@@ -137,11 +165,7 @@ impl Ingest {
         event: &Event,
         now: Utc,
     ) -> Result<bool> {
-        if event.started_at.micros_since(now) > 24 * HOUR_MICROS {
-            return Ok(true);
-        }
-        let paused = Self::event_paused(c, event)?;
-        Ok(paused || matches_rules(rules, &Self::event_probe_of(event)))
+        Self::event_block_reason(c, rules, event, now).map(|r| r.is_some())
     }
 
     /// A never-store rule matches a general snapshot payload.

@@ -1148,7 +1148,7 @@ fn now_hides_expired_watching_and_reports_the_latest_update() {
     assert!(later.watching.is_none());
     assert_eq!(later.updated_at.timestamp(), "2026-11-15T12:30:00.000000Z");
     let latest = queries::latest(&f.store.db).unwrap();
-    assert_eq!(latest.len(), 7);
+    assert_eq!(latest.len(), kapi_model::EventType::ALL.len());
     assert!(latest.iter().all(|(_, e)| e.is_none()));
     f.ingest.submit_events(&[event(1, json!({}))]).unwrap();
     assert!(queries::latest(&f.store.db)

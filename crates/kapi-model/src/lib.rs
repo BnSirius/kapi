@@ -8,6 +8,7 @@
 //! them; a validation library's own English messages are not reproduced.
 mod canonical;
 mod event;
+pub mod net;
 mod now;
 mod productivity;
 pub mod review;
@@ -18,6 +19,7 @@ mod zone;
 
 pub use canonical::{json_text, py_float_repr};
 pub use event::{Event, EventKind, EventType, Source, UsageHour, UsageKind};
+pub use net::is_global_ip;
 pub use now::{App, Game, Listening, NowPayload, NowSlot, NowState, Watching, WatchingType};
 pub use productivity::{local_today, valid_day, valid_timezone, ProductivityDay, ProductivityTask};
 pub use text::{casefold, is_py_space, nfkc, normalize, py_len, py_strip};

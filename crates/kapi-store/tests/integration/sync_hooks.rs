@@ -199,6 +199,10 @@ fn dump(env: &Env) -> Vec<Vec<String>> {
                     |r| {
                         let n = r.as_ref().column_count();
                         Ok((0..n)
+                            .filter(|&i| {
+                                !(*table == "events"
+                                    && r.as_ref().column_name(i).ok() == Some("media_item_id"))
+                            })
                             .map(|i| format!("{:?}", r.get_ref(i).unwrap()))
                             .collect::<Vec<_>>()
                             .join("|"))

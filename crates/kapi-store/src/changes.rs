@@ -18,10 +18,17 @@ pub const MAX_LIMIT: usize = 200;
 const FINGERPRINT_HEX_LEN: usize = 16;
 const MAX_SCAN_ROWS: usize = 4096;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum ChangesError {
     InvalidCursor,
     CursorExpired,
+    Store(Error),
+}
+
+impl From<Error> for ChangesError {
+    fn from(err: Error) -> Self {
+        Self::Store(err)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -184,16 +191,13 @@ pub fn list_changes(
     view: &View,
     cursor: Option<&str>,
     limit: usize,
-) -> std::result::Result<ChangePage, Result<ChangesError>> {
+) -> std::result::Result<ChangePage, ChangesError> {
     let fp = view_fingerprint(view);
-    let mut last_seq = match parse_cursor(cursor, &fp) {
-        Ok(seq) => seq,
-        Err(err) => return Err(Ok(err)),
-    };
+    let mut last_seq = parse_cursor(cursor, &fp)?;
     let limit = limit.clamp(1, MAX_LIMIT);
     let allowed_types = view.visible_event_types();
 
-    let result: Result<ChangePage> = db.read(|c| {
+    db.read(|c| {
         let mut out = Vec::with_capacity(limit);
         let batch_size = limit.clamp(50, 500) as i64;
         let mut scanned: usize = 0;
@@ -254,19 +258,6 @@ pub fn list_changes(
             next_cursor: format!("{fp}:{last_seq}"),
             has_more,
         })
-    });
-
-    match result {
-        Ok(page) => Ok(page),
-        Err(err) => Err(Err(err)),
-    }
-}
-
-/// Convenience helper for converting `list_changes` errors into store `Error`.
-pub fn list_changes_err_to_store(err: Result<ChangesError>) -> Error {
-    match err {
-        Ok(ChangesError::InvalidCursor) => Error::Value("Geçersiz cursor".into()),
-        Ok(ChangesError::CursorExpired) => Error::Conflict("CURSOR_EXPIRED".into()),
-        Err(store_err) => store_err,
-    }
+    })
+    .map_err(ChangesError::from)
 }

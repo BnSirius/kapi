@@ -4,7 +4,7 @@
 use crate::common;
 use common::contract::{load, Contract};
 use common::*;
-use kapi_store::catalog::{Catalog, MediaIdentifier, MediaItemInput, MediaKind};
+use kapi_store::catalog::{self, MediaIdentifier, MediaItemInput, MediaKind};
 use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -49,7 +49,7 @@ async fn catalog_endpoints_happy_path_and_contract() {
             let mut input = MediaItemInput::new(MediaKind::Movie, "Dune");
             input.release_year = Some(2021);
             input.identifiers = vec![MediaIdentifier::new("tmdb", "438631")];
-            Ok(Catalog::upsert_item(c, &input, 1_700_000_000)?.id)
+            Ok(catalog::upsert_item(c, &input, 1_700_000_000)?.id)
         })
         .unwrap();
 
@@ -149,7 +149,7 @@ async fn catalog_view_isolation_auth_and_error_handling() {
         .transaction(|c| {
             let mut input = MediaItemInput::new(MediaKind::Movie, "Secret Film");
             input.identifiers = vec![MediaIdentifier::new("tmdb", "999999")];
-            Ok(Catalog::upsert_item(c, &input, 1_700_000_000)?.id)
+            Ok(catalog::upsert_item(c, &input, 1_700_000_000)?.id)
         })
         .unwrap();
 

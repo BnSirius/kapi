@@ -4,11 +4,12 @@
 //! `list_webhooks` never exposes `secret_hex`.
 use crate::{Database, Error, Result};
 use kapi_crypto::local_identity::hmac_sha256;
-use kapi_model::Utc;
+use kapi_model::{is_global_ip, Utc};
 use rusqlite::params;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::net::IpAddr;
+use url::{Host, Url};
 
 pub const SIGNATURE_HEADER: &str = "x-kapi-signature-256";
 pub const TIMESTAMP_HEADER: &str = "x-kapi-timestamp";
@@ -41,12 +42,6 @@ pub struct CreatedWebhook {
     pub secret: String,
 }
 
-fn bare_host(host: &str) -> &str {
-    host.strip_prefix('[')
-        .and_then(|s| s.strip_suffix(']'))
-        .unwrap_or(host)
-}
-
 fn canonical_ip(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
@@ -57,7 +52,11 @@ fn canonical_ip(ip: IpAddr) -> IpAddr {
 fn is_always_forbidden_ip(ip: IpAddr) -> bool {
     match canonical_ip(ip) {
         IpAddr::V4(v4) => {
-            v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast() || v4.is_link_local()
+            v4.octets()[0] == 0
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_link_local()
         }
         IpAddr::V6(v6) => v6.is_unspecified() || v6.is_multicast() || v6.is_unicast_link_local(),
     }
@@ -70,96 +69,86 @@ fn is_private_or_loopback_ip(ip: IpAddr) -> bool {
     }
 }
 
-fn is_local_hostname(host: &str) -> bool {
-    let lower = bare_host(host).trim_end_matches('.').to_ascii_lowercase();
-    lower == "localhost" || lower.ends_with(".localhost") || lower.ends_with(".local")
+fn is_metadata_hostname(domain: &str) -> bool {
+    matches!(
+        domain,
+        "metadata.google.internal" | "metadata.goog" | "metadata" | "instance-data"
+    )
 }
 
-fn is_local_or_lan_host(host: &str) -> bool {
-    if is_local_hostname(host) {
-        return true;
-    }
-    bare_host(host)
-        .parse::<IpAddr>()
-        .is_ok_and(is_private_or_loopback_ip)
+fn is_local_hostname(domain: &str) -> bool {
+    domain == "localhost" || domain.ends_with(".localhost") || domain.ends_with(".local")
 }
 
-fn validate_port(port_str: &str) -> Result<()> {
-    let port = port_str
-        .parse::<u16>()
-        .map_err(|_| Error::Value("Geçersiz webhook URL".into()))?;
-    if port == 0 {
-        return Err(Error::Value("Geçersiz webhook URL".into()));
+fn check_webhook_ip(ip: IpAddr, allow_local: bool) -> Result<bool> {
+    if is_always_forbidden_ip(ip) {
+        return Err(Error::Value("Bu webhook adresi kullanılamaz".into()));
     }
-    Ok(())
+    if !allow_local && !is_global_ip(ip) {
+        return Err(Error::Value(
+            "Yerel ağ webhook adresi allow_local gerektirir".into(),
+        ));
+    }
+    Ok(is_private_or_loopback_ip(ip))
 }
 
 /// Validate a webhook destination URL with strict SSRF checks.
 ///
-/// Unspecified, multicast, broadcast, and link-local / cloud metadata addresses (including
-/// IPv4-mapped IPv6 forms) and port `0` are always rejected. When `allow_local` is `false`,
-/// loopback, private (RFC1918/ULA), `localhost`, and `.local` destinations are rejected for
-/// both `http://` and `https://`. `http://` is permitted only when `allow_local` is `true`
+/// Unspecified (`0.0.0.0/8`), multicast, broadcast, link-local (`169.254.0.0/16`, `fe80::/10`),
+/// cloud metadata hostnames (including IPv4-mapped IPv6 forms), userinfo, fragments, non-ASCII
+/// or control characters, and port `0` are always rejected. When `allow_local` is `false`, any
+/// non-global IP (`!is_global_ip`) as well as `localhost` and `.local` destinations are rejected
+/// for both `http://` and `https://`. `http://` is permitted only when `allow_local` is `true`
 /// and the destination is loopback/LAN.
 pub fn validate_webhook_url(raw: &str, allow_local: bool) -> Result<String> {
     let url = raw.trim();
     if url.is_empty() || url.len() > MAX_WEBHOOK_URL_CHARS {
         return Err(Error::Value("Geçersiz webhook URL".into()));
     }
-    if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+    if !url.is_ascii()
+        || url
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+    {
         return Err(Error::Value("Geçersiz webhook URL".into()));
     }
-    let (scheme, rest) = if let Some(r) = url.strip_prefix("https://") {
-        ("https", r)
-    } else if let Some(r) = url.strip_prefix("http://") {
-        ("http", r)
-    } else {
+    let parsed = Url::parse(url).map_err(|_| Error::Value("Geçersiz webhook URL".into()))?;
+    let scheme = parsed.scheme();
+    if scheme != "https" && scheme != "http" {
         return Err(Error::Value("Webhook URL yalnız https:// olabilir".into()));
-    };
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = &rest[..authority_end];
-    if authority.is_empty() || authority.contains('@') {
+    }
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+        || parsed.port() == Some(0)
+        || parsed.cannot_be_a_base()
+    {
         return Err(Error::Value("Geçersiz webhook URL".into()));
     }
-    let host = if authority.starts_with('[') {
-        let Some(end) = authority.find(']') else {
-            return Err(Error::Value("Geçersiz webhook URL".into()));
-        };
-        let after = &authority[end + 1..];
-        if !after.is_empty() {
-            let Some(port) = after.strip_prefix(':') else {
+    let Some(host) = parsed.host() else {
+        return Err(Error::Value("Geçersiz webhook URL".into()));
+    };
+    let is_local_target = match host {
+        Host::Ipv4(v4) => check_webhook_ip(IpAddr::V4(v4), allow_local)?,
+        Host::Ipv6(v6) => check_webhook_ip(IpAddr::V6(v6), allow_local)?,
+        Host::Domain(domain) => {
+            let lower = domain.trim_end_matches('.').to_ascii_lowercase();
+            if lower.is_empty() {
                 return Err(Error::Value("Geçersiz webhook URL".into()));
-            };
-            validate_port(port)?;
+            }
+            if is_metadata_hostname(&lower) {
+                return Err(Error::Value("Bu webhook adresi kullanılamaz".into()));
+            }
+            let local = is_local_hostname(&lower);
+            if !allow_local && local {
+                return Err(Error::Value(
+                    "Yerel webhook adresi allow_local gerektirir".into(),
+                ));
+            }
+            local
         }
-        &authority[..=end]
-    } else if let Some((h, port)) = authority.split_once(':') {
-        if h.is_empty() {
-            return Err(Error::Value("Geçersiz webhook URL".into()));
-        }
-        validate_port(port)?;
-        h
-    } else {
-        authority
     };
-    if host.is_empty() || host.contains('\\') {
-        return Err(Error::Value("Geçersiz webhook URL".into()));
-    }
-    if let Ok(ip) = bare_host(host).parse::<IpAddr>() {
-        if is_always_forbidden_ip(ip) {
-            return Err(Error::Value("Bu webhook adresi kullanılamaz".into()));
-        }
-        if !allow_local && is_private_or_loopback_ip(ip) {
-            return Err(Error::Value(
-                "Yerel ağ webhook adresi allow_local gerektirir".into(),
-            ));
-        }
-    } else if !allow_local && is_local_hostname(host) {
-        return Err(Error::Value(
-            "Yerel webhook adresi allow_local gerektirir".into(),
-        ));
-    }
-    if scheme == "http" && !(allow_local && is_local_or_lan_host(host)) {
+    if scheme == "http" && !(allow_local && is_local_target) {
         return Err(Error::Value(
             "http:// webhook yalnız yerel ağda allow_local ile kullanılabilir".into(),
         ));

@@ -4,7 +4,7 @@
 use crate::common;
 use common::create;
 use kapi_model::{Event, Utc};
-use kapi_store::catalog::{Catalog, MediaIdentifier, MediaItemInput, MediaKind, RelationKind};
+use kapi_store::catalog::{self, MediaIdentifier, MediaItemInput, MediaKind, RelationKind};
 use kapi_store::ingest::Ingest;
 use kapi_store::views::ViewStore;
 use kapi_store::Database;
@@ -64,7 +64,7 @@ fn upsert_without_events_and_merge_cross_source_identifiers() {
                 MediaIdentifier::new("steam", "367520"),
                 MediaIdentifier::new("igdb", "14593"),
             ];
-            let first = Catalog::upsert_item(c, &input, 1_700_000_000)?;
+            let first = catalog::upsert_item(c, &input, 1_700_000_000)?;
 
             let mut second_input = MediaItemInput::new(MediaKind::Game, "Hollow Knight: Voidheart");
             second_input.meta = json!({"rating": 95});
@@ -72,7 +72,7 @@ fn upsert_without_events_and_merge_cross_source_identifiers() {
                 MediaIdentifier::new("igdb", "14593"),
                 MediaIdentifier::new("ra", "12345"),
             ];
-            let second = Catalog::upsert_item(c, &second_input, 1_700_000_100)?;
+            let second = catalog::upsert_item(c, &second_input, 1_700_000_100)?;
             Ok((first.id, second.id))
         })
         .unwrap();
@@ -83,14 +83,13 @@ fn upsert_without_events_and_merge_cross_source_identifiers() {
     );
 
     let detail = db
-        .read(|c| Catalog::get_detail(c, &first_id, &owner, None))
+        .read(|c| catalog::get_detail(c, &first_id, &owner, None))
         .unwrap()
         .expect("detail exists");
-    assert_eq!(detail["history_summary"]["count"], 0);
-    assert_eq!(detail["metadata"]["rating"], 95);
-    assert_eq!(detail["metadata"]["genres"], json!(["Metroidvania"]));
-    let idents = detail["identifiers"].as_array().unwrap();
-    assert_eq!(idents.len(), 3);
+    assert_eq!(detail.history_summary.count, 0);
+    assert_eq!(detail.metadata["rating"], 95);
+    assert_eq!(detail.metadata["genres"], json!(["Metroidvania"]));
+    assert_eq!(detail.identifiers.len(), 3);
 }
 
 #[test]
@@ -131,24 +130,24 @@ fn show_season_episode_hierarchy_and_auto_link_on_ingest() {
         .expect("show auto-linked");
 
     let detail = db
-        .read(|c| Catalog::get_detail(c, &show_id, &owner, None))
+        .read(|c| catalog::get_detail(c, &show_id, &owner, None))
         .unwrap()
         .unwrap();
-    assert_eq!(detail["children_summary"]["season_count"], 1);
-    assert_eq!(detail["children_summary"]["episode_count"], 2);
+    assert_eq!(detail.children_summary.season_count, Some(1));
+    assert_eq!(detail.children_summary.episode_count, Some(2));
 
     let episodes = db
-        .read(|c| Catalog::list_children(c, &show_id, Some(1), &owner, None))
+        .read(|c| catalog::list_children(c, &show_id, Some(1), &owner, None))
         .unwrap()
         .unwrap();
-    let list = episodes["items"].as_array().unwrap();
+    let list = &episodes.items;
     assert_eq!(list.len(), 2);
-    assert_eq!(list[0]["title"], "Pilot");
-    assert_eq!(list[0]["position"], 1);
-    assert_eq!(list[0]["play_count"], 1);
-    assert_eq!(list[1]["title"], "Lies");
-    assert_eq!(list[1]["position"], 2);
-    assert_eq!(list[1]["play_count"], 1);
+    assert_eq!(list[0].title, "Pilot");
+    assert_eq!(list[0].position, Some(1));
+    assert_eq!(list[0].play_count, 1);
+    assert_eq!(list[1].title, "Lies");
+    assert_eq!(list[1].position, Some(2));
+    assert_eq!(list[1].play_count, 1);
 }
 
 #[test]
@@ -158,9 +157,9 @@ fn indexed_history_pagination_and_maintenance_on_5000_events() {
 
     let (target_id, other_id) = db
         .transaction(|c| {
-            let t = Catalog::upsert_item(c, &MediaItemInput::new(MediaKind::Track, "Echoes"), 1_700_000_000)?;
-            let o = Catalog::upsert_item(c, &MediaItemInput::new(MediaKind::Track, "Noise"), 1_700_000_000)?;
-            let album = Catalog::upsert_item(c, &MediaItemInput::new(MediaKind::Album, "Meddle"), 1_700_000_000)?;
+            let t = catalog::upsert_item(c, &MediaItemInput::new(MediaKind::Track, "Echoes"), 1_700_000_000)?;
+            let o = catalog::upsert_item(c, &MediaItemInput::new(MediaKind::Track, "Noise"), 1_700_000_000)?;
+            let album = catalog::upsert_item(c, &MediaItemInput::new(MediaKind::Album, "Meddle"), 1_700_000_000)?;
             let mut rel_in = MediaItemInput::new(MediaKind::Album, "Meddle");
             rel_in.relations = vec![kapi_store::catalog::MediaRelation {
                 parent_id: album.id.clone(),
@@ -168,7 +167,7 @@ fn indexed_history_pagination_and_maintenance_on_5000_events() {
                 rel: RelationKind::TrackOf,
                 position: Some(6),
             }];
-            let _ = Catalog::upsert_item(c, &rel_in, 1_700_000_000)?;
+            let _ = catalog::upsert_item(c, &rel_in, 1_700_000_000)?;
 
             for i in 0..5_000_i64 {
                 let is_target = i % 10 == 0;
@@ -208,18 +207,18 @@ fn indexed_history_pagination_and_maintenance_on_5000_events() {
     // Measure indexed paginated read latency across 500 target events inside 5,000 total rows.
     let started = Instant::now();
     let page1 = db
-        .read(|c| Catalog::list_history(c, &target_id, &owner, None, 20, None))
+        .read(|c| catalog::list_history(c, &target_id, &owner, None, 20, None))
         .unwrap_or_else(|e| panic!("list_history failed: {e}"))
         .unwrap();
     let elapsed = started.elapsed();
-    assert_eq!(page1["items"].as_array().unwrap().len(), 20);
-    let cursor = page1["next_cursor"].as_str().expect("next cursor present");
+    assert_eq!(page1.items.len(), 20);
+    let cursor = page1.next_cursor.as_deref().expect("next cursor present");
     let page2 = db
-        .read(|c| Catalog::list_history(c, &target_id, &owner, None, 20, Some(cursor)))
+        .read(|c| catalog::list_history(c, &target_id, &owner, None, 20, Some(cursor)))
         .unwrap()
         .unwrap();
-    assert_eq!(page2["items"].as_array().unwrap().len(), 20);
-    assert_ne!(page1["items"][0]["id"], page2["items"][0]["id"]);
+    assert_eq!(page2.items.len(), 20);
+    assert_ne!(page1.items[0].id, page2.items[0].id);
     assert!(
         elapsed.as_millis() < 2000,
         "indexed page read took too long: {elapsed:?}"
@@ -227,10 +226,10 @@ fn indexed_history_pagination_and_maintenance_on_5000_events() {
 
     // Ensure other_id count is exact (4,500).
     let other_detail = db
-        .read(|c| Catalog::get_detail(c, &other_id, &owner, None))
+        .read(|c| catalog::get_detail(c, &other_id, &owner, None))
         .unwrap()
         .unwrap();
-    assert_eq!(other_detail["history_summary"]["count"], 4500);
+    assert_eq!(other_detail.history_summary.count, 4500);
 
     // Maintenance (`PRAGMA wal_checkpoint(PASSIVE)` + `PRAGMA optimize`) must succeed.
     db.run_maintenance().expect("run_maintenance succeeds");

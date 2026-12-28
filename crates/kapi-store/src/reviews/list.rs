@@ -8,7 +8,7 @@ use crate::views::View;
 use crate::{Conn, Error, Result};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use kapi_model::Utc;
+use kapi_model::{normalize, Utc};
 use rusqlite::types::Value as SqlValue;
 use serde_json::{json, Value};
 
@@ -45,6 +45,7 @@ pub struct ListFilter {
     pub kind: Option<Kind>,
     pub visibility: Option<Visibility>,
     pub min_rating: Option<u8>,
+    pub query: Option<String>,
     pub sort: Sort,
     pub limit: usize,
     pub cursor: Option<String>,
@@ -56,6 +57,7 @@ impl Default for ListFilter {
             kind: None,
             visibility: None,
             min_rating: None,
+            query: None,
             sort: Sort::Updated,
             limit: DEFAULT_LIMIT,
             cursor: None,
@@ -230,6 +232,7 @@ fn push_cursor_predicate(sql: &mut String, args: &mut Vec<SqlValue>, cursor: &Cu
 fn fetch_batch(
     c: &Conn<'_>,
     filter: &ListFilter,
+    norm_query: Option<&str>,
     effective_visibility: Option<Visibility>,
     cursor: Option<&Cursor>,
     batch_size: usize,
@@ -255,6 +258,16 @@ fn fetch_batch(
             args.len()
         ));
     }
+    // SQLite LOWER()/LIKE is ASCII-only; apply the SQL pre-filter for ASCII queries and
+    // always confirm with full Unicode `normalize` below.
+    if let Some(q) = norm_query.filter(|q| q.is_ascii()) {
+        let pattern = format!("%{}%", crate::catalog::escape_like(q));
+        let p = args.len() + 1;
+        args.push(SqlValue::Text(pattern));
+        sql.push_str(&format!(
+            " AND (LOWER(title) LIKE ?{p} ESCAPE '\\' OR LOWER(body) LIKE ?{p} ESCAPE '\\')"
+        ));
+    }
     if let Some(cur) = cursor {
         push_cursor_predicate(&mut sql, &mut args, cur);
     }
@@ -271,6 +284,11 @@ pub fn list(c: &Conn<'_>, view: &View, filter: &ListFilter) -> Result<ListPage> 
             return Err(Error::Value("Puan 1 ile 10 arasında olmalı".into()));
         }
     }
+    let norm_query = filter
+        .query
+        .as_deref()
+        .map(normalize)
+        .filter(|s| !s.is_empty());
     let cursor = match filter.cursor.as_deref() {
         Some(text) => Some(decode_cursor(text, filter.sort)?),
         None => None,
@@ -287,6 +305,7 @@ pub fn list(c: &Conn<'_>, view: &View, filter: &ListFilter) -> Result<ListPage> 
         let rows = fetch_batch(
             c,
             filter,
+            norm_query.as_deref(),
             effective_visibility,
             batch_cursor.as_ref(),
             batch_size,
@@ -299,6 +318,13 @@ pub fn list(c: &Conn<'_>, view: &View, filter: &ListFilter) -> Result<ListPage> 
         for review in rows {
             if !visible_to_view(&review, view) {
                 continue;
+            }
+            if let Some(ref q) = norm_query {
+                if !normalize(&review.title).contains(q.as_str())
+                    && !normalize(&review.body).contains(q.as_str())
+                {
+                    continue;
+                }
             }
             items.push(review);
             if items.len() > limit {

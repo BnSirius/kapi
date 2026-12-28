@@ -2,6 +2,7 @@
 
 use crate::{Database, Error, Vault};
 use kapi_crypto::{derive_subkey, random_bytes};
+use kapi_model::Utc;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -16,10 +17,6 @@ use zeroize::Zeroizing;
 pub const BACKUPS_DIR_NAME: &str = "backups";
 const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
 const MIN_FREE_DEFAULT: u64 = 64 * 1024 * 1024;
-const SQLCIPHER_PRAGMAS: &str = "PRAGMA cipher_page_size = 4096; PRAGMA kdf_iter = 256000; \
-PRAGMA cipher_use_hmac = ON; PRAGMA cipher_hmac_algorithm = HMAC_SHA512; \
-PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512; PRAGMA cipher_plaintext_header_size = 0; \
-PRAGMA cipher_memory_security = ON; PRAGMA temp_store = MEMORY;";
 type BResult<T> = std::result::Result<T, BackupError>;
 
 /// Retention and free-space policy for encrypted backups.
@@ -234,24 +231,8 @@ impl BackupManager {
     /// Lists valid, non-symlink `<id>.db` backup files ordered newest to oldest.
     pub fn list_backups(&self) -> BResult<Vec<BackupEntry>> {
         let mut entries = Vec::new();
-        for item in fs::read_dir(self.ensure_dir()?)? {
-            let item = item?;
-            let fname = item.file_name();
-            let Some(id) = fname
-                .to_str()
-                .and_then(|n| n.strip_suffix(".db"))
-                .filter(|s| safe_id(s))
-            else {
-                continue;
-            };
-            let path = item.path();
-            let Ok(Some(meta)) = stat_no_symlink(&path) else {
-                continue;
-            };
-            if !meta.is_file() {
-                continue;
-            }
-            let secs = parse_ts(id, false).unwrap_or_else(|| {
+        for (id, path, meta) in scan_backup_files(self.ensure_dir()?)? {
+            let secs = parse_backup_id_ts(&id).unwrap_or_else(|| {
                 meta.modified()
                     .ok()
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -259,7 +240,7 @@ impl BackupManager {
             });
             let (size_bytes, sha256) = inspect_file(&path, false)?;
             entries.push(BackupEntry {
-                id: id.to_owned(),
+                id,
                 created_at: format_iso_utc(secs),
                 size_bytes,
                 sha256,
@@ -310,7 +291,7 @@ impl BackupManager {
         ));
         conn.execute_batch(&pragma)
             .map_err(|_| BackupError::Corrupt("anahtar hatası".into()))?;
-        conn.execute_batch(SQLCIPHER_PRAGMAS)
+        crate::database::apply_sqlcipher_pragmas(&conn, false)
             .map_err(|_| BackupError::Corrupt("pragma hatası".into()))?;
         let checks: Vec<String> = conn
             .prepare("PRAGMA integrity_check")
@@ -322,22 +303,16 @@ impl BackupManager {
         if checks.len() != 1 || checks[0] != "ok" {
             return Err(BackupError::Corrupt("integrity_check başarısız".into()));
         }
-        let has = |t: &str| {
-            conn.query_row(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1",
-                [t],
+        let schema_version = crate::database::schema_version_raw(&conn)?;
+        let has_events = conn
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'",
+                [],
                 |_| Ok(()),
             )
-            .optional()
-            .map(|o| o.is_some())
-        };
-        let schema_version = if has("schema_version")? {
-            conn.query_row("SELECT version FROM schema_version", [], |r| r.get(0))
-                .optional()?
-        } else {
-            None
-        };
-        let events_count = if has("events")? {
+            .optional()?
+            .is_some();
+        let events_count = if has_events {
             conn.query_row("SELECT COUNT(*) FROM events", [], |r| r.get::<_, i64>(0))?
                 .max(0) as u64
         } else {
@@ -369,8 +344,9 @@ impl BackupManager {
             if i == 0 {
                 keep.insert(entry.id.clone());
             }
-            if let Some(secs) = parse_ts(&entry.created_at, true) {
-                let (y, m, d) = civil_from_unix(secs);
+            if let Ok(utc) = Utc::parse(&entry.created_at) {
+                let (y, m, d, _, _, _, _) = utc.civil();
+                let secs = utc.micros().div_euclid(1_000_000);
                 if daily.len() < policy.keep_daily && daily.insert((y, m, d)) {
                     keep.insert(entry.id.clone());
                 }
@@ -416,28 +392,11 @@ pub fn storage_snapshot(data_dir: &Path, db: &Database) -> BResult<StorageSnapsh
     stat_no_symlink(data_dir)?;
     stat_no_symlink(&backups_dir)?;
     let (backups_count, backups_total_bytes) = if backups_dir.exists() {
-        let mut count = 0usize;
-        let mut total = 0u64;
-        for item in fs::read_dir(&backups_dir)? {
-            let item = item?;
-            let fname = item.file_name();
-            let Some(_id) = fname
-                .to_str()
-                .and_then(|n| n.strip_suffix(".db"))
-                .filter(|s| safe_id(s))
-            else {
-                continue;
-            };
-            let Ok(Some(meta)) = stat_no_symlink(&item.path()) else {
-                continue;
-            };
-            if !meta.is_file() {
-                continue;
-            }
-            count += 1;
-            total = total.saturating_add(meta.len());
-        }
-        (count, total)
+        let files = scan_backup_files(&backups_dir)?;
+        let total = files
+            .iter()
+            .fold(0u64, |acc, (_, _, meta)| acc.saturating_add(meta.len()));
+        (files.len(), total)
     } else {
         (0, 0)
     };
@@ -461,7 +420,7 @@ pub fn storage_snapshot(data_dir: &Path, db: &Database) -> BResult<StorageSnapsh
             .max(0) as u64)
         };
         let ver = if exists("schema_version")? {
-            c.one("SELECT version FROM schema_version", [], |r| r.get(0))?
+            Some(crate::database::schema_version(c)?)
         } else {
             None
         };
@@ -542,8 +501,34 @@ fn available_bytes(path: &Path) -> Option<u64> {
     stat.f_bavail.checked_mul(stat.f_frsize)
 }
 
+fn scan_backup_files(dir: &Path) -> BResult<Vec<(String, PathBuf, fs::Metadata)>> {
+    let mut files = Vec::new();
+    for item in fs::read_dir(dir)? {
+        let item = item?;
+        let fname = item.file_name();
+        let Some(id) = fname
+            .to_str()
+            .and_then(|n| n.strip_suffix(".db"))
+            .filter(|s| safe_id(s))
+        else {
+            continue;
+        };
+        let path = item.path();
+        let Ok(Some(meta)) = stat_no_symlink(&path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        files.push((id.to_owned(), path, meta));
+    }
+    Ok(files)
+}
+
 fn generate_backup_id(secs: i64) -> BResult<String> {
-    let (y, m, d, hh, mm, ss) = ymd_hms(secs);
+    let utc =
+        Utc::from_unix_seconds(secs).ok_or_else(|| BackupError::Corrupt("sistem saati".into()))?;
+    let (y, m, d, hh, mm, ss, _) = utc.civil();
     Ok(format!(
         "{y:04}{m:02}{d:02}T{hh:02}{mm:02}{ss:02}Z-{}",
         hex::encode(random_bytes::<3>().map_err(Error::from)?)
@@ -551,60 +536,44 @@ fn generate_backup_id(secs: i64) -> BResult<String> {
 }
 
 fn format_iso_utc(secs: i64) -> String {
-    let (y, m, d, hh, mm, ss) = ymd_hms(secs);
-    format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z")
+    Utc::from_unix_seconds(secs)
+        .map(Utc::json)
+        .unwrap_or_default()
 }
 
-fn ymd_hms(secs: i64) -> (i64, u32, u32, i64, i64, i64) {
-    let (y, m, d) = civil_from_unix(secs);
-    let r = secs.rem_euclid(86_400);
-    (y, m, d, r / 3600, (r % 3600) / 60, r % 60)
-}
-
-fn parse_ts(s: &str, iso: bool) -> Option<i64> {
-    let idx = if iso {
-        [(0, 4), (5, 7), (8, 10), (11, 13), (14, 16), (17, 19)]
-    } else {
-        let b = s.as_bytes();
-        if s.len() < 16 || b[8] != b'T' || b[15] != b'Z' {
-            return None;
-        }
-        [(0, 4), (4, 6), (6, 8), (9, 11), (11, 13), (13, 15)]
-    };
-    let p = |i: usize| s.get(idx[i].0..idx[i].1)?.parse::<i64>().ok();
-    let (y, m, d, h, min, sec) = (p(0)?, p(1)? as u32, p(2)? as u32, p(3)?, p(4)?, p(5)?);
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || h > 23 || min > 59 || sec > 59 {
+fn parse_backup_id_ts(id: &str) -> Option<i64> {
+    let b = id.as_bytes();
+    if b.len() < 16 || b[8] != b'T' || b[15] != b'Z' {
         return None;
     }
-    Some(days_from_civil(y, m, d) * 86_400 + h * 3600 + min * 60 + sec)
-}
-
-fn civil_from_unix(secs: i64) -> (i64, u32, u32) {
-    let z = secs.div_euclid(86_400) + 719_468;
-    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (
-        yoe + era * 400 + i64::from(month <= 2),
-        month as u32,
-        (doy - (153 * mp + 2) / 5 + 1) as u32,
-    )
-}
-
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let y = year - i64::from(month <= 2);
-    let (era, yoe) = (y.div_euclid(400), y.rem_euclid(400));
-    let doy = (153 * (month as i64 + if month > 2 { -3 } else { 9 }) + 2) / 5 + day as i64 - 1;
-    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+    let digits = |range: std::ops::Range<usize>| -> Option<i64> {
+        let slice = id.get(range)?;
+        if !slice.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        slice.parse::<i64>().ok()
+    };
+    let utc = Utc::from_civil(
+        digits(0..4)?,
+        digits(4..6)?,
+        digits(6..8)?,
+        digits(9..11)?,
+        digits(11..13)?,
+        digits(13..15)?,
+        0,
+    )?;
+    Some(utc.micros().div_euclid(1_000_000))
 }
 
 fn iso_week(secs: i64) -> (i64, u32) {
     let days = secs.div_euclid(86_400);
     let thursday = days - (days + 3).rem_euclid(7) + 3;
-    let (iso_year, _, _) = civil_from_unix(thursday * 86_400);
-    let jan4 = days_from_civil(iso_year, 1, 4);
+    let iso_year = Utc::from_unix_seconds(thursday * 86_400)
+        .map(|u| u.civil().0)
+        .unwrap_or(1970);
+    let jan4 = Utc::from_civil(iso_year, 1, 4, 0, 0, 0, 0)
+        .map(|u| u.micros().div_euclid(86_400_000_000))
+        .unwrap_or(0);
     (
         iso_year,
         (((thursday - (jan4 - (jan4 + 3).rem_euclid(7))) / 7) + 1) as u32,

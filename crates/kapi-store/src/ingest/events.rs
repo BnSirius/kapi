@@ -1,6 +1,7 @@
 //! Event writes shared by submitted and replicated records.
 
-use super::{event_from_row, matches_rules, value_error, Ingest, IngestResult, EVENT_COLUMNS};
+use super::privacy::BlockReason;
+use super::{event_from_row, value_error, Ingest, IngestResult, EVENT_COLUMNS};
 use crate::sync_hooks::Emitter;
 use crate::{Conn, Error, Origin, Result};
 use kapi_model::{json_text, normalize, Event, Source, Utc};
@@ -42,38 +43,17 @@ pub enum EventOutcome {
 
 impl Ingest {
     pub fn submit_events(&self, events: &[Event]) -> Result<IngestResult> {
+        let outcomes = self.submit_events_detailed(events)?;
         let mut result = IngestResult::default();
-        let (mut changed, mut cleared) = (Vec::new(), Vec::new());
-        self.tx(|c| {
-            let current = self.now();
-            let sync = Emitter::open(c, current)?;
-            if self.paused(c, current)? {
-                result.skipped = events.len() as u64;
-                cleared = Self::clear_now(c)?;
-                return Ok(());
+        for outcome in outcomes {
+            match outcome {
+                EventOutcome::Inserted { .. } => result.inserted += 1,
+                EventOutcome::Updated { .. } => result.updated += 1,
+                EventOutcome::Deduplicated { .. }
+                | EventOutcome::Paused
+                | EventOutcome::Blocked => result.skipped += 1,
             }
-            let rules = Self::store_rules(c)?;
-            for event in events {
-                if Self::event_blocked(c, &rules, event, current)? {
-                    result.skipped += 1;
-                    continue;
-                }
-                match Self::write_event(c, event, current, sync.as_ref())? {
-                    EventWrite::Inserted => {
-                        result.inserted += 1;
-                        changed.push(Value::String(event.id.clone()));
-                    }
-                    EventWrite::Updated { canonical_id } => {
-                        result.updated += 1;
-                        changed.push(Value::String(canonical_id));
-                    }
-                    EventWrite::Conflict | EventWrite::Unchanged { .. } => result.skipped += 1,
-                }
-            }
-            Ok(())
-        })?;
-        self.notify("now", cleared.into_iter().map(Value::String).collect());
-        self.notify("event", changed);
+        }
         Ok(result)
     }
 
@@ -92,16 +72,11 @@ impl Ingest {
             }
             let rules = Self::store_rules(c)?;
             for event in events {
-                if event.started_at.micros_since(current) > 24 * super::HOUR_MICROS {
-                    outcomes.push(EventOutcome::Blocked);
-                    continue;
-                }
-                if Self::event_paused(c, event)? {
-                    outcomes.push(EventOutcome::Paused);
-                    continue;
-                }
-                if matches_rules(&rules, &Self::event_probe_of(event)) {
-                    outcomes.push(EventOutcome::Blocked);
+                if let Some(reason) = Self::event_block_reason(c, &rules, event, current)? {
+                    outcomes.push(match reason {
+                        BlockReason::Paused => EventOutcome::Paused,
+                        BlockReason::Blocked => EventOutcome::Blocked,
+                    });
                     continue;
                 }
                 match Self::write_event(c, event, current, sync.as_ref())? {
@@ -166,18 +141,14 @@ impl Ingest {
                 return Ok(EventWrite::Conflict);
             }
             let ended = event.ended_at()?.map(Utc::timestamp);
-            let media_item_id = if matches!(
-                event.event_type,
-                kapi_model::EventType::Watch
-                    | kapi_model::EventType::Game
-                    | kapi_model::EventType::Read
-                    | kapi_model::EventType::Listen
+            let media_item_id = match crate::catalog::resolve_event_item(
+                c,
+                event,
+                now.micros().div_euclid(1_000_000),
             ) {
-                crate::catalog::resolve_event_item(c, event, now.micros().div_euclid(1_000_000))
-                    .ok()
-                    .flatten()
-            } else {
-                None
+                Ok(id) => id,
+                Err(Error::Value(_)) => None,
+                Err(err) => return Err(err),
             };
             c.execute(
                 "INSERT INTO events (id, kind, type, source, device_id, dedup_key, content_key, \

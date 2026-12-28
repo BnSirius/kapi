@@ -7,11 +7,11 @@
 //! * `GET /v1/search` — required `?q=`, optional `&kind=&limit=` (strict query, view-scoped).
 use crate::bridge::{kview, Policy};
 use crate::handlers::{ok, S};
-use crate::http::{Ctx, Fail, R};
+use crate::http::{parse_limit, Ctx, Fail, R};
 use crate::state::dbf;
 use crate::util::ascii_int;
 use kapi_store::catalog::{
-    self, Catalog, MediaKind, DEFAULT_HISTORY_LIMIT, DEFAULT_SEARCH_LIMIT, MAX_HISTORY_LIMIT,
+    self, MediaKind, DEFAULT_HISTORY_LIMIT, DEFAULT_SEARCH_LIMIT, MAX_HISTORY_LIMIT,
     MAX_ITEM_ID_CHARS, MAX_SEARCH_LIMIT,
 };
 use kapi_store::Error as StoreError;
@@ -44,16 +44,6 @@ fn parse_season(ctx: &Ctx) -> Result<Option<i64>, Fail> {
     }
 }
 
-fn parse_limit(ctx: &Ctx, default: usize, max: usize) -> Result<usize, Fail> {
-    match ctx.query.get("limit") {
-        None => Ok(default),
-        Some(text) => ascii_int(text)
-            .filter(|n| *n >= 1 && *n <= max as i64)
-            .map(|n| n as usize)
-            .ok_or_else(Fail::query_invalid),
-    }
-}
-
 fn parse_kind(ctx: &Ctx) -> Result<Option<MediaKind>, Fail> {
     match ctx.query.get("kind") {
         None => Ok(None),
@@ -80,10 +70,10 @@ pub fn get_item(state: S, ctx: &Ctx) -> R {
         let policy = Policy(kview(&view)?);
         let detail = live
             .db
-            .read(|c| Catalog::get_detail(c, id, &view, Some(&policy)))
+            .read(|c| catalog::get_detail(c, id, &view, Some(&policy)))
             .map_err(map_catalog_err)?
             .ok_or_else(|| Fail::new(404))?;
-        ok(&detail)
+        ok(&serde_json::json!(detail))
     })
 }
 
@@ -97,10 +87,10 @@ pub fn get_children(state: S, ctx: &Ctx) -> R {
         let policy = Policy(kview(&view)?);
         let payload = live
             .db
-            .read(|c| Catalog::list_children(c, id, season, &view, Some(&policy)))
+            .read(|c| catalog::list_children(c, id, season, &view, Some(&policy)))
             .map_err(map_catalog_err)?
             .ok_or_else(|| Fail::new(404))?;
-        ok(&payload)
+        ok(&serde_json::json!(payload))
     })
 }
 
@@ -115,10 +105,10 @@ pub fn get_history(state: S, ctx: &Ctx) -> R {
         let policy = Policy(kview(&view)?);
         let payload = live
             .db
-            .read(|c| Catalog::list_history(c, id, &view, Some(&policy), limit, cursor))
+            .read(|c| catalog::list_history(c, id, &view, Some(&policy), limit, cursor))
             .map_err(map_catalog_err)?
             .ok_or_else(|| Fail::new(404))?;
-        ok(&payload)
+        ok(&serde_json::json!(payload))
     })
 }
 
@@ -141,6 +131,6 @@ pub fn search(state: S, ctx: &Ctx) -> R {
             .db
             .read(|c| catalog::search(c, trimmed, kind, &view, limit))
             .map_err(map_catalog_err)?;
-        ok(&payload)
+        ok(&serde_json::json!(payload))
     })
 }

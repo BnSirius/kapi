@@ -1,5 +1,7 @@
 //! Deterministic identifier extraction and event → `media_item_id` linking.
-use super::{upsert_relation, Catalog, MediaIdentifier, MediaItemInput, MediaKind, RelationKind};
+use super::{
+    upsert_item, upsert_relation, MediaIdentifier, MediaItemInput, MediaKind, RelationKind,
+};
 use crate::{Conn, Result};
 use kapi_model::{normalize, Event, EventType, Source};
 use rusqlite::params;
@@ -53,7 +55,7 @@ fn resolve_or_upsert(
             return Ok(Some(existing_id));
         }
     }
-    Ok(Some(Catalog::upsert_item(c, &input, now_unix)?.id))
+    Ok(Some(upsert_item(c, &input, now_unix)?.id))
 }
 
 fn item_input(

@@ -1,13 +1,20 @@
 //! Persistent media catalog: canonical `media_items`, cross-source `media_identifiers`,
 //! parent/child `media_relations`, event linking, and indexed detail/history/search queries.
+mod history;
 mod queries;
 mod resolve;
+mod search;
 
+pub use history::{
+    list_history, HistoryItem, HistoryPage, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT,
+};
 pub use queries::{
-    get_detail, list_children, list_history, search, DEFAULT_HISTORY_LIMIT, DEFAULT_SEARCH_LIMIT,
-    MAX_HISTORY_LIMIT, MAX_SEARCH_LIMIT,
+    get_detail, list_children, ChildItem, ChildrenPage, ChildrenSummary, HistorySummary,
+    IdentifierView, MediaDetail,
 };
 pub use resolve::{link_event, resolve_event_item};
+pub(crate) use search::escape_like;
+pub use search::{search, SearchResult, DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT};
 
 use crate::{Conn, Error, Result};
 use kapi_model::{json_text, normalize};
@@ -236,53 +243,43 @@ pub(crate) fn merge_meta_objects(existing: &Value, incoming: &Value) -> Value {
     Value::Object(merged)
 }
 
-pub(crate) fn load_item(c: &Conn<'_>, id: &str) -> Result<Option<MediaItem>> {
-    let row = c.one(
-        "SELECT id, kind, title, norm_title, subtitle, release_year, meta_json, created_at, updated_at \
-         FROM media_items WHERE id = ?",
-        [id],
-        |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, Option<i64>>(5)?,
-                r.get::<_, String>(6)?,
-                r.get::<_, i64>(7)?,
-                r.get::<_, i64>(8)?,
-            ))
-        },
-    )?;
-    row.map(
-        |(
+pub(crate) const MEDIA_ITEM_COLUMNS: &str =
+    "id, kind, title, norm_title, subtitle, release_year, meta_json, created_at, updated_at";
+
+pub(crate) fn media_item_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Result<MediaItem>> {
+    let id: String = r.get(0)?;
+    let kind_str: String = r.get(1)?;
+    let title: String = r.get(2)?;
+    let norm_title: String = r.get(3)?;
+    let subtitle: Option<String> = r.get(4)?;
+    let release_year: Option<i64> = r.get(5)?;
+    let meta_json: String = r.get(6)?;
+    let created_at: i64 = r.get(7)?;
+    let updated_at: i64 = r.get(8)?;
+    Ok((|| {
+        let kind = MediaKind::parse(&kind_str).ok_or(Error::Invalid)?;
+        let meta: Value =
+            serde_json::from_str(&meta_json).unwrap_or_else(|_| Value::Object(Map::new()));
+        Ok(MediaItem {
             id,
             kind,
             title,
             norm_title,
             subtitle,
             release_year,
-            meta_json,
+            meta,
             created_at,
             updated_at,
-        )| {
-            let kind = MediaKind::parse(&kind).ok_or(Error::Invalid)?;
-            let meta: Value =
-                serde_json::from_str(&meta_json).unwrap_or_else(|_| Value::Object(Map::new()));
-            Ok(MediaItem {
-                id,
-                kind,
-                title,
-                norm_title,
-                subtitle,
-                release_year,
-                meta,
-                created_at,
-                updated_at,
-            })
-        },
-    )
+        })
+    })())
+}
+
+pub(crate) fn load_item(c: &Conn<'_>, id: &str) -> Result<Option<MediaItem>> {
+    c.one(
+        &format!("SELECT {MEDIA_ITEM_COLUMNS} FROM media_items WHERE id = ?"),
+        [id],
+        media_item_from_row,
+    )?
     .transpose()
 }
 
@@ -318,158 +315,105 @@ pub(crate) fn upsert_relation(
     Ok(())
 }
 
-/// Stateless catalog operations over a store [`Conn`].
-pub struct Catalog;
-
-impl Catalog {
-    /// Insert or merge a media item (even without any associated event).
-    ///
-    /// If any identifier `(scheme, value)` already points to a persistent `media_item_id`,
-    /// that item is kept and updated (merging metadata, identifiers, and relations).
-    pub fn upsert_item(c: &Conn<'_>, input: &MediaItemInput, now_unix: i64) -> Result<MediaItem> {
-        let title = clean_title(&input.title)?;
-        let norm_title = normalize(&title);
-        if norm_title.is_empty() {
-            return Err(Error::Value("Geçersiz medya başlığı".into()));
+/// Insert or merge a media item (even without any associated event).
+///
+/// If any identifier `(scheme, value)` already points to a persistent `media_item_id`,
+/// that item is kept and updated (merging metadata, identifiers, and relations).
+pub fn upsert_item(c: &Conn<'_>, input: &MediaItemInput, now_unix: i64) -> Result<MediaItem> {
+    let title = clean_title(&input.title)?;
+    let norm_title = normalize(&title);
+    if norm_title.is_empty() {
+        return Err(Error::Value("Geçersiz medya başlığı".into()));
+    }
+    let subtitle = input
+        .subtitle
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.chars().count() <= MAX_TITLE_CHARS)
+        .map(str::to_owned);
+    let release_year = input.release_year.filter(|y| (1800..=2200).contains(y));
+    let mut idents: BTreeSet<(String, String)> = BTreeSet::new();
+    for ident in &input.identifiers {
+        if let Some(pair) = clean_ident(&ident.scheme, &ident.value) {
+            idents.insert(pair);
         }
-        let subtitle = input
-            .subtitle
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && s.chars().count() <= MAX_TITLE_CHARS)
-            .map(str::to_owned);
-        let release_year = input.release_year.filter(|y| (1800..=2200).contains(y));
-        let mut idents: BTreeSet<(String, String)> = BTreeSet::new();
-        for ident in &input.identifiers {
-            if let Some(pair) = clean_ident(&ident.scheme, &ident.value) {
-                idents.insert(pair);
-            }
+    }
+    let mut matched_id: Option<String> = None;
+    for (scheme, value) in &idents {
+        if let Some(found) = c.one(
+            "SELECT media_item_id FROM media_identifiers WHERE scheme = ? AND value = ?",
+            [scheme.as_str(), value.as_str()],
+            |r| r.get::<_, String>(0),
+        )? {
+            matched_id = Some(found);
+            break;
         }
-        let mut matched_id: Option<String> = None;
-        for (scheme, value) in &idents {
-            if let Some(found) = c.one(
-                "SELECT media_item_id FROM media_identifiers WHERE scheme = ? AND value = ?",
-                [scheme.as_str(), value.as_str()],
-                |r| r.get::<_, String>(0),
-            )? {
-                matched_id = Some(found);
-                break;
-            }
-        }
-        let item_id = if let Some(id) = matched_id {
-            if let Some(existing) = load_item(c, &id)? {
-                let merged_meta = merge_meta_objects(&existing.meta, &input.meta);
-                let merged_sub = subtitle.or(existing.subtitle);
-                let merged_year = release_year.or(existing.release_year);
-                let encoded = json_text(&merged_meta)?;
-                c.execute(
-                    "UPDATE media_items SET title = ?, norm_title = ?, subtitle = ?, \
-                     release_year = ?, meta_json = ?, updated_at = ? WHERE id = ?",
-                    params![
-                        title,
-                        norm_title,
-                        merged_sub,
-                        merged_year,
-                        encoded,
-                        now_unix,
-                        id
-                    ],
-                )?;
-            }
-            id
-        } else {
-            let new_id = kapi_crypto::ids::new_id()?;
-            let meta_obj = if input.meta.is_object() {
-                input.meta.clone()
-            } else {
-                Value::Object(Map::new())
-            };
-            let encoded = json_text(&meta_obj)?;
+    }
+    let item_id = if let Some(id) = matched_id {
+        if let Some(existing) = load_item(c, &id)? {
+            let merged_meta = merge_meta_objects(&existing.meta, &input.meta);
+            let merged_sub = subtitle.or(existing.subtitle);
+            let merged_year = release_year.or(existing.release_year);
+            let encoded = json_text(&merged_meta)?;
             c.execute(
-                "INSERT INTO media_items (id, kind, title, norm_title, subtitle, release_year, \
-                 meta_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "UPDATE media_items SET title = ?, norm_title = ?, subtitle = ?, \
+                 release_year = ?, meta_json = ?, updated_at = ? WHERE id = ?",
                 params![
-                    new_id,
-                    input.kind.as_str(),
                     title,
                     norm_title,
-                    subtitle,
-                    release_year,
+                    merged_sub,
+                    merged_year,
                     encoded,
                     now_unix,
-                    now_unix
+                    id
                 ],
             )?;
-            new_id
+        }
+        id
+    } else {
+        let new_id = kapi_crypto::ids::new_id()?;
+        let meta_obj = if input.meta.is_object() {
+            input.meta.clone()
+        } else {
+            Value::Object(Map::new())
         };
-        for (scheme, value) in &idents {
-            c.execute(
-                "INSERT INTO media_identifiers (scheme, value, media_item_id) VALUES (?, ?, ?) \
-                 ON CONFLICT(scheme, value) DO NOTHING",
-                params![scheme, value, item_id],
-            )?;
-        }
-        for rel in &input.relations {
-            let parent = if rel.parent_id.is_empty() {
-                item_id.as_str()
-            } else {
-                rel.parent_id.as_str()
-            };
-            let child = if rel.child_id.is_empty() {
-                item_id.as_str()
-            } else {
-                rel.child_id.as_str()
-            };
-            upsert_relation(c, parent, child, rel.rel, rel.position)?;
-        }
-        load_item(c, &item_id)?.ok_or(Error::Invalid)
+        let encoded = json_text(&meta_obj)?;
+        c.execute(
+            "INSERT INTO media_items (id, kind, title, norm_title, subtitle, release_year, \
+             meta_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            params![
+                new_id,
+                input.kind.as_str(),
+                title,
+                norm_title,
+                subtitle,
+                release_year,
+                encoded,
+                now_unix,
+                now_unix
+            ],
+        )?;
+        new_id
+    };
+    for (scheme, value) in &idents {
+        c.execute(
+            "INSERT INTO media_identifiers (scheme, value, media_item_id) VALUES (?, ?, ?) \
+             ON CONFLICT(scheme, value) DO NOTHING",
+            params![scheme, value, item_id],
+        )?;
     }
-
-    pub fn link_event(
-        c: &Conn<'_>,
-        event: &kapi_model::Event,
-        now_unix: i64,
-    ) -> Result<Option<String>> {
-        resolve::link_event(c, event, now_unix)
+    for rel in &input.relations {
+        let parent = if rel.parent_id.is_empty() {
+            item_id.as_str()
+        } else {
+            rel.parent_id.as_str()
+        };
+        let child = if rel.child_id.is_empty() {
+            item_id.as_str()
+        } else {
+            rel.child_id.as_str()
+        };
+        upsert_relation(c, parent, child, rel.rel, rel.position)?;
     }
-
-    pub fn get_detail(
-        c: &Conn<'_>,
-        id: &str,
-        view: &crate::views::View,
-        policy: Option<&dyn crate::queries::ViewPolicy>,
-    ) -> Result<Option<Value>> {
-        queries::get_detail(c, id, view, policy)
-    }
-
-    pub fn list_children(
-        c: &Conn<'_>,
-        id: &str,
-        season_opt: Option<i64>,
-        view: &crate::views::View,
-        policy: Option<&dyn crate::queries::ViewPolicy>,
-    ) -> Result<Option<Value>> {
-        queries::list_children(c, id, season_opt, view, policy)
-    }
-
-    pub fn list_history(
-        c: &Conn<'_>,
-        id: &str,
-        view: &crate::views::View,
-        policy: Option<&dyn crate::queries::ViewPolicy>,
-        limit: usize,
-        cursor: Option<&str>,
-    ) -> Result<Option<Value>> {
-        queries::list_history(c, id, view, policy, limit, cursor)
-    }
-
-    pub fn search(
-        c: &Conn<'_>,
-        query: &str,
-        kind_opt: Option<MediaKind>,
-        view: &crate::views::View,
-        limit: usize,
-    ) -> Result<Value> {
-        queries::search(c, query, kind_opt, view, limit)
-    }
+    load_item(c, &item_id)?.ok_or(Error::Invalid)
 }

@@ -185,6 +185,7 @@ pub fn list_reviews(state: S, ctx: &Ctx) -> R {
             sort,
             limit,
             cursor,
+            query: None,
         };
         let page = live
             .db
@@ -275,6 +276,7 @@ pub fn public_reviews(state: S, ctx: &Ctx) -> R {
             sort,
             limit,
             cursor,
+            query: None,
         };
         let page = live
             .db

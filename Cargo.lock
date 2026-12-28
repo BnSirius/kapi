@@ -1098,6 +1098,7 @@ dependencies = [
  "sha2",
  "subtle",
  "tempfile",
+ "url",
  "zeroize",
 ]
 

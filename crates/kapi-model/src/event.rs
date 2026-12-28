@@ -34,6 +34,7 @@ string_enum!(Source {
     Maloja => "maloja",
     Koito => "koito",
     Trakt => "trakt",
+    Jellyfin => "jellyfin",
     Hardcover => "hardcover",
     Steam => "steam",
     Heroic => "heroic",

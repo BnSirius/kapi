@@ -1,7 +1,6 @@
 //! Pure URL, credential, session, and history item parsing helpers for Jellyfin.
 use crate::common::stable_key;
 use crate::error::{PollResult, RunnerResult};
-use crate::http::{py_int, Headers};
 use crate::net_policy::is_global;
 use crate::selfhosted::base_url as validate_selfhosted_url;
 use crate::settings::err;
@@ -29,13 +28,6 @@ pub(super) fn validate_api_key(value: &str) -> RunnerResult<String> {
         return Err(err("Geçersiz API anahtarı"));
     }
     Ok(key.to_owned())
-}
-pub(super) fn retry_seconds(headers: &Headers) -> i64 {
-    headers
-        .get("retry-after")
-        .as_deref()
-        .and_then(py_int)
-        .map_or(60, |n| n.clamp(1, 3600) as i64)
 }
 
 /// Allow `https://`, or `http://` only for loopback / private LAN hosts.
@@ -211,7 +203,7 @@ pub(super) fn history_event(
             meta.insert("album".into(), json!(al));
         }
     }
-    let mut val = json!({"kind": if dur.is_some() { "span" } else { "instant" }, "type": ev_type, "source": INGEST_SOURCE, "device_id": device_id, "dedup_key": format!("{INGEST_SOURCE}:jellyfin:{hash}"), "title": title, "subtitle": subtitle, "started_at": played_at.json(), "meta": meta});
+    let mut val = json!({"kind": if dur.is_some() { "span" } else { "instant" }, "type": ev_type, "source": INGEST_SOURCE, "device_id": device_id, "dedup_key": format!("{INGEST_SOURCE}:{hash}"), "title": title, "subtitle": subtitle, "started_at": played_at.json(), "meta": meta});
     if let Some(d) = dur {
         val["duration_s"] = json!(d);
     }

@@ -45,7 +45,7 @@ pub mod vds_copy;
 pub mod vds_read_mode;
 pub mod views;
 pub mod webhooks;
-pub use database::{Conn, Database, DeviceIdSource, Origin};
+pub use database::{schema_version, Conn, Database, DeviceIdSource, Origin};
 pub use kapi_crypto::KdfParams;
 pub use stored_trust::StoredTrust;
 

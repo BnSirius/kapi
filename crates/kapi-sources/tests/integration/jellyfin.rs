@@ -63,13 +63,21 @@ impl Body for OneChunk {
     }
 }
 
-type MockReply = Result<(u16, Vec<u8>), TransportError>;
+type MockReply = Result<(u16, Vec<(String, String)>, Vec<u8>), TransportError>;
 struct RawHttp {
     seen: Mutex<Vec<Request>>,
     replies: Mutex<VecDeque<MockReply>>,
 }
 impl RawHttp {
-    fn new(replies: Vec<MockReply>) -> Arc<Self> {
+    fn new(replies: Vec<Result<(u16, Vec<u8>), TransportError>>) -> Arc<Self> {
+        Self::with_headers(
+            replies
+                .into_iter()
+                .map(|r| r.map(|(s, b)| (s, Vec::new(), b)))
+                .collect(),
+        )
+    }
+    fn with_headers(replies: Vec<MockReply>) -> Arc<Self> {
         Arc::new(Self {
             seen: Mutex::new(Vec::new()),
             replies: Mutex::new(replies.into()),
@@ -97,10 +105,11 @@ impl Transport for RawHttp {
             .pop_front()
             .expect("unexpected request");
         Box::pin(async move {
-            let (status, bytes) = next?;
+            let (status, raw_headers, bytes) = next?;
+            let headers = Headers::from_pairs(raw_headers);
             Ok(Response {
                 status,
-                headers: Headers::new(),
+                headers,
                 body: Box::new(OneChunk(Some(bytes))),
             })
         })
@@ -335,11 +344,13 @@ async fn jellyfin_collect_movie_episode_audio_and_now_slot() {
 
     jf.poll(&ctx).await.unwrap();
     let (src, now) = now_payload(&store, "watching").unwrap();
-    assert_eq!(src, JF_SOURCE);
+    assert_eq!(JF_SOURCE, "jellyfin");
+    assert_eq!(src, "jellyfin");
     assert_eq!(now["title"], "Live Film");
 
     let events = event_rows(&store);
     assert_eq!(events.len(), 3);
+    assert!(events.iter().all(|e| e.1 == "jellyfin"));
     assert!(events[0].3.contains("\"tmdb_id\":\"329865\""));
     assert!(events[0].3.contains("\"imdb_id\":\"tt2543164\""));
     assert_eq!(events[2].0, "listen");
@@ -347,4 +358,44 @@ async fn jellyfin_collect_movie_episode_audio_and_now_slot() {
     // Repeated poll must deduplicate cleanly
     jf.poll(&ctx).await.unwrap();
     assert_eq!(event_rows(&store).len(), 3);
+
+    // Purge must remove jellyfin events and clear now slots
+    assert_eq!(jf.purge(&store.db, &store.ingest).unwrap(), 3);
+    assert!(event_rows(&store).is_empty());
+    assert!(now_payload(&store, "watching").is_none());
+}
+
+#[tokio::test]
+async fn jellyfin_rate_limited_propagates_retry_after() {
+    let store = storage(DEVICE);
+    let jf = Jellyfin::new();
+    let uid = "0123456789abcdef0123456789abcdef";
+    let mut cfg = jf
+        .validate(map_of(json!({
+            "enabled": true, "base_url": "http://192.168.1.20:8096", "user_id": uid, "api_key": "jf-key"
+        })))
+        .unwrap();
+    store
+        .db
+        .transaction(|c| {
+            jf.configure(c, &Settings::default(), &mut cfg, at())
+                .unwrap();
+            Ok(())
+        })
+        .unwrap();
+    let http = RawHttp::with_headers(vec![Ok((
+        429,
+        vec![("retry-after".into(), "120".into())],
+        b"{}".to_vec(),
+    ))]);
+    let (ctx, _) = source_ctx(&store, cfg, http);
+    let err = jf.poll(&ctx).await.unwrap_err();
+    match err {
+        kapi_sources::PollError::Source(se) => {
+            assert_eq!(se.reason, "jellyfin_rate_limited");
+            assert!(se.degraded);
+            assert_eq!(se.retry_after_s(), Some(120));
+        }
+        other => panic!("expected Source error, got {other:?}"),
+    }
 }

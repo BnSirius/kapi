@@ -29,29 +29,12 @@ fn backup_fail(err: BackupError) -> Fail {
     }
 }
 
-fn schema_version(db: &kapi_store::Database) -> Result<Option<i64>, Fail> {
-    db.read(|c| {
-        let has_table = c
-            .one(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_version'",
-                [],
-                |_| Ok(()),
-            )?
-            .is_some();
-        if !has_table {
-            return Ok(None);
-        }
-        c.one("SELECT version FROM schema_version", [], |r| r.get(0))
-    })
-    .map_err(dbf)
-}
-
 /// `GET /v1/system/health`: operational health summary (no personal content or secrets).
 pub fn health(state: S, ctx: &Ctx) -> R {
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
         ctx.query.only(&[])?;
-        let schema_version = schema_version(&live.db)?;
+        let schema_version = live.db.read(kapi_store::schema_version).map_err(dbf)?;
         let sources: Value = match state.runner() {
             Some(runner) => runner.health_snapshots(),
             None => json!([]),
@@ -68,13 +51,12 @@ pub fn health(state: S, ctx: &Ctx) -> R {
 
 /// `GET /v1/system/storage`: aggregate database, WAL, backup, and table-count metrics.
 pub fn storage(state: S, ctx: &Ctx) -> R {
-    let (data_dir, db) = state.with_state(|| {
+    state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
         ctx.query.only(&[])?;
-        Ok::<_, Fail>((state.cfg.data_dir.clone(), Arc::clone(&live.db)))
-    })?;
-    let snapshot = storage_snapshot(&data_dir, &db).map_err(backup_fail)?;
-    ok(&json!(snapshot))
+        let snapshot = storage_snapshot(&state.cfg.data_dir, &live.db).map_err(backup_fail)?;
+        ok(&json!(snapshot))
+    })
 }
 
 /// `GET /v1/system/jobs`: aggregate state of background/async job lanes (no personal content).
@@ -103,25 +85,20 @@ pub fn jobs(state: S, ctx: &Ctx) -> R {
 
 /// `GET /v1/system/metrics`: basic operational counters (no personal content or secrets).
 pub fn metrics(state: S, ctx: &Ctx) -> R {
-    let (data_dir, db, sources_count) = state.with_state(|| {
+    state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
         ctx.query.only(&[])?;
         let sources_count = state.runner().map_or(0, |runner| runner.available().len());
-        Ok::<_, Fail>((
-            state.cfg.data_dir.clone(),
-            Arc::clone(&live.db),
-            sources_count,
-        ))
-    })?;
-    let snapshot = storage_snapshot(&data_dir, &db).map_err(backup_fail)?;
-    ok(&json!({
-        "schema_version": snapshot.schema_version,
-        "events_count": snapshot.events_count,
-        "reviews_count": snapshot.reviews_count,
-        "media_items_count": snapshot.media_items_count,
-        "backups_count": snapshot.backups_count,
-        "sources_count": sources_count,
-    }))
+        let snapshot = storage_snapshot(&state.cfg.data_dir, &live.db).map_err(backup_fail)?;
+        ok(&json!({
+            "schema_version": snapshot.schema_version,
+            "events_count": snapshot.events_count,
+            "reviews_count": snapshot.reviews_count,
+            "media_items_count": snapshot.media_items_count,
+            "backups_count": snapshot.backups_count,
+            "sources_count": sources_count,
+        }))
+    })
 }
 
 /// `GET /v1/backups`: lists encrypted backup files under `<data_dir>/backups/`.

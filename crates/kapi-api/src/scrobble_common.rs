@@ -109,14 +109,14 @@ impl ScrobbleAdmission {
     }
 
     /// Requires an unlocked vault, passes the failed-auth limiter, parses the Authorization
-    /// header, validates the token, and enforces the explicit `scope` (never implied by `admin`).
-    pub(crate) fn authenticate(
+    /// header, validates the token, and runs `check` against the token metadata.
+    pub(crate) fn authenticate_with<T>(
         &self,
         state: S,
         ctx: &Ctx,
-        scope: &str,
+        check: impl FnOnce(&TokenInfo) -> Option<T>,
         make_error: impl Fn(AuthFailure) -> Fail,
-    ) -> Result<Arc<Live>, Fail> {
+    ) -> Result<(Arc<Live>, T), Fail> {
         let live = state.require_unlocked()?;
         let now = clock_seconds(&state.cfg.clock);
         self.check_throttled(now, &ctx.peer, &make_error)?;
@@ -133,9 +133,27 @@ impl ScrobbleAdmission {
             self.failed_auth(now, &ctx.peer);
             return Err(make_error(AuthFailure::Invalid));
         };
-        if !info.has_explicit(scope) {
+        let Some(authorized) = check(&info) else {
             return Err(make_error(AuthFailure::WrongScope));
-        }
+        };
+        Ok((live, authorized))
+    }
+
+    /// Requires an unlocked vault, passes the failed-auth limiter, parses the Authorization
+    /// header, validates the token, and enforces the explicit `scope` (never implied by `admin`).
+    pub(crate) fn authenticate(
+        &self,
+        state: S,
+        ctx: &Ctx,
+        scope: &str,
+        make_error: impl Fn(AuthFailure) -> Fail,
+    ) -> Result<Arc<Live>, Fail> {
+        let (live, ()) = self.authenticate_with(
+            state,
+            ctx,
+            |info| info.has_explicit(scope).then_some(()),
+            make_error,
+        )?;
         Ok(live)
     }
 

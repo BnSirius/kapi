@@ -1,10 +1,10 @@
 //! Incremental change feed (`GET /v1/changes`) and opt-in signed webhooks (`/v1/webhooks`).
 use crate::codes;
 use crate::handlers::{no_content, ok, S};
-use crate::http::{object, opt_bool, req_str, str_list, Ctx, Fail, R};
+use crate::http::{object, opt_bool, parse_limit, req_str, str_list, Ctx, Fail, R};
 use crate::owner_gate::{OwnerDenied, OwnerGate};
 use crate::state::dbf;
-use crate::util::{ascii_int, json_response};
+use crate::util::json_response;
 use kapi_store::changes::{self, ChangesError, DEFAULT_LIMIT, MAX_LIMIT};
 use kapi_store::webhooks;
 use kapi_store::Error as StoreError;
@@ -16,18 +16,12 @@ pub fn list_changes(state: S, ctx: &Ctx) -> R {
         let (live, _, view) = state.read_view(ctx)?;
         ctx.query.only(&["cursor", "limit"])?;
         let cursor = ctx.query.get("cursor");
-        let limit = match ctx.query.get("limit") {
-            None => DEFAULT_LIMIT,
-            Some(text) => ascii_int(text)
-                .filter(|n| *n >= 1 && *n <= MAX_LIMIT as i64)
-                .map(|n| n as usize)
-                .ok_or_else(Fail::query_invalid)?,
-        };
+        let limit = parse_limit(ctx, DEFAULT_LIMIT, MAX_LIMIT)?;
         let page =
             changes::list_changes(&live.db, &view, cursor, limit).map_err(|err| match err {
-                Ok(ChangesError::InvalidCursor) => Fail::query_invalid(),
-                Ok(ChangesError::CursorExpired) => Fail::coded(409, codes::CURSOR_EXPIRED),
-                Err(store_err) => dbf(store_err),
+                ChangesError::InvalidCursor => Fail::query_invalid(),
+                ChangesError::CursorExpired => Fail::coded(409, codes::CURSOR_EXPIRED),
+                ChangesError::Store(store_err) => dbf(store_err),
             })?;
         ok(&json!({
             "changes": page.changes,

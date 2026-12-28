@@ -7,12 +7,15 @@
 //!   the key travels strictly in `Authorization: MediaBrowser Token="<key>"`.
 //! * `test_connection` never leaks a stored `api_key` to a candidate `base_url` or `user_id`.
 //!
-//! Until `kapi_model::Source` defines a `jellyfin` variant, events and `now` slots use
-//! [`INGEST_SOURCE`] (`"scrobble"`) with `scrobble:jellyfin:<sha256>` and `meta.collector`.
+//! * Events and `now` slots use [`INGEST_SOURCE`] (`"jellyfin"`, matching
+//!   `kapi_model::Source::Jellyfin`) with `jellyfin:<sha256>` dedup keys.
+//! * Rate-limit backoff on HTTP `429` is returned via `SourceError::with_retry_after` so
+//!   `SchedulerState` remains the single authority for backoff scheduling.
 use crate::common::pause_epoch;
 use crate::error::{PollError, PollResult, RunnerResult, SourceError};
 use crate::http::{exchange, BoxFuture, Method, Request, Transport};
 use crate::json::parse_unique;
+use crate::scheduler::parse_retry_after_seconds;
 use crate::settings::{err, Fields, Settings};
 use crate::source::{
     ConfigureEffects, ConnectionContext, Source, SourceContext, SourceStatus, State,
@@ -22,12 +25,12 @@ use kapi_store::ingest::Ingest;
 use kapi_store::{Conn, Database};
 use serde_json::{json, Map, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use url::Url;
 
 pub const NAME: &str = "jellyfin";
-pub const INGEST_SOURCE: &str = "scrobble";
+pub const INGEST_SOURCE: &str = NAME;
 pub const SECRET_NAME: &str = "source:jellyfin:api_key";
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const ROUND_TIMEOUT: Duration = Duration::from_secs(25);
@@ -40,7 +43,6 @@ pub struct Jellyfin {
     generation: AtomicU64,
     poll_lock: tokio::sync::Mutex<()>,
     http_lock: tokio::sync::Mutex<()>,
-    retry_at: Mutex<Option<Utc>>,
 }
 impl Default for Jellyfin {
     fn default() -> Self {
@@ -53,24 +55,19 @@ impl Jellyfin {
             generation: AtomicU64::new(0),
             poll_lock: tokio::sync::Mutex::new(()),
             http_lock: tokio::sync::Mutex::new(()),
-            retry_at: Mutex::new(None),
         }
     }
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 mod parse;
 
-use parse::{history_event, retry_seconds, session_item, validate_api_key};
+use parse::{history_event, session_item, validate_api_key};
 pub use parse::{validate_base_url, validate_user_id};
 
 struct Env<'a> {
     base_url: &'a str,
     key: Option<String>,
     transport: &'a Arc<dyn Transport>,
-    clock: &'a (dyn Fn() -> Utc + Send + Sync),
 }
 struct Guard {
     generation: u64,
@@ -120,40 +117,36 @@ impl Jellyfin {
         if let Some((ctx, g)) = guarded {
             self.ready(ctx, g)?;
         }
-        if lock(&self.retry_at).is_some_and(|at| (env.clock)() < at) {
-            return Err(SourceError::degraded("jellyfin_rate_limited").into());
-        }
-        let mut retry = None;
-        let out: Result<Value, (&'static str, bool, bool)> =
+        let out: Result<Value, SourceError> =
             match exchange(env.transport.as_ref(), req, MAX_RESPONSE_BYTES, |s| {
                 s == 200
             })
             .await
             {
-                Err(_) => Err(("jellyfin_unavailable", true, false)),
+                Err(_) => Err(SourceError::unreachable("jellyfin_unavailable")),
                 Ok(ex) => match ex.status {
                     200 => match ex.body {
                         Some(Ok(raw)) => parse_unique(&raw)
-                            .map_err(|_| ("jellyfin_invalid_response", false, false)),
-                        _ => Err(("jellyfin_invalid_response", false, false)),
+                            .map_err(|_| SourceError::new("jellyfin_invalid_response")),
+                        _ => Err(SourceError::new("jellyfin_invalid_response")),
                     },
-                    401 | 403 => Err(("jellyfin_auth_required", false, false)),
-                    404 => Err(("jellyfin_not_found", false, false)),
+                    401 | 403 => Err(SourceError::new("jellyfin_auth_required")),
+                    404 => Err(SourceError::new("jellyfin_not_found")),
                     429 => {
-                        retry = Some(retry_seconds(&ex.headers));
-                        Err(("jellyfin_rate_limited", false, true))
+                        let secs =
+                            parse_retry_after_seconds(ex.headers.get("retry-after").as_deref())
+                                .unwrap_or(60)
+                                .clamp(1, 3600);
+                        Err(SourceError::degraded("jellyfin_rate_limited").with_retry_after(secs))
                     }
-                    s if s >= 500 => Err(("jellyfin_unavailable", true, false)),
-                    _ => Err(("jellyfin_http_error", false, false)),
+                    s if s >= 500 => Err(SourceError::unreachable("jellyfin_unavailable")),
+                    _ => Err(SourceError::new("jellyfin_http_error")),
                 },
             };
         if let Some((ctx, g)) = guarded {
             self.ready(ctx, g)?;
         }
-        if let Some(secs) = retry {
-            *lock(&self.retry_at) = (env.clock)().checked_add_seconds(secs);
-        }
-        out.map_err(|(r, u, d)| SourceError::with(r, u, d).into())
+        out.map_err(Into::into)
     }
     async fn fetch_test(&self, env: &Env<'_>, path: &str) -> Result<Value, String> {
         let req = self
@@ -264,7 +257,6 @@ impl Source for Jellyfin {
                 c.set_secret(SECRET_NAME, &k)?;
             }
         }
-        *lock(&self.retry_at) = None;
         Ok(ConfigureEffects::default())
     }
     fn clear_now(&self, ingest: &Ingest) {
@@ -275,8 +267,9 @@ impl Source for Jellyfin {
     }
     fn purge(&self, _db: &Database, ingest: &Ingest) -> RunnerResult<usize> {
         self.generation.fetch_add(1, Ordering::SeqCst);
+        let count = ingest.delete_source_data(NAME)?;
         self.clear_both_now(ingest);
-        Ok(0)
+        Ok(count)
     }
     fn paused<'a>(&'a self, ctx: &'a SourceContext) -> BoxFuture<'a, ()> {
         Box::pin(async move { self.clear_both_now(&ctx.ingest) })
@@ -315,12 +308,10 @@ impl Source for Jellyfin {
                 None if same => ctx.db.secret(SECRET_NAME)?.map(|s| s.to_string()),
                 None => None,
             };
-            let clock: &(dyn Fn() -> Utc + Send + Sync) = ctx.clock.as_ref();
             let env = Env {
                 base_url: url,
                 key,
                 transport: &ctx.transport,
-                clock,
             };
             let info = match self.fetch_test(&env, "/System/Info/Public").await {
                 Ok(v) => v,
@@ -368,12 +359,10 @@ impl Source for Jellyfin {
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
             let key = ctx.db.secret(SECRET_NAME)?.map(|s| s.to_string());
-            let clock: &(dyn Fn() -> Utc + Send + Sync) = ctx.clock.as_ref();
             let env = Env {
                 base_url: url,
                 key,
                 transport: &ctx.transport,
-                clock,
             };
             let now = ctx.now();
             let round = async {

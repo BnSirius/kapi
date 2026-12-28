@@ -71,6 +71,10 @@ fn table_dump(c: &Conn<'_>, table: &str) -> Vec<Value> {
         .all(&format!("SELECT * FROM {table}{filter}"), [], |row| {
             let mut item = Map::new();
             for (index, name) in columns.iter().enumerate() {
+                // Migration 32 adds a local catalog UUIDv7 pointer not present in frozen R2 goldens.
+                if table == "events" && name == "media_item_id" {
+                    continue;
+                }
                 let value = sql_to_json(row.get::<_, Sql>(index)?);
                 let value = match (&value, name.ends_with("_json")) {
                     (Value::String(text), true) => serde_json::from_str(text).unwrap(),

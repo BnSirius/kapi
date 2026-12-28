@@ -395,3 +395,14 @@ pub fn default_str_list(
         Ok(default.iter().map(|s| (*s).to_owned()).collect())
     }
 }
+
+/// Parses an optional `limit` query parameter in `1..=max`, defaulting to `default`.
+pub fn parse_limit(ctx: &Ctx, default: usize, max: usize) -> Result<usize, Fail> {
+    match ctx.query.get("limit") {
+        None => Ok(default),
+        Some(text) => crate::util::ascii_int(text)
+            .filter(|n| *n >= 1 && *n <= max as i64)
+            .map(|n| n as usize)
+            .ok_or_else(Fail::query_invalid),
+    }
+}

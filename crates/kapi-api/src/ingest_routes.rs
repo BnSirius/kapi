@@ -13,11 +13,11 @@
 //!   and `meta.ingest_source = "<name>"`.
 //! * Authentication and rate-limit admission run before the request body is read.
 use crate::handlers::{ok, S};
-use crate::http::{Ctx, Fail, R};
+use crate::http::{object, opt_bool, req_str, Ctx, Fail, R};
 use crate::scrobble::is_format_char;
-use crate::scrobble_common::{live_token, parse_credential, ExpiringPresence, ScrobbleAdmission};
+use crate::scrobble_common::{AuthFailure, ExpiringPresence, ScrobbleAdmission};
 use crate::sessions::AdmissionGuard;
-use crate::state::{clock_seconds, dbf, Live};
+use crate::state::{dbf, Live};
 use crate::vault_session::blocking_ctx as blocking;
 use kapi_model::{py_len, py_strip, Event, Utc};
 use kapi_store::ingest::EventOutcome;
@@ -103,35 +103,22 @@ impl IngestState {
     }
 }
 
+fn ingest_auth_error(failure: AuthFailure) -> Fail {
+    match failure {
+        AuthFailure::Throttled(retry) => Fail::with(429, "retry-after", retry.to_string()),
+        AuthFailure::Missing | AuthFailure::Invalid => Fail::unauthorized(),
+        AuthFailure::WrongScope => Fail::new(403),
+    }
+}
+
 /// Authenticate a bearer/token credential and require an isolated `ingest:<name>` scope.
 fn authenticate(state: S, ctx: &Ctx) -> Result<(Arc<Live>, String), Fail> {
-    let live = state.require_unlocked()?;
-    let now = clock_seconds(&state.cfg.clock);
-    if let Some(retry) = state
-        .ingest_api
-        .admission
-        .limiter
-        .retry_after(&ctx.peer, now)
-    {
-        return Err(Fail::with(429, "retry-after", retry.to_string()));
-    }
-    let credential = parse_credential(ctx);
-    match &credential {
-        crate::scrobble_common::Credential::Missing => return Err(Fail::unauthorized()),
-        crate::scrobble_common::Credential::Malformed => {
-            state.ingest_api.admission.failed_auth(now, &ctx.peer);
-            return Err(Fail::unauthorized());
-        }
-        crate::scrobble_common::Credential::Token(_) => {}
-    }
-    let Some(info) = live_token(state, &live, &credential)? else {
-        state.ingest_api.admission.failed_auth(now, &ctx.peer);
-        return Err(Fail::unauthorized());
-    };
-    let Some(source_name) = info.ingest_source() else {
-        return Err(Fail::new(403));
-    };
-    Ok((live, source_name.to_owned()))
+    state.ingest_api.admission.authenticate_with(
+        state,
+        ctx,
+        |info| info.ingest_source().map(str::to_owned),
+        ingest_auth_error,
+    )
 }
 
 /// Header-only pre-authentication and admission slot acquisition before body reading.
@@ -203,28 +190,18 @@ fn parse_event(
     if map.keys().any(|k| !EVENT_KEYS.contains(&k.as_str())) {
         return Err(Fail::field_unknown());
     }
-    let raw_type = match map.get("type") {
-        None => return Err(Fail::field_missing()),
-        Some(Value::String(s)) => s.as_str(),
-        Some(_) => return Err(Fail::field_type()),
-    };
-    let (event_type, custom_type) = match raw_type {
-        "listen" | "watch" | "game" | "read" => (raw_type, None),
+    let raw_type = req_str(map, "type")?;
+    let (event_type, custom_type) = match raw_type.as_str() {
+        "listen" | "watch" | "game" | "read" => (raw_type.as_str(), None),
         "work" => ("custom", Some("work")),
         other if is_valid_custom_type(other) => ("custom", Some(other)),
         _ => return Err(Fail::field_invalid()),
     };
-    let external_id = match map.get("external_id") {
-        None => return Err(Fail::field_missing()),
-        Some(Value::String(s)) if is_valid_external_id(s) => s.as_str(),
-        Some(Value::String(_)) => return Err(Fail::field_invalid()),
-        Some(_) => return Err(Fail::field_type()),
-    };
-    let title = match map.get("title") {
-        None => return Err(Fail::field_missing()),
-        Some(Value::String(s)) => clean_text(s, MAX_TITLE_CHARS)?,
-        Some(_) => return Err(Fail::field_type()),
-    };
+    let external_id = req_str(map, "external_id")?;
+    if !is_valid_external_id(&external_id) {
+        return Err(Fail::field_invalid());
+    }
+    let title = clean_text(&req_str(map, "title")?, MAX_TITLE_CHARS)?;
     let subtitle = match map.get("subtitle") {
         None | Some(Value::Null) => None,
         Some(Value::String(s)) => Some(clean_text(s, MAX_SUBTITLE_CHARS)?),
@@ -294,10 +271,7 @@ fn parse_event(
 pub fn submit_event(state: S, ctx: &Ctx) -> R {
     state.with_state(|| {
         let (live, ingest_name) = authenticate(state, ctx)?;
-        let value: Value = serde_json::from_slice(&ctx.body).map_err(|_| Fail::bad_json())?;
-        let Value::Object(map) = value else {
-            return Err(Fail::field_type());
-        };
+        let map = object(ctx, EVENT_KEYS)?;
         let device = kapi_store::device::device_id(&live.db).map_err(dbf)?;
         let event = parse_event(&map, &ingest_name, &device, state.clock())?;
         let outcomes = live.ingest.submit_events_detailed(&[event]).map_err(dbf)?;
@@ -321,13 +295,7 @@ pub fn submit_event(state: S, ctx: &Ctx) -> R {
 pub fn submit_batch(state: S, ctx: &Ctx) -> R {
     state.with_state(|| {
         let (live, ingest_name) = authenticate(state, ctx)?;
-        let value: Value = serde_json::from_slice(&ctx.body).map_err(|_| Fail::bad_json())?;
-        let Value::Object(top) = value else {
-            return Err(Fail::field_type());
-        };
-        if top.keys().any(|k| !BATCH_KEYS.contains(&k.as_str())) {
-            return Err(Fail::field_unknown());
-        }
+        let top = object(ctx, BATCH_KEYS)?;
         let items = match top.get("events") {
             None => return Err(Fail::field_missing()),
             Some(Value::Array(items)) => items,
@@ -383,26 +351,12 @@ struct ArmedNow {
 fn submit_now_blocking(state: S, ctx: &Ctx) -> Result<(String, bool, Option<ArmedNow>), Fail> {
     state.with_state(|| {
         let (live, ingest_name) = authenticate(state, ctx)?;
-        let value: Value = serde_json::from_slice(&ctx.body).map_err(|_| Fail::bad_json())?;
-        let Value::Object(top) = value else {
-            return Err(Fail::field_type());
-        };
-        if top.keys().any(|k| !NOW_KEYS.contains(&k.as_str())) {
-            return Err(Fail::field_unknown());
-        }
-        let raw_slot = match top.get("slot") {
-            None => return Err(Fail::field_missing()),
-            Some(Value::String(s)) => s.as_str(),
-            Some(_) => return Err(Fail::field_type()),
-        };
-        let Some(db_slot) = map_now_slot(raw_slot) else {
+        let top = object(ctx, NOW_KEYS)?;
+        let raw_slot = req_str(&top, "slot")?;
+        let Some(db_slot) = map_now_slot(&raw_slot) else {
             return Err(Fail::field_invalid());
         };
-        let active = match top.get("active") {
-            None => true,
-            Some(Value::Bool(flag)) => *flag,
-            Some(_) => return Err(Fail::field_type()),
-        };
+        let active = opt_bool(&top, "active", true)?;
         let presence_key = db_slot.to_owned();
         let presence = state.ingest_api.presence(&presence_key);
         if !active {
@@ -411,13 +365,9 @@ fn submit_now_blocking(state: S, ctx: &Ctx) -> Result<(String, bool, Option<Arme
                     .clear_now_if_source(db_slot, "ingest")
                     .map_err(dbf)
             })?;
-            return Ok((raw_slot.to_owned(), false, None));
+            return Ok((raw_slot, false, None));
         }
-        let title = match top.get("title") {
-            None => return Err(Fail::field_missing()),
-            Some(Value::String(s)) => clean_text(s, MAX_TITLE_CHARS)?,
-            Some(_) => return Err(Fail::field_type()),
-        };
+        let title = clean_text(&req_str(&top, "title")?, MAX_TITLE_CHARS)?;
         let subtitle = match top.get("subtitle") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) => Some(clean_text(s, MAX_SUBTITLE_CHARS)?),
@@ -481,7 +431,7 @@ fn submit_now_blocking(state: S, ctx: &Ctx) -> Result<(String, bool, Option<Arme
                 .map_err(dbf)
         })?;
         Ok((
-            raw_slot.to_owned(),
+            raw_slot,
             true,
             Some(ArmedNow {
                 presence_key,

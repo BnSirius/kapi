@@ -74,7 +74,10 @@ pub const POLICY: &[Policy] = &[
             "created_at",
             "updated_at",
         ],
-        excluded: Excluded::Columns(&[("dedup_key", "internal de-duplication key")]),
+        excluded: Excluded::Columns(&[
+            ("dedup_key", "internal de-duplication key"),
+            ("media_item_id", "derived local catalog pointer"),
+        ]),
     },
     Policy {
         table: "usage_hours",
@@ -247,6 +250,31 @@ pub const POLICY: &[Policy] = &[
         table: "sync_entity_versions",
         exported: &[],
         excluded: Excluded::Table("sync state"),
+    },
+    Policy {
+        table: "media_items",
+        exported: &[],
+        excluded: Excluded::Table("derived local media catalog index"),
+    },
+    Policy {
+        table: "media_identifiers",
+        exported: &[],
+        excluded: Excluded::Table("derived local media catalog identifiers"),
+    },
+    Policy {
+        table: "media_relations",
+        exported: &[],
+        excluded: Excluded::Table("derived local media catalog hierarchy"),
+    },
+    Policy {
+        table: "change_log",
+        exported: &[],
+        excluded: Excluded::Table("transient change feed log"),
+    },
+    Policy {
+        table: "webhooks",
+        exported: &[],
+        excluded: Excluded::Table("local webhook endpoints and signing secrets"),
     },
     Policy {
         table: "sync_event_aliases",

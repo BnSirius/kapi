@@ -15,50 +15,53 @@
 //! its task is never started, `set_settings`/`test_connection` refuse with
 //! `OwnershipConflict`, and a round that finds the source foreign only publishes
 //! `off / collected_elsewhere`. ActivityWatch is always local (a per-device collector).
-use crate::error::{PollError, RunnerError, RunnerResult};
+mod loop_task;
+mod settings;
+
+pub use loop_task::{handle_outcome, run_round};
+
+use crate::error::{RunnerError, RunnerResult};
 use crate::http::Transport;
-use crate::scheduler::{classify_poll_error, RoundOutcome, SchedulerState, SourceHealthSnapshot};
-use crate::settings::Settings;
+use crate::scheduler::{SchedulerState, SourceHealthSnapshot};
 use crate::source::{
-    ConfigureEffects, Handover, Publisher, Sleeper, Source, SourceContext, SourceStatus, State,
-    WatcherStatus,
+    Handover, Publisher, Sleeper, Source, SourceContext, SourceStatus, State, WatcherStatus,
 };
 use kapi_model::Utc;
 use kapi_store::ingest::{Clock, Ingest};
 use kapi_store::{ownership, Database};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-struct Running {
-    handle: JoinHandle<()>,
-    cancel: watch::Sender<bool>,
-    wake: Arc<tokio::sync::Notify>,
-    context: Arc<SourceContext>,
+pub(super) struct Running {
+    pub(super) handle: JoinHandle<()>,
+    pub(super) cancel: watch::Sender<bool>,
+    pub(super) wake: Arc<tokio::sync::Notify>,
+    pub(super) context: Arc<SourceContext>,
 }
 
 #[derive(Default)]
-struct State_ {
-    running: HashMap<String, Running>,
-    statuses: HashMap<String, SourceStatus>,
-    schedulers: HashMap<String, SchedulerState>,
+pub(super) struct State_ {
+    pub(super) running: HashMap<String, Running>,
+    pub(super) statuses: HashMap<String, SourceStatus>,
+    pub(super) schedulers: HashMap<String, SchedulerState>,
 }
 
 pub struct SourceRunner {
-    db: Arc<Database>,
-    ingest: Arc<Ingest>,
-    clock: Clock,
+    pub(super) db: Arc<Database>,
+    pub(super) ingest: Arc<Ingest>,
+    pub(super) clock: Clock,
     transport: Arc<dyn Transport>,
     sleep: Sleeper,
-    sources: BTreeMap<String, Arc<dyn Source>>,
-    state: Arc<Mutex<State_>>,
+    pub(super) sources: BTreeMap<String, Arc<dyn Source>>,
+    pub(super) state: Arc<Mutex<State_>>,
     started: AtomicBool,
     gate: tokio::sync::Mutex<()>,
 }
@@ -67,7 +70,7 @@ pub struct SourceRunner {
 /// push intake of the ListenBrainz-compatible API, S.3.)
 pub const MUSIC_SOURCES: [&str; 5] = ["lastfm", "listenbrainz", "scrobble", "maloja", "koito"];
 
-/// Every collector (R5a: AW/LF/LB/SP; R5b: Trakt, Steam, Hardcover).
+/// Every collector (R5a: AW/LF/LB/SP; R5b: Trakt, Steam, Hardcover; self-hosted Jellyfin).
 pub fn default_sources() -> Vec<Arc<dyn Source>> {
     vec![
         Arc::new(crate::activitywatch::ActivityWatch::new()),
@@ -79,6 +82,7 @@ pub fn default_sources() -> Vec<Arc<dyn Source>> {
         Arc::new(crate::selfhosted::SelfHosted::koito()),
         Arc::new(crate::superproductivity::SuperProductivity::new()),
         Arc::new(crate::trakt::Trakt::new()),
+        Arc::new(crate::jellyfin::Jellyfin::new()),
         Arc::new(crate::steam::Steam::new()),
         Arc::new(crate::heroic::Heroic::new()),
         Arc::new(crate::lutris::Lutris::new()),
@@ -87,7 +91,7 @@ pub fn default_sources() -> Vec<Arc<dyn Source>> {
     ]
 }
 
-fn to_store(error: RunnerError) -> kapi_store::Error {
+pub(super) fn to_store(error: RunnerError) -> kapi_store::Error {
     match error {
         RunnerError::Value(m) => kapi_store::Error::Value(m),
         RunnerError::Conflict(m) => kapi_store::Error::Conflict(m),
@@ -141,185 +145,6 @@ impl SourceRunner {
 
     pub fn available(&self) -> Vec<String> {
         self.sources.keys().cloned().collect()
-    }
-
-    fn read_settings(&self, c: &kapi_store::Conn<'_>, name: &str) -> RunnerResult<Settings> {
-        let source = self.source(name)?;
-        let stored = c.setting_json(&format!("source:{name}"))?;
-        let map = match stored {
-            None => Map::new(),
-            Some(Value::Object(map)) => map,
-            Some(_) => return Err(RunnerError::value("Geçersiz kaynak ayarı")),
-        };
-        source.validate(map)
-    }
-
-    /// The validated stored settings of `name` (secrets are not part of them).
-    pub fn settings(&self, name: &str) -> RunnerResult<Settings> {
-        self.source(name)?;
-        Ok(self
-            .db
-            .read(|c| self.read_settings(c, name).map_err(to_store))?)
-    }
-
-    pub fn get_settings(&self, name: &str) -> RunnerResult<Value> {
-        let source = self.source(name)?;
-        source.public_settings(&self.db, &self.settings(name)?)
-    }
-
-    pub fn set_settings(&self, name: &str, settings: &Value) -> RunnerResult<Value> {
-        self.set_settings_replacing(name, settings, false)
-            .map(|(public, _)| public)
-    }
-
-    /// [`Self::set_settings`]; with `replace` (music sources only, the request flag
-    /// `replace_music_source`, never stored) another enabled music source is switched off in the
-    /// same transaction instead of refusing. Returns the public settings and the names of the
-    /// sources that were closed: the caller must [`Self::reload`] each of them (the same step
-    /// that follows a normal disable) so their running task ends.
-    pub fn set_settings_replacing(
-        &self,
-        name: &str,
-        settings: &Value,
-        replace: bool,
-    ) -> RunnerResult<(Value, Vec<String>)> {
-        let source = self.source(name)?.clone();
-        if !ownership::is_local(&self.db, name)? {
-            return Err(RunnerError::Conflict(
-                "Kaynak başka cihazda toplanıyor".into(),
-            ));
-        }
-        if replace && !MUSIC_SOURCES.contains(&name) {
-            return Err(RunnerError::value(
-                "Kaynak değiştirme yalnız müzik kaynaklarında kullanılabilir",
-            ));
-        }
-        let Value::Object(values) = settings else {
-            return Err(RunnerError::value("Geçersiz kaynak ayarı"));
-        };
-        let now = (self.clock)();
-        // The whole change (validation, generation bump, persistence, cancelling the
-        // running round) is one critical section against `Database::exclusive` users:
-        // an in-flight round either finished its guarded write before it, or sees the
-        // new generation / inactive context afterwards (the reference holds `vault._mutex`).
-        self.db
-            .exclusive(|| self.set_settings_exclusive(name, &source, values, now, replace))
-    }
-
-    /// Validate, configure and persist `values` of `name` (the body of the settings
-    /// transaction). Enabling a music source while another one is enabled is refused, or, with
-    /// `replace`, reported in the returned list (those sources still have to be disabled).
-    fn apply_settings(
-        &self,
-        c: &kapi_store::Conn<'_>,
-        name: &str,
-        source: &Arc<dyn Source>,
-        values: &Map<String, Value>,
-        now: Utc,
-        replace: bool,
-    ) -> RunnerResult<(Settings, ConfigureEffects, Vec<String>)> {
-        let old = self.read_settings(c, name)?;
-        let mut values = values.clone();
-        source.prepare_settings(c, &mut values)?;
-        let mut merged = old.values.clone();
-        merged.extend(values);
-        let mut new = source.validate(merged)?;
-        let mut enabled_others = Vec::new();
-        if new.enabled() && MUSIC_SOURCES.contains(&name) {
-            for other in MUSIC_SOURCES.iter().filter(|other| **other != name) {
-                if self.sources.contains_key(*other) && self.read_settings(c, other)?.enabled() {
-                    if !replace {
-                        return Err(RunnerError::value(
-                            "Aynı anda yalnız bir müzik kaynağı etkin olabilir",
-                        ));
-                    }
-                    enabled_others.push((*other).to_owned());
-                }
-            }
-        }
-        let effects = source.configure(c, &old, &mut new, now)?;
-        c.put_setting_json(
-            &format!("source:{name}"),
-            &Value::Object(new.values.clone()),
-        )?;
-        ownership::restore_checkpoint_in(c, name, new.enabled())?;
-        Ok((new, effects, enabled_others))
-    }
-
-    fn set_settings_exclusive(
-        &self,
-        name: &str,
-        source: &Arc<dyn Source>,
-        values: &Map<String, Value>,
-        now: Utc,
-        replace: bool,
-    ) -> RunnerResult<(Value, Vec<String>)> {
-        let (closed, new, effects) = self.db.transaction(|c| {
-            let run = || -> RunnerResult<_> {
-                let (new, effects, enabled_others) =
-                    self.apply_settings(c, name, source, values, now, replace)?;
-                // The old source goes through the very same path as a plain disable.
-                let mut closed = Vec::new();
-                for other in enabled_others {
-                    if !ownership::is_local_in(c, &other)? {
-                        return Err(RunnerError::Conflict(
-                            "Kaynak başka cihazda toplanıyor".into(),
-                        ));
-                    }
-                    let other_source = self.source(&other)?.clone();
-                    let disable = Map::from_iter([("enabled".to_owned(), Value::Bool(false))]);
-                    let (settings, effects, _) =
-                        self.apply_settings(c, &other, &other_source, &disable, now, false)?;
-                    closed.push((other, other_source, settings, effects));
-                }
-                Ok((closed, new, effects))
-            };
-            run().map_err(to_store)
-        })?;
-        for (other, other_source, settings, effects) in &closed {
-            self.after_settings_commit(other, other_source, settings, *effects)?;
-        }
-        self.after_settings_commit(name, source, &new, effects)?;
-        Ok((
-            source.public_settings(&self.db, &new)?,
-            closed.into_iter().map(|(other, ..)| other).collect(),
-        ))
-    }
-
-    /// After the settings transaction committed: effects that must not re-enter the store.
-    fn after_settings_commit(
-        &self,
-        name: &str,
-        source: &Arc<dyn Source>,
-        new: &Settings,
-        effects: ConfigureEffects,
-    ) -> RunnerResult<()> {
-        if effects.clear_productivity {
-            self.ingest.clear_productivity_current()?;
-        }
-        // Synchronous cancellation prevents an old in-flight request being applied after
-        // disabling; `reload` awaits the cleanup before starting a replacement.
-        let now = (self.clock)();
-        {
-            let mut state = lock(&self.state);
-            let scheduler = state
-                .schedulers
-                .entry(name.to_owned())
-                .or_insert_with(|| SchedulerState::new(name, new.poll_seconds(), now));
-            scheduler.set_base_poll_seconds(new.poll_seconds());
-            scheduler.set_enabled(new.enabled());
-            scheduler.on_settings_changed(now);
-            if let Some(running) = state.running.get(name) {
-                running.context.active.store(false, Ordering::SeqCst);
-                let _ = running.cancel.send(true);
-                running.wake.notify_waiters();
-            }
-            state.statuses.remove(name);
-        }
-        if !new.enabled() {
-            source.clear_now(&self.ingest);
-        }
-        Ok(())
     }
 
     /// [`Self::status`] as the wire JSON `{name: SourceStatus}` the HTTP layer serves.
@@ -512,7 +337,7 @@ impl SourceRunner {
             sleep: self.sleep.clone(),
         });
         let (cancel, receiver) = watch::channel(false);
-        let handle = tokio::spawn(run_source(
+        let handle = tokio::spawn(loop_task::run_source(
             source,
             context.clone(),
             receiver,
@@ -662,188 +487,6 @@ impl SourceRunner {
             }
         }
     }
-}
-
-/// One round: foreign → `off/collected_elsewhere`; paused → `paused`;
-/// else `poll`.
-pub async fn run_round(source: &dyn Source, ctx: &SourceContext) -> Result<(), PollError> {
-    let name = source.name();
-    if !ownership::is_local(&ctx.db, name)? {
-        ctx.publish(
-            SourceStatus::new(name, ctx.settings.enabled(), State::Off)
-                .reason("collected_elsewhere"),
-        );
-        Ok(())
-    } else if !ctx.ingest.is_paused()? {
-        source.poll(ctx).await
-    } else {
-        source.paused(ctx).await;
-        Ok(())
-    }
-}
-
-/// Publish a failed round and let the source clean up.
-pub async fn handle_outcome(
-    source: &dyn Source,
-    ctx: &SourceContext,
-    outcome: Result<(), PollError>,
-) {
-    let name = source.name();
-    match outcome {
-        Ok(()) => {}
-        Err(PollError::Suspended) => source.paused(ctx).await,
-        Err(PollError::Source(error)) => {
-            ctx.publish(
-                SourceStatus::new(name, true, State::parse(error.state())).reason(&error.reason),
-            );
-            source.failed(ctx).await;
-        }
-        Err(PollError::Other(_)) => {
-            ctx.publish(
-                SourceStatus::new(name, true, State::Error).reason(source.failure_reason()),
-            );
-            source.failed(ctx).await;
-        }
-    }
-}
-
-async fn cancelled(receiver: &mut watch::Receiver<bool>) {
-    loop {
-        if *receiver.borrow() {
-            return;
-        }
-        if receiver.changed().await.is_err() {
-            return;
-        }
-    }
-}
-
-fn source_event_count(db: &Database, source: &str) -> Option<u64> {
-    db.read(|c| {
-        c.one(
-            "SELECT COUNT(*) FROM events WHERE source = ?1",
-            rusqlite::params![source],
-            |r| r.get::<_, i64>(0),
-        )
-    })
-    .ok()
-    .flatten()
-    .map(|count| count.max(0) as u64)
-}
-
-fn source_has_active_now(db: &Database, source: &str) -> bool {
-    db.read(|c| {
-        c.one(
-            "SELECT 1 FROM now_state WHERE source = ?1 LIMIT 1",
-            rusqlite::params![source],
-            |_| Ok(()),
-        )
-    })
-    .ok()
-    .flatten()
-    .is_some()
-}
-
-async fn wait_for_next(
-    cancel: &mut watch::Receiver<bool>,
-    wake: &tokio::sync::Notify,
-    ctx: &SourceContext,
-    delay: Option<u64>,
-) -> bool {
-    match delay {
-        Some(seconds) => {
-            tokio::select! {
-                () = cancelled(cancel) => false,
-                () = wake.notified() => true,
-                () = ctx.sleep(seconds) => true,
-            }
-        }
-        None => {
-            tokio::select! {
-                () = cancelled(cancel) => false,
-                () = wake.notified() => true,
-            }
-        }
-    }
-}
-
-async fn run_source(
-    source: Arc<dyn Source>,
-    ctx: Arc<SourceContext>,
-    mut cancel: watch::Receiver<bool>,
-    state: Arc<Mutex<State_>>,
-    wake: Arc<tokio::sync::Notify>,
-) {
-    let name = source.name();
-    while ctx.is_active() && !*cancel.borrow() {
-        let now = ctx.now();
-        let (can_poll, pre_delay) = {
-            let mut guard = lock(&state);
-            let scheduler = guard
-                .schedulers
-                .entry(name.to_owned())
-                .or_insert_with(|| SchedulerState::new(name, ctx.settings.poll_seconds(), now));
-            (scheduler.can_poll(now), scheduler.next_delay(now))
-        };
-        if !can_poll {
-            if !wait_for_next(&mut cancel, &wake, &ctx, pre_delay).await {
-                break;
-            }
-            continue;
-        }
-        let is_local = ownership::is_local(&ctx.db, name).unwrap_or(false);
-        let is_paused = ctx.ingest.is_paused().unwrap_or(false);
-        let before_events = if is_local && !is_paused {
-            source_event_count(&ctx.db, name)
-        } else {
-            None
-        };
-        let round = async {
-            tokio::time::timeout(source.round_timeout(), run_round(source.as_ref(), &ctx))
-                .await
-                .unwrap_or_else(|_| Err(PollError::Other("timeout".into())))
-        };
-        let next_delay = tokio::select! {
-            () = cancelled(&mut cancel) => break,
-            outcome = round => {
-                let scheduler_outcome = if !is_local {
-                    None
-                } else if is_paused {
-                    Some(RoundOutcome::Paused)
-                } else {
-                    match &outcome {
-                        Ok(()) => {
-                            let after_events = source_event_count(&ctx.db, name);
-                            let new_events = match (before_events, after_events) {
-                                (Some(before), Some(after)) => after.saturating_sub(before),
-                                _ => 0,
-                            };
-                            let active = source_has_active_now(&ctx.db, name);
-                            Some(RoundOutcome::Success { new_events, active })
-                        }
-                        Err(err) => Some(classify_poll_error(source.failure_reason(), err)),
-                    }
-                };
-                handle_outcome(source.as_ref(), &ctx, outcome).await;
-                let finish = ctx.now();
-                let mut guard = lock(&state);
-                let scheduler = guard
-                    .schedulers
-                    .entry(name.to_owned())
-                    .or_insert_with(|| {
-                        SchedulerState::new(name, ctx.settings.poll_seconds(), finish)
-                    });
-                match scheduler_outcome {
-                    Some(item) => scheduler.record_outcome(item, finish),
-                    None => Some(ctx.settings.poll_seconds()),
-                }
-            }
-        };
-        if !wait_for_next(&mut cancel, &wake, &ctx, next_delay).await {
-            break;
-        }
-    }
-    source.close(&ctx).await;
 }
 
 /// UTC "now" helper for callers that do not carry a clock.
