@@ -90,6 +90,48 @@ pub fn parse_cursor(
     Ok(seq)
 }
 
+/// Return the latest `change_log.seq` inside an active transaction (`0` when empty).
+pub(crate) fn latest_change_seq_in(c: &Conn<'_>) -> Result<i64> {
+    let seq = c.one("SELECT COALESCE(MAX(seq), 0) FROM change_log", [], |r| {
+        r.get::<_, i64>(0)
+    })?;
+    Ok(seq.unwrap_or(0))
+}
+
+/// Return the latest `change_log.seq` (`0` when empty).
+pub fn latest_change_seq(db: &Database) -> Result<i64> {
+    db.read(latest_change_seq_in)
+}
+
+/// Read raw `change_log` entries strictly after `after_seq`, ordered `seq ASC`.
+///
+/// Intended for internal owner-level workers (such as the opt-in webhook delivery runner).
+pub fn list_raw_changes_after(
+    db: &Database,
+    after_seq: i64,
+    limit: usize,
+) -> Result<Vec<ChangeEntry>> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    let cap = limit.min(MAX_SCAN_ROWS) as i64;
+    db.read(|c| {
+        c.all(
+            "SELECT seq, kind, entity_id, created_at \
+             FROM change_log WHERE seq > ? ORDER BY seq ASC LIMIT ?",
+            params![after_seq, cap],
+            |r| {
+                Ok(ChangeEntry {
+                    seq: r.get(0)?,
+                    kind: r.get(1)?,
+                    id: r.get(2)?,
+                    created_at: r.get(3)?,
+                })
+            },
+        )
+    })
+}
+
 /// Append a change-log row inside the caller's active transaction.
 pub fn append_change_in(
     c: &Conn<'_>,

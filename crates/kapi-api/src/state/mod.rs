@@ -200,6 +200,11 @@ pub struct Config {
     pub game_scrobble: GameScrobbleConfig,
     pub ingest_api: IngestConfig,
     pub export: ExportConfig,
+    /// Opt-in background HTTP webhook delivery transport (`None` in tests unless explicitly
+    /// configured so no outbound worker task is spawned by default).
+    pub webhook_backend: Option<Arc<dyn crate::webhook_worker::WebhookDeliveryBackend>>,
+    /// Pacing and backoff options for the background webhook delivery worker.
+    pub webhook_options: crate::webhook_worker::WebhookDeliveryOptions,
     /// The process role (`kapi serve --role server`), reported as `instance_role` by
     /// `GET /v1/panel/session` and `GET /v1/sync/status`. Default = desktop; set it with
     /// [`Config::set_role`], read it with [`Config::role`].
@@ -268,6 +273,8 @@ impl Config {
             game_scrobble: GameScrobbleConfig::default(),
             ingest_api: IngestConfig::default(),
             export: ExportConfig::default(),
+            webhook_backend: None,
+            webhook_options: crate::webhook_worker::WebhookDeliveryOptions::default(),
             role: Role::Desktop,
         }
     }
@@ -351,6 +358,7 @@ pub struct AppState {
     last_status: Mutex<Option<Value>>,
     poll_task: Mutex<Option<JoinHandle<()>>>,
     auto_task: Mutex<Option<JoinHandle<()>>>,
+    webhook_task: Mutex<Option<JoinHandle<()>>>,
     retry_task: Mutex<Option<JoinHandle<()>>>,
     pub(crate) sync: SyncSupervisor,
     pub test_attempts: Mutex<HashMap<String, f64>>,
@@ -425,6 +433,7 @@ impl AppState {
                 last_status: Mutex::new(None),
                 poll_task: Mutex::new(None),
                 auto_task: Mutex::new(None),
+                webhook_task: Mutex::new(None),
                 retry_task: Mutex::new(None),
                 sync: SyncSupervisor::new(),
                 test_attempts: Mutex::new(HashMap::new()),

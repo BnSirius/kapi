@@ -590,3 +590,435 @@ async fn webhooks_auth_one_time_secret_validation_signing_and_delete() {
         .await;
     assert_eq!(del_again.status, 404);
 }
+
+#[derive(Default)]
+struct MockWebhookBackend {
+    requests: std::sync::Mutex<Vec<kapi_api::webhook_worker::WebhookDeliveryRequest>>,
+    outcomes: std::sync::Mutex<
+        std::collections::VecDeque<kapi_api::webhook_worker::WebhookDeliveryOutcome>,
+    >,
+}
+
+impl MockWebhookBackend {
+    fn new() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self::default())
+    }
+
+    fn push_outcomes(&self, list: &[kapi_api::webhook_worker::WebhookDeliveryOutcome]) {
+        let mut q = self.outcomes.lock().unwrap();
+        for o in list {
+            q.push_back(*o);
+        }
+    }
+
+    fn take_requests(&self) -> Vec<kapi_api::webhook_worker::WebhookDeliveryRequest> {
+        std::mem::take(&mut *self.requests.lock().unwrap())
+    }
+}
+
+impl kapi_api::webhook_worker::WebhookDeliveryBackend for MockWebhookBackend {
+    fn deliver(
+        &self,
+        req: kapi_api::webhook_worker::WebhookDeliveryRequest,
+    ) -> kapi_api::runner::BoxFuture<'_, kapi_api::webhook_worker::WebhookDeliveryOutcome> {
+        self.requests.lock().unwrap().push(req);
+        let outcome = self
+            .outcomes
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(kapi_api::webhook_worker::WebhookDeliveryOutcome::Delivered);
+        Box::pin(async move { outcome })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_runner_delivers_signed_events_skips_disabled_unsubscribed_and_history() {
+    use kapi_api::webhook_worker::{run_once, WebhookDeliveryOptions};
+
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let admin = tokens.admin.as_str();
+
+    // 1. Pre-existing change_log entry before any webhook exists must NOT be replayed.
+    {
+        let live = world.app.state.live().unwrap();
+        live.ingest
+            .submit_events(&[make_event("pre-history-1", "listen", "lastfm", "Old Track")])
+            .unwrap();
+    }
+
+    // 2. Create one enabled webhook subscribed only to `event.created`, and one disabled webhook.
+    let enabled_res = world
+        .send(
+            "POST",
+            "/v1/webhooks",
+            &[("Authorization", admin)],
+            Some(json!({
+                "name": "enabled-events",
+                "url": "https://example.com/hook-enabled",
+                "events": ["event.created"],
+                "enabled": true
+            })),
+        )
+        .await;
+    assert_eq!(enabled_res.status, 201);
+    let enabled_id = enabled_res.json()["id"].as_str().unwrap().to_owned();
+    let enabled_secret = enabled_res.json()["secret"].as_str().unwrap().to_owned();
+
+    let disabled_res = world
+        .send(
+            "POST",
+            "/v1/webhooks",
+            &[("Authorization", admin)],
+            Some(json!({
+                "name": "disabled-events",
+                "url": "https://example.com/hook-disabled",
+                "events": ["event.created"],
+                "enabled": false
+            })),
+        )
+        .await;
+    assert_eq!(disabled_res.status, 201);
+
+    let backend = MockWebhookBackend::new();
+    let opts = WebhookDeliveryOptions::default();
+
+    // Tick immediately after creation -> historical event must not be delivered.
+    let r0 = run_once(&world.app.state, backend.as_ref(), &opts).await;
+    assert_eq!(r0.delivered, 0);
+    assert!(backend.take_requests().is_empty());
+
+    // 3. Emit a non-subscribed event (`review.updated`) followed by a subscribed event (`event.created`).
+    let rev = world
+        .send(
+            "PUT",
+            "/v1/reviews/movie/tmdb:901",
+            &[("Authorization", admin)],
+            Some(json!({"title": "Arrival", "rating": 9, "body": "Great", "visibility": "public"})),
+        )
+        .await;
+    assert_eq!(rev.status, 200);
+
+    // Tick with only the non-subscribed review change -> nothing delivered, cursor advances!
+    let r1 = run_once(&world.app.state, backend.as_ref(), &opts).await;
+    assert_eq!(r1.delivered, 0);
+    assert_eq!(r1.skipped, 1);
+    assert!(backend.take_requests().is_empty());
+    {
+        let live = world.app.state.live().unwrap();
+        let state = webhooks::load_delivery_state(&live.db, &enabled_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(state.last_seq, 2);
+    }
+
+    // Now emit a subscribed `event.created`.
+    {
+        let live = world.app.state.live().unwrap();
+        live.ingest
+            .submit_events(&[make_event("live-ev-1", "watch", "trakt", "Dune 2")])
+            .unwrap();
+    }
+
+    let r2 = run_once(&world.app.state, backend.as_ref(), &opts).await;
+    assert_eq!(r2.delivered, 1);
+    let reqs = backend.take_requests();
+    assert_eq!(reqs.len(), 1);
+    let req = &reqs[0];
+    assert_eq!(req.url, "https://example.com/hook-enabled");
+    assert_eq!(req.event_type, "event.created");
+    assert_eq!(req.delivery_id, format!("{enabled_id}:3"));
+
+    // Verify HMAC-SHA256 signature and payload schema.
+    let expected_sig = webhooks::sign_payload(&enabled_secret, req.timestamp, &req.body).unwrap();
+    assert_eq!(req.signature, expected_sig);
+    let body_json: Value = serde_json::from_slice(&req.body).unwrap();
+    assert_eq!(body_json["event"], "event.created");
+    assert_eq!(body_json["id"], "live-ev-1");
+    assert_eq!(body_json["seq"], 3);
+    assert_eq!(body_json["delivered_at"], req.timestamp);
+    assert!(body_json["created_at"].as_i64().is_some());
+
+    // Subsequent tick has nothing new to deliver.
+    let r3 = run_once(&world.app.state, backend.as_ref(), &opts).await;
+    assert_eq!(r3.delivered, 0);
+    assert!(backend.take_requests().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_runner_exponential_backoff_retry_and_poison_advancement() {
+    use kapi_api::webhook_worker::{run_once, WebhookDeliveryOptions, WebhookDeliveryOutcome};
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let admin = tokens.admin.as_str();
+
+    let created = world
+        .send(
+            "POST",
+            "/v1/webhooks",
+            &[("Authorization", admin)],
+            Some(json!({
+                "name": "retry-hook",
+                "url": "https://example.com/retry",
+                "events": ["event.created"],
+                "enabled": true
+            })),
+        )
+        .await;
+    assert_eq!(created.status, 201);
+    let wh_id = created.json()["id"].as_str().unwrap().to_owned();
+
+    // Emit two events: ev-retry (succeeds on 3rd attempt) and ev-poison (fails max_attempts times).
+    {
+        let live = world.app.state.live().unwrap();
+        live.ingest
+            .submit_events(&[
+                make_event("ev-retry", "listen", "lastfm", "Retry Track"),
+                make_event("ev-poison", "listen", "lastfm", "Poison Track"),
+            ])
+            .unwrap();
+    }
+
+    let backend = MockWebhookBackend::new();
+    let opts = WebhookDeliveryOptions {
+        poll_interval: Duration::from_secs(1),
+        base_backoff: Duration::from_secs(10),
+        max_backoff: Duration::from_secs(60),
+        max_attempts: 3,
+        batch_size: 50,
+    };
+
+    // Script: ev-retry fails twice (10s, 20s backoff) then succeeds; ev-poison fails 3 times -> dropped.
+    backend.push_outcomes(&[
+        WebhookDeliveryOutcome::RetryableFailure,
+        WebhookDeliveryOutcome::RetryableFailure,
+        WebhookDeliveryOutcome::Delivered,
+        WebhookDeliveryOutcome::RetryableFailure,
+        WebhookDeliveryOutcome::RetryableFailure,
+        WebhookDeliveryOutcome::RetryableFailure,
+    ]);
+
+    // Attempt 1 on ev-retry -> RetryableFailure (failures=1, backoff=10s).
+    let t1 = run_once(&world.app.state, backend.as_ref(), &opts).await;
+    assert_eq!(t1.retryable_failures, 1);
+    assert_eq!(backend.take_requests().len(), 1);
+
+    // Advance only 5s -> still in backoff, must NOT re-attempt.
+    world.clock.fetch_add(5_000_000, Ordering::SeqCst);
+    let t_wait = run_once(&world.app.state, backend.as_ref(), &opts).await;
+    assert_eq!(t_wait.delivered, 0);
+    assert_eq!(t_wait.retryable_failures, 0);
+    assert!(backend.take_requests().is_empty());
+
+    // Advance another 5s (total +10s) -> Attempt 2 on ev-retry -> RetryableFailure (failures=2, backoff=20s).
+    world.clock.fetch_add(5_000_000, Ordering::SeqCst);
+    let t2 = run_once(&world.app.state, backend.as_ref(), &opts).await;
+    assert_eq!(t2.retryable_failures, 1);
+    assert_eq!(backend.take_requests().len(), 1);
+
+    // Advance 15s (< 20s) -> still in backoff.
+    world.clock.fetch_add(15_000_000, Ordering::SeqCst);
+    assert!(backend.take_requests().is_empty());
+    let t_wait2 = run_once(&world.app.state, backend.as_ref(), &opts).await;
+    assert_eq!(t_wait2.retryable_failures, 0);
+    assert!(backend.take_requests().is_empty());
+
+    // Advance 5s (total +20s) -> Attempt 3 on ev-retry succeeds, then immediately attempts ev-poison (Attempt 1 -> fails).
+    world.clock.fetch_add(5_000_000, Ordering::SeqCst);
+    let t3 = run_once(&world.app.state, backend.as_ref(), &opts).await;
+    assert_eq!(t3.delivered, 1);
+    assert_eq!(t3.retryable_failures, 1);
+    let reqs = backend.take_requests();
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(reqs[0].delivery_id, format!("{wh_id}:1"));
+    assert_eq!(reqs[1].delivery_id, format!("{wh_id}:2"));
+
+    // Advance 10s -> Attempt 2 on ev-poison fails (backoff 20s).
+    world.clock.fetch_add(10_000_000, Ordering::SeqCst);
+    let t4 = run_once(&world.app.state, backend.as_ref(), &opts).await;
+    assert_eq!(t4.retryable_failures, 1);
+    assert_eq!(t4.dropped_poison, 0);
+    assert_eq!(backend.take_requests().len(), 1);
+
+    // Advance 20s -> Attempt 3 on ev-poison hits max_attempts=3 -> advances cursor past seq 2 and resets failures!
+    world.clock.fetch_add(20_000_000, Ordering::SeqCst);
+    let t5 = run_once(&world.app.state, backend.as_ref(), &opts).await;
+    assert_eq!(t5.retryable_failures, 1);
+    assert_eq!(t5.dropped_poison, 1);
+    assert_eq!(backend.take_requests().len(), 1);
+
+    {
+        let live = world.app.state.live().unwrap();
+        let st = webhooks::load_delivery_state(&live.db, &wh_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(st.last_seq, 2);
+        assert_eq!(st.failures, 0);
+        assert_eq!(st.next_retry_at, 0);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_runner_stops_cleanly_when_vault_locked() {
+    use kapi_api::webhook_worker::{run_once, WebhookDeliveryOptions};
+
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let admin = tokens.admin.as_str();
+
+    let created = world
+        .send(
+            "POST",
+            "/v1/webhooks",
+            &[("Authorization", admin)],
+            Some(json!({
+                "name": "lock-hook",
+                "url": "https://example.com/lock",
+                "events": ["event.created"],
+                "enabled": true
+            })),
+        )
+        .await;
+    assert_eq!(created.status, 201);
+
+    {
+        let live = world.app.state.live().unwrap();
+        live.ingest
+            .submit_events(&[make_event("ev-before-lock", "listen", "lastfm", "Locked")])
+            .unwrap();
+    }
+
+    // Lock the vault before running a tick.
+    world.app.state.lifecycle().await.lock(true).await;
+
+    let backend = MockWebhookBackend::new();
+    let report = run_once(
+        &world.app.state,
+        backend.as_ref(),
+        &WebhookDeliveryOptions::default(),
+    )
+    .await;
+    assert_eq!(report.delivered, 0);
+    assert_eq!(report.retryable_failures, 0);
+    assert_eq!(report.permanent_failures, 0);
+    assert!(backend.take_requests().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_runner_stops_mid_batch_when_hook_disabled_and_skips_disabled_period_on_reenable() {
+    use kapi_api::runner::BoxFuture;
+    use kapi_api::webhook_worker::{
+        run_once, WebhookDeliveryBackend, WebhookDeliveryOptions, WebhookDeliveryOutcome,
+        WebhookDeliveryRequest,
+    };
+    use kapi_store::webhooks;
+    use std::sync::Arc;
+
+    struct DisablingBackend {
+        db: Arc<kapi_store::Database>,
+        webhook_id: String,
+        delivered: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl WebhookDeliveryBackend for DisablingBackend {
+        fn deliver(&self, req: WebhookDeliveryRequest) -> BoxFuture<'_, WebhookDeliveryOutcome> {
+            self.delivered.lock().unwrap().push(req.delivery_id);
+            // Simulate operator disabling the webhook while the first delivery is in flight.
+            let _ = webhooks::set_webhook_enabled(&self.db, &self.webhook_id, false);
+            Box::pin(async { WebhookDeliveryOutcome::Delivered })
+        }
+    }
+
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let admin = tokens.admin.as_str();
+
+    let created = world
+        .send(
+            "POST",
+            "/v1/webhooks",
+            &[("Authorization", admin)],
+            Some(json!({
+                "name": "mid-batch-disable",
+                "url": "https://example.com/disable",
+                "events": ["event.created"],
+                "enabled": true
+            })),
+        )
+        .await;
+    assert_eq!(created.status, 201);
+    let wh_id = created.json()["id"].as_str().unwrap().to_owned();
+
+    let db = {
+        let live = world.app.state.live().unwrap();
+        live.ingest
+            .submit_events(&[
+                make_event("ev-mb-1", "listen", "lastfm", "First"),
+                make_event("ev-mb-2", "listen", "lastfm", "Second"),
+            ])
+            .unwrap();
+        Arc::clone(&live.db)
+    };
+
+    let backend = DisablingBackend {
+        db: Arc::clone(&db),
+        webhook_id: wh_id.clone(),
+        delivered: std::sync::Mutex::new(Vec::new()),
+    };
+    let report = run_once(
+        &world.app.state,
+        &backend,
+        &WebhookDeliveryOptions::default(),
+    )
+    .await;
+    // Only the first event was attempted; disabling mid-flight stopped the second delivery.
+    assert_eq!(report.delivered, 1);
+    assert_eq!(
+        *backend.delivered.lock().unwrap(),
+        vec![format!("{wh_id}:1")]
+    );
+
+    // Another event arrives while disabled; re-enabling must NOT replay it or ev-mb-2.
+    {
+        let live = world.app.state.live().unwrap();
+        live.ingest
+            .submit_events(&[make_event("ev-mb-3", "listen", "lastfm", "WhileDisabled")])
+            .unwrap();
+    }
+    assert!(webhooks::set_webhook_enabled(&db, &wh_id, true).unwrap());
+    let plain_backend = MockWebhookBackend::new();
+    let after_reenable = run_once(
+        &world.app.state,
+        plain_backend.as_ref(),
+        &WebhookDeliveryOptions::default(),
+    )
+    .await;
+    assert_eq!(after_reenable.delivered, 0);
+    assert!(plain_backend.take_requests().is_empty());
+
+    // A brand-new event after re-enabling IS delivered.
+    {
+        let live = world.app.state.live().unwrap();
+        live.ingest
+            .submit_events(&[make_event("ev-mb-4", "listen", "lastfm", "AfterReenable")])
+            .unwrap();
+    }
+    let after_new = run_once(
+        &world.app.state,
+        plain_backend.as_ref(),
+        &WebhookDeliveryOptions::default(),
+    )
+    .await;
+    assert_eq!(after_new.delivered, 1);
+    let reqs = plain_backend.take_requests();
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(reqs[0].delivery_id, format!("{wh_id}:4"));
+}

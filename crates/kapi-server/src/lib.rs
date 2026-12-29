@@ -26,6 +26,7 @@ pub mod sync_push;
 mod unlock_cli;
 pub mod update;
 mod update_cli;
+pub mod webhook_transport;
 
 use cli_parse::{AccountAction, Command};
 use kapi_desktop::autostart;

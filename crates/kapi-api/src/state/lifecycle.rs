@@ -178,6 +178,7 @@ impl AppState {
         }));
         self.sync.ensure(self).await;
         *lock(&self.auto_task) = crate::media_auto::spawn(self);
+        *lock(&self.webhook_task) = crate::webhook_worker::spawn(self);
         Ok(())
     }
 
@@ -282,6 +283,11 @@ impl AppState {
         if let Some(auto) = auto {
             auto.abort();
             let _ = auto.await;
+        }
+        let webhook = lock(&self.webhook_task).take();
+        if let Some(webhook) = webhook {
+            webhook.abort();
+            let _ = webhook.await;
         }
         if let Some(backend) = &self.cfg.media.backend {
             backend.clear_igdb_token();

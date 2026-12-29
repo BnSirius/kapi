@@ -131,6 +131,10 @@ impl RuntimeProfile {
         !self.is_demo()
     }
 
+    fn allows_webhooks(self) -> bool {
+        !self.is_demo()
+    }
+
     fn uses_isolated_runtime_dir(self) -> bool {
         self.is_demo()
     }
@@ -506,6 +510,10 @@ async fn run_server_inner(
     config.sync.push_target_validator = Some(Arc::new(|text| {
         crate::sync_push::validate_target(text, false)
     }));
+    config.webhook_backend = profile
+        .allows_webhooks()
+        .then(|| crate::webhook_transport::ReqwestWebhookTransport::shared().ok())
+        .flatten();
     let app = App::new(vault, config);
     app.state
         .startup(app.state.cfg.device.unlock.is_some())

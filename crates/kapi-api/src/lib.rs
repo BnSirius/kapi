@@ -64,6 +64,7 @@ pub mod vault_access;
 pub mod vault_session;
 pub mod vds_read;
 pub mod webapp;
+pub mod webhook_worker;
 pub mod wizard;
 pub mod wrapped_routes;
 
