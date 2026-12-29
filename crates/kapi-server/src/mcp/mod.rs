@@ -155,8 +155,16 @@ mod tests {
                 "kapi_summary",
                 "kapi_stats_top",
                 "kapi_wrapped",
+                "kapi_search",
+                "kapi_media",
+                "kapi_reviews",
             ]
         );
+        for tool in tools {
+            assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+            assert_eq!(tool["annotations"]["destructiveHint"], false, "{tool}");
+            assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{tool}");
+        }
     }
 
     #[test]
@@ -270,5 +278,99 @@ mod tests {
             let text = response["result"]["content"][0]["text"].as_str().unwrap();
             assert!(!text.contains("kapi_SHOULD_NEVER_LEAK"), "{text}");
         }
+    }
+
+    #[test]
+    fn search_media_and_reviews_endpoints_and_validation() {
+        let client = FakeClient::new(vec![
+            ok_reply(json!({"query": "dune", "items": [], "reviews": []})),
+            ok_reply(json!({"id": "m1", "kind": "show"})),
+            ok_reply(json!({"parent_id": "m1", "season": 2, "items": []})),
+            ok_reply(json!({"media_item_id": "m1", "items": [], "next_cursor": null})),
+            ok_reply(json!({"items": [], "next_cursor": null})),
+            ok_reply(json!({"items": [], "next_cursor": null})),
+            ok_reply(json!({"kind": "show", "item_key": "tmdb:123"})),
+            ok_reply(json!({"kind": "show", "item_key": "a..b"})),
+        ]);
+        let responses = run_session(
+            &[
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kapi_search","arguments":{"q":"  dune  ","kind":"movie","limit":15}}}"#,
+                r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"item-1"}}}"#,
+                r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"item-1","section":"children","season":2}}}"#,
+                r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"item-1","section":"history","limit":10,"cursor":"abc"}}}"#,
+                r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{}}}"#,
+                r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","visibility":"public","min_rating":7,"sort":"rating","limit":25,"cursor":"xyz"}}}"#,
+                r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":"tmdb:123"}}}"#,
+                r#"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":"a..b"}}}"#,
+            ],
+            &client,
+        );
+        assert_eq!(responses.len(), 8);
+        for r in &responses {
+            assert_eq!(r["result"]["isError"], false, "{r}");
+        }
+        assert_eq!(
+            client.requests(),
+            vec![
+                "/v1/search?q=dune&kind=movie&limit=15",
+                "/v1/media/item-1",
+                "/v1/media/item-1/children?season=2",
+                "/v1/media/item-1/history?limit=10&cursor=abc",
+                "/v1/reviews",
+                "/v1/reviews?kind=show&visibility=public&min_rating=7&sort=rating&limit=25&cursor=xyz",
+                "/v1/reviews/show/tmdb%3A123",
+                "/v1/reviews/show/a..b",
+            ]
+        );
+
+        let too_long_q = format!(
+            r#"{{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{{"name":"kapi_search","arguments":{{"q":"{}"}}}}}}"#,
+            "a".repeat(201)
+        );
+        let bad_cases = vec![
+            r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"kapi_search","arguments":{"q":""}}}"#,
+            r#"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"kapi_search","arguments":{"q":"   "}}}"#,
+            r#"{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"kapi_search","arguments":{"q":"ok\nctrl"}}}"#,
+            too_long_q.as_str(),
+            r#"{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"kapi_search","arguments":{"q":"dune","kind":"invalid"}}}"#,
+            r#"{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"kapi_search","arguments":{"q":"dune","limit":51}}}"#,
+            r#"{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"../secret"}}}"#,
+            r#"{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"a/b"}}}"#,
+            r#"{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"a?b=1"}}}"#,
+            r#"{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"a#b"}}}"#,
+            r#"{"jsonrpc":"2.0","id":34,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"."}}}"#,
+            r#"{"jsonrpc":"2.0","id":35,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":".."}}}"#,
+            r#"{"jsonrpc":"2.0","id":64,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"config"}}}"#,
+            r#"{"jsonrpc":"2.0","id":65,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"events","section":"children"}}}"#,
+            r#"{"jsonrpc":"2.0","id":66,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"tmdb"}}}"#,
+            r#"{"jsonrpc":"2.0","id":67,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"igdb"}}}"#,
+            r#"{"jsonrpc":"2.0","id":36,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"item-1","season":1}}}"#,
+            r#"{"jsonrpc":"2.0","id":37,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"item-1","section":"history","season":1}}}"#,
+            r#"{"jsonrpc":"2.0","id":38,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"item-1","limit":10}}}"#,
+            r#"{"jsonrpc":"2.0","id":39,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"item-1","cursor":"abc"}}}"#,
+            r#"{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"item-1","section":"children","limit":10}}}"#,
+            r#"{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":"item-1","section":"children","cursor":"abc"}}}"#,
+            r#"{"jsonrpc":"2.0","id":50,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"item_key":"tmdb:123"}}}"#,
+            r#"{"jsonrpc":"2.0","id":51,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":"tmdb:123","sort":"rating"}}}"#,
+            r#"{"jsonrpc":"2.0","id":52,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":"tmdb:123","limit":10}}}"#,
+            r#"{"jsonrpc":"2.0","id":53,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":"tmdb:123","visibility":"public"}}}"#,
+            r#"{"jsonrpc":"2.0","id":54,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":"tmdb:123","min_rating":5}}}"#,
+            r#"{"jsonrpc":"2.0","id":55,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":"tmdb:123","cursor":"abc"}}}"#,
+            r#"{"jsonrpc":"2.0","id":56,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":".."}}}"#,
+            r#"{"jsonrpc":"2.0","id":57,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":"a/b"}}}"#,
+            r#"{"jsonrpc":"2.0","id":58,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"sort":"oldest"}}}"#,
+            r#"{"jsonrpc":"2.0","id":59,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"visibility":"friends"}}}"#,
+            r#"{"jsonrpc":"2.0","id":60,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"min_rating":0}}}"#,
+            r#"{"jsonrpc":"2.0","id":61,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"min_rating":11}}}"#,
+            r#"{"jsonrpc":"2.0","id":62,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"album"}}}"#,
+            r#"{"jsonrpc":"2.0","id":63,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"limit":201}}}"#,
+        ];
+        let bad_client = FakeClient::new(vec![]);
+        let bad_responses = run_session(&bad_cases, &bad_client);
+        assert_eq!(bad_responses.len(), bad_cases.len());
+        for response in &bad_responses {
+            assert_eq!(response["error"]["code"], -32602, "{response}");
+        }
+        assert!(bad_client.requests().is_empty());
     }
 }

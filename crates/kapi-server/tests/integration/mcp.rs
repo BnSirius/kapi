@@ -6,7 +6,14 @@ use kapi_server::mcp::{
     serve_stdio, validate_mcp_url, ApiReply, ClientError, HttpMcpClient, McpClient,
 };
 use kapi_server::{run, Env, ServeOptions, VERSION};
+use kapi_store::catalog::{
+    upsert_item, MediaIdentifier, MediaItemInput, MediaKind, MediaRelation, RelationKind,
+};
 use kapi_store::ingest::Ingest;
+use kapi_store::reviews::{
+    upsert as upsert_review, Kind as ReviewKind, UpsertInput as ReviewUpsertInput,
+    Visibility as ReviewVisibility,
+};
 use kapi_store::tokens::TokenStore;
 use kapi_store::views::ViewStore;
 use kapi_store::{Database, KdfParams, Vault};
@@ -480,6 +487,373 @@ async fn http_mcp_client_enforces_view_scope_against_real_loopback_server() {
     assert_eq!(err_res[0]["result"]["isError"], true);
     let err_text = err_res[0]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(!err_text.contains(&bad_token), "{err_text}");
+
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_search_media_and_reviews_enforce_view_isolation() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("kasa");
+    let d = data.to_str().unwrap();
+    assert_eq!(cli(&["init", "--data-dir", d], &[PASSWORD, PASSWORD]).0, 0);
+
+    let vault = Vault::open(&data).unwrap();
+    vault.unlock(PASSWORD).unwrap();
+    let db = Arc::new(Database::open(Arc::clone(&vault), data.join("kapi.db")).unwrap());
+    let ingest = Ingest::new(Arc::clone(&db));
+
+    // Seed a visible show with season/episode hierarchy + watch event, plus a hidden show.
+    let (show_id, ep_id) = db
+        .transaction(|c| {
+            let show = upsert_item(
+                c,
+                &MediaItemInput {
+                    kind: MediaKind::Show,
+                    title: "Acik Dizi".to_owned(),
+                    subtitle: None,
+                    release_year: Some(2024),
+                    meta: json!({}),
+                    identifiers: vec![MediaIdentifier::new("tmdb", "1001")],
+                    relations: Vec::new(),
+                },
+                1_750_000_000,
+            )?;
+            let season = upsert_item(
+                c,
+                &MediaItemInput {
+                    kind: MediaKind::Season,
+                    title: "Sezon 1".to_owned(),
+                    subtitle: Some("Acik Dizi".to_owned()),
+                    release_year: Some(2024),
+                    meta: json!({"season": 1}),
+                    identifiers: vec![MediaIdentifier::new("tmdb", "1001-s1")],
+                    relations: vec![MediaRelation {
+                        parent_id: show.id.clone(),
+                        child_id: String::new(),
+                        rel: RelationKind::SeasonOf,
+                        position: Some(1),
+                    }],
+                },
+                1_750_000_000,
+            )?;
+            let ep = upsert_item(
+                c,
+                &MediaItemInput {
+                    kind: MediaKind::Episode,
+                    title: "Ilk Bolum".to_owned(),
+                    subtitle: Some("Acik Dizi".to_owned()),
+                    release_year: Some(2024),
+                    meta: json!({"season": 1, "episode": 1}),
+                    identifiers: vec![MediaIdentifier::new("tmdb", "1001-s1e1")],
+                    relations: vec![MediaRelation {
+                        parent_id: season.id.clone(),
+                        child_id: String::new(),
+                        rel: RelationKind::EpisodeOf,
+                        position: Some(1),
+                    }],
+                },
+                1_750_000_000,
+            )?;
+            upsert_item(
+                c,
+                &MediaItemInput {
+                    kind: MediaKind::Show,
+                    title: "Gizli Dizi".to_owned(),
+                    subtitle: None,
+                    release_year: Some(2024),
+                    meta: json!({}),
+                    identifiers: vec![MediaIdentifier::new("tmdb", "9999")],
+                    relations: Vec::new(),
+                },
+                1_750_000_000,
+            )?;
+            upsert_review(
+                c,
+                &ReviewUpsertInput {
+                    kind: ReviewKind::Show,
+                    item_key: "tmdb:1001".to_owned(),
+                    title: "Acik Dizi".to_owned(),
+                    rating: Some(9),
+                    body: "Cok basarili bir bilimkurgu.".to_owned(),
+                    spoiler: false,
+                    visibility: ReviewVisibility::Public,
+                },
+                "2025-06-15T12:00:00.000000Z",
+            )?;
+            upsert_review(
+                c,
+                &ReviewUpsertInput {
+                    kind: ReviewKind::Show,
+                    item_key: "tmdb:9999".to_owned(),
+                    title: "Gizli Dizi".to_owned(),
+                    rating: Some(8),
+                    body: "Bu inceleme gizli kalmali.".to_owned(),
+                    spoiler: false,
+                    visibility: ReviewVisibility::Private,
+                },
+                "2025-06-15T12:05:00.000000Z",
+            )?;
+            Ok((show.id, ep.id))
+        })
+        .unwrap();
+
+    let watch_event = Event::from_value(&json!({
+        "id": "mcp-watch-1",
+        "kind": "span",
+        "type": "watch",
+        "source": "trakt",
+        "device_id": "00000000-0000-4000-8000-000000000001",
+        "dedup_key": "trakt:mcp-watch-1",
+        "title": "Ilk Bolum",
+        "subtitle": "Acik Dizi",
+        "started_at": "2025-06-15T11:00:00Z",
+        "duration_s": 2400,
+        "meta": {"show": "Acik Dizi"}
+    }))
+    .unwrap();
+    ingest.submit_events(&[watch_event]).unwrap();
+    db.transaction(|c| {
+        c.execute(
+            "UPDATE events SET media_item_id = ? WHERE id = ?",
+            [show_id.as_str(), "mcp-watch-1"],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+
+    let views = ViewStore::new(&db);
+    let restricted = views
+        .create("ai-katalog", &["watch"], &[], &[], false)
+        .unwrap();
+    views
+        .rule(&restricted.id, "show", "Gizli Dizi", false)
+        .unwrap();
+
+    let tokens = TokenStore::new(&db);
+    let owner_token = tokens
+        .create_token("mcp-owner", &["read"], "owner")
+        .unwrap();
+    let restricted_token = tokens
+        .create_token("mcp-restricted", &["read"], &restricted.id)
+        .unwrap();
+    drop(tokens);
+    drop(views);
+    drop(db);
+    vault.lock();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let options = ServeOptions {
+        data_dir: data,
+        host: "127.0.0.1".into(),
+        port,
+        panel_dir: None,
+        role: Default::default(),
+        allowed_hosts: Vec::new(),
+        trusted_proxies: Vec::new(),
+        public_cors_origins: Vec::new(),
+        max_connections: None,
+        runner_factory: None,
+        media: None,
+        setup: None,
+        setup_app: None,
+        desktop_host: None,
+    };
+    let server = tokio::spawn(kapi_server::run_server(options, listener, async {
+        let _ = stopped.await;
+    }));
+
+    let unlock_body = format!("{{\"password\":\"{PASSWORD}\"}}");
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let req = format!(
+        "POST /v1/unlock HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{unlock_body}",
+        unlock_body.len()
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut resp = String::new();
+    stream.read_to_string(&mut resp).await.unwrap();
+    assert!(resp.starts_with("HTTP/1.1 204"), "{resp}");
+
+    let base_url = validate_mcp_url(&format!("http://127.0.0.1:{port}")).unwrap();
+    let show_id_for_task = show_id.clone();
+    let restricted_token_copy = restricted_token.clone();
+    let (owner_res, restricted_res) = tokio::task::spawn_blocking(move || {
+        let owner_client = HttpMcpClient::new(base_url.clone(), owner_token).unwrap();
+        let owner_calls = [
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kapi_search","arguments":{"q":"Dizi"}}})
+                .to_string(),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"visibility":"private"}}})
+                .to_string(),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":"tmdb:9999"}}})
+                .to_string(),
+        ];
+        let owner_refs: Vec<&str> = owner_calls.iter().map(String::as_str).collect();
+        let owner_res = send_lines(&owner_refs, &owner_client);
+
+        let restricted_client =
+            HttpMcpClient::new(base_url, restricted_token_copy).unwrap();
+        let restricted_calls = [
+            json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"kapi_search","arguments":{"q":"Dizi","kind":"show","limit":10}}})
+                .to_string(),
+            json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":show_id_for_task}}})
+                .to_string(),
+            json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":show_id_for_task,"section":"children","season":1}}})
+                .to_string(),
+            json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"kapi_media","arguments":{"id":show_id_for_task,"section":"history","limit":5}}})
+                .to_string(),
+            json!({"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{}}})
+                .to_string(),
+            json!({"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":"tmdb:1001"}}})
+                .to_string(),
+            json!({"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"visibility":"private"}}})
+                .to_string(),
+            json!({"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"kapi_reviews","arguments":{"kind":"show","item_key":"tmdb:9999"}}})
+                .to_string(),
+        ];
+        let restricted_refs: Vec<&str> = restricted_calls.iter().map(String::as_str).collect();
+        let restricted_res = send_lines(&restricted_refs, &restricted_client);
+        (owner_res, restricted_res)
+    })
+    .await
+    .unwrap();
+
+    // Owner read token sees both public and private records.
+    for r in &owner_res {
+        assert_eq!(r["result"]["isError"], false, "{r}");
+    }
+    let owner_search = owner_res[0]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(
+        owner_search.contains("Acik Dizi") && owner_search.contains("Gizli Dizi"),
+        "{owner_search}"
+    );
+    let owner_private_list = owner_res[1]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(
+        owner_private_list.contains("Gizli Dizi"),
+        "{owner_private_list}"
+    );
+    let owner_private_one = owner_res[2]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(
+        owner_private_one.contains("Bu inceleme gizli kalmali."),
+        "{owner_private_one}"
+    );
+
+    // Restricted view sees only allowed items/children/history/public reviews.
+    let search_text = restricted_res[0]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        restricted_res[0]["result"]["isError"], false,
+        "{search_text}"
+    );
+    assert!(search_text.contains("Acik Dizi"), "{search_text}");
+    assert!(!search_text.contains("Gizli Dizi"), "{search_text}");
+
+    let detail_json: Value = serde_json::from_str(
+        restricted_res[1]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        restricted_res[1]["result"]["isError"], false,
+        "{detail_json}"
+    );
+    assert_eq!(detail_json["id"], show_id);
+    assert_eq!(detail_json["title"], "Acik Dizi");
+
+    let children_json: Value = serde_json::from_str(
+        restricted_res[2]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        restricted_res[2]["result"]["isError"], false,
+        "{children_json}"
+    );
+    assert_eq!(children_json["items"][0]["id"], ep_id);
+
+    let history_json: Value = serde_json::from_str(
+        restricted_res[3]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        restricted_res[3]["result"]["isError"], false,
+        "{history_json}"
+    );
+    assert_eq!(history_json["items"][0]["id"], "mcp-watch-1");
+
+    let reviews_text = restricted_res[4]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        restricted_res[4]["result"]["isError"], false,
+        "{reviews_text}"
+    );
+    assert!(reviews_text.contains("Acik Dizi"), "{reviews_text}");
+    assert!(!reviews_text.contains("Gizli Dizi"), "{reviews_text}");
+    assert!(!reviews_text.contains("gizli kalmali"), "{reviews_text}");
+
+    let public_one: Value = serde_json::from_str(
+        restricted_res[5]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        restricted_res[5]["result"]["isError"], false,
+        "{public_one}"
+    );
+    assert_eq!(public_one["item_key"], "tmdb:1001");
+    assert_eq!(public_one["rating"], 9);
+
+    // Asking for private reviews on a restricted view -> safe 403 error with no secret leak.
+    assert_eq!(restricted_res[6]["result"]["isError"], true);
+    let forbidden_text = restricted_res[6]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(
+        forbidden_text.contains("Erişim reddedildi"),
+        "{forbidden_text}"
+    );
+    assert!(
+        !forbidden_text.contains(&restricted_token),
+        "{forbidden_text}"
+    );
+    assert!(
+        !forbidden_text.contains("gizli kalmali"),
+        "{forbidden_text}"
+    );
+
+    // Fetching a private review directly on a restricted view -> safe 404 error.
+    assert_eq!(restricted_res[7]["result"]["isError"], true);
+    let not_found_text = restricted_res[7]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(not_found_text.contains("bulunamadı"), "{not_found_text}");
+    assert!(
+        !not_found_text.contains(&restricted_token),
+        "{not_found_text}"
+    );
+    assert!(
+        !not_found_text.contains("gizli kalmali"),
+        "{not_found_text}"
+    );
 
     let _ = stop.send(());
     server.await.unwrap().unwrap();

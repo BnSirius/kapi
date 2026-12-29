@@ -203,7 +203,7 @@ impl HttpMcpClient {
             Some((p, q)) => (p, Some(q)),
             None => (path_and_query, None),
         };
-        if !path_tail.starts_with('/') || path_tail.contains("..") {
+        if !path_tail.starts_with('/') || path_tail.split('/').any(|seg| seg == "..") {
             return Err(ClientError::InvalidUrl);
         }
         let mut url = self.base_url.clone();

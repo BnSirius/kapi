@@ -3,6 +3,12 @@
 use super::client::{call_api, McpClient};
 use kapi_model::timeline::{parse_event_types_csv, validate_time_interval};
 use kapi_model::{valid_day, EventType, Utc, Zone};
+use kapi_sources::http::quote;
+use kapi_store::catalog::{MediaKind, MAX_HISTORY_LIMIT, MAX_ITEM_ID_CHARS, MAX_SEARCH_LIMIT};
+use kapi_store::reviews::{
+    validate_item_key, Kind as ReviewKind, Sort as ReviewSort, Visibility as ReviewVisibility,
+    MAX_LIMIT as MAX_REVIEW_LIMIT,
+};
 use kapi_store::stats::{top_kind, Period};
 use kapi_store::summaries::ALL_RANKS;
 use serde_json::{json, Map, Value};
@@ -10,6 +16,18 @@ use url::form_urlencoded;
 
 /// Maximum length of an opaque pagination cursor.
 const MAX_CURSOR_LEN: usize = 8192;
+/// Maximum length of a catalog search query (Unicode scalar values).
+const MAX_SEARCH_QUERY_CHARS: usize = 200;
+/// Maximum season number filter for `kapi_media` children queries.
+const MAX_SEASON: i64 = 10_000;
+
+const MEDIA_KINDS: &[&str] = &[
+    "show", "season", "episode", "movie", "game", "book", "artist", "album", "track",
+];
+const MEDIA_SECTIONS: &[&str] = &["detail", "children", "history"];
+const REVIEW_KINDS: &[&str] = &["show", "movie", "game", "book"];
+const REVIEW_VISIBILITIES: &[&str] = &["private", "public"];
+const REVIEW_SORTS: &[&str] = &["updated", "rating"];
 
 #[derive(Clone, Copy)]
 enum ParamKind {
@@ -31,6 +49,26 @@ impl ParamSpec {
             name,
             required: false,
             kind: ParamKind::String(&[]),
+            description,
+        }
+    }
+    const fn req_str(name: &'static str, description: &'static str) -> Self {
+        Self {
+            name,
+            required: true,
+            kind: ParamKind::String(&[]),
+            description,
+        }
+    }
+    const fn opt_enum(
+        name: &'static str,
+        values: &'static [&'static str],
+        description: &'static str,
+    ) -> Self {
+        Self {
+            name,
+            required: false,
+            kind: ParamKind::String(values),
             description,
         }
     }
@@ -136,6 +174,88 @@ const WRAPPED_PARAMS: &[ParamSpec] = &[ParamSpec::int(
     "Yıllık özet yılı (1970-9998).",
 )];
 
+const SEARCH_PARAMS: &[ParamSpec] = &[
+    ParamSpec::req_str(
+        "q",
+        "Arama metni (boş olamaz, en fazla 200 karakter, kontrol karakteri içeremez).",
+    ),
+    ParamSpec::opt_enum("kind", MEDIA_KINDS, "İsteğe bağlı medya türü filtresi."),
+    ParamSpec::int(
+        "limit",
+        false,
+        1,
+        MAX_SEARCH_LIMIT as i64,
+        "Döndürülecek en fazla sonuç sayısı (1-50).",
+    ),
+];
+
+const MEDIA_PARAMS: &[ParamSpec] = &[
+    ParamSpec::req_str("id", "Kalıcı katalog öğe kimliği."),
+    ParamSpec::opt_enum(
+        "section",
+        MEDIA_SECTIONS,
+        "İstenen bölüm: detail (varsayılan), children veya history.",
+    ),
+    ParamSpec::int(
+        "season",
+        false,
+        1,
+        MAX_SEASON,
+        "Yalnız section=children iken sezon numarası filtresi (1-10000).",
+    ),
+    ParamSpec::int(
+        "limit",
+        false,
+        1,
+        MAX_HISTORY_LIMIT as i64,
+        "Yalnız section=history iken döndürülecek en fazla geçmiş kaydı (1-100).",
+    ),
+    ParamSpec::opt_str(
+        "cursor",
+        "Yalnız section=history iken önceki sayfadan gelen sonraki sayfa imleci.",
+    ),
+];
+
+const REVIEWS_PARAMS: &[ParamSpec] = &[
+    ParamSpec::opt_enum(
+        "kind",
+        REVIEW_KINDS,
+        "İnceleme türü filtresi (item_key verilirse zorunlu).",
+    ),
+    ParamSpec::opt_str(
+        "item_key",
+        "Tek inceleme sorgusu için öğe anahtarı (kind ile birlikte kullanılır; liste filtreleriyle birleştirilemez).",
+    ),
+    ParamSpec::opt_enum(
+        "visibility",
+        REVIEW_VISIBILITIES,
+        "Yalnız liste sorgusu için görünürlük filtresi (kısıtlı görünümlerde private 403 döner).",
+    ),
+    ParamSpec::int(
+        "min_rating",
+        false,
+        1,
+        10,
+        "Yalnız liste sorgusu için en düşük puan (1-10).",
+    ),
+    ParamSpec::opt_enum(
+        "sort",
+        REVIEW_SORTS,
+        "Yalnız liste sorgusu için sıralama (updated veya rating).",
+    ),
+    ParamSpec::int(
+        "limit",
+        false,
+        1,
+        MAX_REVIEW_LIMIT as i64,
+        "Yalnız liste sorgusu için döndürülecek en fazla inceleme sayısı (1-200).",
+    ),
+    ParamSpec::opt_str(
+        "cursor",
+        "Yalnız liste sorgusu için önceki sayfadan gelen sonraki sayfa imleci.",
+    ),
+];
+
 const TOOL_SPECS: &[ToolSpec] = &[
     ToolSpec {
         name: "kapi_status",
@@ -166,6 +286,21 @@ const TOOL_SPECS: &[ToolSpec] = &[
         name: "kapi_wrapped",
         description: "Belirli yıl için yıllık özet belgesini döner (GET /v1/wrapped/{year}).",
         params: WRAPPED_PARAMS,
+    },
+    ToolSpec {
+        name: "kapi_search",
+        description: "Görünüm filtresiyle medya kataloğunda ve incelemelerde arama yapar (GET /v1/search).",
+        params: SEARCH_PARAMS,
+    },
+    ToolSpec {
+        name: "kapi_media",
+        description: "Kalıcı katalog öğesinin detayını, alt öğelerini (sezon/bölüm/albüm/parça) veya kişisel izleme/dinleme geçmişini döner (GET /v1/media/{id}).",
+        params: MEDIA_PARAMS,
+    },
+    ToolSpec {
+        name: "kapi_reviews",
+        description: "Görünümün izin verdiği medya incelemelerini listeler veya tek bir öğenin incelemesini döner (GET /v1/reviews).",
+        params: REVIEWS_PARAMS,
     },
 ];
 
@@ -241,6 +376,17 @@ enum StatsRange {
     Days { start: String, end: String },
 }
 
+enum MediaSection {
+    Detail,
+    Children {
+        season: Option<i64>,
+    },
+    History {
+        limit: Option<i64>,
+        cursor: Option<String>,
+    },
+}
+
 enum ToolCall {
     Status,
     Now,
@@ -263,6 +409,27 @@ enum ToolCall {
     },
     Wrapped {
         year: i64,
+    },
+    Search {
+        query: String,
+        kind: Option<MediaKind>,
+        limit: Option<i64>,
+    },
+    Media {
+        id: String,
+        section: MediaSection,
+    },
+    ReviewGet {
+        kind: ReviewKind,
+        item_key: String,
+    },
+    ReviewList {
+        kind: Option<ReviewKind>,
+        visibility: Option<ReviewVisibility>,
+        min_rating: Option<i64>,
+        sort: Option<ReviewSort>,
+        limit: Option<i64>,
+        cursor: Option<String>,
     },
 }
 
@@ -327,6 +494,36 @@ fn req_int(
     opt_int(args, spec, key)?.ok_or(bad_args("Zorunlu sayısal argüman eksik."))
 }
 
+fn opt_cursor(args: &Map<String, Value>) -> Result<Option<String>, ToolDispatchError> {
+    match opt_str(args, "cursor")? {
+        None => Ok(None),
+        Some(c) if !c.is_empty() && c.chars().count() <= MAX_CURSOR_LEN => Ok(Some(c.to_owned())),
+        Some(_) => Err(bad_args("Geçersiz cursor.")),
+    }
+}
+
+fn validate_media_id(raw: &str) -> Result<String, ToolDispatchError> {
+    if raw.is_empty()
+        || raw.chars().count() > MAX_ITEM_ID_CHARS
+        || raw == "."
+        || raw == ".."
+        || matches!(raw, "config" | "events" | "tmdb" | "igdb")
+        || raw
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '/' | '\\' | '?' | '#'))
+    {
+        return Err(bad_args("Geçersiz medya kimliği."));
+    }
+    Ok(raw.to_owned())
+}
+
+fn validate_review_item_key(raw: &str) -> Result<String, ToolDispatchError> {
+    if raw == "." || raw == ".." || raw.contains(['/', '\\', '?', '#']) {
+        return Err(bad_args("Geçersiz inceleme anahtarı."));
+    }
+    validate_item_key(raw).map_err(|_| bad_args("Geçersiz inceleme anahtarı."))
+}
+
 fn parse_tool_call(name: &str, args: &Map<String, Value>) -> Result<ToolCall, ToolDispatchError> {
     let spec = find_spec(name).ok_or(ToolDispatchError::Rpc(-32601, "Bilinmeyen araç."))?;
     reject_unknown_keys(args, spec)?;
@@ -360,13 +557,7 @@ fn parse_tool_call(name: &str, args: &Map<String, Value>) -> Result<ToolCall, To
                         .map_err(|_| bad_args("Geçersiz olay türü."))
                 })
                 .transpose()?;
-            let cursor = match opt_str(args, "cursor")? {
-                None => None,
-                Some(c) if !c.is_empty() && c.chars().count() <= MAX_CURSOR_LEN => {
-                    Some(c.to_owned())
-                }
-                Some(_) => return Err(bad_args("Geçersiz cursor.")),
-            };
+            let cursor = opt_cursor(args)?;
             Ok(ToolCall::Timeline {
                 start,
                 end,
@@ -425,6 +616,104 @@ fn parse_tool_call(name: &str, args: &Map<String, Value>) -> Result<ToolCall, To
         "kapi_wrapped" => Ok(ToolCall::Wrapped {
             year: req_int(args, spec, "year")?,
         }),
+        "kapi_search" => {
+            let raw_q = opt_str(args, "q")?.ok_or(bad_args("Zorunlu q argümanı eksik."))?;
+            let q = raw_q.trim();
+            if q.is_empty()
+                || q.chars().count() > MAX_SEARCH_QUERY_CHARS
+                || q.chars().any(char::is_control)
+            {
+                return Err(bad_args(
+                    "q boş olmamalı, en fazla 200 karakter olmalı ve kontrol karakteri içermemeli.",
+                ));
+            }
+            let kind = opt_str(args, "kind")?
+                .map(|raw| MediaKind::parse(raw).ok_or(bad_args("Geçersiz medya türü.")))
+                .transpose()?;
+            Ok(ToolCall::Search {
+                query: q.to_owned(),
+                kind,
+                limit: opt_int(args, spec, "limit")?,
+            })
+        }
+        "kapi_media" => {
+            let raw_id = opt_str(args, "id")?.ok_or(bad_args("Zorunlu id argümanı eksik."))?;
+            let id = validate_media_id(raw_id)?;
+            let section_name = opt_str(args, "section")?.unwrap_or("detail");
+            let season = opt_int(args, spec, "season")?;
+            let limit = opt_int(args, spec, "limit")?;
+            let cursor = opt_cursor(args)?;
+            let section = match section_name {
+                "detail" => {
+                    if season.is_some() || limit.is_some() || cursor.is_some() {
+                        return Err(bad_args(
+                            "season, limit ve cursor yalnız ilgili section ile kullanılabilir.",
+                        ));
+                    }
+                    MediaSection::Detail
+                }
+                "children" => {
+                    if limit.is_some() || cursor.is_some() {
+                        return Err(bad_args(
+                            "limit ve cursor yalnız section=history ile kullanılabilir.",
+                        ));
+                    }
+                    MediaSection::Children { season }
+                }
+                "history" => {
+                    if season.is_some() {
+                        return Err(bad_args(
+                            "season yalnız section=children ile kullanılabilir.",
+                        ));
+                    }
+                    MediaSection::History { limit, cursor }
+                }
+                _ => return Err(bad_args("Geçersiz section değeri.")),
+            };
+            Ok(ToolCall::Media { id, section })
+        }
+        "kapi_reviews" => {
+            let kind = opt_str(args, "kind")?
+                .map(|raw| ReviewKind::parse(raw).ok_or(bad_args("Geçersiz inceleme türü.")))
+                .transpose()?;
+            let item_key = opt_str(args, "item_key")?
+                .map(validate_review_item_key)
+                .transpose()?;
+            let visibility = opt_str(args, "visibility")?
+                .map(|raw| ReviewVisibility::parse(raw).ok_or(bad_args("Geçersiz görünürlük.")))
+                .transpose()?;
+            let min_rating = opt_int(args, spec, "min_rating")?;
+            let sort = opt_str(args, "sort")?
+                .map(|raw| ReviewSort::parse(raw).ok_or(bad_args("Geçersiz sıralama.")))
+                .transpose()?;
+            let limit = opt_int(args, spec, "limit")?;
+            let cursor = opt_cursor(args)?;
+            match item_key {
+                Some(key) => {
+                    let kind = kind.ok_or(bad_args("item_key ile birlikte kind zorunludur."))?;
+                    if visibility.is_some()
+                        || min_rating.is_some()
+                        || sort.is_some()
+                        || limit.is_some()
+                        || cursor.is_some()
+                    {
+                        return Err(bad_args("item_key ile liste filtreleri birleştirilemez."));
+                    }
+                    Ok(ToolCall::ReviewGet {
+                        kind,
+                        item_key: key,
+                    })
+                }
+                None => Ok(ToolCall::ReviewList {
+                    kind,
+                    visibility,
+                    min_rating,
+                    sort,
+                    limit,
+                    cursor,
+                }),
+            }
+        }
         _ => Err(ToolDispatchError::Rpc(-32601, "Bilinmeyen araç.")),
     }
 }
@@ -497,6 +786,81 @@ impl ToolCall {
                 (format!("/v1/stats/top?{}", build_query(&pairs)), true)
             }
             Self::Wrapped { year } => (format!("/v1/wrapped/{year:04}"), true),
+            Self::Search { query, kind, limit } => {
+                let mut pairs = vec![("q", query.clone())];
+                if let Some(k) = kind {
+                    pairs.push(("kind", k.as_str().to_owned()));
+                }
+                if let Some(l) = limit {
+                    pairs.push(("limit", l.to_string()));
+                }
+                (format!("/v1/search?{}", build_query(&pairs)), false)
+            }
+            Self::Media { id, section } => {
+                let encoded = quote(id);
+                let path = match section {
+                    MediaSection::Detail => format!("/v1/media/{encoded}"),
+                    MediaSection::Children { season: None } => {
+                        format!("/v1/media/{encoded}/children")
+                    }
+                    MediaSection::Children { season: Some(s) } => {
+                        format!("/v1/media/{encoded}/children?season={s}")
+                    }
+                    MediaSection::History { limit, cursor } => {
+                        let mut pairs = Vec::new();
+                        if let Some(l) = limit {
+                            pairs.push(("limit", l.to_string()));
+                        }
+                        if let Some(c) = cursor {
+                            pairs.push(("cursor", c.clone()));
+                        }
+                        if pairs.is_empty() {
+                            format!("/v1/media/{encoded}/history")
+                        } else {
+                            format!("/v1/media/{encoded}/history?{}", build_query(&pairs))
+                        }
+                    }
+                };
+                (path, false)
+            }
+            Self::ReviewGet { kind, item_key } => (
+                format!("/v1/reviews/{}/{}", kind.name(), quote(item_key)),
+                false,
+            ),
+            Self::ReviewList {
+                kind,
+                visibility,
+                min_rating,
+                sort,
+                limit,
+                cursor,
+            } => {
+                let mut pairs = Vec::new();
+                if let Some(k) = kind {
+                    pairs.push(("kind", k.name().to_owned()));
+                }
+                if let Some(v) = visibility {
+                    pairs.push(("visibility", v.name().to_owned()));
+                }
+                if let Some(r) = min_rating {
+                    pairs.push(("min_rating", r.to_string()));
+                }
+                if let Some(s) = sort {
+                    pairs.push(("sort", s.name().to_owned()));
+                }
+                if let Some(l) = limit {
+                    pairs.push(("limit", l.to_string()));
+                }
+                if let Some(c) = cursor {
+                    pairs.push(("cursor", c.clone()));
+                }
+                let path = if pairs.is_empty() {
+                    "/v1/reviews".to_owned()
+                } else {
+                    format!("/v1/reviews?{}", build_query(&pairs))
+                };
+                (path, false)
+            }
         }
     }
 }
