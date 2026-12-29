@@ -1,8 +1,8 @@
 //! SQL-backed bounded cursor pagination for review listings.
 use super::store::{row_to_review, SELECT_COLS};
 use super::{
-    validate_item_key, visible_to_view, Kind, Review, Visibility, DEFAULT_LIMIT, MAX_LIMIT,
-    MAX_PUBLIC_LIMIT,
+    event_type_for_kind, validate_item_key, visible_to_view_with_types, Kind, Review, Visibility,
+    DEFAULT_LIMIT, MAX_LIMIT, MAX_PUBLIC_LIMIT,
 };
 use crate::views::View;
 use crate::{Conn, Error, Result};
@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 const MAX_CURSOR_BYTES: usize = 512;
 const MIN_BATCH_SIZE: usize = 32;
 const MAX_BATCH_SIZE: usize = 256;
+pub const MAX_SCAN_ROWS: usize = 4096;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Sort {
@@ -278,6 +279,15 @@ fn fetch_batch(
 
 /// List live reviews visible to `view` according to `filter` using SQL-backed bounded batches.
 pub fn list(c: &Conn<'_>, view: &View, filter: &ListFilter) -> Result<ListPage> {
+    list_with_scan_cap(c, view, filter, MAX_SCAN_ROWS)
+}
+
+pub(super) fn list_with_scan_cap(
+    c: &Conn<'_>,
+    view: &View,
+    filter: &ListFilter,
+    max_scan_rows: usize,
+) -> Result<ListPage> {
     let limit = filter.limit.clamp(1, MAX_LIMIT);
     if let Some(min) = filter.min_rating {
         if !(1..=10).contains(&min) {
@@ -293,6 +303,21 @@ pub fn list(c: &Conn<'_>, view: &View, filter: &ListFilter) -> Result<ListPage> 
         Some(text) => Some(decode_cursor(text, filter.sort)?),
         None => None,
     };
+    let allowed_types = (view.id != "owner").then(|| view.visible_event_types());
+    if let Some(ref allowed) = allowed_types {
+        let any_allowed = match filter.kind {
+            Some(kind) => allowed.contains(event_type_for_kind(kind)),
+            None => ["watch", "game", "read"]
+                .iter()
+                .any(|ev_type| allowed.contains(*ev_type)),
+        };
+        if !any_allowed {
+            return Ok(ListPage {
+                items: Vec::new(),
+                next_cursor: None,
+            });
+        }
+    }
     let effective_visibility = if view.id == "owner" {
         filter.visibility
     } else {
@@ -301,14 +326,19 @@ pub fn list(c: &Conn<'_>, view: &View, filter: &ListFilter) -> Result<ListPage> 
     let batch_size = (limit + 1).clamp(MIN_BATCH_SIZE, MAX_BATCH_SIZE);
     let mut items = Vec::with_capacity(limit + 1);
     let mut batch_cursor = cursor;
+    let mut scanned: usize = 0;
     loop {
+        let remaining = max_scan_rows.saturating_sub(scanned);
+        if remaining == 0 {
+            break;
+        }
         let rows = fetch_batch(
             c,
             filter,
             norm_query.as_deref(),
             effective_visibility,
             batch_cursor.as_ref(),
-            batch_size,
+            batch_size.min(remaining),
         )?;
         let fetched = rows.len();
         if fetched == 0 {
@@ -316,7 +346,8 @@ pub fn list(c: &Conn<'_>, view: &View, filter: &ListFilter) -> Result<ListPage> 
         }
         let last_raw = rows.last().map(|r| cursor_from_review(filter.sort, r));
         for review in rows {
-            if !visible_to_view(&review, view) {
+            scanned += 1;
+            if !visible_to_view_with_types(&review, view, allowed_types.as_ref()) {
                 continue;
             }
             if let Some(ref q) = norm_query {
@@ -331,7 +362,7 @@ pub fn list(c: &Conn<'_>, view: &View, filter: &ListFilter) -> Result<ListPage> 
                 break;
             }
         }
-        if items.len() > limit || fetched < batch_size {
+        if items.len() > limit || fetched < batch_size || scanned >= max_scan_rows {
             break;
         }
         batch_cursor = last_raw;

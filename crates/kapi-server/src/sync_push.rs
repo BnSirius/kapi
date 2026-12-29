@@ -77,6 +77,18 @@ fn endpoint_path(base: &str, tail: &str) -> Option<Url> {
     Some(url)
 }
 
+fn content_encoding_is_identity(headers: &reqwest::header::HeaderMap) -> bool {
+    for value in headers.get_all("content-encoding") {
+        let Ok(text) = value.to_str() else {
+            return false;
+        };
+        if !text.trim().eq_ignore_ascii_case("identity") {
+            return false;
+        }
+    }
+    true
+}
+
 pub struct HttpsPush {
     client: reqwest::Client,
     /// `None` only while dropping.
@@ -165,7 +177,7 @@ impl HttpsPush {
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned)
         };
-        if header("content-encoding").is_some_and(|e| !e.trim().eq_ignore_ascii_case("identity")) {
+        if !content_encoding_is_identity(response.headers()) {
             return Err(PushFail::Reply);
         }
         if header("content-length")
@@ -293,5 +305,26 @@ mod tests {
             .as_str(),
             "https://kapi.example.org/vds/v1/sync/read?p=%2Fv1%2Fx%3Fa%3D1"
         );
+    }
+
+    #[test]
+    fn content_encoding_check_inspects_all_headers() {
+        use reqwest::header::{HeaderMap, HeaderValue, CONTENT_ENCODING};
+
+        assert!(content_encoding_is_identity(&HeaderMap::new()));
+
+        let mut ok = HeaderMap::new();
+        ok.append(CONTENT_ENCODING, HeaderValue::from_static("identity"));
+        ok.append(CONTENT_ENCODING, HeaderValue::from_static(" Identity "));
+        assert!(content_encoding_is_identity(&ok));
+
+        let mut smuggled = HeaderMap::new();
+        smuggled.append(CONTENT_ENCODING, HeaderValue::from_static("identity"));
+        smuggled.append(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        assert!(!content_encoding_is_identity(&smuggled));
+
+        let mut non_utf8 = HeaderMap::new();
+        non_utf8.append(CONTENT_ENCODING, HeaderValue::from_bytes(&[0xfe]).unwrap());
+        assert!(!content_encoding_is_identity(&non_utf8));
     }
 }

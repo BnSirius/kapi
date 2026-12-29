@@ -25,7 +25,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fmt;
-use std::fs::{self, File};
+use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
@@ -159,8 +159,31 @@ impl From<kapi_store::Error> for ImportError {
 }
 
 /// Reads a regular file into memory with a strict upper bound (`max_bytes`).
+/// Never follows symlinks and never blocks on FIFOs (`O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC`).
 pub fn read_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, ImportError> {
-    let meta = fs::metadata(path)?;
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
+    }
+    let file = match opts.open(path) {
+        Ok(file) => file,
+        #[cfg(unix)]
+        Err(error)
+            if matches!(
+                error.raw_os_error(),
+                Some(libc::ELOOP | libc::ENXIO | libc::EISDIR)
+            ) =>
+        {
+            return Err(ImportError::InvalidFormat(
+                "girdi yolu normal bir dosya olmalı (sembolik bağ reddedilir)",
+            ));
+        }
+        Err(error) => return Err(ImportError::Io(error)),
+    };
+    let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(ImportError::InvalidFormat(
             "girdi yolu normal bir dosya olmalı",
@@ -169,7 +192,6 @@ pub fn read_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, ImportErro
     if meta.len() > max_bytes as u64 {
         return Err(ImportError::TooLarge { max_bytes });
     }
-    let file = File::open(path)?;
     let mut buf = Vec::with_capacity(meta.len().min(max_bytes as u64) as usize);
     file.take((max_bytes + 1) as u64).read_to_end(&mut buf)?;
     if buf.len() > max_bytes {
@@ -414,6 +436,7 @@ pub(crate) fn parse_rating(raw: &str, max_scale: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn date_parser_accepts_common_export_formats_and_rejects_bad_dates() {
@@ -472,6 +495,32 @@ mod tests {
         ));
         assert!(matches!(
             read_bounded(dir.path(), 1024),
+            Err(ImportError::InvalidFormat(_))
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_bounded_rejects_symlinks_and_fifos_without_blocking() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("real.csv");
+        fs::write(&target, b"Title\nA\n").unwrap();
+        let link = dir.path().join("link.csv");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(matches!(
+            read_bounded(&link, 1024),
+            Err(ImportError::InvalidFormat(_))
+        ));
+
+        let fifo = dir.path().join("pipe.csv");
+        let c_fifo = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        // SAFETY: NUL-terminated path in a private tempdir.
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(matches!(
+            read_bounded(&fifo, 1024),
             Err(ImportError::InvalidFormat(_))
         ));
     }

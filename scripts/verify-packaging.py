@@ -7,6 +7,7 @@ Runs with `/usr/bin/python3 -I -S scripts/verify-packaging.py` both on the host 
 
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -15,7 +16,9 @@ import packaging_checks  # noqa: E402
 
 
 def main() -> int:
-    return packaging_checks.run_all()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--strict-release", action="store_true", help="Require AUR SHA-256 digests")
+    return packaging_checks.run_all(strict_release=parser.parse_args().strict_release)
 
 
 if __name__ == "__main__":

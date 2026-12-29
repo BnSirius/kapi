@@ -23,10 +23,11 @@ use std::sync::Arc;
 
 pub type S<'a> = &'a Arc<AppState>;
 
-/// Anonymous `/public/timeline` and `/public/usage` admission budgets.
+/// Anonymous `/public/timeline`, `/public/usage`, and `/public/reviews` admission budgets.
 pub struct PublicState {
     pub timeline: Admission,
     pub usage: Admission,
+    pub reviews: Admission,
 }
 
 impl PublicState {
@@ -34,6 +35,7 @@ impl PublicState {
         Self {
             timeline: Admission::new(4.0, 1.0, 1),
             usage: Admission::new(4.0, 1.0, 1),
+            reviews: Admission::new(4.0, 1.0, 1),
         }
     }
 }

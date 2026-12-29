@@ -2,12 +2,13 @@
 //! (`<data_dir>/kapi-unlock.sock`, V3), independent of the network login limiter. Works with
 //! `docker compose exec kapi kapi unlock --data-dir /data`. The password comes from the hidden
 //! prompt (a plain stdin line when stdin is not a terminal) and is never echoed.
-use crate::{CliError, Env, Outcome, GENERIC};
+use crate::{prompt_secret, CliError, Env, Outcome, GENERIC};
 use kapi_api::unlock_socket::socket_path;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 pub(crate) fn unlock(data_dir: &Path, env: &mut Env) -> Outcome {
     let path = socket_path(data_dir);
@@ -19,9 +20,10 @@ pub(crate) fn unlock(data_dir: &Path, env: &mut Env) -> Outcome {
     })?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
-    let password = (env.prompt)("Parola: ");
+    let password = prompt_secret(env, "Parola: ");
+    let payload = Zeroizing::new(format!("{}\n", password.as_str()));
     stream
-        .write_all(format!("{password}\n").as_bytes())
+        .write_all(payload.as_bytes())
         .map_err(|_| CliError::new(GENERIC))?;
     let mut reply = String::new();
     BufReader::new(stream)

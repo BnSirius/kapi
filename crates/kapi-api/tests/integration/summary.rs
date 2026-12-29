@@ -503,7 +503,9 @@ fn dense_two_years_exceed_the_old_limits_with_exact_rankings() {
             None,
         )])
         .unwrap();
-    let sql = "INSERT INTO events SELECT ?, kind, type, source, device_id, ?, content_key, ?, \
+    let sql = "INSERT INTO events (id, kind, type, source, device_id, dedup_key, content_key, \
+               title, subtitle, started_at, duration_s, ended_at, meta_json, created_at, \
+               updated_at) SELECT ?, kind, type, source, device_id, ?, content_key, ?, \
                subtitle, ?, duration_s, ended_at, meta_json, created_at, updated_at \
                FROM events WHERE id = 'template'";
     // Bulk-load in bounded transactions: one 109 500-row transaction grows the WAL and the

@@ -3,8 +3,7 @@
 #
 # After every release: bump pkgver (no hyphen; Arch forbids '-' in pkgver) and _ver, run `updpkgsums`,
 # `makepkg --printsrcinfo > .SRCINFO`.
-# The checksum below is a placeholder until the first release exists; makepkg refuses nothing
-# with SKIP, so replace it before publishing to the AUR.
+# Replace SKIP with the published archive digest. prepare() refuses placeholder builds.
 pkgname=kapi-bin
 pkgver=0.9.0rc1
 _ver=0.9.0-rc.1
@@ -20,6 +19,13 @@ conflicts=('kapi')
 install=kapi.install
 source=("kapi-${_ver}-x86_64-desktop.tar.gz::${url}/releases/download/v${_ver}/kapi-${_ver}-x86_64-desktop.tar.gz")
 sha256sums=('SKIP')
+
+prepare() {
+  [[ ${sha256sums[0]} =~ ^[0-9a-fA-F]{64}$ ]] || {
+    printf '%s\n' 'AUR checksum missing. Run updpkgsums and verify-packaging.py --strict-release before publication.' >&2
+    return 1
+  }
+}
 
 package() {
   cd "kapi-${_ver}-x86_64-desktop"

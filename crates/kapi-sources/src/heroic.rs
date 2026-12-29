@@ -21,7 +21,7 @@ use kapi_store::{Conn, Database};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -96,7 +96,9 @@ fn resolve_config_dir(configured: Option<&str>) -> Option<PathBuf> {
     }
     let candidates = default_config_candidates();
     for candidate in &candidates {
-        if candidate.join("store").join("timestamp.json").is_file() {
+        if std::fs::symlink_metadata(candidate.join("store").join("timestamp.json"))
+            .is_ok_and(|m| m.is_file())
+        {
             return Some(candidate.clone());
         }
     }
@@ -104,9 +106,25 @@ fn resolve_config_dir(configured: Option<&str>) -> Option<PathBuf> {
 }
 
 fn read_bounded(path: &Path) -> Result<Option<Vec<u8>>, ReadFileError> {
-    let file = match File::open(path) {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
+    }
+    let file = match opts.open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        #[cfg(unix)]
+        Err(error)
+            if matches!(
+                error.raw_os_error(),
+                Some(libc::ELOOP | libc::ENXIO | libc::EISDIR)
+            ) =>
+        {
+            return Err(ReadFileError::Invalid);
+        }
         Err(_) => return Err(ReadFileError::Io),
     };
     let meta = file.metadata().map_err(|_| ReadFileError::Io)?;

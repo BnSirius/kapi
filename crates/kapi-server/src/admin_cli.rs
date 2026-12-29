@@ -1,6 +1,6 @@
 //! Administrative CLI executors: `init`, `token`, `device` and `autostart`.
 use crate::cli_parse::{AutostartAction, DeviceAction, TokenAction};
-use crate::{open, CliError, Desktop, Env, Outcome, GENERIC, MIN_PASSWORD};
+use crate::{open, prompt_secret, CliError, Desktop, Env, Outcome, GENERIC, MIN_PASSWORD};
 use kapi_desktop::autostart::{self, Autostart, LoginService};
 use kapi_desktop::DesktopError;
 use kapi_model::Utc;
@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
+use zeroize::Zeroizing;
 
 pub(crate) const HELP: &str = "\
 kapi — yerel, şifreli kişisel veri kasası
@@ -63,13 +64,14 @@ pub(crate) fn init(data_dir: &Path, env: &mut Env) -> Outcome {
             "Bu dizin boş değil; burada zaten bir kasa olabilir.",
         ));
     }
-    let password = (env.prompt)("Parola: ");
+    let password = prompt_secret(env, "Parola: ");
     if password.chars().count() < MIN_PASSWORD {
         return Err(CliError(format!(
             "Parola en az {MIN_PASSWORD} karakter olmalı."
         )));
     }
-    if password != (env.prompt)("Parola (tekrar): ") {
+    let confirm = prompt_secret(env, "Parola (tekrar): ");
+    if *password != *confirm {
         return Err(CliError::new("Parolalar eşleşmiyor."));
     }
     let generic = |_| CliError::new(GENERIC);
@@ -97,11 +99,12 @@ pub(crate) fn token(action: &TokenAction, data_dir: &Path, env: &mut Env) -> Out
     match action {
         TokenAction::Create { name, scopes } => {
             let scopes: Vec<&str> = scopes.iter().map(String::as_str).collect();
-            let plaintext = store
-                .create_token(name, &scopes, "owner")
-                .map_err(|_| CliError::new("Token oluşturulamadı: bu ad kullanımda olabilir."))?;
+            let plaintext =
+                Zeroizing::new(store.create_token(name, &scopes, "owner").map_err(|_| {
+                    CliError::new("Token oluşturulamadı: bu ad kullanımda olabilir.")
+                })?);
             let _ = writeln!(env.out, "Token (yalnız bir kez gösterilir):");
-            let _ = writeln!(env.out, "{plaintext}");
+            let _ = writeln!(env.out, "{}", plaintext.as_str());
         }
         TokenAction::List => {
             let rows = store.list_tokens().map_err(|_| CliError::new(GENERIC))?;

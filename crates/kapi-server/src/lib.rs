@@ -35,6 +35,7 @@ use kapi_store::{Database, KdfParams, Vault};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use zeroize::Zeroizing;
 
 pub use config::{is_loopback, DEFAULT_HOST};
 pub use kapi_api::role::Role;
@@ -102,14 +103,22 @@ fn hidden_prompt(prompt: &str) -> String {
         // SAFETY: valid fd and struct.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &quiet) };
     }
-    let mut line = String::new();
+    let mut line = Zeroizing::new(String::new());
     let _ = std::io::stdin().lock().read_line(&mut line);
     if let Some(term) = saved {
         // SAFETY: restores the saved settings.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &term) };
         let _ = writeln!(stderr);
     }
-    line.trim_end_matches(['\n', '\r']).to_owned()
+    while line.ends_with(['\n', '\r']) {
+        line.pop();
+    }
+    std::mem::take(&mut *line)
+}
+
+/// Reads a hidden secret from `env.prompt` directly into a zeroizing buffer.
+pub(crate) fn prompt_secret(env: &mut Env, prompt: &str) -> Zeroizing<String> {
+    Zeroizing::new((env.prompt)(prompt))
 }
 
 /// A visible line from stdin (a fingerprint the human reads off another screen).
@@ -135,7 +144,7 @@ impl Drop for Opened {
 }
 
 fn open(data_dir: &Path, env: &mut Env) -> Result<Opened, CliError> {
-    let password = (env.prompt)("Parola: ");
+    let password = prompt_secret(env, "Parola: ");
     open_with(data_dir, &password)
 }
 

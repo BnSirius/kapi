@@ -29,6 +29,16 @@ fn v4_global(a: Ipv4Addr) -> bool {
         || o[0] >= 240)
 }
 
+/// Transition prefixes can conceal an IPv4 destination. Native loopback is
+/// classified separately so callers can explicitly opt into local access.
+pub fn is_transition_address(a: Ipv6Addr) -> bool {
+    let s = a.segments();
+    (!a.is_loopback() && s[..6] == [0; 6])
+        || s[..6] == [0x64, 0xff9b, 0, 0, 0, 0]
+        || s[..3] == [0x64, 0xff9b, 1]
+        || s[0] == 0x2002
+}
+
 fn v6_global(a: Ipv6Addr) -> bool {
     if let Some(mapped) = a.to_ipv4_mapped() {
         return v4_global(mapped);
@@ -41,6 +51,6 @@ fn v6_global(a: Ipv6Addr) -> bool {
         || (s[0] & 0xffc0) == 0xfe80
         || (s[0] == 0x2001 && s[1] == 0x0db8)
         || (s[0] == 0x2001 && s[1] < 0x200 && !matches!(s[1], 1..=3))
-        || (s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 1)
+        || is_transition_address(a)
         || (s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && s[3] == 0))
 }

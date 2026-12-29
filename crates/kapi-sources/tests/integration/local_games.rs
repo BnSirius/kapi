@@ -809,3 +809,118 @@ async fn write_ahead_pending_event_replays_cleanly_for_heroic_and_lutris() {
     assert_eq!(l_events[0]["dedup_key"], "lutris:play:7:7200:9000");
     assert_eq!(l_events[1]["dedup_key"], "lutris:play:7:9000:10800");
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn heroic_and_lutris_reject_symlinks_and_fifos_without_blocking() {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::time::Duration;
+
+    let mkfifo = |path: &Path| {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        let c = CString::new(path.as_os_str().as_bytes()).unwrap();
+        // SAFETY: NUL-terminated path inside a private tempdir.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = storage(DEVICE);
+    let runner = runner(&store);
+    let published = Arc::new(Mutex::new(Vec::new()));
+
+    // 1) Heroic: symlink timestamp.json is refused.
+    let h_sym = dir.path().join("heroic_sym");
+    let real_ts = dir.path().join("outside_timestamp.json");
+    write_json(&real_ts, &json!({"g1": {"totalPlayed": 50}}));
+    fs::create_dir_all(h_sym.join("store")).unwrap();
+    std::os::unix::fs::symlink(&real_ts, h_sym.join("store/timestamp.json")).unwrap();
+    runner
+        .set_settings(
+            "heroic",
+            &json!({"enabled": true, "config_dir": h_sym.to_str().unwrap()}),
+        )
+        .unwrap();
+    let heroic = Heroic::new();
+    let ctx = context(&store, &runner, "heroic", published.clone());
+    let err = run_round(&heroic, &ctx).await.unwrap_err();
+    match err {
+        PollError::Source(e) => assert_eq!(e.reason, "heroic_invalid_data"),
+        other => panic!("expected heroic_invalid_data on symlink, got {other:?}"),
+    }
+
+    // 2) Heroic: FIFO timestamp.json returns promptly without blocking the pool.
+    let h_fifo = dir.path().join("heroic_fifo");
+    mkfifo(&h_fifo.join("store/timestamp.json"));
+    runner
+        .set_settings(
+            "heroic",
+            &json!({"enabled": true, "config_dir": h_fifo.to_str().unwrap()}),
+        )
+        .unwrap();
+    let ctx = context(&store, &runner, "heroic", published.clone());
+    let res = tokio::time::timeout(Duration::from_secs(2), run_round(&heroic, &ctx))
+        .await
+        .expect("FIFO timestamp.json must never block");
+    match res.unwrap_err() {
+        PollError::Source(e) => assert_eq!(e.reason, "heroic_invalid_data"),
+        other => panic!("expected heroic_invalid_data on FIFO, got {other:?}"),
+    }
+
+    // 3) Heroic: FIFO in optional catalog metadata is skipped without blocking.
+    let h_cat = dir.path().join("heroic_cat_fifo");
+    write_json(
+        &h_cat.join("store/timestamp.json"),
+        &json!({"app-1": {"totalPlayed": 10}}),
+    );
+    mkfifo(&h_cat.join("gog_store/installed.json"));
+    runner
+        .set_settings(
+            "heroic",
+            &json!({"enabled": true, "config_dir": h_cat.to_str().unwrap()}),
+        )
+        .unwrap();
+    let ctx = context(&store, &runner, "heroic", published.clone());
+    tokio::time::timeout(Duration::from_secs(2), run_round(&heroic, &ctx))
+        .await
+        .expect("FIFO catalog metadata must never block")
+        .unwrap();
+
+    // 4) Lutris: symlink pga.db is refused.
+    let real_db = dir.path().join("outside_pga.db");
+    let _conn = create_lutris_db(&real_db);
+    let link_db = dir.path().join("link_pga.db");
+    std::os::unix::fs::symlink(&real_db, &link_db).unwrap();
+    runner
+        .set_settings(
+            "lutris",
+            &json!({"enabled": true, "db_path": link_db.to_str().unwrap()}),
+        )
+        .unwrap();
+    let lutris = Lutris::new();
+    let ctx = context(&store, &runner, "lutris", published.clone());
+    match run_round(&lutris, &ctx).await.unwrap_err() {
+        PollError::Source(e) => assert_eq!(e.reason, "lutris_invalid_db"),
+        other => panic!("expected lutris_invalid_db on symlink, got {other:?}"),
+    }
+
+    // 5) Lutris: FIFO pga.db returns promptly without blocking.
+    let fifo_db = dir.path().join("fifo_pga.db");
+    mkfifo(&fifo_db);
+    runner
+        .set_settings(
+            "lutris",
+            &json!({"enabled": true, "db_path": fifo_db.to_str().unwrap()}),
+        )
+        .unwrap();
+    let ctx = context(&store, &runner, "lutris", published);
+    let res = tokio::time::timeout(Duration::from_secs(2), run_round(&lutris, &ctx))
+        .await
+        .expect("FIFO pga.db must never block");
+    match res.unwrap_err() {
+        PollError::Source(e) => assert_eq!(e.reason, "lutris_invalid_db"),
+        other => panic!("expected lutris_invalid_db on FIFO, got {other:?}"),
+    }
+}

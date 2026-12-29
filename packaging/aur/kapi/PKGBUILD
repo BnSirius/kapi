@@ -19,11 +19,14 @@ optdepends=('gnome-keyring: Secret Service for the device key (or KWallet)')
 conflicts=('kapi-bin')
 install=kapi.install
 source=("${pkgname}-${_ver}.tar.gz::${url}/archive/refs/tags/v${_ver}.tar.gz")
-# The checksum below is a placeholder until the first release exists; makepkg refuses nothing
-# with SKIP, so replace it before publishing to the AUR.
+# Replace SKIP with the published archive digest. prepare() refuses placeholder builds.
 sha256sums=('SKIP')
 
 prepare() {
+  [[ ${sha256sums[0]} =~ ^[0-9a-fA-F]{64}$ ]] || {
+    printf '%s\n' 'AUR checksum missing. Run updpkgsums and verify-packaging.py --strict-release before publication.' >&2
+    return 1
+  }
   cd "kapi-${_ver}"
   rm -f .cargo/config.toml shell/tauri/.cargo/config.toml
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"

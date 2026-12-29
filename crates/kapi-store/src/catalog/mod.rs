@@ -303,15 +303,29 @@ pub(crate) fn upsert_relation(
     rel: RelationKind,
     position: Option<i64>,
 ) -> Result<()> {
+    upsert_relation_with_mode(c, parent_id, child_id, rel, position, true)
+}
+
+pub(crate) fn upsert_relation_with_mode(
+    c: &Conn<'_>,
+    parent_id: &str,
+    child_id: &str,
+    rel: RelationKind,
+    position: Option<i64>,
+    overwrite_existing: bool,
+) -> Result<()> {
     if parent_id == child_id {
         return Ok(());
     }
-    c.execute(
+    let sql = if overwrite_existing {
         "INSERT INTO media_relations (parent_id, child_id, rel, position) VALUES (?, ?, ?, ?) \
          ON CONFLICT(parent_id, child_id, rel) DO UPDATE SET \
-         position = COALESCE(excluded.position, media_relations.position)",
-        params![parent_id, child_id, rel.as_str(), position],
-    )?;
+         position = COALESCE(excluded.position, media_relations.position)"
+    } else {
+        "INSERT INTO media_relations (parent_id, child_id, rel, position) VALUES (?, ?, ?, ?) \
+         ON CONFLICT(parent_id, child_id, rel) DO NOTHING"
+    };
+    c.execute(sql, params![parent_id, child_id, rel.as_str(), position])?;
     Ok(())
 }
 
@@ -320,6 +334,20 @@ pub(crate) fn upsert_relation(
 /// If any identifier `(scheme, value)` already points to a persistent `media_item_id`,
 /// that item is kept and updated (merging metadata, identifiers, and relations).
 pub fn upsert_item(c: &Conn<'_>, input: &MediaItemInput, now_unix: i64) -> Result<MediaItem> {
+    Ok(upsert_item_with_mode(c, input, now_unix, true)?.0)
+}
+
+/// Insert or resolve a media item; returns `(item, existed)`.
+///
+/// When `overwrite_existing` is `false` (used for isolated `Source::Ingest` events), an
+/// identifier match links to the existing canonical item without modifying its metadata,
+/// identifiers, or relations.
+pub(crate) fn upsert_item_with_mode(
+    c: &Conn<'_>,
+    input: &MediaItemInput,
+    now_unix: i64,
+    overwrite_existing: bool,
+) -> Result<(MediaItem, bool)> {
     let title = clean_title(&input.title)?;
     let norm_title = normalize(&title);
     if norm_title.is_empty() {
@@ -349,7 +377,11 @@ pub fn upsert_item(c: &Conn<'_>, input: &MediaItemInput, now_unix: i64) -> Resul
             break;
         }
     }
-    let item_id = if let Some(id) = matched_id {
+    let (item_id, existed) = if let Some(id) = matched_id {
+        if !overwrite_existing {
+            let existing = load_item(c, &id)?.ok_or(Error::Invalid)?;
+            return Ok((existing, true));
+        }
         if let Some(existing) = load_item(c, &id)? {
             let merged_meta = merge_meta_objects(&existing.meta, &input.meta);
             let merged_sub = subtitle.or(existing.subtitle);
@@ -369,7 +401,7 @@ pub fn upsert_item(c: &Conn<'_>, input: &MediaItemInput, now_unix: i64) -> Resul
                 ],
             )?;
         }
-        id
+        (id, true)
     } else {
         let new_id = kapi_crypto::ids::new_id()?;
         let meta_obj = if input.meta.is_object() {
@@ -393,7 +425,7 @@ pub fn upsert_item(c: &Conn<'_>, input: &MediaItemInput, now_unix: i64) -> Resul
                 now_unix
             ],
         )?;
-        new_id
+        (new_id, false)
     };
     for (scheme, value) in &idents {
         c.execute(
@@ -415,5 +447,6 @@ pub fn upsert_item(c: &Conn<'_>, input: &MediaItemInput, now_unix: i64) -> Resul
         };
         upsert_relation(c, parent, child, rel.rel, rel.position)?;
     }
-    load_item(c, &item_id)?.ok_or(Error::Invalid)
+    let item = load_item(c, &item_id)?.ok_or(Error::Invalid)?;
+    Ok((item, existed))
 }

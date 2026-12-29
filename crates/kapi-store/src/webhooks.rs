@@ -31,6 +31,8 @@ pub struct WebhookPublic {
     pub url: String,
     pub events: Vec<String>,
     pub enabled: bool,
+    #[serde(skip)]
+    pub allow_local: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -58,7 +60,11 @@ fn is_always_forbidden_ip(ip: IpAddr) -> bool {
                 || v4.is_broadcast()
                 || v4.is_link_local()
         }
-        IpAddr::V6(v6) => v6.is_unspecified() || v6.is_multicast() || v6.is_unicast_link_local(),
+        IpAddr::V6(v6) => {
+            kapi_model::net::is_transition_address(v6)
+                || v6.is_multicast()
+                || v6.is_unicast_link_local()
+        }
     }
 }
 
@@ -212,8 +218,8 @@ pub fn create_webhook(
     let now = Utc::now().micros().div_euclid(1_000_000);
     db.transaction(|c| {
         c.execute(
-            "INSERT INTO webhooks (id, name, url, events_json, secret_hex, enabled, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO webhooks (id, name, url, events_json, secret_hex, enabled, created_at, updated_at, allow_local) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 id,
                 name,
@@ -222,7 +228,8 @@ pub fn create_webhook(
                 secret,
                 i64::from(enabled),
                 now,
-                now
+                now,
+                allow_local
             ],
         )?;
         Ok(())
@@ -234,6 +241,7 @@ pub fn create_webhook(
             url,
             events,
             enabled,
+            allow_local,
             created_at: now,
             updated_at: now,
         },
@@ -245,7 +253,7 @@ pub fn create_webhook(
 pub fn list_webhooks(db: &Database) -> Result<Vec<WebhookPublic>> {
     db.read(|c| {
         c.all(
-            "SELECT id, name, url, events_json, enabled, created_at, updated_at \
+            "SELECT id, name, url, events_json, enabled, created_at, updated_at, allow_local \
              FROM webhooks ORDER BY created_at ASC, id ASC",
             [],
             |r| {
@@ -259,6 +267,7 @@ pub fn list_webhooks(db: &Database) -> Result<Vec<WebhookPublic>> {
                     enabled: r.get::<_, i64>(4)? != 0,
                     created_at: r.get(5)?,
                     updated_at: r.get(6)?,
+                    allow_local: r.get(7)?,
                 })
             },
         )
@@ -281,4 +290,25 @@ pub fn set_webhook_enabled(db: &Database, id: &str, enabled: bool) -> Result<boo
 pub fn delete_webhook(db: &Database, id: &str) -> Result<bool> {
     let deleted = db.transaction(|c| c.execute("DELETE FROM webhooks WHERE id = ?", [id]))?;
     Ok(deleted > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transition_targets_are_never_eligible_for_webhooks() {
+        for address in [
+            "64:ff9b::7f00:1",
+            "::7f00:1",
+            "2002:7f00:1::",
+            "64:ff9b:1::1",
+        ] {
+            assert!(!is_global_ip(address.parse().unwrap()));
+            for local in [false, true] {
+                assert!(validate_webhook_url(&format!("https://[{address}]/"), local).is_err());
+            }
+        }
+        assert!(validate_webhook_url("http://[::1]/", true).is_ok());
+    }
 }

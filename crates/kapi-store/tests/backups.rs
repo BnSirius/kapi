@@ -220,3 +220,20 @@ fn storage_snapshot_reports_sizes_and_counts_without_content() {
     let serialized = serde_json::to_string(&snap).unwrap();
     assert!(!serialized.contains("Private Title"));
 }
+
+#[test]
+fn listing_refreshes_digest_on_same_size_replacement() {
+    let tmp = tempdir().unwrap();
+    let (_vault, db) = open_test_vault_and_db(tmp.path());
+    let manager = BackupManager::new(tmp.path().to_path_buf());
+    let entry = manager.create_backup(&db).unwrap();
+    assert_eq!(
+        manager.list_backups().unwrap(),
+        std::slice::from_ref(&entry)
+    );
+    let path = manager.dir().join(format!("{}.db", entry.id));
+    let replacement = manager.dir().join("new.tmp");
+    fs::write(&replacement, vec![0; entry.size_bytes as usize]).unwrap();
+    fs::rename(replacement, path).unwrap();
+    assert_ne!(manager.list_backups().unwrap()[0].sha256, entry.sha256);
+}

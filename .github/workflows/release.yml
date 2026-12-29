@@ -179,6 +179,8 @@ jobs:
             scripts/package-release.sh "$VERSION" "$out" target
           # kapi-tray hiçbir masaüstü paketinde olmamalı
           for f in "$out"/*.deb; do dpkg-deb -c "$f" | grep -q kapi-tray && { echo "kapi-tray pakette" >&2; exit 1; }; done
+          (cd "$out" && sha256sum -- "kapi-${VERSION}-amd64.deb" "kapi-${VERSION}-x86_64.rpm" \
+            "kapi-${VERSION}-x86_64.AppImage" > SHA256SUMS-bundles)
           ls -l "$out"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -229,10 +231,7 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
-          cd dist
-          ls -l
-          sha256sum -c SHA256SUMS
-          [ "$(ls | sort | tr '\n' ' ')" = "SHA256SUMS kapi-${VERSION}-x86_64-linux.tar.gz " ]
+          python3 -I -S scripts/release-artifacts.py "$VERSION"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.bundle.result == 'success'
@@ -242,10 +241,9 @@ jobs:
 
       - name: Paketleri dist/'e al
         if: needs.bundle.result == 'success'
-        run: |
-          set -euo pipefail
-          cp bundles/* dist/
-          (cd dist && sha256sum -c SHA256SUMS && sha256sum -c SHA256SUMS-desktop)
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: python3 -I -S scripts/release-artifacts.py "$VERSION" --bundles
 
       # 7.5a (K28): imzalı güncelleme bildirimi. Gizli anahtar yoksa ya da gömülü açık anahtar yer
       # tutucu/uyuşmuyorsa iş BAŞARISIZ olur; imzasız bir sürüm yayımlanmaz.
@@ -290,13 +288,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          BUNDLE_RESULT: ${{ needs.bundle.result }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           flags=(--verify-tag --generate-notes --title "kapi $TAG")
           # Etikette önsürüm eki varsa (v1.0.0-rc.1) release da önsürüm olarak işaretlenir.
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$TAG" --repo "$REPO" "${flags[@]}" dist/*
+          files=(dist/SHA256SUMS "dist/kapi-${VERSION}-x86_64-linux.tar.gz" dist/latest.json dist/latest.json.sig)
+          if [ "$BUNDLE_RESULT" = success ]; then
+            files+=(dist/SHA256SUMS-desktop dist/SHA256SUMS-bundles "dist/kapi-${VERSION}-x86_64-desktop.tar.gz"
+              "dist/kapi-${VERSION}-amd64.deb" "dist/kapi-${VERSION}-x86_64.rpm" "dist/kapi-${VERSION}-x86_64.AppImage")
+          fi
+          gh release create "$TAG" --repo "$REPO" "${flags[@]}" "${files[@]}"
 
   # K41: Docker imajı GHCR'ye (ghcr.io/<sahip>/kapi). Yalnız etiket push'unda; ek hesap/secret yok,
   # yalnız yerleşik GITHUB_TOKEN. Üçüncü taraf action kullanılmaz: runner'daki docker/buildx CLI'ı

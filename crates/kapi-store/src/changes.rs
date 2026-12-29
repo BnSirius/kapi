@@ -4,6 +4,7 @@
 //! of the caller's view policy (allowed event types and hide rules). Changing view rules or
 //! allowed event types invalidates existing cursors (`ChangesError::CursorExpired`).
 use crate::ingest::event_from_row;
+use crate::queries::ViewPolicy;
 use crate::reviews;
 use crate::views::View;
 use crate::{Conn, Database, Error, Result};
@@ -116,6 +117,7 @@ struct RawChange {
 fn event_visible_to_view(
     c: &Conn<'_>,
     view: &View,
+    policy: Option<&dyn ViewPolicy>,
     allowed_types: &std::collections::BTreeSet<String>,
     entity_id: &str,
     event_type: Option<&str>,
@@ -129,6 +131,9 @@ fn event_visible_to_view(
     if view.id == "owner" {
         return Ok(true);
     }
+    let Some(policy) = policy else {
+        return Ok(false);
+    };
     let Some(row) = c.one(
         &format!(
             "SELECT {} FROM events WHERE id = ?",
@@ -141,10 +146,7 @@ fn event_visible_to_view(
         return Ok(false);
     };
     let event = row?;
-    Ok(!crate::ingest::Ingest::matches_event_rules(
-        &view.rules,
-        &event,
-    ))
+    Ok(policy.event_allowed(view, &event))
 }
 
 fn review_visible_to_view(c: &Conn<'_>, view: &View, entity_id: &str) -> Result<bool> {
@@ -160,6 +162,7 @@ fn review_visible_to_view(c: &Conn<'_>, view: &View, entity_id: &str) -> Result<
 fn change_visible(
     c: &Conn<'_>,
     view: &View,
+    policy: Option<&dyn ViewPolicy>,
     allowed_types: &std::collections::BTreeSet<String>,
     row: &RawChange,
 ) -> Result<bool> {
@@ -167,6 +170,7 @@ fn change_visible(
         "event.created" => event_visible_to_view(
             c,
             view,
+            policy,
             allowed_types,
             &row.entity_id,
             row.event_type.as_deref(),
@@ -189,6 +193,7 @@ fn change_visible(
 pub fn list_changes(
     db: &Database,
     view: &View,
+    policy: Option<&dyn ViewPolicy>,
     cursor: Option<&str>,
     limit: usize,
 ) -> std::result::Result<ChangePage, ChangesError> {
@@ -229,7 +234,7 @@ pub fn list_changes(
                 }
                 scanned += 1;
                 last_seq = row.seq;
-                if change_visible(c, view, &allowed_types, &row)? {
+                if change_visible(c, view, policy, &allowed_types, &row)? {
                     out.push(ChangeEntry {
                         seq: row.seq,
                         kind: row.kind,
@@ -260,4 +265,65 @@ pub fn list_changes(
         })
     })
     .map_err(ChangesError::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ingest::Ingest;
+    use crate::views::ViewStore;
+    use crate::{KdfParams, Vault};
+    use kapi_model::Event;
+    use std::sync::Arc;
+
+    #[test]
+    fn restricted_view_without_policy_fails_closed_for_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, _) = Vault::create(
+            dir.path(),
+            "synthetic-changes-pass",
+            KdfParams {
+                opslimit: 1,
+                memlimit: 8192,
+            },
+        )
+        .unwrap();
+        let db = Arc::new(
+            Database::open_with(vault, dir.path().join("kapi.db"), &|| {
+                Ok("00000000-0000-4000-8000-000000000001".into())
+            })
+            .unwrap(),
+        );
+        let ingest = Ingest::new(Arc::clone(&db));
+        let event = Event::from_value(&json!({
+            "id": "chg-fail-closed-1",
+            "kind": "span",
+            "type": "listen",
+            "source": "lastfm",
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "dedup_key": "lastfm:chg-fail-closed-1",
+            "title": "Track",
+            "subtitle": "Artist",
+            "started_at": "2026-11-01T20:00:00Z",
+            "duration_s": 180,
+            "meta": {"album": "Secret Album"}
+        }))
+        .unwrap();
+        ingest.submit_events(&[event]).unwrap();
+
+        let views = ViewStore::new(&db);
+        let restricted = views
+            .create("listen-only", &["listen"], &[], &[], false)
+            .unwrap();
+        let owner = views.resolve("owner").unwrap();
+
+        // Missing policy on a restricted view must fail closed (never fall back to allow).
+        let restricted_page = list_changes(&db, &restricted, None, None, 50).unwrap();
+        assert!(restricted_page.changes.is_empty());
+
+        // Owner view does not need a ViewPolicy and still sees the event.
+        let owner_page = list_changes(&db, &owner, None, None, 50).unwrap();
+        assert_eq!(owner_page.changes.len(), 1);
+        assert_eq!(owner_page.changes[0].id, "chg-fail-closed-1");
+    }
 }

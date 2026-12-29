@@ -166,18 +166,24 @@ fn jellyfin_settings_validation() {
             json!({"enabled": true, "base_url": "http://192.168.1.50:8096", "user_id": uid})
         ))
         .is_ok());
-    // Reject public cleartext HTTP, userinfo, metadata link-local, bad user_id
-    assert!(jf
-        .validate(map_of(
-            json!({"enabled": true, "base_url": "http://media.example.com", "user_id": uid})
-        ))
-        .is_err());
-    assert!(jf.validate(map_of(json!({"enabled": true, "base_url": "https://user:pass@media.example.com", "user_id": uid}))).is_err());
-    assert!(jf
-        .validate(map_of(
-            json!({"enabled": true, "base_url": "http://169.254.169.254", "user_id": uid})
-        ))
-        .is_err());
+    // Reject public cleartext HTTP, transition IPv6 prefixes, bare .local, userinfo, metadata link-local, bad user_id
+    for bad_url in [
+        "http://media.example.com",
+        "http://.local:8096",
+        "http://[64:ff9b::808:808]:8096",
+        "http://[2002:5db8:d822::1]:8096",
+        "http://[::93.184.216.34]:8096",
+        "https://user:pass@media.example.com",
+        "http://169.254.169.254",
+    ] {
+        assert!(
+            jf.validate(map_of(
+                json!({"enabled": true, "base_url": bad_url, "user_id": uid})
+            ))
+            .is_err(),
+            "{bad_url}"
+        );
+    }
     assert!(jf
         .validate(map_of(
             json!({"enabled": true, "base_url": "https://media.example.com", "user_id": "not-hex!"})
@@ -398,4 +404,135 @@ async fn jellyfin_rate_limited_propagates_retry_after() {
         }
         other => panic!("expected Source error, got {other:?}"),
     }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn jellyfin_cleartext_http_enforces_local_dns_at_connect_time_and_refuses_redirects() {
+    use kapi_sources::http::ReqwestTransport;
+    use std::net::{IpAddr, SocketAddr};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    struct StaticResolver(Vec<IpAddr>);
+    impl reqwest::dns::Resolve for StaticResolver {
+        fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+            let addrs: Vec<SocketAddr> = self.0.iter().map(|ip| SocketAddr::new(*ip, 0)).collect();
+            Box::pin(async move { Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs) })
+        }
+    }
+
+    let store = storage(DEVICE);
+    let jf = Jellyfin::new();
+    let uid = "0123456789abcdef0123456789abcdef";
+
+    // Local synthetic server that serves: (1) a 302 redirect, then (2) valid Public Info + User JSON.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_srv = Arc::clone(&hits);
+
+    let trap_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let trap_port = trap_listener.local_addr().unwrap().port();
+    let trap_hits = Arc::new(AtomicUsize::new(0));
+    let trap_hits_srv = Arc::clone(&trap_hits);
+    tokio::spawn(async move {
+        while let Ok((_stream, _)) = trap_listener.accept().await {
+            trap_hits_srv.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    let info_body = json!({"ServerName": "LocalJF", "Version": "10.9.0"}).to_string();
+    let user_body = json!({"Id": uid}).to_string();
+    let responses = vec![
+        format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{trap_port}/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ),
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{info_body}",
+            info_body.len()
+        ),
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{user_body}",
+            user_body.len()
+        ),
+    ];
+    tokio::spawn(async move {
+        for resp in responses {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            hits_srv.fetch_add(1, Ordering::SeqCst);
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf).await;
+            let _ = stream.write_all(resp.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+
+    let cfg = jf
+        .validate(map_of(json!({
+            "enabled": true,
+            "base_url": format!("http://media.local:{port}"),
+            "user_id": uid,
+            "api_key": "secret-jf-key"
+        })))
+        .unwrap();
+
+    // Global, mixed local+global, NAT64 transition, and link-local DNS answers must all be refused before connecting.
+    for bad_ips in [
+        vec!["93.184.216.34".parse::<IpAddr>().unwrap()],
+        vec![
+            "127.0.0.1".parse::<IpAddr>().unwrap(),
+            "93.184.216.34".parse::<IpAddr>().unwrap(),
+        ],
+        vec!["64:ff9b::808:808".parse::<IpAddr>().unwrap()],
+        vec!["169.254.169.254".parse::<IpAddr>().unwrap()],
+    ] {
+        let transport: Arc<dyn Transport> = Arc::new(
+            ReqwestTransport::new_with_resolver(Arc::new(StaticResolver(bad_ips))).unwrap(),
+        );
+        let res = jf
+            .test_connection(&conn_ctx(&store, cfg.clone(), transport), &Map::new())
+            .await
+            .unwrap();
+        assert_eq!(res["ok"], false);
+        assert_eq!(res["reason"], "jellyfin_unavailable");
+    }
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "mixed/poisoned DNS must not connect to local server"
+    );
+
+    // Local DNS answer -> connects, but a 302 redirect to another host/port is never followed.
+    let local_transport: Arc<dyn Transport> = Arc::new(
+        ReqwestTransport::new_with_resolver(Arc::new(StaticResolver(vec!["127.0.0.1"
+            .parse()
+            .unwrap()])))
+        .unwrap(),
+    );
+    let redir = jf
+        .test_connection(
+            &conn_ctx(&store, cfg.clone(), Arc::clone(&local_transport)),
+            &Map::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(redir["ok"], false);
+    assert_eq!(redir["reason"], "jellyfin_http_error");
+    assert_eq!(
+        trap_hits.load(Ordering::SeqCst),
+        0,
+        "redirect target must never be contacted"
+    );
+
+    // Local DNS answer with normal 200 JSON succeeds end-to-end.
+    let ok = jf
+        .test_connection(&conn_ctx(&store, cfg, local_transport), &Map::new())
+        .await
+        .unwrap();
+    assert_eq!(ok["ok"], true);
+    assert_eq!(ok["server_name"], "LocalJF");
+    assert_eq!(hits.load(Ordering::SeqCst), 3);
 }

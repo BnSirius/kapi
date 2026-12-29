@@ -10,10 +10,12 @@ publish.workspace = true
 kapi-model = { path = "../kapi-model" }
 kapi-store = { path = "../kapi-store" }
 hex.workspace = true
+libc.workspace = true
 rusqlite.workspace = true
 serde = { version = "=1.0.229" }
 serde_json.workspace = true
 sha2.workspace = true
+zeroize.workspace = true
 psl = "=2.1.256"
 url = "=2.5.9"
 rustls.workspace = true

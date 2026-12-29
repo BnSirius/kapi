@@ -1,6 +1,7 @@
 //! Deterministic identifier extraction and event → `media_item_id` linking.
 use super::{
-    upsert_item, upsert_relation, MediaIdentifier, MediaItemInput, MediaKind, RelationKind,
+    upsert_item_with_mode, upsert_relation_with_mode, MediaIdentifier, MediaItemInput, MediaKind,
+    RelationKind,
 };
 use crate::{Conn, Result};
 use kapi_model::{normalize, Event, EventType, Source};
@@ -44,7 +45,8 @@ fn resolve_or_upsert(
     c: &Conn<'_>,
     mut input: MediaItemInput,
     now_unix: i64,
-) -> Result<Option<String>> {
+    overwrite_existing: bool,
+) -> Result<Option<(String, bool)>> {
     let trimmed = input.title.trim();
     if trimmed.is_empty() {
         return Ok(None);
@@ -52,10 +54,11 @@ fn resolve_or_upsert(
     input.title = trimmed.to_owned();
     if input.identifiers.is_empty() {
         if let Some(existing_id) = find_by_kind_and_title(c, input.kind, &input.title)? {
-            return Ok(Some(existing_id));
+            return Ok(Some((existing_id, true)));
         }
     }
-    Ok(Some(upsert_item(c, &input, now_unix)?.id))
+    let (item, existed) = upsert_item_with_mode(c, &input, now_unix, overwrite_existing)?;
+    Ok(Some((item.id, existed)))
 }
 
 fn item_input(
@@ -78,6 +81,7 @@ fn item_input(
 }
 
 fn link_watch_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option<String>> {
+    let overwrite = event.source != Source::Ingest;
     let meta = &event.meta;
     let raw_kind = meta.get("type").and_then(Value::as_str).unwrap_or("movie");
     let year = year_from_meta(meta);
@@ -103,7 +107,9 @@ fn link_watch_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option
                     show_idents,
                 ),
                 now_unix,
-            )?;
+                overwrite,
+            )?
+            .map(|(id, _)| id);
             let season_num = pos_i64(meta.get("season"), 10_000);
             let episode_num = pos_i64(meta.get("episode"), 100_000);
             let season_id = if let (Some(sid), Some(sn)) = (show_id.as_deref(), season_num) {
@@ -123,11 +129,21 @@ fn link_watch_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option
                         season_idents,
                     ),
                     now_unix,
+                    overwrite,
                 )?;
-                if let Some(ref child_season) = resolved {
-                    upsert_relation(c, sid, child_season, RelationKind::SeasonOf, Some(sn))?;
+                if let Some((child_season, existed)) = resolved.as_ref() {
+                    if overwrite || !*existed {
+                        upsert_relation_with_mode(
+                            c,
+                            sid,
+                            child_season,
+                            RelationKind::SeasonOf,
+                            Some(sn),
+                            overwrite,
+                        )?;
+                    }
                 }
-                resolved
+                resolved.map(|(id, _)| id)
             } else {
                 None
             };
@@ -146,7 +162,7 @@ fn link_watch_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option
                 "episode": episode_num,
                 "show": show_title,
             });
-            let ep_id = resolve_or_upsert(
+            let ep_resolved = resolve_or_upsert(
                 c,
                 item_input(
                     MediaKind::Episode,
@@ -157,13 +173,32 @@ fn link_watch_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option
                     ep_idents,
                 ),
                 now_unix,
+                overwrite,
             )?;
-            if let (Some(ref eid), Some(ref parent_season)) = (&ep_id, &season_id) {
-                upsert_relation(c, parent_season, eid, RelationKind::EpisodeOf, episode_num)?;
-            } else if let (Some(ref eid), Some(ref parent_show)) = (&ep_id, &show_id) {
-                upsert_relation(c, parent_show, eid, RelationKind::EpisodeOf, episode_num)?;
+            if let Some((eid, existed)) = ep_resolved.as_ref() {
+                if overwrite || !*existed {
+                    if let Some(ref parent_season) = season_id {
+                        upsert_relation_with_mode(
+                            c,
+                            parent_season,
+                            eid,
+                            RelationKind::EpisodeOf,
+                            episode_num,
+                            overwrite,
+                        )?;
+                    } else if let Some(ref parent_show) = show_id {
+                        upsert_relation_with_mode(
+                            c,
+                            parent_show,
+                            eid,
+                            RelationKind::EpisodeOf,
+                            episode_num,
+                            overwrite,
+                        )?;
+                    }
+                }
             }
-            Ok(ep_id)
+            Ok(ep_resolved.map(|(id, _)| id))
         }
         "season" => {
             let show_title = non_empty_str(meta.get("show"))
@@ -185,12 +220,14 @@ fn link_watch_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option
                     show_idents,
                 ),
                 now_unix,
-            )?;
+                overwrite,
+            )?
+            .map(|(id, _)| id);
             let mut season_idents = Vec::new();
             if let (Some(id), Some(sn)) = (show_tmdb, season_num) {
                 season_idents.push(MediaIdentifier::new("tmdb", format!("season:{id}:{sn}")));
             }
-            let season_id = resolve_or_upsert(
+            let season_resolved = resolve_or_upsert(
                 c,
                 item_input(
                     MediaKind::Season,
@@ -201,18 +238,30 @@ fn link_watch_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option
                     season_idents,
                 ),
                 now_unix,
+                overwrite,
             )?;
-            if let (Some(ref parent), Some(ref child)) = (&show_id, &season_id) {
-                upsert_relation(c, parent, child, RelationKind::SeasonOf, season_num)?;
+            if let (Some(parent), Some((child, existed))) =
+                (show_id.as_deref(), season_resolved.as_ref())
+            {
+                if overwrite || !*existed {
+                    upsert_relation_with_mode(
+                        c,
+                        parent,
+                        child,
+                        RelationKind::SeasonOf,
+                        season_num,
+                        overwrite,
+                    )?;
+                }
             }
-            Ok(season_id)
+            Ok(season_resolved.map(|(id, _)| id))
         }
         "show" => {
             let mut idents = Vec::new();
             if let Some(id) = item_tmdb.or(show_tmdb) {
                 idents.push(MediaIdentifier::new("tmdb", format!("show:{id}")));
             }
-            resolve_or_upsert(
+            Ok(resolve_or_upsert(
                 c,
                 item_input(
                     MediaKind::Show,
@@ -223,14 +272,16 @@ fn link_watch_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option
                     idents,
                 ),
                 now_unix,
-            )
+                overwrite,
+            )?
+            .map(|(id, _)| id))
         }
         _ => {
             let mut idents = Vec::new();
             if let Some(id) = item_tmdb {
                 idents.push(MediaIdentifier::new("tmdb", format!("movie:{id}")));
             }
-            resolve_or_upsert(
+            Ok(resolve_or_upsert(
                 c,
                 item_input(
                     MediaKind::Movie,
@@ -241,12 +292,15 @@ fn link_watch_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option
                     idents,
                 ),
                 now_unix,
-            )
+                overwrite,
+            )?
+            .map(|(id, _)| id))
         }
     }
 }
 
 fn link_game_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option<String>> {
+    let overwrite = event.source != Source::Ingest;
     let meta = &event.meta;
     let mut idents = Vec::new();
     if let Some(id) = pos_i64(meta.get("igdb_id"), i64::MAX) {
@@ -264,7 +318,7 @@ fn link_game_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option<
     }) {
         idents.push(MediaIdentifier::new("ra", id.to_string()));
     }
-    resolve_or_upsert(
+    Ok(resolve_or_upsert(
         c,
         item_input(
             MediaKind::Game,
@@ -275,10 +329,13 @@ fn link_game_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option<
             idents,
         ),
         now_unix,
-    )
+        overwrite,
+    )?
+    .map(|(id, _)| id))
 }
 
 fn link_book_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option<String>> {
+    let overwrite = event.source != Source::Ingest;
     let meta = &event.meta;
     let mut idents = Vec::new();
     if let Some(id) = pos_i64(meta.get("hardcover_book_id"), i64::MAX)
@@ -300,7 +357,7 @@ fn link_book_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option<
             idents.push(MediaIdentifier::new("isbn", digits.to_ascii_uppercase()));
         }
     }
-    resolve_or_upsert(
+    Ok(resolve_or_upsert(
         c,
         item_input(
             MediaKind::Book,
@@ -311,10 +368,13 @@ fn link_book_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option<
             idents,
         ),
         now_unix,
-    )
+        overwrite,
+    )?
+    .map(|(id, _)| id))
 }
 
 fn link_listen_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Option<String>> {
+    let overwrite = event.source != Source::Ingest;
     let meta = &event.meta;
     let artist_name = non_empty_str(meta.get("artist")).or_else(|| event.subtitle.clone());
     let album_name = non_empty_str(meta.get("album"));
@@ -327,7 +387,9 @@ fn link_listen_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Optio
             c,
             item_input(MediaKind::Artist, artist, None, None, json!({}), idents),
             now_unix,
+            overwrite,
         )?
+        .map(|(id, _)| id)
     } else {
         None
     };
@@ -349,11 +411,21 @@ fn link_listen_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Optio
                 idents,
             ),
             now_unix,
+            overwrite,
         )?;
-        if let (Some(ref parent), Some(ref child)) = (&artist_id, &resolved) {
-            upsert_relation(c, parent, child, RelationKind::AlbumOf, None)?;
+        if let (Some(parent), Some((child, existed))) = (artist_id.as_deref(), resolved.as_ref()) {
+            if overwrite || !*existed {
+                upsert_relation_with_mode(
+                    c,
+                    parent,
+                    child,
+                    RelationKind::AlbumOf,
+                    None,
+                    overwrite,
+                )?;
+            }
         }
-        resolved
+        resolved.map(|(id, _)| id)
     } else {
         None
     };
@@ -364,7 +436,7 @@ fn link_listen_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Optio
     {
         track_idents.push(MediaIdentifier::new("mbid", format!("track:{mbid}")));
     }
-    let track_id = resolve_or_upsert(
+    let track_resolved = resolve_or_upsert(
         c,
         item_input(
             MediaKind::Track,
@@ -375,14 +447,33 @@ fn link_listen_event(c: &Conn<'_>, event: &Event, now_unix: i64) -> Result<Optio
             track_idents,
         ),
         now_unix,
+        overwrite,
     )?;
-    if let (Some(ref child), Some(ref parent_album)) = (&track_id, &album_id) {
-        let pos = pos_i64(meta.get("track_number"), 10_000);
-        upsert_relation(c, parent_album, child, RelationKind::TrackOf, pos)?;
-    } else if let (Some(ref child), Some(ref parent_artist)) = (&track_id, &artist_id) {
-        upsert_relation(c, parent_artist, child, RelationKind::TrackOf, None)?;
+    if let Some((child, existed)) = track_resolved.as_ref() {
+        if overwrite || !*existed {
+            if let Some(ref parent_album) = album_id {
+                let pos = pos_i64(meta.get("track_number"), 10_000);
+                upsert_relation_with_mode(
+                    c,
+                    parent_album,
+                    child,
+                    RelationKind::TrackOf,
+                    pos,
+                    overwrite,
+                )?;
+            } else if let Some(ref parent_artist) = artist_id {
+                upsert_relation_with_mode(
+                    c,
+                    parent_artist,
+                    child,
+                    RelationKind::TrackOf,
+                    None,
+                    overwrite,
+                )?;
+            }
+        }
     }
-    Ok(track_id)
+    Ok(track_resolved.map(|(id, _)| id))
 }
 
 /// Resolve or create the canonical `media_item` for `event` without touching `events`.

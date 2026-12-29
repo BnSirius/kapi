@@ -271,6 +271,7 @@ fn parse_event(
 pub fn submit_event(state: S, ctx: &Ctx) -> R {
     state.with_state(|| {
         let (live, ingest_name) = authenticate(state, ctx)?;
+        ctx.query.only(&[])?;
         let map = object(ctx, EVENT_KEYS)?;
         let device = kapi_store::device::device_id(&live.db).map_err(dbf)?;
         let event = parse_event(&map, &ingest_name, &device, state.clock())?;
@@ -295,6 +296,7 @@ pub fn submit_event(state: S, ctx: &Ctx) -> R {
 pub fn submit_batch(state: S, ctx: &Ctx) -> R {
     state.with_state(|| {
         let (live, ingest_name) = authenticate(state, ctx)?;
+        ctx.query.only(&[])?;
         let top = object(ctx, BATCH_KEYS)?;
         let items = match top.get("events") {
             None => return Err(Fail::field_missing()),
@@ -351,6 +353,7 @@ struct ArmedNow {
 fn submit_now_blocking(state: S, ctx: &Ctx) -> Result<(String, bool, Option<ArmedNow>), Fail> {
     state.with_state(|| {
         let (live, ingest_name) = authenticate(state, ctx)?;
+        ctx.query.only(&[])?;
         let top = object(ctx, NOW_KEYS)?;
         let raw_slot = req_str(&top, "slot")?;
         let Some(db_slot) = map_now_slot(&raw_slot) else {

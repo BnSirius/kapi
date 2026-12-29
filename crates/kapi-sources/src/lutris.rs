@@ -93,11 +93,11 @@ fn resolve_db_path(configured: Option<&str>) -> Option<PathBuf> {
     }
     default_db_candidates()
         .into_iter()
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| std::fs::symlink_metadata(candidate).is_ok_and(|m| m.is_file()))
 }
 
 fn open_readonly(path: &Path) -> Result<Option<Connection>, SourceError> {
-    let meta = match std::fs::metadata(path) {
+    let meta = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(SourceError::degraded("lutris_db_unreadable")),
@@ -105,7 +105,37 @@ fn open_readonly(path: &Path) -> Result<Option<Connection>, SourceError> {
     if !meta.is_file() {
         return Err(SourceError::degraded("lutris_invalid_db"));
     }
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let probe = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(path);
+        match probe {
+            Ok(file) => {
+                let fmeta = file
+                    .metadata()
+                    .map_err(|_| SourceError::degraded("lutris_db_unreadable"))?;
+                if !fmeta.is_file() {
+                    return Err(SourceError::degraded("lutris_invalid_db"));
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error)
+                if matches!(
+                    error.raw_os_error(),
+                    Some(libc::ELOOP | libc::ENXIO | libc::EISDIR)
+                ) =>
+            {
+                return Err(SourceError::degraded("lutris_invalid_db"));
+            }
+            Err(_) => return Err(SourceError::degraded("lutris_db_unreadable")),
+        }
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        | OpenFlags::SQLITE_OPEN_NOFOLLOW;
     let conn = Connection::open_with_flags(path, flags)
         .map_err(|_| SourceError::degraded("lutris_invalid_db"))?;
     conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))

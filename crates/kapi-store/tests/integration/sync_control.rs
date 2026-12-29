@@ -166,11 +166,12 @@ fn migration_14_is_additive_goes_from_13_and_survives_reopen() {
     env.db
         .execute("ALTER TABLE events DROP COLUMN media_item_id", [])
         .unwrap();
+    env.db.execute("DROP TABLE webhooks", []).unwrap();
     env.db
         .execute("UPDATE schema_version SET version = 13", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(33));
+    assert_eq!(env.db.schema_version().unwrap(), Some(34));
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     for table in TRUST_TABLES {
@@ -209,7 +210,7 @@ fn migration_14_is_additive_goes_from_13_and_survives_reopen() {
         .execute("DELETE FROM sync_controls WHERE 0", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(33));
+    assert_eq!(env.db.schema_version().unwrap(), Some(34));
 }
 
 #[test]
@@ -237,11 +238,12 @@ fn migration_15_is_additive_goes_from_14_and_guards_pair_state() {
     env.db
         .execute("ALTER TABLE events DROP COLUMN media_item_id", [])
         .unwrap();
+    env.db.execute("DROP TABLE webhooks", []).unwrap();
     env.db
         .execute("UPDATE schema_version SET version = 14", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(33));
+    assert_eq!(env.db.schema_version().unwrap(), Some(34));
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     assert_eq!(env.count("sync_pair_owner"), 0);
@@ -264,7 +266,7 @@ fn migration_15_is_additive_goes_from_14_and_guards_pair_state() {
         .execute("UPDATE sync_pair_owner SET state = 'open'", [])
         .is_err());
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(33));
+    assert_eq!(env.db.schema_version().unwrap(), Some(34));
 }
 
 // ---- genesis ----------------------------------------------------------------------------
@@ -1074,11 +1076,12 @@ fn migration_24_adds_the_pq_columns_to_a_vault_with_an_old_group_row() {
     env.db
         .execute("ALTER TABLE events DROP COLUMN media_item_id", [])
         .unwrap();
+    env.db.execute("DROP TABLE webhooks", []).unwrap();
     env.db
         .execute("UPDATE schema_version SET version = 23", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(33));
+    assert_eq!(env.db.schema_version().unwrap(), Some(34));
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     let pq: Option<Vec<u8>> = env
         .db

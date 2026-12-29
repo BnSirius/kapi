@@ -6,10 +6,12 @@ use crate::CliError;
 use kapi_sources::http::{literal_host_blocked, NoBlockedTargets, IO_TIMEOUT};
 use serde_json::Value;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use url::Url;
+use zeroize::Zeroizing;
 
 pub const DEFAULT_URL: &str = "http://127.0.0.1:8765";
 pub const DEFAULT_TOKEN_ENV: &str = "KAPI_MCP_TOKEN";
@@ -71,7 +73,7 @@ pub fn validate_mcp_url(text: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-fn validate_token_value(raw: &str) -> Result<String, CliError> {
+fn validate_token_value(raw: &str) -> Result<Zeroizing<String>, CliError> {
     let token = raw.trim();
     if token.is_empty()
         || token.len() > MAX_TOKEN_LEN
@@ -81,24 +83,51 @@ fn validate_token_value(raw: &str) -> Result<String, CliError> {
             "Geçersiz erişim belirteci: boş veya geçersiz karakter içeriyor.",
         ));
     }
-    Ok(token.to_owned())
+    Ok(Zeroizing::new(token.to_owned()))
 }
 
-fn read_token_file(path: &Path) -> Result<String, CliError> {
-    let meta = path
-        .symlink_metadata()
+fn read_token_file(path: &Path) -> Result<Zeroizing<String>, CliError> {
+    let unsafe_file = || {
+        CliError::new(
+            "Belirteç dosyası normal ve küçük bir dosya olmalı (sembolik bağ reddedilir).",
+        )
+    };
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
+    }
+    let file = opts.open(path).map_err(|error| {
+        #[cfg(unix)]
+        if matches!(
+            error.raw_os_error(),
+            Some(libc::ELOOP | libc::ENXIO | libc::EISDIR)
+        ) {
+            return unsafe_file();
+        }
+        CliError::new("Belirteç dosyası okunamadı.")
+    })?;
+    let meta = file
+        .metadata()
         .map_err(|_| CliError::new("Belirteç dosyası okunamadı."))?;
     if !meta.is_file() || meta.len() > MAX_TOKEN_FILE_BYTES {
-        return Err(CliError::new(
-            "Belirteç dosyası normal ve küçük bir dosya olmalı (sembolik bağ reddedilir).",
-        ));
+        return Err(unsafe_file());
+    }
+    let mut buf = Zeroizing::new(Vec::new());
+    file.take(MAX_TOKEN_FILE_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|_| CliError::new("Belirteç dosyası okunamadı."))?;
+    if buf.len() as u64 > MAX_TOKEN_FILE_BYTES {
+        return Err(unsafe_file());
     }
     let content =
-        fs::read_to_string(path).map_err(|_| CliError::new("Belirteç dosyası okunamadı."))?;
-    validate_token_value(&content)
+        std::str::from_utf8(&buf).map_err(|_| CliError::new("Belirteç dosyası okunamadı."))?;
+    validate_token_value(content)
 }
 
-pub(crate) fn resolve_token(args: &McpArgs) -> Result<String, CliError> {
+pub(crate) fn resolve_token(args: &McpArgs) -> Result<Zeroizing<String>, CliError> {
     if args.token_env.is_some() && args.token_file.is_some() {
         return Err(CliError::new(
             "--token-env ve --token-file birlikte kullanılamaz.",
@@ -111,18 +140,30 @@ pub(crate) fn resolve_token(args: &McpArgs) -> Result<String, CliError> {
     if var_name.is_empty() || var_name.contains('=') || var_name.contains('\0') {
         return Err(CliError::new("Geçersiz --token-env ortam değişkeni adı."));
     }
-    let value = std::env::var(var_name).map_err(|_| {
+    let value = Zeroizing::new(std::env::var(var_name).map_err(|_| {
         CliError(format!(
             "Erişim belirteci bulunamadı: {var_name} ortam değişkeni tanımlı değil."
         ))
-    })?;
+    })?);
     validate_token_value(&value)
+}
+
+fn content_encoding_is_identity(headers: &reqwest::header::HeaderMap) -> bool {
+    for value in headers.get_all("content-encoding") {
+        let Ok(text) = value.to_str() else {
+            return false;
+        };
+        if !text.trim().eq_ignore_ascii_case("identity") {
+            return false;
+        }
+    }
+    true
 }
 
 /// Hardened HTTP client talking to one kapi API server with a view-scoped bearer token.
 pub struct HttpMcpClient {
     base_url: Url,
-    token: String,
+    token: Zeroizing<String>,
     client: reqwest::Client,
     runtime: Option<tokio::runtime::Runtime>,
 }
@@ -136,7 +177,7 @@ impl Drop for HttpMcpClient {
 }
 
 impl HttpMcpClient {
-    pub fn new(base_url: Url, token: String) -> Result<Self, String> {
+    pub fn new(base_url: Url, token: impl Into<Zeroizing<String>>) -> Result<Self, String> {
         let client = kapi_sources::tls::client_builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -151,7 +192,7 @@ impl HttpMcpClient {
             .map_err(|_| "Çalışma zamanı başlatılamadı.".to_string())?;
         Ok(Self {
             base_url,
-            token,
+            token: token.into(),
             client,
             runtime: Some(runtime),
         })
@@ -176,10 +217,11 @@ impl HttpMcpClient {
     }
 
     async fn fetch(&self, url: Url) -> Result<ApiReply, ClientError> {
+        let auth_header = Zeroizing::new(format!("Bearer {}", self.token.as_str()));
         let mut response = self
             .client
             .get(url.as_str())
-            .header("authorization", format!("Bearer {}", self.token))
+            .header("authorization", auth_header.as_str())
             .header("accept", "application/json")
             .header("accept-encoding", "identity")
             .send()
@@ -199,7 +241,7 @@ impl HttpMcpClient {
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned)
         };
-        if header("content-encoding").is_some_and(|e| !e.trim().eq_ignore_ascii_case("identity")) {
+        if !content_encoding_is_identity(response.headers()) {
             return Err(ClientError::InvalidEncoding);
         }
         if header("content-length")
@@ -322,5 +364,53 @@ pub(crate) fn call_api<C: McpClient>(
         Err(map_http_error(429))
     } else {
         Err("Özet işi zaman aşımına uğradı; daha sonra tekrar dene.")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reqwest::header::{HeaderMap, HeaderValue, CONTENT_ENCODING};
+
+    #[test]
+    fn content_encoding_check_inspects_all_header_values() {
+        let empty = HeaderMap::new();
+        assert!(content_encoding_is_identity(&empty));
+
+        let mut single = HeaderMap::new();
+        single.append(CONTENT_ENCODING, HeaderValue::from_static(" Identity "));
+        assert!(content_encoding_is_identity(&single));
+
+        let mut multi_ok = HeaderMap::new();
+        multi_ok.append(CONTENT_ENCODING, HeaderValue::from_static("identity"));
+        multi_ok.append(CONTENT_ENCODING, HeaderValue::from_static("IDENTITY"));
+        assert!(content_encoding_is_identity(&multi_ok));
+
+        let mut smuggled = HeaderMap::new();
+        smuggled.append(CONTENT_ENCODING, HeaderValue::from_static("identity"));
+        smuggled.append(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        assert!(!content_encoding_is_identity(&smuggled));
+
+        let mut non_utf8 = HeaderMap::new();
+        non_utf8.append(CONTENT_ENCODING, HeaderValue::from_bytes(&[0xff]).unwrap());
+        assert!(!content_encoding_is_identity(&non_utf8));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_token_file_rejects_fifo_and_oversized_without_blocking() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("tok.fifo");
+        let c_fifo = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        // SAFETY: NUL-terminated path in a private tempdir.
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(read_token_file(&fifo).is_err());
+
+        let big = dir.path().join("big.tok");
+        fs::write(&big, "a".repeat(MAX_TOKEN_FILE_BYTES as usize + 1)).unwrap();
+        assert!(read_token_file(&big).is_err());
     }
 }

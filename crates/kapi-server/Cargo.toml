@@ -29,6 +29,7 @@ serde_json.workspace = true
 sha2.workspace = true
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util"] }
 url = "=2.5.9"
+zeroize.workspace = true
 
 [dev-dependencies]
 kapi-crypto = { path = "../kapi-crypto", features = ["test-kdf"] }

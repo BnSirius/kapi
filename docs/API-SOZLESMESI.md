@@ -948,6 +948,8 @@ Dizi (`show`), film (`movie`), oyun (`game`) ve kitap (`book`) incelemeleri ile 
     `sort` (`updated` varsayılan | `rating`), `limit` (`1..=200`, varsayılan `50`), `cursor` (opak `next_cursor`).
   * Sahip (`owner`) `private` ve `public` tüm canlı kayıtları görür; kısıtlı görünümler yalnız `visibility == "public"`
     ve kendi `view_rules` (`title`, `show`, `game`) gizleme kurallarına takılmayan kayıtları görür.
+    Liste ve tekil okuma için görünümün ilgili olay türüne izin vermesi gerekir
+    (film ve dizi için `watch`, oyun için `game`, kitap için `read`).
   * Yanıt: `200 {"items": [ReviewItem…], "next_cursor": str|null}` (`by`, `tombstone`, `changed_at` dönmez).
 * **`GET /v1/reviews/{kind}/{item_key}`** (`read`, `vds_readable()`, sorgu parametresi yasak): tek `ReviewItem`;
   kısıtlı görünüm `private` veya gizleme kuralına takılan incelemeye `404` alır.
@@ -962,6 +964,9 @@ Dizi (`show`), film (`movie`), oyun (`game`) ve kitap (`book`) incelemeleri ile 
   * Idempotent `204`; LWW mezar taşı (`tombstone=1`, `visibility="private"`, `title=""`, `body=""`, `rating=null`,
     `spoiler=false`) yazar ve aynı işlemde `review.set` kaydını kuyruğa alır (eski uzak düzenlemeler silinmiş incelemeyi diriltemez).
 * **`GET /public/reviews`** (kimlik yok; yerleşik `public` görünümü kapalıysa veya kasa kilitliyse `404`):
+  * Aynı olay türü kısıtları geçerlidir. Süreç genelinde tek eşzamanlı istek kabul edilir.
+    Kota dolduğunda `429` ve `Retry-After: 1` döner. Listeleme istek başına en fazla
+    4096 aday kayıt inceler. Bu sınırda gizli bir kayda ait imleç verilmez.
   * Sorgu (katı): `kind`, `sort` (`updated|rating`), `limit` (`1..=100`, varsayılan `50`), `cursor`.
   * Yalnız `visibility == "public"`, mezar taşı olmayan ve `public` görünümünün `title`/`show`/`game` gizleme kurallarına
     takılmayan kayıtları döner (`PublicReviewList`); `by`, `device_id`, `visibility`, `tombstone`, `changed_at` asla dönmez.
@@ -1744,7 +1749,12 @@ P.1 sırasında kodla belge arasında bulunan farklar. Burada yazılanlar **kodu
     - `GET /v1/media/{id}/history?limit=&cursor=`: `events_media_item_time` indeksini kullanan imleç tabanlı sayfalı geçmiş (`limit` 1–100, varsayılan 25).
     - `GET /v1/search?q=&kind=&limit=`: `media_items` ve `reviews` üzerinde görünüm kurallarına uyan yerel arama (`q` zorunlu ve 1–200 karakter, `limit` 1–50, varsayılan 20).
 20. **Genel Amaçlı Veri Gönderme (Ingest) API'si ve Kaynak Sağlığı:**
+    - Üç gönderim ucu da sorgu parametrelerini reddeder (`400`). Eşleşen katalog kaydı varsa olay o kayda bağlanır, mevcut eser bilgileri korunur.
     - `ingest:<name>` kapsamı (`<name>`: `^[a-z][a-z0-9_-]{1,31}$`) yalnız tek başına verilebilir, yerleşik kaynak adlarını kabul etmez ve `admin` tarafından kapsanmaz.
     - `POST /v1/ingest/events` (gövde ≤ 65 536 bayt), `POST /v1/ingest/batch` (en fazla 100 olay, gövde ≤ 262 144 bayt), `POST /v1/ingest/now` (gövde ≤ 16 384 bayt, `ExpiringPresence` zaman aşımı). Kimlik doğrulama ve ayrı hız sınırlayıcı gövde ayrıştırmasından önce çalışır.
     - `GET /v1/sources/health`: yalnız `owner` görünümü ve `admin` yetkisi (`401` kimliksiz, `403` yetersiz kapsam, `404` kısıtlı görünüm); gizli anahtar/parola içermeyen `{ "sources": [...] }` sağlık özetlerini döner.
+
+21. **Webhook ve yedekleme**
+    - Şema 34 ile `allow_local` her webhook için ayrı saklanır. Önceki kayıtlar yerel ağ izni olmadan taşınır. IPv4 uyumlu IPv6, NAT64 ve 6to4 geçiş adreslerine yerel izinle de erişilemez.
+    - Yedek listesi değişmemiş dosyaların özetini bellekte tutabilir. Doğrulama her seferinde dosyayı okur. Yeni yedek için en az 64 MiB veya veritabanının mantıksal boyutu kadar boş alan gerekir. Büyük olan değer esas alınır.
 

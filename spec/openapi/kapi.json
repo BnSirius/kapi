@@ -11493,7 +11493,7 @@
     },
     "/public/reviews": {
       "get": {
-        "description": "Yalnız yerleşik `public` görünümü etkinse 200 döner (kapalıysa veya kasa kilitliyse 404). Yalnızca `visibility=public`, silinmemiş ve `public` görünümünün gizleme kurallarına (`title`/`show`/`game`) takılmayan incelemeleri döner.",
+        "description": "Yalnız yerleşik `public` görünümü etkinse kullanılabilir (kapalıysa veya kasa kilitliyse 404). İncelemenin herkese açık, silinmemiş, görünümün izin verdiği olay türünde ve gizleme kurallarına uygun olması gerekir. Kota dolduğunda 429 döner.",
         "operationId": "getPublicReviews",
         "parameters": [
           {
@@ -11554,6 +11554,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           }
         },
         "security": [],

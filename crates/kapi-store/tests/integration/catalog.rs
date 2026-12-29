@@ -234,3 +234,214 @@ fn indexed_history_pagination_and_maintenance_on_5000_events() {
     // Maintenance (`PRAGMA wal_checkpoint(PASSIVE)` + `PRAGMA optimize`) must succeed.
     db.run_maintenance().expect("run_maintenance succeeds");
 }
+
+#[test]
+fn track_hidden_by_album_meta_and_season_hidden_in_list_children() {
+    let (_dir, db) = open_db();
+    let fixed_now = Utc::parse("2026-12-01T12:00:00Z").unwrap();
+    let ingest = Ingest::with_clock(db.clone(), Arc::new(move || fixed_now));
+    let views = ViewStore::new(&db);
+
+    // 1. Seed a listen track whose album name will be hidden by a `title` rule.
+    let listen_ev = Event::from_value(&json!({
+        "id": "tr-alb-1",
+        "kind": "span",
+        "type": "listen",
+        "source": "lastfm",
+        "device_id": DEVICE,
+        "dedup_key": "lastfm:tr-alb-1",
+        "title": "Harmless Song",
+        "subtitle": "Harmless Artist",
+        "started_at": "2026-11-12T20:00:00Z",
+        "duration_s": 210,
+        "meta": {"artist": "Harmless Artist", "album": "Secret Album"}
+    }))
+    .unwrap();
+    // 2. Seed a show with two seasons and one episode per season.
+    let ep_s1 = make_watch_event(
+        "s1-ep1",
+        "Opening",
+        Some("Mystery Show"),
+        "2026-11-12T21:00:00Z",
+        2400,
+        json!({"type": "episode", "show": "Mystery Show", "show_tmdb_id": 55501, "tmdb_id": 8801, "season": 1, "episode": 1}),
+    );
+    let ep_s2 = make_watch_event(
+        "s2-ep1",
+        "Secret Finale",
+        Some("Mystery Show"),
+        "2026-11-12T22:00:00Z",
+        2400,
+        json!({"type": "episode", "show": "Mystery Show", "show_tmdb_id": 55501, "tmdb_id": 8802, "season": 2, "episode": 1}),
+    );
+    ingest.submit_events(&[listen_ev, ep_s1, ep_s2]).unwrap();
+
+    let view = views
+        .create("restricted", &["listen", "watch"], &[], &[], false)
+        .unwrap();
+    views
+        .rule(&view.id, "title", "Secret Album", false)
+        .unwrap();
+    views
+        .rule(&view.id, "title", "Mystery Show — Sezon 2", false)
+        .unwrap();
+    let restricted = views.resolve(&view.id).unwrap();
+    let owner = views.resolve("owner").unwrap();
+
+    let track_id: String = db
+        .read(|c| {
+            c.one(
+                "SELECT media_item_id FROM events WHERE id = 'tr-alb-1'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+        .unwrap();
+    let show_id: String = db
+        .read(|c| {
+            c.one(
+                "SELECT media_item_id FROM media_identifiers WHERE scheme = 'tmdb' AND value = 'show:55501'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+        .unwrap();
+
+    // Restricted view must not see the track in detail or search (hidden via meta.album).
+    assert!(db
+        .read(|c| catalog::get_detail(c, &track_id, &restricted, None))
+        .unwrap()
+        .is_none());
+    let search_res = db
+        .read(|c| catalog::search(c, "Harmless Song", None, &restricted, 10))
+        .unwrap();
+    assert!(search_res.items.is_empty());
+    // Owner still sees it.
+    assert!(db
+        .read(|c| catalog::get_detail(c, &track_id, &owner, None))
+        .unwrap()
+        .is_some());
+
+    // Restricted view sees Season 1 episodes via ?season=1, but gets empty list for hidden Season 2.
+    let s1_page = db
+        .read(|c| catalog::list_children(c, &show_id, Some(1), &restricted, None))
+        .unwrap()
+        .unwrap();
+    assert_eq!(s1_page.items.len(), 1);
+    assert_eq!(s1_page.items[0].title, "Opening");
+
+    let s2_page = db
+        .read(|c| catalog::list_children(c, &show_id, Some(2), &restricted, None))
+        .unwrap()
+        .unwrap();
+    assert!(s2_page.items.is_empty());
+
+    // Owner still sees Season 2 episode.
+    let owner_s2 = db
+        .read(|c| catalog::list_children(c, &show_id, Some(2), &owner, None))
+        .unwrap()
+        .unwrap();
+    assert_eq!(owner_s2.items.len(), 1);
+}
+
+#[test]
+fn source_ingest_links_existing_media_item_without_overwriting_metadata() {
+    let (_dir, db) = open_db();
+    let fixed_now = Utc::parse("2026-12-01T12:00:00Z").unwrap();
+    let ingest = Ingest::with_clock(db.clone(), Arc::new(move || fixed_now));
+    let owner = ViewStore::new(&db).resolve("owner").unwrap();
+
+    // Seed canonical game item (e.g. from built-in source/catalog) with existing metadata.
+    let canonical_id = db
+        .transaction(|c| {
+            let mut input = MediaItemInput::new(MediaKind::Game, "Hollow Knight");
+            input.subtitle = Some("Team Cherry".into());
+            input.release_year = Some(2017);
+            input.meta = json!({"genres": ["Metroidvania"]});
+            input.identifiers = vec![MediaIdentifier::new("igdb", "14593")];
+            Ok(catalog::upsert_item(c, &input, 1_700_000_000)?.id)
+        })
+        .unwrap();
+
+    // An isolated Source::Ingest event sends the same igdb_id plus forged metadata and a bogus steam_appid.
+    let forged_ev = Event::from_value(&json!({
+        "id": "ing-game-1",
+        "kind": "span",
+        "type": "game",
+        "source": "ingest",
+        "device_id": DEVICE,
+        "dedup_key": "ingest:untrusted:g1",
+        "title": "Hijacked Game Title",
+        "subtitle": "Malicious Studio",
+        "started_at": "2026-11-15T18:00:00Z",
+        "duration_s": 1200,
+        "meta": {
+            "ingest_source": "untrusted",
+            "igdb_id": 14593,
+            "steam_appid": 999999,
+            "year": 1999
+        }
+    }))
+    .unwrap();
+    ingest.submit_events(&[forged_ev]).unwrap();
+
+    // Event must still be linked to the canonical media_item_id.
+    let linked_id: String = db
+        .read(|c| {
+            c.one(
+                "SELECT media_item_id FROM events WHERE id = 'ing-game-1'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+        .expect("ingest event linked to canonical item");
+    assert_eq!(linked_id, canonical_id);
+
+    // Canonical metadata and identifiers must remain completely untouched.
+    let detail = db
+        .read(|c| catalog::get_detail(c, &canonical_id, &owner, None))
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail.title, "Hollow Knight");
+    assert_eq!(detail.subtitle.as_deref(), Some("Team Cherry"));
+    assert_eq!(detail.release_year, Some(2017));
+    assert_eq!(detail.metadata["genres"], json!(["Metroidvania"]));
+    assert_eq!(detail.identifiers.len(), 1);
+    assert_eq!(detail.identifiers[0].scheme, "igdb");
+    assert_eq!(detail.identifiers[0].value, "14593");
+    assert_eq!(detail.history_summary.count, 1);
+
+    // Unseen external IDs from Source::Ingest still create a brand-new catalog item normally.
+    let new_ev = Event::from_value(&json!({
+        "id": "ing-book-1",
+        "kind": "instant",
+        "type": "read",
+        "source": "ingest",
+        "device_id": DEVICE,
+        "dedup_key": "ingest:untrusted:b1",
+        "title": "Brand New Book",
+        "started_at": "2026-11-15T19:00:00Z",
+        "meta": {"ingest_source": "untrusted", "hardcover_id": 777123, "year": 2024}
+    }))
+    .unwrap();
+    ingest.submit_events(&[new_ev]).unwrap();
+    let new_book_id: String = db
+        .read(|c| {
+            c.one(
+                "SELECT media_item_id FROM events WHERE id = 'ing-book-1'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+        .expect("new ingest book created");
+    let new_detail = db
+        .read(|c| catalog::get_detail(c, &new_book_id, &owner, None))
+        .unwrap()
+        .unwrap();
+    assert_eq!(new_detail.title, "Brand New Book");
+    assert_eq!(new_detail.release_year, Some(2024));
+}

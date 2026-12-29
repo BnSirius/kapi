@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use url::Url;
+use zeroize::Zeroizing;
 
 pub const NAME: &str = "jellyfin";
 pub const INGEST_SOURCE: &str = NAME;
@@ -66,7 +67,7 @@ pub use parse::{validate_base_url, validate_user_id};
 
 struct Env<'a> {
     base_url: &'a str,
-    key: Option<String>,
+    key: Option<Zeroizing<String>>,
     transport: &'a Arc<dyn Transport>,
 }
 struct Guard {
@@ -97,12 +98,12 @@ impl Jellyfin {
         let auth = env
             .key
             .as_deref()
-            .map(|k| format!("MediaBrowser Token=\"{k}\""));
+            .map(|k| Zeroizing::new(format!("MediaBrowser Token=\"{k}\"")));
         Ok(match auth.as_deref() {
             Some(h) => Request::new(
                 Method::Get,
                 url,
-                &[("user-agent", &agent), ("authorization", h)],
+                &[("user-agent", &agent), ("authorization", h.as_str())],
             ),
             None => Request::new(Method::Get, url, &[("user-agent", &agent)]),
         })
@@ -303,9 +304,12 @@ impl Source for Jellyfin {
                 });
             let same = stored.as_ref().is_some_and(|(u, id)| u == url && id == uid);
             let key = match ctx.settings.secrets.get("api_key") {
-                Some(c) if !c.is_empty() => Some(c.clone()),
+                Some(c) if !c.is_empty() => Some(Zeroizing::new(c.clone())),
                 Some(_) => None,
-                None if same => ctx.db.secret(SECRET_NAME)?.map(|s| s.to_string()),
+                None if same => ctx
+                    .db
+                    .secret(SECRET_NAME)?
+                    .map(|s| Zeroizing::new(s.to_string())),
                 None => None,
             };
             let env = Env {
@@ -358,7 +362,10 @@ impl Source for Jellyfin {
                 .get("include_video")
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
-            let key = ctx.db.secret(SECRET_NAME)?.map(|s| s.to_string());
+            let key = ctx
+                .db
+                .secret(SECRET_NAME)?
+                .map(|s| Zeroizing::new(s.to_string()));
             let env = Env {
                 base_url: url,
                 key,

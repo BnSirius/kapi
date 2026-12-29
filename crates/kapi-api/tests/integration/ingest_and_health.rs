@@ -489,3 +489,34 @@ async fn sources_health_gates_and_response() {
     assert_eq!(body["sources"][0]["name"], "demo_source");
     assert_eq!(body["sources"][0]["state"], "healthy");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ingest_rejects_unexpected_query_before_writing() {
+    let world = World::new();
+    world.unlock().await;
+    let auth = bearer(&create_token(
+        &world,
+        "tracker",
+        &["ingest:my_tracker"],
+        "owner",
+    ));
+    let event = json!({"type":"watch", "title":"Fixture", "started_at":"2026-11-15T10:00:00Z"});
+    for (path, body) in [
+        ("events", event.clone()),
+        ("batch", json!({"events":[event]})),
+        (
+            "now",
+            json!({"slot":"music", "title":"Fixture", "active":true, "ttl_seconds":120}),
+        ),
+    ] {
+        let response = world
+            .send(
+                "POST",
+                &format!("/v1/ingest/{path}?unexpected=1"),
+                &[("authorization", &auth)],
+                Some(body),
+            )
+            .await;
+        assert_eq!(response.status, 400, "{path}");
+    }
+}

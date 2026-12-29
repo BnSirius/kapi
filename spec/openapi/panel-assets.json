@@ -73,8 +73,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/account.js",
-      "sha256": "fe22c868687203cbe649018a17d086926e62b48aa7c81866d5cfa02492ecb2db",
-      "size": 9501,
+      "sha256": "6b5e6fde6e86e8af6a2b706c14f65238c3be04312328ddde3f9c862342423aa8",
+      "size": 9537,
       "url": "/panel/assets/views/account.js"
     },
     {
@@ -87,8 +87,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/connect-computer.js",
-      "sha256": "d3455cb1453a24359a1b7d35922359c39dc6b5018435abab977980e89fe3f166",
-      "size": 15501,
+      "sha256": "32db2d4c5be66cd5e644bed204dac7864e5012f1f36453c41582625f8de75132",
+      "size": 15917,
       "url": "/panel/assets/views/connect-computer.js"
     },
     {
@@ -304,8 +304,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sync.js",
-      "sha256": "5d37ad8cbccba49b54a6b940ee285570d6a75dcf0251dfb2a8d914bbe55722b6",
-      "size": 38144,
+      "sha256": "dd397cb4ccca84674dc8361d9fa9c5dacf7718f6c360c55dfe6a4512a34c18e4",
+      "size": 38164,
       "url": "/panel/assets/views/sync.js"
     },
     {

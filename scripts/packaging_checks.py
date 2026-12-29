@@ -151,13 +151,25 @@ def check_packaging_systemd_unit() -> str:
     return "kapi.packaged.service doğrulandı (şablon bağı bu runner'da bağlı değil)"
 
 
-def check_packaging_aur() -> str:
+def require_aur_digest(text: str, name: str) -> None:
+    assignments = re.findall(r"^\s*sha256sums\s*\+?=.*$", text, re.M)
+    _require(
+        len(assignments) == 1 and re.fullmatch(
+            r"""\s*sha256sums=\(\s*(['"]?)[a-fA-F0-9]{64}\1\s*\)\s*""", assignments[0]
+        ) is not None,
+        f"{name}/PKGBUILD için gerçek SHA-256 gerekli (SKIP kabul edilmez)",
+    )
+
+
+def check_packaging_aur(*, strict_release: bool = False) -> str:
     for name in ("kapi", "kapi-bin"):
         pkgbuild_path = PACKAGING / "aur" / name / "PKGBUILD"
         install_path = PACKAGING / "aur" / name / "kapi.install"
         _bash_check(pkgbuild_path)
         _bash_check(install_path)
         text = pkgbuild_path.read_text(encoding="utf-8")
+        if strict_release:
+            require_aur_digest(text, name)
         _require(f"pkgver={AUR_PKGVER}\n" in text, f"{name}/PKGBUILD pkgver != {AUR_PKGVER}")
         _require(f"_ver={VERSION}\n" in text, f"{name}/PKGBUILD _ver != {VERSION}")
         for expected in (
@@ -323,6 +335,8 @@ def check_release_workflow() -> str:
         publish.index("merge-base --is-ancestor") < publish.index("KAPI_UPDATE_SIGNING_KEY"),
         "merge-base denetimi gizli anahtar kullanımından önce olmalı",
     )
+    _require('scripts/release-artifacts.py "$VERSION" --bundles' in publish, "Paket doğrulaması eksik")
+    _require("dist/*" not in publish and "cp bundles/*" not in publish, "Yayın dosya listesi açık olmalı")
     docker = text[text.index("\n  docker:") :]
     _require("\n    environment: release\n" in docker, "docker işi 'release' ortamında çalışmalı")
     _require('git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main' in docker, "docker merge-base denetimi eksik")
@@ -528,12 +542,12 @@ CHECKS = (
 )
 
 
-def run_all() -> int:
+def run_all(*, strict_release: bool = False) -> int:
     passed = 0
     failed = 0
     for title, fn in CHECKS:
         try:
-            detail = fn()
+            detail = fn(strict_release=strict_release) if fn is check_packaging_aur else fn()
             print(f"[GEÇTİ] {title}: {detail}")
             passed += 1
         except Exception as exc:  # noqa: BLE001 — report every failed check cleanly

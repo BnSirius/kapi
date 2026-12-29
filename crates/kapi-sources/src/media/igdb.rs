@@ -11,6 +11,7 @@ use crate::net_policy::igdb_image_id_ok;
 use kapi_model::{normalize, py_strip, Utc, Zone};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 const TWITCH_TOKEN_URL: &str = "https://id.twitch.tv/oauth2/token";
 const IGDB_GAMES_URL: &str = "https://api.igdb.com/v4/games";
@@ -20,7 +21,7 @@ const TOKEN_MARGIN_SECONDS: f64 = 60.0;
 #[derive(Clone)]
 pub(super) struct CachedIgdbToken {
     credentials_hash: String,
-    access_token: String,
+    access_token: Zeroizing<String>,
     expires_at: f64,
 }
 
@@ -36,7 +37,7 @@ async fn get_token(
     net: &mut Network<'_>,
     client_id: &str,
     client_secret: &str,
-) -> Res<(String, bool)> {
+) -> Res<(Zeroizing<String>, bool)> {
     let hash = credentials_hash(client_id, client_secret);
     let now = (net.service.clocks.monotonic)();
     if let Some(cached) = lock(&net.service.igdb_token).as_ref().filter(|entry| {
@@ -44,16 +45,16 @@ async fn get_token(
     }) {
         return Ok((cached.access_token.clone(), true));
     }
-    let body = format!(
+    let body = Zeroizing::new(format!(
         "client_id={}&client_secret={}&grant_type=client_credentials",
         quote(client_id),
         quote(client_secret)
-    );
+    ));
     let Some(Value::Object(map)) = net
         .post_json(
             TWITCH_TOKEN_URL,
             "application/x-www-form-urlencoded",
-            body.into_bytes(),
+            body.as_bytes().to_vec(),
             &[],
         )
         .await?
@@ -74,12 +75,13 @@ async fn get_token(
         return fail("invalid_response");
     }
     let fetched_at = (net.service.clocks.monotonic)();
+    let token = Zeroizing::new(token.to_owned());
     *lock(&net.service.igdb_token) = Some(CachedIgdbToken {
         credentials_hash: hash,
-        access_token: token.to_owned(),
+        access_token: token.clone(),
         expires_at: fetched_at + expires_in as f64,
     });
-    Ok((token.to_owned(), false))
+    Ok((token, false))
 }
 
 async fn query_games(
@@ -90,13 +92,13 @@ async fn query_games(
 ) -> Res<Vec<Value>> {
     for attempt in 0..2 {
         let (token, from_cache) = get_token(net, client_id, client_secret).await?;
-        let auth = format!("Bearer {token}");
+        let auth = Zeroizing::new(format!("Bearer {}", token.as_str()));
         let result = net
             .post_json(
                 IGDB_GAMES_URL,
                 "text/plain",
                 apicalypse.as_bytes().to_vec(),
-                &[("Client-ID", client_id), ("Authorization", &auth)],
+                &[("Client-ID", client_id), ("Authorization", auth.as_str())],
             )
             .await;
         match result {
@@ -107,7 +109,7 @@ async fn query_games(
                 let mut cached = lock(&net.service.igdb_token);
                 if cached
                     .as_ref()
-                    .is_some_and(|entry| entry.access_token == token)
+                    .is_some_and(|entry| entry.access_token.as_str() == token.as_str())
                 {
                     *cached = None;
                 }
@@ -317,7 +319,7 @@ mod tests {
                         if let Some(svc) = self.service_slot.lock().unwrap().as_ref() {
                             *lock(&svc.igdb_token) = Some(CachedIgdbToken {
                                 credentials_hash: credentials_hash("cid", "csec"),
-                                access_token: "tok_new".into(),
+                                access_token: Zeroizing::new("tok_new".into()),
                                 expires_at: 5000.0,
                             });
                         }
@@ -369,7 +371,7 @@ mod tests {
             *tr_swap.service_slot.lock().unwrap() = Some(Arc::clone(&svc_swap));
             *lock(&svc_swap.igdb_token) = Some(CachedIgdbToken {
                 credentials_hash: credentials_hash("cid", "csec"),
-                access_token: "tok_old".into(),
+                access_token: Zeroizing::new("tok_old".into()),
                 expires_at: 5000.0,
             });
             let mut net = svc_swap
@@ -401,7 +403,7 @@ mod tests {
             ));
             *lock(&svc_same.igdb_token) = Some(CachedIgdbToken {
                 credentials_hash: credentials_hash("cid", "csec"),
-                access_token: "tok_old".into(),
+                access_token: Zeroizing::new("tok_old".into()),
                 expires_at: 5000.0,
             });
             let mut net = svc_same

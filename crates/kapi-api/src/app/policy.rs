@@ -426,6 +426,7 @@ pub(crate) enum Admission {
     PublicTimeline,
     PublicUsage,
     PublicMedia,
+    PublicReviews,
     ScrobbleSubmit,
     GameScrobbleSubmit,
     Ingest,

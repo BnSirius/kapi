@@ -15,12 +15,13 @@ use crate::Env;
 use kapi_model::{py_len, py_strip, Utc};
 use kapi_sources::http::NoBlockedTargets;
 use serde_json::{json, Value};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
 
 pub const DEFAULT_URL: &str = "http://127.0.0.1:8765";
 pub const DEFAULT_TOKEN_ENV: &str = "KAPI_GAME_TOKEN";
@@ -99,12 +100,13 @@ impl ScrobbleSender for HttpScrobbleSender {
         let runtime = self.runtime.as_ref().ok_or(ScrobbleError)?;
         let client = &self.client;
         runtime.block_on(async {
+            let auth_header = Zeroizing::new(format!("Bearer {token}"));
             let response = client
                 .post(endpoint)
                 .header("content-type", "application/json")
                 .header("accept", "application/json")
                 .header("accept-encoding", "identity")
-                .header("authorization", format!("Bearer {token}"))
+                .header("authorization", auth_header.as_str())
                 .body(body)
                 .send()
                 .await
@@ -131,29 +133,56 @@ pub fn scrobble_endpoint(base_url: &str) -> Result<String, &'static str> {
     Ok(parsed.to_string())
 }
 
-fn read_token_file(path: &Path) -> Result<String, &'static str> {
-    let meta = std::fs::metadata(path).map_err(|_| "Token dosyası okunamadı.")?;
+fn read_token_file(path: &Path) -> Result<Zeroizing<String>, &'static str> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
+    }
+    let file = opts.open(path).map_err(|error| {
+        #[cfg(unix)]
+        if matches!(
+            error.raw_os_error(),
+            Some(libc::ELOOP | libc::ENXIO | libc::EISDIR)
+        ) {
+            return "Token dosyası geçersiz veya çok büyük.";
+        }
+        "Token dosyası okunamadı."
+    })?;
+    let meta = file.metadata().map_err(|_| "Token dosyası okunamadı.")?;
     if !meta.is_file() || meta.len() > MAX_TOKEN_FILE_BYTES {
         return Err("Token dosyası geçersiz veya çok büyük.");
     }
-    let raw = std::fs::read_to_string(path).map_err(|_| "Token dosyası okunamadı.")?;
+    let mut buf = Zeroizing::new(Vec::new());
+    file.take(MAX_TOKEN_FILE_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|_| "Token dosyası okunamadı.")?;
+    if buf.len() as u64 > MAX_TOKEN_FILE_BYTES {
+        return Err("Token dosyası geçersiz veya çok büyük.");
+    }
+    let raw = std::str::from_utf8(&buf).map_err(|_| "Token dosyası okunamadı.")?;
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.contains(['\n', '\r']) {
         return Err("Token dosyası boş veya geçersiz.");
     }
-    Ok(trimmed.to_owned())
+    Ok(Zeroizing::new(trimmed.to_owned()))
 }
 
 fn resolve_token(
     args: &GameWrapArgs,
     get_env: &dyn Fn(&str) -> Option<String>,
-) -> Result<Option<String>, &'static str> {
+) -> Result<Option<Zeroizing<String>>, &'static str> {
     if let Some(path) = &args.token_file {
         return read_token_file(path).map(Some);
     }
     Ok(get_env(&args.token_env)
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty()))
+        .map(Zeroizing::new)
+        .and_then(|value| {
+            let trimmed = value.trim();
+            (!trimmed.is_empty()).then(|| Zeroizing::new(trimmed.to_owned()))
+        }))
 }
 
 #[cfg(unix)]
@@ -254,13 +283,29 @@ fn exit_code_from_status(status: std::process::ExitStatus) -> i32 {
     })
 }
 
+const SCRUBBED_TOKEN_ENVS: &[&str] = &[DEFAULT_TOKEN_ENV, "KAPI_MCP_TOKEN", "KAPI_TOKEN"];
+
+fn scrub_child_env(cmd: &mut ProcessCommand, token_env: &str) {
+    if !token_env.is_empty() {
+        cmd.env_remove(token_env);
+    }
+    for var in SCRUBBED_TOKEN_ENVS {
+        cmd.env_remove(var);
+    }
+    for (key, _) in std::env::vars_os() {
+        if let Some(name) = key.to_str() {
+            if name.starts_with("KAPI_") && name.ends_with("_TOKEN") {
+                cmd.env_remove(name);
+            }
+        }
+    }
+}
+
 fn run_child_process(command: &[String], token_env: &str) -> Option<(i32, Duration)> {
     let (program, rest) = command.split_first()?;
     let mut cmd = ProcessCommand::new(program);
     cmd.args(rest);
-    if !token_env.is_empty() {
-        cmd.env_remove(token_env);
-    }
+    scrub_child_env(&mut cmd, token_env);
     let started = Instant::now();
     #[cfg(unix)]
     let status = {
@@ -354,7 +399,7 @@ pub fn run_with_hooks(
     let should_send = !args.dry_run && token.is_some();
     if should_send {
         if let Some(tok) = token.as_deref() {
-            let _ = sender.send(&endpoint, tok, &playing_now_payload(args));
+            let _ = sender.send(&endpoint, tok.as_str(), &playing_now_payload(args));
         }
     }
     let started_at = clock();
@@ -363,7 +408,7 @@ pub fn run_with_hooks(
         None => {
             if should_send {
                 if let Some(tok) = token.as_deref() {
-                    let _ = sender.send(&endpoint, tok, &json!({"kind": "stopped"}));
+                    let _ = sender.send(&endpoint, tok.as_str(), &json!({"kind": "stopped"}));
                 }
             }
             let _ = writeln!(env.err, "Komut başlatılamadı.");
@@ -372,13 +417,13 @@ pub fn run_with_hooks(
     };
     if should_send {
         if let Some(tok) = token.as_deref() {
-            let _ = sender.send(&endpoint, tok, &json!({"kind": "stopped"}));
+            let _ = sender.send(&endpoint, tok.as_str(), &json!({"kind": "stopped"}));
             let elapsed_s = elapsed.as_secs();
             if elapsed_s >= args.min_seconds {
                 let duration_s = elapsed_s.clamp(1, MAX_DURATION_SECONDS);
                 let sid = kapi_crypto::ids::new_id().ok();
                 let payload = session_payload(args, started_at, duration_s, sid);
-                let _ = sender.send(&endpoint, tok, &payload);
+                let _ = sender.send(&endpoint, tok.as_str(), &payload);
             }
         }
     }
@@ -674,5 +719,51 @@ mod tests {
         assert_eq!(code, 2);
         assert!(!*ran.borrow());
         assert!(sender.calls.borrow().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn token_file_rejects_symlink_fifo_and_oversized_without_blocking() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real_tok.txt");
+        std::fs::write(&real, "kapi_secret_tok\n").unwrap();
+
+        let link = dir.path().join("link_tok.txt");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(read_token_file(&link).is_err());
+
+        let fifo = dir.path().join("fifo_tok.txt");
+        let c_fifo = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        // SAFETY: NUL-terminated path in a private tempdir.
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(read_token_file(&fifo).is_err());
+
+        let big = dir.path().join("big_tok.txt");
+        std::fs::write(&big, "x".repeat(MAX_TOKEN_FILE_BYTES as usize + 1)).unwrap();
+        assert!(read_token_file(&big).is_err());
+    }
+
+    #[test]
+    fn scrub_child_env_removes_all_kapi_token_variables() {
+        let mut cmd = ProcessCommand::new("/bin/true");
+        scrub_child_env(&mut cmd, "CUSTOM_GAME_TOKEN");
+        let removed: Vec<&str> = cmd
+            .get_envs()
+            .filter_map(|(k, v)| if v.is_none() { k.to_str() } else { None })
+            .collect();
+        for expected in [
+            "CUSTOM_GAME_TOKEN",
+            "KAPI_GAME_TOKEN",
+            "KAPI_MCP_TOKEN",
+            "KAPI_TOKEN",
+        ] {
+            assert!(
+                removed.contains(&expected),
+                "expected {expected} to be scrubbed, got {removed:?}"
+            );
+        }
     }
 }

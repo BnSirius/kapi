@@ -1,22 +1,23 @@
 //! `kapi password` and `kapi recovery-key rotate`: the same store operations the panel's
 //! Hesap page uses. Secrets come only from the hidden prompt and are never echoed except the
 //! new recovery key, which is printed once.
-use crate::{open_with, CliError, Env, Outcome, GENERIC, MIN_PASSWORD};
+use crate::{open_with, prompt_secret, CliError, Env, Outcome, GENERIC, MIN_PASSWORD};
 use kapi_store::sync_control;
 use kapi_store::Error as StoreError;
 use std::io::Write;
 use std::path::Path;
 
 pub(crate) fn password(data_dir: &Path, env: &mut Env) -> Outcome {
-    let current = (env.prompt)("Mevcut parola: ");
+    let current = prompt_secret(env, "Mevcut parola: ");
     let opened = open_with(data_dir, &current)?;
-    let new = (env.prompt)("Yeni parola: ");
+    let new = prompt_secret(env, "Yeni parola: ");
     if new.chars().count() < MIN_PASSWORD {
         return Err(CliError(format!(
             "Parola en az {MIN_PASSWORD} karakter olmalı."
         )));
     }
-    if new != (env.prompt)("Yeni parola (tekrar): ") {
+    let confirm = prompt_secret(env, "Yeni parola (tekrar): ");
+    if *new != *confirm {
         return Err(CliError::new("Parolalar eşleşmiyor."));
     }
     opened
@@ -35,7 +36,7 @@ pub(crate) fn password(data_dir: &Path, env: &mut Env) -> Outcome {
 }
 
 pub(crate) fn rotate_recovery_key(data_dir: &Path, env: &mut Env) -> Outcome {
-    let current = (env.prompt)("Parola: ");
+    let current = prompt_secret(env, "Parola: ");
     let opened = open_with(data_dir, &current)?;
     let key = sync_control::rotate_recovery_key(&opened.db, &opened.vault, &current)
         .map_err(|_| CliError::new(GENERIC))?;

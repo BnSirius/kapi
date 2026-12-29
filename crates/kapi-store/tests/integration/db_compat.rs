@@ -315,7 +315,7 @@ fn migrations_are_verbatim_reference() {
         .map(|group| group.to_vec())
         .collect();
     assert_eq!(reference["migrations"], json!(rust));
-    assert_eq!(MIGRATIONS.len(), 33);
+    assert_eq!(MIGRATIONS.len(), 34);
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn fresh_databases_have_identical_schema_and_seed_rows() {
     let root = tempfile::tempdir().unwrap();
     let (vault, db) = create_new(&root.path().join("rust"));
     let ours = dump_all(&db);
-    assert_eq!(db.schema_version().unwrap(), Some(33));
+    assert_eq!(db.schema_version().unwrap(), Some(34));
     vault.lock();
     let theirs = expected("fresh");
     assert_eq!(
@@ -343,7 +343,7 @@ fn reference_v10_database_migrates_to_the_same_v11_in_rust() {
     assert_eq!(theirs["version"], 11);
 
     let (vault, db) = open_existing(&source);
-    assert_eq!(db.schema_version().unwrap(), Some(33));
+    assert_eq!(db.schema_version().unwrap(), Some(34));
     let ours = dump_all(&db);
     vault.lock();
     assert_eq!(
@@ -367,7 +367,7 @@ fn rust_migration_is_idempotent_and_refuses_unknown_versions() {
     let before = dump_all(&db);
     db.migrate(&|| Ok("other".into())).unwrap();
     assert_eq!(normalized(before), normalized(dump_all(&db)));
-    db.execute("UPDATE schema_version SET version = 34", [])
+    db.execute("UPDATE schema_version SET version = version + 1", [])
         .unwrap();
     let error = db.migrate(&|| Ok("x".into())).unwrap_err();
     assert_eq!(error.to_string(), "Desteklenmeyen şema sürümü");
@@ -489,4 +489,47 @@ fn only_genre_writes_to_the_media_cache_move_the_summary_revision() {
         .unwrap();
     assert_eq!(revision(), start + 3);
     vault.lock();
+}
+
+#[test]
+fn webhook_local_permission_is_persisted_per_registration() {
+    use kapi_store::webhooks::{create_webhook, list_webhooks};
+    let root = tempfile::tempdir().unwrap();
+    let (_vault, db) = create_new(&root.path().join("rust"));
+    for local in [false, true] {
+        create_webhook(
+            &db,
+            if local { "local" } else { "remote" },
+            "https://example.com/hook",
+            &["event.created".into()],
+            local,
+            false,
+        )
+        .unwrap();
+    }
+    let hooks = list_webhooks(&db).unwrap();
+    assert_eq!(hooks.len(), 2);
+    for hook in hooks {
+        assert_eq!(hook.allow_local, hook.name == "local");
+    }
+}
+
+#[test]
+fn migration_34_denies_local_delivery_for_old_registrations() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    for sql in MIGRATIONS[32] {
+        db.execute_batch(sql).unwrap();
+    }
+    db.execute(
+        "INSERT INTO webhooks VALUES ('old','test','http://localhost/','[]','fixture',1,1,1)",
+        [],
+    )
+    .unwrap();
+    for sql in MIGRATIONS[33] {
+        db.execute_batch(sql).unwrap();
+    }
+    let permitted: bool = db
+        .query_row("SELECT allow_local FROM webhooks", [], |row| row.get(0))
+        .unwrap();
+    assert!(!permitted);
 }

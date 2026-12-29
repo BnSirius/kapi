@@ -237,7 +237,7 @@ pub(crate) const TABLE: &[RoutePolicy] = &[
     get("/v1/reviews/{}/{}", ReviewGet, AUTH_READ_APP).vds_readable(),
     put("/v1/reviews/{}/{}", ReviewPut, AUTH_OWNER_LOCAL).json(65_536),
     delete("/v1/reviews/{}/{}", ReviewDelete, AUTH_OWNER_LOCAL),
-    get("/public/reviews", PublicReviews, PUBLIC),
+    get("/public/reviews", PublicReviews, PUBLIC).admit(Admission::PublicReviews),
     get("/reviews", ReviewsPage, PUBLIC),
     get("/reviews/", ReviewsPageSlash, PUBLIC),
     get("/reviews/app.js", ReviewsJs, PUBLIC),

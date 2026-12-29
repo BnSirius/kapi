@@ -73,26 +73,15 @@ pub fn search(
     let matching_reviews: Vec<Value> = if kind_opt.is_some_and(|k| k.review_kind().is_none()) {
         Vec::new()
     } else {
-        let allowed_types = (view.id != "owner").then(|| view.visible_event_types());
         let review_filter = reviews::ListFilter {
             kind: kind_opt.and_then(MediaKind::review_kind),
             query: Some(norm),
-            limit: (limit * 4).min(reviews::MAX_LIMIT),
+            limit: limit.min(reviews::MAX_LIMIT),
             ..Default::default()
         };
         let page = reviews::list(c, view, &review_filter)?;
         page.items
             .into_iter()
-            .filter(|r| {
-                allowed_types.as_ref().is_none_or(|allowed| {
-                    let needed = match r.kind {
-                        reviews::Kind::Show | reviews::Kind::Movie => "watch",
-                        reviews::Kind::Game => "game",
-                        reviews::Kind::Book => "read",
-                    };
-                    allowed.contains(needed)
-                })
-            })
             .take(limit)
             .map(|r| r.to_api_value())
             .collect()

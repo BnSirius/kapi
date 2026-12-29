@@ -1,7 +1,7 @@
 //! Pure URL, credential, session, and history item parsing helpers for Jellyfin.
 use crate::common::stable_key;
 use crate::error::{PollResult, RunnerResult};
-use crate::net_policy::is_global;
+use crate::http::is_allowed_cleartext_ip;
 use crate::selfhosted::base_url as validate_selfhosted_url;
 use crate::settings::err;
 use kapi_model::{py_len, py_strip, Event, Utc};
@@ -36,9 +36,12 @@ pub fn validate_base_url(raw: &str) -> RunnerResult<String> {
     let url = Url::parse(&cleaned).map_err(|_| err("Geçersiz sunucu adresi"))?;
     if url.scheme() == "http" {
         let local = match url.host() {
-            Some(Host::Domain(d)) => d.eq_ignore_ascii_case("localhost") || d.ends_with(".local"),
-            Some(Host::Ipv4(ip)) => !is_global(IpAddr::V4(ip)),
-            Some(Host::Ipv6(ip)) => !is_global(IpAddr::V6(ip)),
+            Some(Host::Domain(d)) => {
+                d.eq_ignore_ascii_case("localhost")
+                    || (d.len() > ".local".len() && d.ends_with(".local"))
+            }
+            Some(Host::Ipv4(ip)) => is_allowed_cleartext_ip(IpAddr::V4(ip)),
+            Some(Host::Ipv6(ip)) => is_allowed_cleartext_ip(IpAddr::V6(ip)),
             None => false,
         };
         if !local {

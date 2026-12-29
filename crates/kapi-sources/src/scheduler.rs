@@ -284,12 +284,13 @@ impl SchedulerState {
                     self.next_poll_at = None;
                     return None;
                 }
+                let retry_after = retry_after_s.map(|ra| ra.clamp(1, MAX_BACKOFF_SECONDS));
                 let delay = if self.is_budget_exhausted() {
                     let until_midnight = seconds_until_next_utc_day(now);
-                    retry_after_s.map_or(until_midnight, |ra| until_midnight.max(ra))
+                    retry_after.map_or(until_midnight, |ra| until_midnight.max(ra))
                 } else {
                     let backoff = self.error_backoff_seconds();
-                    retry_after_s.map_or(backoff, |ra| backoff.max(ra))
+                    retry_after.map_or(backoff, |ra| backoff.max(ra))
                 };
                 self.next_poll_at = add_seconds(now, delay);
                 Some(delay)
@@ -413,14 +414,14 @@ pub fn classify_poll_error(source_failure_reason: &str, error: &PollError) -> Ro
     }
 }
 
-/// Parse an integer `Retry-After` header value in seconds.
+/// Parse an integer `Retry-After` header value in seconds, clamped to `1..=MAX_BACKOFF_SECONDS`.
 pub fn parse_retry_after_seconds(header: Option<&str>) -> Option<u64> {
     let raw = header?.trim();
     if raw.is_empty() {
         return None;
     }
     let seconds = raw.parse::<i64>().ok()?;
-    (seconds > 0).then_some(seconds as u64)
+    (seconds > 0).then(|| (seconds as u64).clamp(1, MAX_BACKOFF_SECONDS))
 }
 
 fn utc_day(now: Utc) -> i64 {

@@ -18,7 +18,7 @@
 //! and answers with the visible one. `--input FILE` reads a message from a file instead
 //! (a terminal cannot paste a line longer than 4 KiB, a long control chain can be larger).
 use crate::cli_parse::SyncAction;
-use crate::{open, CliError, Env, Opened, Outcome};
+use crate::{open, prompt_secret, CliError, Env, Opened, Outcome};
 use kapi_model::Utc;
 use kapi_store::sync_control as control;
 use kapi_store::sync_leave as leave;
@@ -27,6 +27,7 @@ use kapi_store::sync_state;
 use kapi_store::Error as StoreError;
 use std::io::Write;
 use std::path::Path;
+use zeroize::Zeroizing;
 
 const SYNC_OFF: &str = "Bu kasada senkron kapalı. Önce `kapi sync enable` (owner) veya `kapi sync join` (ikinci cihaz) çalıştır.";
 
@@ -94,25 +95,34 @@ fn store_error(error: StoreError) -> CliError {
 }
 
 /// A pairing message: from `--input FILE`, else one line from the hidden prompt.
-fn message(input: Option<&Path>, env: &mut Env, label: &str) -> Result<String, CliError> {
+fn message(
+    input: Option<&Path>,
+    env: &mut Env,
+    label: &str,
+) -> Result<Zeroizing<String>, CliError> {
     let text = match input {
         Some(path) => {
-            let data = std::fs::read(path)
-                .map_err(|_| CliError::new("Mesaj dosyası okunamadı."))
-                .and_then(|d| {
-                    (d.len() <= 512 * 1024)
-                        .then_some(d)
-                        .ok_or_else(|| CliError::new("Mesaj dosyası çok büyük."))
-                })?;
-            String::from_utf8(data).map_err(|_| CliError::new("Mesaj dosyası okunamadı."))?
+            let mut data = Zeroizing::new(
+                std::fs::read(path)
+                    .map_err(|_| CliError::new("Mesaj dosyası okunamadı."))
+                    .and_then(|d| {
+                        (d.len() <= 512 * 1024)
+                            .then_some(d)
+                            .ok_or_else(|| CliError::new("Mesaj dosyası çok büyük."))
+                    })?,
+            );
+            Zeroizing::new(
+                String::from_utf8(std::mem::take(&mut *data))
+                    .map_err(|_| CliError::new("Mesaj dosyası okunamadı."))?,
+            )
         }
-        None => (env.prompt)(label),
+        None => prompt_secret(env, label),
     };
-    let text = text.trim().to_owned();
-    if text.is_empty() {
+    let trimmed = Zeroizing::new(text.trim().to_owned());
+    if trimmed.is_empty() {
         return Err(CliError::new("Mesaj boş."));
     }
-    Ok(text)
+    Ok(trimmed)
 }
 
 /// Create (user ran the command) and pin the sync folder; the stored path is absolute.
@@ -460,7 +470,7 @@ fn enable(folder: &Path, opened: &Opened, env: &mut Env, now: Utc) -> Outcome {
         return Ok(());
     }
     // The owner root seed is wrapped with the recovery key: prove it before anything else.
-    let recovery = (env.prompt)("Kurtarma anahtarı: ");
+    let recovery = prompt_secret(env, "Kurtarma anahtarı: ");
     let key = opened
         .vault
         .verified_recovery_key(recovery.trim())

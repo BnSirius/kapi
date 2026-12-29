@@ -137,3 +137,64 @@ async fn connection_failure_is_a_transport_error() {
         .await
         .is_err());
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn cleartext_http_dns_check_cannot_be_bypassed_by_proxy_or_ip_literal() {
+    use std::net::{IpAddr, SocketAddr};
+
+    struct FixedResolver(Vec<IpAddr>);
+    impl reqwest::dns::Resolve for FixedResolver {
+        fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+            let addrs: Vec<SocketAddr> = self.0.iter().map(|ip| SocketAddr::new(*ip, 0)).collect();
+            Box::pin(async move { Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs) })
+        }
+    }
+
+    // Keep proxy variables out of the parallel test process.
+    if std::env::var_os("KAPI_PROXY_FIXTURE_CHILD").is_none() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let proxy = format!("http://{}", listener.local_addr().unwrap());
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "cleartext_http_dns_check_cannot_be_bypassed_by_proxy_or_ip_literal",
+            ])
+            .env("KAPI_PROXY_FIXTURE_CHILD", "1")
+            .env("HTTP_PROXY", &proxy)
+            .env("http_proxy", &proxy)
+            .env("ALL_PROXY", &proxy)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        return;
+    }
+
+    let transport =
+        ReqwestTransport::new_with_resolver(Arc::new(FixedResolver(vec!["93.184.216.34"
+            .parse()
+            .unwrap()])))
+        .unwrap();
+
+    let domain_req = Request::new(
+        Method::Get,
+        url::Url::parse("http://media.local:8096/Sessions").unwrap(),
+        &[("authorization", "MediaBrowser Token=\"secret\"")],
+    );
+    assert!(exchange(&transport, domain_req, 1024, |s| s == 200)
+        .await
+        .is_err());
+
+    let literal_req = Request::new(
+        Method::Get,
+        url::Url::parse("http://93.184.216.34:8096/Sessions").unwrap(),
+        &[("authorization", "MediaBrowser Token=\"secret\"")],
+    );
+    assert!(exchange(&transport, literal_req, 1024, |s| s == 200)
+        .await
+        .is_err());
+}

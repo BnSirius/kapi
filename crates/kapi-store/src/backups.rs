@@ -6,9 +6,12 @@ use kapi_model::Utc;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::sync::{LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{collections::HashSet, fmt, fs, io, path::Path, path::PathBuf, sync::Arc};
 use zeroize::Zeroizing;
@@ -192,7 +195,13 @@ impl BackupManager {
     /// Creates a consistent, encrypted SQLCipher backup in `<data_dir>/backups/<id>.db`.
     pub fn create_backup(&self, db: &Database) -> BResult<BackupEntry> {
         let dir = self.ensure_dir()?;
-        let required = BackupPolicy::default().min_free_bytes;
+        // Logical page count also covers pages still in the WAL.
+        let db_bytes: i64 = db.query_row(
+            "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
+            [],
+            |row| row.get(0),
+        )?;
+        let required = BackupPolicy::default().min_free_bytes.max(db_bytes as u64);
         if let Some(available) = available_bytes(dir).filter(|&a| a < required) {
             return Err(BackupError::InsufficientSpace {
                 available,
@@ -464,11 +473,44 @@ fn safe_id(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
+// Managers are short-lived (one per HTTP request). Cache only listing digests,
+// never verification results. Key by the opened inode, including change time.
+#[derive(Hash, Eq, PartialEq)]
+struct FileStamp(u64, u64, u64, i64, i64, i64, i64);
+
+impl FileStamp {
+    fn of(m: &fs::Metadata) -> Self {
+        Self(
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.mtime(),
+            m.mtime_nsec(),
+            m.ctime(),
+            m.ctime_nsec(),
+        )
+    }
+}
+
+static LIST_DIGESTS: LazyLock<Mutex<HashMap<FileStamp, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
 fn inspect_file(path: &Path, require_encrypted: bool) -> BResult<(u64, String)> {
     let mut file = OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(BackupError::Symlink);
+    }
+    let stamp = FileStamp::of(&meta);
+    if !require_encrypted {
+        let cache = LIST_DIGESTS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(digest) = cache.get(&stamp) {
+            return Ok((meta.len(), digest.clone()));
+        }
+    }
     let (mut hasher, mut total, mut buf) = (Sha256::new(), 0u64, [0u8; 65536]);
     if require_encrypted {
         let mut hdr = [0u8; 16];
@@ -480,7 +522,18 @@ fn inspect_file(path: &Path, require_encrypted: bool) -> BResult<(u64, String)> 
     }
     while let Ok(n) = file.read(&mut buf) {
         if n == 0 {
-            return Ok((total, hex::encode(hasher.finalize())));
+            let digest = hex::encode(hasher.finalize());
+            if !require_encrypted
+                && total == meta.len()
+                && stamp == FileStamp::of(&file.metadata()?)
+            {
+                let mut cache = LIST_DIGESTS.lock().unwrap_or_else(|e| e.into_inner());
+                if cache.len() >= 1024 {
+                    cache.clear();
+                }
+                cache.insert(stamp, digest.clone());
+            }
+            return Ok((total, digest));
         }
         hasher.update(&buf[..n]);
         total = total.saturating_add(n as u64);

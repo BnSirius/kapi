@@ -446,13 +446,28 @@ pub(crate) fn config_path(vars: &[(String, String)]) -> Option<PathBuf> {
 }
 
 pub(crate) fn read_file(path: &Path) -> Result<Settings, String> {
+    use std::io::Read;
     let unreadable = || "Yapılandırma dosyası okunamadı.".to_owned();
-    let file = std::fs::File::open(path).map_err(|_| unreadable())?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+    }
+    let file = opts.open(path).map_err(|_| unreadable())?;
     let meta = file.metadata().map_err(|_| unreadable())?;
     if !meta.is_file() || meta.len() > MAX_FILE {
         return Err(unreadable());
     }
-    let text = std::fs::read_to_string(path).map_err(|_| unreadable())?;
+    let mut buf = Vec::new();
+    file.take(MAX_FILE + 1)
+        .read_to_end(&mut buf)
+        .map_err(|_| unreadable())?;
+    if buf.len() as u64 > MAX_FILE {
+        return Err(unreadable());
+    }
+    let text = String::from_utf8(buf).map_err(|_| unreadable())?;
     parse_file(&text)
 }
 
@@ -742,6 +757,21 @@ data_dir = "/data"
     #[test]
     fn missing_or_oversized_file_is_an_error() {
         assert!(read_file(Path::new("/nonexistent/kapi.toml")).is_err());
+        let dir = tempfile::tempdir().unwrap();
+        let big = dir.path().join("big.toml");
+        std::fs::write(&big, "#".repeat(MAX_FILE as usize + 1)).unwrap();
+        assert!(read_file(&big).is_err());
+
+        #[cfg(unix)]
+        {
+            use std::ffi::CString;
+            use std::os::unix::ffi::OsStrExt;
+            let fifo = dir.path().join("cfg.fifo");
+            let c_fifo = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+            // SAFETY: NUL-terminated path in a private tempdir.
+            assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+            assert!(read_file(&fifo).is_err());
+        }
     }
 
     #[test]

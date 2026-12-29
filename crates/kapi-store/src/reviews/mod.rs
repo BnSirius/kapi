@@ -21,7 +21,7 @@ mod sync;
 mod tests;
 
 pub use kapi_model::review::{ReviewKind as Kind, ReviewVisibility as Visibility};
-pub use list::{list, list_public, ListFilter, ListPage, Sort};
+pub use list::{list, list_public, ListFilter, ListPage, Sort, MAX_SCAN_ROWS};
 pub use store::{delete, get, get_for_view, has_pending, upsert, UpsertInput};
 pub use sync::merge;
 
@@ -192,13 +192,33 @@ pub fn is_hidden_by_rules(review: &Review, rules: &[(String, String)]) -> bool {
     })
 }
 
-/// Whether `view` is allowed to read `review`.
-pub fn visible_to_view(review: &Review, view: &View) -> bool {
+/// Event type required on a non-owner view to read reviews of `kind`.
+pub(crate) fn event_type_for_kind(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Show | Kind::Movie => "watch",
+        Kind::Game => "game",
+        Kind::Book => "read",
+    }
+}
+
+fn visible_to_view_with_types(
+    review: &Review,
+    view: &View,
+    allowed_types: Option<&std::collections::BTreeSet<String>>,
+) -> bool {
     if review.tombstone {
         return false;
     }
     if view.id == "owner" {
         return true;
     }
-    review.visibility == Visibility::Public && !is_hidden_by_rules(review, &view.rules)
+    allowed_types.is_some_and(|allowed| allowed.contains(event_type_for_kind(review.kind)))
+        && review.visibility == Visibility::Public
+        && !is_hidden_by_rules(review, &view.rules)
+}
+
+/// Whether `view` is allowed to read `review`.
+pub fn visible_to_view(review: &Review, view: &View) -> bool {
+    let allowed = (view.id != "owner").then(|| view.visible_event_types());
+    visible_to_view_with_types(review, view, allowed.as_ref())
 }

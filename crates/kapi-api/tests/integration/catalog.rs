@@ -381,3 +381,290 @@ async fn public_view_without_rules_cannot_see_game_items() {
     assert_eq!(search_reply.status, 200);
     assert!(search_reply.json()["items"].as_array().unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catalog_hides_track_by_album_and_hidden_season_children() {
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let admin = tokens.admin.as_str();
+    let read = tokens.read.as_str();
+
+    let view_reply = world
+        .send(
+            "POST",
+            "/v1/views",
+            &[("Authorization", admin)],
+            Some(json!({
+                "name": "media-restricted",
+                "event_types": ["listen", "watch"],
+                "now_slots": [],
+                "usage_kinds": [],
+                "show_device_names": false,
+            })),
+        )
+        .await;
+    assert_eq!(view_reply.status, 201);
+    let view_id = view_reply.json()["id"].as_str().unwrap().to_owned();
+    let tok_reply = world
+        .send(
+            "POST",
+            "/v1/tokens",
+            &[("Authorization", admin)],
+            Some(json!({
+                "name": "media-restricted-tok",
+                "scopes": ["read"],
+                "view": view_id,
+            })),
+        )
+        .await;
+    assert_eq!(tok_reply.status, 201);
+    let restricted = format!("Bearer {}", tok_reply.json()["token"].as_str().unwrap());
+
+    for (field, value) in [
+        ("title", "Hidden Album"),
+        ("title", "Layered Show — Sezon 2"),
+    ] {
+        let r = world
+            .send(
+                "POST",
+                &format!("/v1/views/{view_id}/rules"),
+                &[("Authorization", admin)],
+                Some(json!({"field": field, "value": value})),
+            )
+            .await;
+        assert_eq!(r.status, 201);
+    }
+
+    let live = world.app.state.live().unwrap();
+    live.ingest
+        .submit_events(&[
+            kapi_model::Event::from_value(&json!({
+                "id": "cat-trk-alb-1",
+                "kind": "span",
+                "type": "listen",
+                "source": "lastfm",
+                "device_id": "00000000-0000-4000-8000-000000000001",
+                "dedup_key": "lastfm:cat-trk-alb-1",
+                "title": "Public Song",
+                "subtitle": "Public Artist",
+                "started_at": "2026-11-03T20:00:00Z",
+                "duration_s": 240,
+                "meta": {"artist": "Public Artist", "album": "Hidden Album"}
+            }))
+            .unwrap(),
+            kapi_model::Event::from_value(&json!({
+                "id": "cat-s1-ep1",
+                "kind": "span",
+                "type": "watch",
+                "source": "trakt",
+                "device_id": "00000000-0000-4000-8000-000000000001",
+                "dedup_key": "trakt:cat-s1-ep1",
+                "title": "Visible Ep",
+                "subtitle": "Layered Show",
+                "started_at": "2026-11-03T21:00:00Z",
+                "duration_s": 2400,
+                "meta": {
+                    "type": "episode",
+                    "show": "Layered Show",
+                    "show_tmdb_id": 77111,
+                    "tmdb_id": 77201,
+                    "season": 1,
+                    "episode": 1
+                }
+            }))
+            .unwrap(),
+            kapi_model::Event::from_value(&json!({
+                "id": "cat-s2-ep1",
+                "kind": "span",
+                "type": "watch",
+                "source": "trakt",
+                "device_id": "00000000-0000-4000-8000-000000000001",
+                "dedup_key": "trakt:cat-s2-ep1",
+                "title": "Hidden Season Ep",
+                "subtitle": "Layered Show",
+                "started_at": "2026-11-03T22:00:00Z",
+                "duration_s": 2400,
+                "meta": {
+                    "type": "episode",
+                    "show": "Layered Show",
+                    "show_tmdb_id": 77111,
+                    "tmdb_id": 77202,
+                    "season": 2,
+                    "episode": 1
+                }
+            }))
+            .unwrap(),
+        ])
+        .unwrap();
+
+    let track_id: String = live
+        .db
+        .read(|c| {
+            c.one(
+                "SELECT media_item_id FROM events WHERE id = 'cat-trk-alb-1'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+        .unwrap();
+    let show_id: String = live
+        .db
+        .read(|c| {
+            c.one(
+                "SELECT media_item_id FROM media_identifiers WHERE scheme = 'tmdb' AND value = 'show:77111'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+        .unwrap();
+
+    // Restricted view cannot read track detail or find it via search (album hidden by title rule).
+    assert_eq!(
+        world
+            .send(
+                "GET",
+                &format!("/v1/media/{track_id}"),
+                &[("Authorization", restricted.as_str())],
+                None
+            )
+            .await
+            .status,
+        404
+    );
+    let search_reply = world
+        .send(
+            "GET",
+            "/v1/search?q=Public%20Song",
+            &[("Authorization", restricted.as_str())],
+            None,
+        )
+        .await;
+    assert_eq!(search_reply.status, 200);
+    assert!(search_reply.json()["items"].as_array().unwrap().is_empty());
+
+    // Restricted view sees Season 1 via ?season=1, but gets empty items for hidden Season 2.
+    let s1 = world
+        .send(
+            "GET",
+            &format!("/v1/media/{show_id}/children?season=1"),
+            &[("Authorization", restricted.as_str())],
+            None,
+        )
+        .await;
+    assert_eq!(s1.status, 200);
+    assert_eq!(s1.json()["items"].as_array().unwrap().len(), 1);
+
+    let s2 = world
+        .send(
+            "GET",
+            &format!("/v1/media/{show_id}/children?season=2"),
+            &[("Authorization", restricted.as_str())],
+            None,
+        )
+        .await;
+    assert_eq!(s2.status, 200);
+    assert!(s2.json()["items"].as_array().unwrap().is_empty());
+
+    // Owner still sees both track and Season 2.
+    assert_eq!(
+        world
+            .send(
+                "GET",
+                &format!("/v1/media/{track_id}"),
+                &[("Authorization", read)],
+                None
+            )
+            .await
+            .status,
+        200
+    );
+    let owner_s2 = world
+        .send(
+            "GET",
+            &format!("/v1/media/{show_id}/children?season=2"),
+            &[("Authorization", read)],
+            None,
+        )
+        .await;
+    assert_eq!(owner_s2.status, 200);
+    assert_eq!(owner_s2.json()["items"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ingest_token_links_without_overwriting_canonical_catalog_metadata() {
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let admin = tokens.admin.as_str();
+    let read = tokens.read.as_str();
+
+    // Seed a canonical movie via the built-in catalog path.
+    let live = world.app.state.live().unwrap();
+    let movie_id = live
+        .db
+        .transaction(|c| {
+            let mut input = MediaItemInput::new(MediaKind::Movie, "Blade Runner 2049");
+            input.subtitle = Some("Denis Villeneuve".into());
+            input.release_year = Some(2017);
+            input.meta = json!({"runtime": 164});
+            input.identifiers = vec![MediaIdentifier::new("tmdb", "movie:335984")];
+            Ok(catalog::upsert_item(c, &input, 1_700_000_000)?.id)
+        })
+        .unwrap();
+
+    // Create an isolated `ingest:<name>` token.
+    let tok_reply = world
+        .send(
+            "POST",
+            "/v1/tokens",
+            &[("Authorization", admin)],
+            Some(json!({
+                "name": "ext-tracker",
+                "scopes": ["ingest:ext_tracker"],
+                "view": "owner"
+            })),
+        )
+        .await;
+    assert_eq!(tok_reply.status, 201);
+    let ingest_auth = format!("Bearer {}", tok_reply.json()["token"].as_str().unwrap());
+
+    // Submit an event with the same tmdb_id and forged title/subtitle/year.
+    let submit = world
+        .send(
+            "POST",
+            "/v1/ingest/events",
+            &[("Authorization", ingest_auth.as_str())],
+            Some(json!({
+                "type": "watch",
+                "external_id": "forged-movie-1",
+                "title": "Forcibly Overwritten",
+                "subtitle": "Fake Director",
+                "started_at": "2026-11-15T10:00:00Z",
+                "duration_s": 1200,
+                "data": {"type": "movie", "tmdb_id": 335984, "year": 1984}
+            })),
+        )
+        .await;
+    assert_eq!(submit.status, 200);
+    assert_eq!(submit.json()["accepted"], 1);
+
+    // Canonical media detail must preserve original metadata while linking the event history.
+    let detail = world
+        .send(
+            "GET",
+            &format!("/v1/media/{movie_id}"),
+            &[("Authorization", read)],
+            None,
+        )
+        .await;
+    assert_eq!(detail.status, 200);
+    let body = detail.json();
+    assert_eq!(body["title"], "Blade Runner 2049");
+    assert_eq!(body["subtitle"], "Denis Villeneuve");
+    assert_eq!(body["release_year"], 2017);
+    assert_eq!(body["metadata"]["runtime"], 164);
+    assert_eq!(body["history_summary"]["count"], 1);
+}

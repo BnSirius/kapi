@@ -94,6 +94,13 @@ pub(super) fn item_hidden_by_view(item: &MediaItem, view: &View) -> bool {
     if let Some(sub) = &item.subtitle {
         titles.push(sub.clone());
     }
+    for key in ["album", "show"] {
+        if let Some(val) = item.meta.get(key).and_then(Value::as_str) {
+            if !val.trim().is_empty() {
+                titles.push(val.to_owned());
+            }
+        }
+    }
     let artist = match item.kind {
         MediaKind::Artist => vec![item.title.clone()],
         MediaKind::Album | MediaKind::Track => item.subtitle.clone().into_iter().collect(),
@@ -467,6 +474,19 @@ pub fn list_children(
                 items: Vec::new(),
             }));
         };
+        if view.id != "owner" {
+            let hidden = match load_item(c, &season_id)? {
+                Some(season) => item_hidden_by_view(&season, view),
+                None => true,
+            };
+            if hidden {
+                return Ok(Some(ChildrenPage {
+                    parent_id: id.to_owned(),
+                    season: Some(season_num),
+                    items: Vec::new(),
+                }));
+            }
+        }
         (season_id, "episode_of")
     } else {
         let rel = match item.kind {

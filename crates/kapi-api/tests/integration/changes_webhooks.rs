@@ -265,6 +265,175 @@ async fn changes_feed_cursor_pagination_and_view_isolation() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn changes_feed_enforces_full_kapi_views_hide_rules() {
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let admin = tokens.admin.as_str();
+
+    let (view_id, restricted_read) = create_view_token(
+        &world,
+        admin,
+        "full-media-restricted",
+        &["listen", "watch", "game"],
+    );
+
+    // Add rules targeting kapi-views field paths that Ingest::event_probe_of did not inspect:
+    // meta.album -> title, subtitle -> artist, subtitle/meta.episode_title -> show/title,
+    // meta.game -> game, and meta.app/meta.domain -> app/domain.
+    for (field, value) in [
+        ("title", "Hidden Album"),
+        ("artist", "Hidden Subtitle Artist"),
+        ("show", "Hidden Subtitle Show"),
+        ("title", "Hidden Episode Subtitle"),
+        ("game", "Hidden Meta Game"),
+        ("app", "SecretApp"),
+        ("domain", "secret.example"),
+    ] {
+        let r = world
+            .send(
+                "POST",
+                &format!("/v1/views/{view_id}/rules"),
+                &[("Authorization", admin)],
+                Some(json!({"field": field, "value": value})),
+            )
+            .await;
+        assert_eq!(r.status, 201, "rule {field}={value}");
+    }
+
+    let make = |id: &str,
+                event_type: &str,
+                source: &str,
+                title: &str,
+                subtitle: Option<&str>,
+                meta: Value| {
+        let mut val = json!({
+            "id": id,
+            "kind": "span",
+            "type": event_type,
+            "source": source,
+            "device_id": "00000000-0000-4000-8000-000000000001",
+            "dedup_key": format!("{source}:{id}"),
+            "title": title,
+            "started_at": "2026-11-01T20:00:00Z",
+            "duration_s": 600,
+            "meta": meta,
+        });
+        if let Some(sub) = subtitle {
+            val["subtitle"] = json!(sub);
+        }
+        kapi_model::Event::from_value(&val).unwrap()
+    };
+
+    let live = world.app.state.live().unwrap();
+    live.ingest
+        .submit_events(&[
+            make(
+                "chg-hide-album",
+                "listen",
+                "lastfm",
+                "Benign Track",
+                Some("Benign Artist"),
+                json!({"album": "Hidden Album"}),
+            ),
+            make(
+                "chg-hide-sub-artist",
+                "listen",
+                "lastfm",
+                "Another Track",
+                Some("Hidden Subtitle Artist"),
+                json!({}),
+            ),
+            make(
+                "chg-hide-sub-show",
+                "watch",
+                "trakt",
+                "Episode One",
+                Some("Hidden Subtitle Show"),
+                json!({}),
+            ),
+            make(
+                "chg-hide-ep-title",
+                "watch",
+                "trakt",
+                "Benign Show",
+                None,
+                json!({"episode_title": "Hidden Episode Subtitle"}),
+            ),
+            make(
+                "chg-hide-meta-game",
+                "game",
+                "steam",
+                "Generic Launcher",
+                None,
+                json!({"game": "Hidden Meta Game"}),
+            ),
+            make(
+                "chg-hide-app",
+                "watch",
+                "ingest",
+                "Window Event",
+                None,
+                json!({"app": "SecretApp"}),
+            ),
+            make(
+                "chg-hide-domain",
+                "watch",
+                "ingest",
+                "Browser Event",
+                None,
+                json!({"domain": "secret.example"}),
+            ),
+            make(
+                "chg-visible-ok",
+                "listen",
+                "lastfm",
+                "Allowed Track",
+                Some("Allowed Artist"),
+                json!({"album": "Allowed Album"}),
+            ),
+        ])
+        .unwrap();
+
+    // Verify /v1/timeline and /v1/changes agree: only `chg-visible-ok` is visible.
+    let timeline = world
+        .send(
+            "GET",
+            "/v1/timeline",
+            &[("Authorization", restricted_read.as_str())],
+            None,
+        )
+        .await;
+    assert_eq!(timeline.status, 200);
+    let timeline_json = timeline.json();
+    let tl_ids: Vec<&str> = timeline_json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(tl_ids, vec!["chg-visible-ok"]);
+
+    let changes = world
+        .send(
+            "GET",
+            "/v1/changes",
+            &[("Authorization", restricted_read.as_str())],
+            None,
+        )
+        .await;
+    assert_eq!(changes.status, 200);
+    let changes_json = changes.json();
+    let ch_ids: Vec<&str> = changes_json["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ch_ids, vec!["chg-visible-ok"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn webhooks_auth_one_time_secret_validation_signing_and_delete() {
     let contract = Contract { doc: load() };
     let world = World::new();

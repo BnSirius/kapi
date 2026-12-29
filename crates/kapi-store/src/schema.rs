@@ -326,4 +326,8 @@ pub const MIGRATIONS: &[&[&str]] = &[
         r##"CREATE INDEX IF NOT EXISTS change_log_created ON change_log (created_at)"##,
         r##"CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, events_json TEXT NOT NULL, secret_hex TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"##,
     ],
+    // Migration 34: existing hooks must opt in again before local delivery.
+    &[
+        r##"ALTER TABLE webhooks ADD COLUMN allow_local INTEGER NOT NULL DEFAULT 0 CHECK (allow_local IN (0, 1))"##,
+    ],
 ];

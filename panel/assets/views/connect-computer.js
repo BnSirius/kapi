@@ -52,6 +52,8 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
   const secret = (label, hint) => { const box = messageBox(label, hint); boxes.push(box); return box; };
   const wipe = () => { for (const box of boxes) box.wipe(); boxes.length = 0; };
 
+  let generation = 0;
+  const forget = () => { generation++; invite = null; wipe(); };
   const post = (path, body = {}) => api(path, { method: 'POST', body });
   const cancelPairing = (targetPairId, btn, error, doneNote) => submit(btn, error, () => cancelSlot.run(
     signal => api('/v1/sync/reject', { method: 'POST', body: targetPairId ? { pair_id: targetPairId } : {}, signal }),
@@ -80,8 +82,9 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
         if (!key.value.trim() || !folder.value.trim()) throw Object.assign(new Error(L('Alan boş.', 'The field is empty.')), { code: 'SYNC_INPUT' });
         const payload = { folder: folder.value.trim(), recovery_key: key.value.trim() };
         key.value = '';
-        const next = await post('/v1/sync/enable', payload);
-        payload.recovery_key = null;
+        let next;
+        try { next = await post('/v1/sync/enable', payload); }
+        finally { payload.recovery_key = null; }
         if (!alive()) return;
         status = next && typeof next === 'object' && 'enabled' in next ? next : await api('/v1/sync/status');
         render(true);
@@ -96,12 +99,14 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
   function idle(reason) {
     const error = errorBox();
     const create = button(invite ? L('Yeni kod oluştur', 'Create a new code') : L('Bağlantı kodu oluştur', 'Create a connection code'), () => submit(create, error, async () => {
+      const started = generation;
       if (reason === 'stale') {
         const stalePairId = status?.pairing?.pair_id;
         await post('/v1/sync/reject', stalePairId ? { pair_id: stalePairId } : {});
       }
+      if (!alive() || started !== generation) return;
       const result = await post('/v1/sync/invite', { url: origin() });
-      if (!alive()) return;
+      if (!alive() || started !== generation) return;
       cancelSlot.invalidate();
       memory.approved = false;
       memory.expired = false;
@@ -190,10 +195,12 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
   }
 
   function render(force = false) {
-    const next = draw();
-    const sig = JSON.stringify([next.phase, status?.pairing, status?.enabled, devices().map(item => item.device_id), Boolean(invite?.connect)]);
+    if (!alive()) return;
+    const sig = JSON.stringify([connectPhase(status, memory), status?.pairing, status?.enabled, devices().map(item => item.device_id), Boolean(invite?.connect)]);
     if (!force && sig === signature) return;
     signature = sig;
+    wipe();
+    const next = draw();
     host.replaceChildren(...next.parts, note);
     if (next.phase === 'connected') onConnected(devices());
     schedule(next.phase);
@@ -232,6 +239,14 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
       host.replaceChildren(failure);
     }
   })();
-  const dispose = () => { disposed = true; cancelSlot.abort(); clearInterval(timer); timer = null; wipe(); };
+  window.addEventListener?.('pagehide', forget);
+  const dispose = () => {
+    disposed = true;
+    window.removeEventListener?.('pagehide', forget);
+    cancelSlot.abort();
+    clearInterval(timer);
+    timer = null;
+    forget();
+  };
   return { node: host, ready, poll, dispose, get phase() { return connectPhase(status, memory); }, get devices() { return devices(); } };
 }

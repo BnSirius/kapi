@@ -13,6 +13,7 @@ use std::time::Duration;
 
 const SHOW: &str = "show";
 const REPLY: &str = "ok";
+const MAX_LINE_BYTES: u64 = 16;
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// `<runtime>/kapi/app-<port>.sock` after validating the runtime directories (owner, 0700,
@@ -102,7 +103,7 @@ fn serve(stream: UnixStream, on_show: &impl Fn()) {
     }
     let mut line = String::new();
     // At most 16 bytes are ever read: a request is one short word.
-    let mut reader = BufReader::new(io::Read::take(&stream, 16));
+    let mut reader = BufReader::new(io::Read::take(&stream, MAX_LINE_BYTES));
     if reader.read_line(&mut line).is_err() || line.trim_end() != SHOW {
         return;
     }
@@ -146,8 +147,9 @@ fn try_once(path: &Path) -> io::Result<()> {
     }
     (&stream).write_all(format!("{SHOW}\n").as_bytes())?;
     let mut reply = String::new();
-    BufReader::new(&stream).read_line(&mut reply)?;
-    if reply.trim_end() == REPLY {
+    // At most 16 bytes are ever read: the reply is one short word (`ok\n`).
+    BufReader::new(io::Read::take(&stream, MAX_LINE_BYTES)).read_line(&mut reply)?;
+    if reply.ends_with('\n') && reply.trim_end_matches(['\r', '\n']) == REPLY {
         Ok(())
     } else {
         Err(io::Error::other("Beklenmeyen yanıt"))
@@ -333,5 +335,26 @@ mod tests {
         let _restarted = Listener::start(Some(root.path()), 8773, || {}).unwrap();
         signal_show(Some(root.path()), 8773, 3, NOW).unwrap();
         assert_eq!(shown.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn oversized_reply_is_bounded_and_rejected() {
+        let root = runtime();
+        let path = socket_path(Some(root.path()), 8774).unwrap();
+        let listener = UnixListener::bind(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut req = String::new();
+            let _ = BufReader::new(io::Read::take(&stream, MAX_LINE_BYTES)).read_line(&mut req);
+            // Send an oversized reply starting with "ok" and spaces (no newline within 16 bytes).
+            let mut payload = b"ok".to_vec();
+            payload.extend(std::iter::repeat_n(b' ', 64 * 1024));
+            let _ = (&stream).write_all(&payload);
+        });
+        let err = try_once(&path).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Other);
+        let _ = server.join();
+        let _ = std::fs::remove_file(&path);
     }
 }

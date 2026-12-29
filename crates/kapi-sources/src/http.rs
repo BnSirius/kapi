@@ -316,13 +316,53 @@ fn blocked_v6(a: Ipv6Addr) -> bool {
     false
 }
 
+/// Whether an address is permitted for cleartext `http://` requests: strictly loopback or
+/// private LAN (RFC 1918, CGNAT/Tailscale, IPv6 ULA) and never a blocked target, global IP,
+/// or IPv6 transition prefix (`64:ff9b::/96`, `2002::/16`, `::/96`).
+pub fn is_allowed_cleartext_ip(address: IpAddr) -> bool {
+    if is_blocked_target(address) || kapi_model::is_global_ip(address) {
+        return false;
+    }
+    match address {
+        IpAddr::V4(a) => local_v4(a),
+        IpAddr::V6(a) => {
+            if let Some(v4) = a.to_ipv4_mapped() {
+                return local_v4(v4);
+            }
+            a.is_loopback() || (a.segments()[0] & 0xfe00) == 0xfc00
+        }
+    }
+}
+
+fn local_v4(a: Ipv4Addr) -> bool {
+    let o = a.octets();
+    a.is_loopback() || a.is_private() || (o[0] == 100 && (64..128).contains(&o[1]))
+}
+
 type DnsError = Box<dyn std::error::Error + Send + Sync>;
 
-/// DNS resolver that refuses a name when any of its addresses is [`is_blocked_target`]
-/// (the check happens on the very addresses the connection then uses, so a DNS answer cannot
-/// be swapped in between validation and connect).
-pub struct NoBlockedTargets;
-impl reqwest::dns::Resolve for NoBlockedTargets {
+fn validate_resolved_addrs(
+    found: Vec<std::net::SocketAddr>,
+    cleartext_local_only: bool,
+) -> Result<Vec<std::net::SocketAddr>, DnsError> {
+    if found.is_empty() || found.len() > 16 {
+        return Err("blocked_target".into());
+    }
+    let allowed = |ip: IpAddr| {
+        if cleartext_local_only {
+            is_allowed_cleartext_ip(ip)
+        } else {
+            !is_blocked_target(ip)
+        }
+    };
+    if found.iter().any(|a| !allowed(a.ip())) {
+        return Err("blocked_target".into());
+    }
+    Ok(found)
+}
+
+struct SystemResolver;
+impl reqwest::dns::Resolve for SystemResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         Box::pin(async move {
             let host = name.as_str().to_owned();
@@ -332,14 +372,38 @@ impl reqwest::dns::Resolve for NoBlockedTargets {
                 .map_err(|_| -> DnsError { "dns_timeout".into() })?
                 .map_err(|_| -> DnsError { "dns".into() })?
                 .collect();
-            if found.is_empty()
-                || found.len() > 16
-                || found.iter().any(|a| is_blocked_target(a.ip()))
-            {
-                return Err::<reqwest::dns::Addrs, DnsError>("blocked_target".into());
-            }
             Ok(Box::new(found.into_iter()) as reqwest::dns::Addrs)
         })
+    }
+}
+
+struct CheckedResolver {
+    inner: Arc<dyn reqwest::dns::Resolve>,
+    cleartext_local_only: bool,
+}
+impl reqwest::dns::Resolve for CheckedResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let inner = Arc::clone(&self.inner);
+        let cleartext_local_only = self.cleartext_local_only;
+        Box::pin(async move {
+            let found: Vec<std::net::SocketAddr> = inner.resolve(name).await?.collect();
+            let validated = validate_resolved_addrs(found, cleartext_local_only)?;
+            Ok(Box::new(validated.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// DNS resolver that refuses a name when any of its addresses is [`is_blocked_target`]
+/// (the check happens on the very addresses the connection then uses, so a DNS answer cannot
+/// be swapped in between validation and connect).
+pub struct NoBlockedTargets;
+impl reqwest::dns::Resolve for NoBlockedTargets {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        CheckedResolver {
+            inner: Arc::new(SystemResolver),
+            cleartext_local_only: false,
+        }
+        .resolve(name)
     }
 }
 
@@ -348,24 +412,57 @@ impl reqwest::dns::Resolve for NoBlockedTargets {
 /// reqwest/rustls transport. `Cargo.toml` enables **no** decompression features, so
 /// `chunk()` yields wire bytes and `Content-Encoding` is left for [`read_bounded`] to
 /// refuse; a static test pins that feature set.
+///
+/// Cleartext `http://` requests use a dedicated client whose DNS resolver additionally
+/// enforces [`is_allowed_cleartext_ip`] at connection time (never global, transition, or
+/// blocked targets) with no proxy, no redirects, and no pooled idle reuse.
 pub struct ReqwestTransport {
     client: reqwest::Client,
+    cleartext_client: Option<reqwest::Client>,
 }
 impl ReqwestTransport {
     pub fn new() -> Result<Self, TransportError> {
+        Self::new_with_resolver(Arc::new(SystemResolver))
+    }
+    /// Build a production-hardened transport backed by a custom DNS resolver (for tests
+    /// verifying connection-time DNS enforcement without external network lookups).
+    pub fn new_with_resolver(
+        resolver: Arc<dyn reqwest::dns::Resolve>,
+    ) -> Result<Self, TransportError> {
         let client = crate::tls::client_builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(IO_TIMEOUT)
             .read_timeout(IO_TIMEOUT)
-            .dns_resolver(Arc::new(NoBlockedTargets))
+            .dns_resolver(Arc::new(CheckedResolver {
+                inner: Arc::clone(&resolver),
+                cleartext_local_only: false,
+            }))
             .build()
             .map_err(|_| TransportError("client"))?;
-        Ok(Self { client })
+        let cleartext_client = crate::tls::client_builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(IO_TIMEOUT)
+            .read_timeout(IO_TIMEOUT)
+            .pool_max_idle_per_host(0)
+            .dns_resolver(Arc::new(CheckedResolver {
+                inner: resolver,
+                cleartext_local_only: true,
+            }))
+            .build()
+            .map_err(|_| TransportError("client"))?;
+        Ok(Self {
+            client,
+            cleartext_client: Some(cleartext_client),
+        })
     }
-    /// Wrap a client built by a caller that must customize name resolution (media).
+    /// Wrap an HTTPS-only client with custom name resolution (media).
     pub fn with_client(client: reqwest::Client) -> Self {
-        Self { client }
+        Self {
+            client,
+            cleartext_client: None,
+        }
     }
     pub fn shared() -> Result<Arc<dyn Transport>, TransportError> {
         Ok(Arc::new(Self::new()?))
@@ -377,6 +474,15 @@ pub fn literal_host_blocked(url: &Url) -> bool {
     match url.host() {
         Some(url::Host::Ipv4(ip)) => is_blocked_target(ip.into()),
         Some(url::Host::Ipv6(ip)) => is_blocked_target(ip.into()),
+        _ => false,
+    }
+}
+/// True when an IP-literal host is not permitted for cleartext `http://` (e.g. global,
+/// transition, or blocked IP). Domain hosts are checked at connection time by the DNS resolver.
+pub fn literal_host_disallowed_for_cleartext(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => !is_allowed_cleartext_ip(ip.into()),
+        Some(url::Host::Ipv6(ip)) => !is_allowed_cleartext_ip(ip.into()),
         _ => false,
     }
 }
@@ -407,10 +513,23 @@ impl Transport for ReqwestTransport {
                 Method::Get => reqwest::Method::GET,
                 Method::Post => reqwest::Method::POST,
             };
+            if !matches!(request.url.scheme(), "http" | "https") {
+                return Err(TransportError("blocked_target"));
+            }
             if literal_host_blocked(&request.url) {
                 return Err(TransportError("blocked_target"));
             }
-            let mut builder = self.client.request(method, request.url.as_str());
+            let client = if request.url.scheme() == "http" {
+                if literal_host_disallowed_for_cleartext(&request.url) {
+                    return Err(TransportError("blocked_target"));
+                }
+                self.cleartext_client
+                    .as_ref()
+                    .ok_or(TransportError("blocked_target"))?
+            } else {
+                &self.client
+            };
+            let mut builder = client.request(method, request.url.as_str());
             for (name, value) in request.headers.iter() {
                 builder = builder.header(name, value);
             }
@@ -527,6 +646,50 @@ mod tests {
                 literal_host_blocked(&Url::parse(url).unwrap()),
                 blocked,
                 "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn cleartext_ip_policy_allows_only_local_private_and_rejects_global_and_transition() {
+        for allowed in [
+            "127.0.0.1",
+            "::1",
+            "::ffff:127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.5",
+            "192.168.1.20",
+            "100.64.0.7",
+            "fd00::1",
+            "fc00::5",
+        ] {
+            assert!(
+                is_allowed_cleartext_ip(allowed.parse().unwrap()),
+                "expected allowed cleartext IP: {allowed}"
+            );
+        }
+        for rejected in [
+            "93.184.216.34",
+            "8.8.8.8",
+            "2606:4700::1",
+            "2001:4860::1",
+            "::ffff:93.184.216.34",
+            "64:ff9b::808:808",
+            "64:ff9b:1::1",
+            "2002:5db8:d822::1",
+            "::93.184.216.34",
+            "169.254.169.254",
+            "fe80::1",
+            "0.0.0.0",
+            "::",
+            "100.100.100.200",
+            "fd00:ec2::254",
+            "192.0.2.1",
+            "2001:db8::1",
+        ] {
+            assert!(
+                !is_allowed_cleartext_ip(rejected.parse().unwrap()),
+                "expected rejected cleartext IP: {rejected}"
             );
         }
     }

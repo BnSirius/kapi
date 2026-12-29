@@ -1,4 +1,4 @@
-use super::list::decode_cursor_item_key;
+use super::list::{decode_cursor_item_key, list_with_scan_cap};
 use super::store::get_raw;
 use super::*;
 use crate::views::ViewStore;
@@ -96,7 +96,15 @@ fn list_public_respects_view_enabled_and_hide_rules() {
         Err(Error::ViewMissing)
     ));
     views
-        .update("public", "Public", &["watch"], &[], &[], Some(true), false)
+        .update(
+            "public",
+            "Public",
+            &["watch", "game"],
+            &[],
+            &[],
+            Some(true),
+            false,
+        )
         .unwrap();
     views.rule("public", "show", "Gizli Dizi", false).unwrap();
     views.rule("public", "game", "Gizli Oyun", false).unwrap();
@@ -285,7 +293,15 @@ fn sql_cursor_pagination_spans_multiple_batches_with_hidden_rows_and_null_rating
     let (_dir, _v, db) = open_db();
     let views = ViewStore::new(&db);
     views
-        .update("public", "Public", &["watch"], &[], &[], Some(true), false)
+        .update(
+            "public",
+            "Public",
+            &["watch", "game"],
+            &[],
+            &[],
+            Some(true),
+            false,
+        )
         .unwrap();
 
     // Insert 75 public reviews: 50 hidden (to force crossing the 32-row batch boundary),
@@ -410,4 +426,151 @@ fn sql_cursor_pagination_spans_multiple_batches_with_hidden_rows_and_null_rating
             assert!(collected[..first_null].iter().all(|r| r.rating.is_some()));
         }
     }
+}
+
+#[test]
+fn visible_to_view_and_list_enforce_view_event_types() {
+    let (_dir, _v, db) = open_db();
+    let views = ViewStore::new(&db);
+    let owner = views.resolve("owner").unwrap();
+    let listen_only = views
+        .create("listen-only", &["listen"], &[], &[], false)
+        .unwrap();
+    let watch_only = views
+        .create("watch-only", &["watch"], &[], &[], false)
+        .unwrap();
+    views
+        .update("public", "Public", &["watch"], &[], &[], Some(true), false)
+        .unwrap();
+
+    db.transaction(|c| {
+        for (kind, key, title) in [
+            (Kind::Show, "tmdb:10", "Public Show"),
+            (Kind::Movie, "tmdb:20", "Public Movie"),
+            (Kind::Game, "steam:30", "Public Game"),
+            (Kind::Book, "hc:40", "Public Book"),
+        ] {
+            upsert(
+                c,
+                &UpsertInput {
+                    kind,
+                    item_key: key.into(),
+                    title: title.into(),
+                    rating: Some(8),
+                    body: "Açık inceleme".into(),
+                    spoiler: false,
+                    visibility: Visibility::Public,
+                },
+                T1,
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+
+    // Owner sees all 4 kinds.
+    let owner_page = db
+        .read(|c| list(c, &owner, &ListFilter::default()))
+        .unwrap();
+    assert_eq!(owner_page.items.len(), 4);
+
+    // Listen-only view cannot see any review via list or direct get_for_view.
+    let listen_page = db
+        .read(|c| list(c, &listen_only, &ListFilter::default()))
+        .unwrap();
+    assert!(listen_page.items.is_empty());
+    for (kind, key) in [
+        (Kind::Show, "tmdb:10"),
+        (Kind::Movie, "tmdb:20"),
+        (Kind::Game, "steam:30"),
+        (Kind::Book, "hc:40"),
+    ] {
+        assert!(db
+            .read(|c| get_for_view(c, &listen_only, kind, key))
+            .unwrap()
+            .is_none());
+    }
+
+    // Watch-only view sees show & movie, never game or book.
+    let watch_page = db
+        .read(|c| list(c, &watch_only, &ListFilter::default()))
+        .unwrap();
+    let watch_kinds: HashSet<Kind> = watch_page.items.iter().map(|r| r.kind).collect();
+    assert_eq!(watch_kinds, HashSet::from([Kind::Show, Kind::Movie]));
+    assert!(db
+        .read(|c| get_for_view(c, &watch_only, Kind::Game, "steam:30"))
+        .unwrap()
+        .is_none());
+    assert!(db
+        .read(|c| get_for_view(c, &watch_only, Kind::Book, "hc:40"))
+        .unwrap()
+        .is_none());
+    assert!(db
+        .read(|c| get_for_view(c, &watch_only, Kind::Show, "tmdb:10"))
+        .unwrap()
+        .is_some());
+
+    // Public view configured with `["watch"]` only exposes show & movie.
+    let pub_page = db.read(|c| list_public(c, &ListFilter::default())).unwrap();
+    let pub_kinds: HashSet<Kind> = pub_page.items.iter().map(|r| r.kind).collect();
+    assert_eq!(pub_kinds, HashSet::from([Kind::Show, Kind::Movie]));
+}
+
+#[test]
+fn list_respects_max_scan_rows_cap() {
+    let (_dir, _v, db) = open_db();
+    let views = ViewStore::new(&db);
+    views
+        .update("public", "Public", &["watch"], &[], &[], Some(true), false)
+        .unwrap();
+
+    // Insert 40 newer hidden rows and 1 older visible row at index 0 (oldest).
+    db.transaction(|c| {
+        for i in 0..41usize {
+            let key = format!("tmdb:{i:03}");
+            let title = if i == 0 {
+                "Visible Tail".to_owned()
+            } else {
+                format!("Hidden {i:03}")
+            };
+            // i = 0 is oldest, i = 40 is newest so newest-first scans hidden rows first.
+            let ts = format!("2026-11-28T10:{i:02}:00.000000Z");
+            upsert(
+                c,
+                &UpsertInput {
+                    kind: Kind::Movie,
+                    item_key: key,
+                    title,
+                    rating: Some(8),
+                    body: "Metin".into(),
+                    spoiler: false,
+                    visibility: Visibility::Public,
+                },
+                &ts,
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    for i in 1..41usize {
+        views
+            .rule("public", "title", &format!("Hidden {i:03}"), false)
+            .unwrap();
+    }
+    let public_view = views.resolve("public").unwrap();
+
+    // Scan cap of 20 stops before reaching the 41st row (returns empty without leaking hidden keys).
+    let capped = db
+        .read(|c| list_with_scan_cap(c, &public_view, &ListFilter::default(), 20))
+        .unwrap();
+    assert!(capped.items.is_empty());
+    assert!(capped.next_cursor.is_none());
+
+    // Higher cap reaches the visible tail row cleanly.
+    let uncapped = db
+        .read(|c| list_with_scan_cap(c, &public_view, &ListFilter::default(), 64))
+        .unwrap();
+    assert_eq!(uncapped.items.len(), 1);
+    assert_eq!(uncapped.items[0].item_key, "tmdb:000");
+    assert_eq!(MAX_SCAN_ROWS, 4096);
 }

@@ -1991,7 +1991,9 @@ fn a_dense_year_is_answered_exactly_in_pages_and_over_budget_it_is_refused() {
     s.ingest
         .submit_events(&[Event::from_value(&template).unwrap()])
         .unwrap();
-    let sql = "INSERT INTO events SELECT ?, kind, type, source, device_id, ?, content_key, ?, \
+    let sql = "INSERT INTO events (id, kind, type, source, device_id, dedup_key, content_key, \
+               title, subtitle, started_at, duration_s, ended_at, meta_json, created_at, \
+               updated_at) SELECT ?, kind, type, source, device_id, ?, content_key, ?, \
                subtitle, ?, duration_s, ended_at, meta_json, created_at, updated_at \
                FROM events WHERE id = 'template'";
     s.db.transaction(|c| {
@@ -2647,7 +2649,9 @@ fn a_narrow_section_does_not_wade_through_the_rows_of_other_types() {
     s.ingest
         .submit_events(&[Event::from_value(&template).unwrap()])
         .unwrap();
-    let sql = "INSERT INTO events SELECT ?, kind, type, source, device_id, ?, content_key, ?, \
+    let sql = "INSERT INTO events (id, kind, type, source, device_id, dedup_key, content_key, \
+               title, subtitle, started_at, duration_s, ended_at, meta_json, created_at, \
+               updated_at) SELECT ?, kind, type, source, device_id, ?, content_key, ?, \
                subtitle, ?, duration_s, ended_at, meta_json, created_at, updated_at \
                FROM events WHERE id = 'template'";
     s.db.transaction(|c| {

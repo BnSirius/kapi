@@ -1060,6 +1060,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -1069,6 +1070,7 @@ dependencies = [
  "hex",
  "kapi-model",
  "kapi-store",
+ "libc",
  "psl",
  "reqwest",
  "rusqlite",
@@ -1080,6 +1082,7 @@ dependencies = [
  "tokio",
  "url",
  "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]

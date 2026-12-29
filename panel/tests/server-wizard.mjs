@@ -501,3 +501,64 @@ test('Ö12-2: enabled:false (&grup=yok) → eski form yedek; klasör alanı yaln
   assert.ok(input(view, 'connect-folder'));
   assert.equal(button(view, 'Bağlantı kodu oluştur'), undefined);
 });
+
+test('sayfa gizlenince bağlantı kodu temizlenir, dispose dinleyiciyi kaldırır', async t => {
+  const f = connectFixture(t);
+  f.mock.state.sync.devices = f.mock.state.sync.devices.filter(item => item.is_self);
+  const listeners = new Set();
+  t.mock.method(window, 'addEventListener', (name, fn) => { if (name === 'pagehide') listeners.add(fn); });
+  t.mock.method(window, 'removeEventListener', (name, fn) => { if (name === 'pagehide') listeners.delete(fn); });
+  const view = connectComputer({ api: f.api, origin: () => 'https://vds.example', pollMs: 3600000 });
+  t.after(() => view.dispose());
+  await view.ready;
+  await button(view, 'Bağlantı kodu oluştur').handlers.click();
+  await tick();
+  const code = find(view.node, node => node.tag === 'textarea' || node.tag === 'input');
+  assert.match(code.value, /^kapi-connect-v1:/);
+  assert.equal(listeners.size, 1);
+  for (const hide of listeners) hide();
+  assert.equal(code.value, '');
+  await view.poll();
+  assert.doesNotMatch(textOf(view.node), /kapi-connect-v1:/);
+  view.dispose();
+  assert.equal(listeners.size, 0);
+});
+
+test('grup oluşturma isteği reddedilince kurtarma anahtarı gövdeden silinir', async t => {
+  const f = connectFixture(t, { grup: 'yok', senaryo: 'senkronsuz', rol: 'server' });
+  let sent;
+  const api = async (path, opts) => {
+    if (path !== '/v1/sync/enable') return f.api(path, opts);
+    sent = opts.body;
+    throw new Error('fixture');
+  };
+  const view = connectComputer({ api });
+  t.after(() => view.dispose());
+  await view.ready;
+  input(view, 'connect-recovery').value = 'synthetic-key';
+  await submit(view);
+  assert.equal(sent.recovery_key, null);
+});
+
+test('pagehide öncesi istenen davetin geç yanıtı kodu yeniden göstermez', async t => {
+  const f = connectFixture(t);
+  f.mock.state.sync.devices = f.mock.state.sync.devices.filter(item => item.is_self);
+  let hide, finish;
+  t.mock.method(window, 'addEventListener', (name, fn) => { if (name === 'pagehide') hide = fn; });
+  const api = async (path, opts) => {
+    const result = await f.api(path, opts);
+    if (path === '/v1/sync/invite') await new Promise(resolve => { finish = resolve; });
+    return result;
+  };
+  const view = connectComputer({ api, origin: () => 'https://vds.example', pollMs: 3600000 });
+  t.after(() => view.dispose());
+  await view.ready;
+  const pending = button(view, 'Bağlantı kodu oluştur').handlers.click();
+  await tick();
+  hide();
+  finish();
+  await pending;
+  await tick();
+  await view.poll();
+  assert.equal(find(view.node, node => node.value?.startsWith('kapi-connect-v1:')), undefined);
+});

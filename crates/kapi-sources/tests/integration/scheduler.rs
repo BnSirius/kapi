@@ -324,6 +324,50 @@ fn source_error_retry_after_flows_through_classify_to_scheduler() {
 }
 
 #[test]
+fn retry_after_is_clamped_in_parser_and_scheduler_state() {
+    assert_eq!(parse_retry_after_seconds(Some("0")), None);
+    assert_eq!(parse_retry_after_seconds(Some("-10")), None);
+    assert_eq!(parse_retry_after_seconds(Some("1")), Some(1));
+    assert_eq!(
+        parse_retry_after_seconds(Some("99999999")),
+        Some(MAX_BACKOFF_SECONDS)
+    );
+
+    let t0 = utc(2026, 12, 1, 14, 0, 0);
+    let mut sched = SchedulerState::new("trakt", 30, t0);
+    sched.set_enabled(true);
+
+    // Even if a caller passes an unclamped Retry-After directly, SchedulerState caps it.
+    let outcome = classify_poll_error(
+        "fallback",
+        &PollError::Source(SourceError::degraded("http_429").with_retry_after(999_999)),
+    );
+    let delay = sched.record_outcome(outcome, t0).unwrap();
+    assert_eq!(delay, MAX_BACKOFF_SECONDS);
+    assert_eq!(sched.next_delay(t0), Some(MAX_BACKOFF_SECONDS));
+
+    // Also clamped when daily budget is exhausted (never exceeds max(until_midnight, MAX_BACKOFF_SECONDS)).
+    let near_midnight = utc(2026, 12, 1, 23, 55, 0); // 300s to midnight
+    let mut budgeted = SchedulerState::with_config(
+        "steam",
+        SchedulerConfig::new(10).with_daily_budget(Some(1)),
+        near_midnight,
+    );
+    budgeted.set_enabled(true);
+    let delay = budgeted
+        .record_outcome(
+            RoundOutcome::Failure {
+                reason: "http_429".into(),
+                retry_after_s: Some(864_000),
+                auth_error: false,
+            },
+            near_midnight,
+        )
+        .unwrap();
+    assert_eq!(delay, MAX_BACKOFF_SECONDS);
+}
+
+#[test]
 fn daily_budget_exhaustion_and_utc_midnight_rollover() {
     let t0 = utc(2026, 12, 1, 23, 50, 0); // 600s before UTC midnight
     let mut sched = SchedulerState::with_config(

@@ -131,12 +131,13 @@ pub(super) async fn run(
     let mut _public_slot = None;
     if matches!(
         matched.admission(),
-        Admission::PublicTimeline | Admission::PublicUsage
+        Admission::PublicTimeline | Admission::PublicUsage | Admission::PublicReviews
     ) {
-        let budget = if matched.admission() == Admission::PublicTimeline {
-            &state.public.timeline
-        } else {
-            &state.public.usage
+        let budget = match matched.admission() {
+            Admission::PublicTimeline => &state.public.timeline,
+            Admission::PublicUsage => &state.public.usage,
+            Admission::PublicReviews => &state.public.reviews,
+            _ => unreachable!(),
         };
         _public_slot = budget.acquire();
         if _public_slot.is_none() {

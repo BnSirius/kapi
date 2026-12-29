@@ -1,4 +1,5 @@
 //! Incremental change feed (`GET /v1/changes`) and opt-in signed webhooks (`/v1/webhooks`).
+use crate::bridge::{kview, Policy};
 use crate::codes;
 use crate::handlers::{no_content, ok, S};
 use crate::http::{object, opt_bool, parse_limit, req_str, str_list, Ctx, Fail, R};
@@ -17,12 +18,14 @@ pub fn list_changes(state: S, ctx: &Ctx) -> R {
         ctx.query.only(&["cursor", "limit"])?;
         let cursor = ctx.query.get("cursor");
         let limit = parse_limit(ctx, DEFAULT_LIMIT, MAX_LIMIT)?;
-        let page =
-            changes::list_changes(&live.db, &view, cursor, limit).map_err(|err| match err {
+        let policy = Policy(kview(&view)?);
+        let page = changes::list_changes(&live.db, &view, Some(&policy), cursor, limit).map_err(
+            |err| match err {
                 ChangesError::InvalidCursor => Fail::query_invalid(),
                 ChangesError::CursorExpired => Fail::coded(409, codes::CURSOR_EXPIRED),
                 ChangesError::Store(store_err) => dbf(store_err),
-            })?;
+            },
+        )?;
         ok(&json!({
             "changes": page.changes,
             "next_cursor": page.next_cursor,

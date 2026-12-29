@@ -335,8 +335,8 @@ export async function syncView(ctx) {
         if (!folder.value.trim() || !recovery.value.trim()) throw Object.assign(new Error(L('Alan boş.', 'The field is empty.')), { code: 'SYNC_INPUT' });
         const payload = { folder: folder.value.trim(), recovery_key: recovery.value.trim() };
         recovery.value = '';
-        await post(ctx, '/v1/sync/enable', payload);
-        payload.recovery_key = null;
+        try { await post(ctx, '/v1/sync/enable', payload); }
+        finally { payload.recovery_key = null; }
         if (!alive()) return;
         ctx.notify(L('Senkron açıldı; bu cihaz grubun sahibi. Geçmiş kapi çalışırken parça parça kuyruğa alınır.', 'Sync turned on; this device is the group owner. History is queued piece by piece while kapi runs.'));
         await refresh();

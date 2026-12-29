@@ -24,9 +24,12 @@ export async function accountView(ctx) {
       if (next.value !== again.value) throw fail('ACCOUNT_MISMATCH', L('Yeni parolalar eşleşmiyor.', 'The new passwords don’t match.'));
       const body = { current: current.value, new: next.value };
       wipePasswords();
-      await ctx.api('/v1/account/password', { method: 'POST', body });
-      body.current = null;
-      body.new = null;
+      try {
+        await ctx.api('/v1/account/password', { method: 'POST', body });
+      } finally {
+        body.current = null;
+        body.new = null;
+      }
       if (alive()) ctx.notify(L('Parola değiştirildi. Kurtarma anahtarın ve verin aynı kaldı; bir sonraki girişte yeni parolayı kullan.', 'Password changed. Your recovery key and data stay the same; use the new password next time you sign in.'));
     }, { explain });
   } }, passwordField('account-current-field', L('Mevcut parola', 'Current password'), current), passwordField('account-new-field', L(`Yeni parola (en az ${MIN_PASSWORD} karakter)`, `New password (at least ${MIN_PASSWORD} characters)`), next, L('Parola yalnız bu kasanın anahtarını açar; veri yeniden şifrelenmez ve kurtarma anahtarı değişmez.', 'The password only unlocks this vault’s key; data isn’t re-encrypted and the recovery key doesn’t change.'), { linked: { 'account-again-field': again } }), passwordField('account-again-field', L('Yeni parola (tekrar)', 'New password (again)'), again, undefined, { toggle: false }), actions(change), passwordError);
@@ -68,7 +71,6 @@ export async function accountView(ctx) {
       rotatePassword.value = '';
       try {
         const result = await ctx.api('/v1/account/recovery-key', { method: 'POST', body });
-        body.password = null;
         if (typeof result?.recovery_key !== 'string' || !result.recovery_key) throw fail('', L('Yanıt okunamadı. Eski anahtarın çalışıp çalışmadığını kontrol et.', 'The response couldn’t be read. Check whether the old key still works.'));
         if (!alive()) { result.recovery_key = null; return; }
         keyBox.value = result.recovery_key;
@@ -77,7 +79,7 @@ export async function accountView(ctx) {
         secretBox.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
         keyBox.focus();
         ctx.notify(L('Kurtarma anahtarı yenilendi. Yeni anahtarı şimdi kaydet.', 'Recovery key renewed. Save the new key now.'));
-      } finally { rotate.disabled = false; }
+      } finally { body.password = null; rotate.disabled = false; }
     } });
   });
   const rotateForm = el('div', {}, passwordField('rotate-password-field', L('Parola', 'Password'), rotatePassword, L('Anahtarı yenilemek için parolanı yeniden doğrulaman gerekir.', 'To renew the key you need to confirm your password again.')), actions(rotate), rotateError);

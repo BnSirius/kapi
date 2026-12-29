@@ -18,7 +18,7 @@ use kapi_sync_io::{
     PushFail, PushKind, PushMethod, PushReply, PushRequest, PushTransport, SyncWorker, SystemClock,
     WorkerConfig,
 };
-use serde_json::{json, Value};
+use serde_json::json;
 use std::sync::{Arc, Mutex};
 
 const DESKTOP_ID: &str = "00000000-0000-4000-8000-0000000000b1";
@@ -27,7 +27,7 @@ const PACKET_CT: &str = "application/vnd.kapi.sync-packet";
 async fn open_public(world: &World, admin: &str, enabled: bool) {
     let body = json!({
         "name": "Public",
-        "event_types": ["listen", "watch"],
+        "event_types": ["listen", "watch", "read", "game"],
         "now_slots": ["listening"],
         "usage_kinds": [],
         "enabled": enabled,
@@ -41,6 +41,72 @@ async fn open_public(world: &World, admin: &str, enabled: bool) {
         )
         .await;
     assert_eq!(reply.status, 200);
+}
+
+async fn seed_public_reviews_with_rules(world: &World, admin: &str) {
+    for (path, body) in [
+        (
+            "/v1/reviews/show/tmdb:100",
+            json!({
+                "title": "Engelli Dizi",
+                "rating": 10,
+                "body": "Bu dizi public görünüm kuralıyla gizlenecek.",
+                "visibility": "public",
+            }),
+        ),
+        (
+            "/v1/reviews/game/steam:1245620",
+            json!({
+                "title": "Yıldız Oyunu",
+                "rating": 9,
+                "body": "Final sahnesi şaşırtıcıydı.",
+                "spoiler": true,
+                "visibility": "public",
+            }),
+        ),
+        (
+            "/v1/reviews/movie/tmdb:550",
+            json!({
+                "title": "Açık Film",
+                "rating": 7,
+                "body": "Kısa film notu.",
+                "spoiler": false,
+                "visibility": "public",
+            }),
+        ),
+        (
+            "/v1/reviews/game/steam:999",
+            json!({
+                "title": "Engelli Oyun",
+                "rating": 8,
+                "body": "Oyun kuralı engeli.",
+                "visibility": "public",
+            }),
+        ),
+    ] {
+        let reply = world
+            .send("PUT", path, &[("Authorization", admin)], Some(body))
+            .await;
+        assert_eq!(
+            reply.status,
+            200,
+            "{path}: {}",
+            String::from_utf8_lossy(&reply.body)
+        );
+        world.advance(5);
+    }
+    open_public(world, admin, true).await;
+    for (field, value) in [("show", "engelli dizi"), ("game", "ENGELLİ OYUN")] {
+        let r = world
+            .send(
+                "POST",
+                "/v1/views/public/rules",
+                &[("Authorization", admin)],
+                Some(json!({"field": field, "value": value})),
+            )
+            .await;
+        assert_eq!(r.status, 201);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -177,82 +243,8 @@ async fn public_gate_view_rules_spoiler_sorting_and_tombstone_delete() {
         assert_eq!(reply.header("allow").as_deref(), Some("GET"));
     }
 
-    // Add three public reviews (show, movie, game) + one private review.
-    let put = |path: &'static str, body: Value| {
-        let world = &world;
-        async move {
-            let reply = world
-                .send("PUT", path, &[("Authorization", admin)], Some(body))
-                .await;
-            assert_eq!(
-                reply.status,
-                200,
-                "{path}: {}",
-                String::from_utf8_lossy(&reply.body)
-            );
-            reply.json()
-        }
-    };
-
-    put(
-        "/v1/reviews/show/tmdb:100",
-        json!({
-            "title": "Engelli Dizi",
-            "rating": 10,
-            "body": "Bu dizi public görünüm kuralıyla gizlenecek.",
-            "visibility": "public",
-        }),
-    )
-    .await;
-    world.advance(5);
-    put(
-        "/v1/reviews/game/steam:1245620",
-        json!({
-            "title": "Yıldız Oyunu",
-            "rating": 9,
-            "body": "Final sahnesi şaşırtıcıydı.",
-            "spoiler": true,
-            "visibility": "public",
-        }),
-    )
-    .await;
-    world.advance(5);
-    put(
-        "/v1/reviews/movie/tmdb:550",
-        json!({
-            "title": "Açık Film",
-            "rating": 7,
-            "body": "Kısa film notu.",
-            "spoiler": false,
-            "visibility": "public",
-        }),
-    )
-    .await;
-    world.advance(5);
-    put(
-        "/v1/reviews/game/steam:999",
-        json!({
-            "title": "Engelli Oyun",
-            "rating": 8,
-            "body": "Oyun kuralı engeli.",
-            "visibility": "public",
-        }),
-    )
-    .await;
-
-    // Open public view and add view rules blocking "Engelli Dizi" (show) & "Engelli Oyun" (game).
-    open_public(&world, admin, true).await;
-    for (field, value) in [("show", "engelli dizi"), ("game", "ENGELLİ OYUN")] {
-        let r = world
-            .send(
-                "POST",
-                "/v1/views/public/rules",
-                &[("Authorization", admin)],
-                Some(json!({"field": field, "value": value})),
-            )
-            .await;
-        assert_eq!(r.status, 201);
-    }
+    // Add four public reviews and open public view with rules blocking two of them.
+    seed_public_reviews_with_rules(&world, admin).await;
 
     // /public/reviews returns only the two allowed public reviews, newest first by default,
     // with ZERO internal fields (`by`, `device_id`, `tombstone`, `changed_at`, `visibility`).
@@ -270,6 +262,43 @@ async fn public_gate_view_rules_spoiler_sorting_and_tombstone_delete() {
             assert!(!obj.contains_key(forbidden), "leaked {forbidden}");
         }
     }
+
+    // Delete (tombstone) removes the public review immediately from /public/reviews and /v1/reviews.
+    let del = world
+        .send(
+            "DELETE",
+            "/v1/reviews/game/steam:1245620",
+            &[("Authorization", admin)],
+            None,
+        )
+        .await;
+    assert_eq!(del.status, 204);
+    contract.check("DELETE", "/v1/reviews/{kind}/{item_key}", &del);
+
+    let after = world.send("GET", "/public/reviews", &[], None).await;
+    assert_eq!(after.status, 200);
+    let remaining = after.json()["items"].as_array().unwrap().clone();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["item_key"], "tmdb:550");
+
+    let gone = world
+        .send(
+            "GET",
+            "/v1/reviews/game/steam:1245620",
+            &[("Authorization", read)],
+            None,
+        )
+        .await;
+    assert_eq!(gone.status, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn public_reviews_sorting_kind_filter_and_cursor_pagination() {
+    let contract = Contract { doc: load() };
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    seed_public_reviews_with_rules(&world, tokens.admin.as_str()).await;
 
     // Sort by rating -> 9 comes before 7.
     let by_rating = world
@@ -311,6 +340,16 @@ async fn public_gate_view_rules_spoiler_sorting_and_tombstone_delete() {
     assert_eq!(p2["items"].as_array().unwrap().len(), 1);
     assert_ne!(p1["items"][0]["item_key"], p2["items"][0]["item_key"]);
     assert!(p2["next_cursor"].is_null());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn public_reviews_query_validation_and_book_kind() {
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let admin = tokens.admin.as_str();
+    let read = tokens.read.as_str();
+    seed_public_reviews_with_rules(&world, admin).await;
 
     // Book kind is accepted and returns an empty list when none are public.
     let book_ok = world
@@ -336,16 +375,7 @@ async fn public_gate_view_rules_spoiler_sorting_and_tombstone_delete() {
         assert_eq!(r.status, 400, "{bad_query}");
         assert_eq!(r.json()["code"], "QUERY_INVALID", "{bad_query}");
     }
-    // Duplicate query parameters follow kapi's global last-value-wins contract.
-    let dup = world
-        .send("GET", "/public/reviews?kind=game&kind=movie", &[], None)
-        .await;
-    assert_eq!(dup.status, 200);
-    assert!(dup.json()["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|item| item["kind"] == "movie"));
+
     let empty_review = world
         .send(
             "PUT",
@@ -368,33 +398,246 @@ async fn public_gate_view_rules_spoiler_sorting_and_tombstone_delete() {
     assert_eq!(extra_field.status, 400);
     assert_eq!(extra_field.json()["code"], "FIELD_UNKNOWN");
 
-    // Delete (tombstone) removes the public review immediately from /public/reviews and /v1/reviews.
-    let del = world
-        .send(
-            "DELETE",
-            "/v1/reviews/game/steam:1245620",
-            &[("Authorization", admin)],
-            None,
-        )
+    // Duplicate query parameters follow kapi's global last-value-wins contract (fresh bucket).
+    let world2 = World::new();
+    world2.unlock().await;
+    let admin2 = world2.tokens().admin;
+    seed_public_reviews_with_rules(&world2, &admin2).await;
+    let dup = world2
+        .send("GET", "/public/reviews?kind=game&kind=movie", &[], None)
         .await;
-    assert_eq!(del.status, 204);
-    contract.check("DELETE", "/v1/reviews/{kind}/{item_key}", &del);
+    assert_eq!(dup.status, 200);
+    assert!(dup.json()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|item| item["kind"] == "movie"));
+}
 
-    let after = world.send("GET", "/public/reviews", &[], None).await;
-    assert_eq!(after.status, 200);
-    let remaining = after.json()["items"].as_array().unwrap().clone();
-    assert_eq!(remaining.len(), 1);
-    assert_eq!(remaining[0]["item_key"], "tmdb:550");
+#[tokio::test(flavor = "multi_thread")]
+async fn public_reviews_admission_limits_burst_and_preserves_404_when_closed() {
+    let world = World::new();
+    world.unlock().await;
+    let admin = world.tokens().admin;
+    open_public(&world, &admin, true).await;
 
-    let gone = world
+    // Token bucket: burst 4 (+ at most one refill), then 429 + Retry-After: 1.
+    let mut ok = 0;
+    let mut limited = 0;
+    for _ in 0..8 {
+        let reply = world.send("GET", "/public/reviews", &[], None).await;
+        match reply.status {
+            200 => ok += 1,
+            429 => {
+                limited += 1;
+                assert_eq!(reply.header("retry-after").as_deref(), Some("1"));
+                assert_eq!(
+                    reply.json(),
+                    json!({"detail": "çok fazla deneme", "code": "RATE_LIMITED"})
+                );
+            }
+            other => panic!("unexpected {other}"),
+        }
+    }
+    assert!(
+        (4..=5).contains(&ok) && ok + limited == 8,
+        "{ok} ok, {limited} limited"
+    );
+
+    // Other public reads keep independent budgets.
+    assert_eq!(
+        world.send("GET", "/public/now", &[], None).await.status,
+        200
+    );
+    assert_eq!(
+        world
+            .send("GET", "/public/timeline", &[], None)
+            .await
+            .status,
+        200
+    );
+
+    // Closing the public view keeps 404 even when the bucket is empty.
+    open_public(&world, &admin, false).await;
+    assert_eq!(
+        world.send("GET", "/public/reviews", &[], None).await.status,
+        404
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restricted_view_reviews_enforce_visible_event_types() {
+    let world = World::new();
+    world.unlock().await;
+    let tokens = world.tokens();
+    let admin = tokens.admin.as_str();
+
+    // Seed one public review of every kind.
+    for (path, title) in [
+        ("/v1/reviews/show/tmdb:11", "Public Show"),
+        ("/v1/reviews/movie/tmdb:22", "Public Movie"),
+        ("/v1/reviews/game/steam:33", "Public Game"),
+        ("/v1/reviews/book/hc:44", "Public Book"),
+    ] {
+        let r = world
+            .send(
+                "PUT",
+                path,
+                &[("Authorization", admin)],
+                Some(json!({
+                    "title": title,
+                    "rating": 8,
+                    "body": "Herkese açık.",
+                    "visibility": "public",
+                })),
+            )
+            .await;
+        assert_eq!(r.status, 200);
+    }
+
+    // Create a listen-only view token and a watch-only view token.
+    let make_view_token = |name: &'static str, types: &'static [&'static str]| {
+        let world = &world;
+        async move {
+            let vr = world
+                .send(
+                    "POST",
+                    "/v1/views",
+                    &[("Authorization", admin)],
+                    Some(json!({
+                        "name": name,
+                        "event_types": types,
+                        "now_slots": [],
+                        "usage_kinds": [],
+                        "show_device_names": false,
+                    })),
+                )
+                .await;
+            assert_eq!(vr.status, 201);
+            let vid = vr.json()["id"].as_str().unwrap().to_owned();
+            let tr = world
+                .send(
+                    "POST",
+                    "/v1/tokens",
+                    &[("Authorization", admin)],
+                    Some(json!({"name": format!("{name}-tok"), "scopes": ["read"], "view": vid})),
+                )
+                .await;
+            assert_eq!(tr.status, 201);
+            format!("Bearer {}", tr.json()["token"].as_str().unwrap())
+        }
+    };
+    let listen_tok = make_view_token("listen-only", &["listen"]).await;
+    let watch_tok = make_view_token("watch-only", &["watch"]).await;
+
+    // Listen-only view sees zero reviews on list and 404 on every detail path.
+    let listen_list = world
         .send(
             "GET",
-            "/v1/reviews/game/steam:1245620",
-            &[("Authorization", read)],
+            "/v1/reviews",
+            &[("Authorization", listen_tok.as_str())],
             None,
         )
         .await;
-    assert_eq!(gone.status, 404);
+    assert_eq!(listen_list.status, 200);
+    assert!(listen_list.json()["items"].as_array().unwrap().is_empty());
+    for path in [
+        "/v1/reviews/show/tmdb:11",
+        "/v1/reviews/movie/tmdb:22",
+        "/v1/reviews/game/steam:33",
+        "/v1/reviews/book/hc:44",
+    ] {
+        let r = world
+            .send("GET", path, &[("Authorization", listen_tok.as_str())], None)
+            .await;
+        assert_eq!(r.status, 404, "listen-only must not read {path}");
+    }
+
+    // Watch-only view sees show & movie, but never game or book.
+    let watch_list = world
+        .send(
+            "GET",
+            "/v1/reviews",
+            &[("Authorization", watch_tok.as_str())],
+            None,
+        )
+        .await;
+    assert_eq!(watch_list.status, 200);
+    let watch_json = watch_list.json();
+    let watch_kinds: Vec<&str> = watch_json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(watch_kinds.len(), 2);
+    assert!(watch_kinds.contains(&"show"));
+    assert!(watch_kinds.contains(&"movie"));
+    assert_eq!(
+        world
+            .send(
+                "GET",
+                "/v1/reviews/show/tmdb:11",
+                &[("Authorization", watch_tok.as_str())],
+                None
+            )
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        world
+            .send(
+                "GET",
+                "/v1/reviews/game/steam:33",
+                &[("Authorization", watch_tok.as_str())],
+                None
+            )
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        world
+            .send(
+                "GET",
+                "/v1/reviews/book/hc:44",
+                &[("Authorization", watch_tok.as_str())],
+                None
+            )
+            .await
+            .status,
+        404
+    );
+
+    // Public view with only `["listen", "watch"]` must not expose game or book reviews.
+    let pub_update = world
+        .send(
+            "PUT",
+            "/v1/views/public",
+            &[("Authorization", admin)],
+            Some(json!({
+                "name": "Public",
+                "event_types": ["listen", "watch"],
+                "now_slots": ["listening"],
+                "usage_kinds": [],
+                "enabled": true,
+            })),
+        )
+        .await;
+    assert_eq!(pub_update.status, 200);
+    let pub_list = world.send("GET", "/public/reviews", &[], None).await;
+    assert_eq!(pub_list.status, 200);
+    let pub_json = pub_list.json();
+    let pub_kinds: Vec<&str> = pub_json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(pub_kinds.len(), 2);
+    assert!(pub_kinds.contains(&"show"));
+    assert!(pub_kinds.contains(&"movie"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

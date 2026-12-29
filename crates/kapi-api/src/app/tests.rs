@@ -130,8 +130,14 @@ fn table_policy_invariants_hold() {
         } else {
             assert!(!matches!(
                 row.admission,
-                Admission::PublicTimeline | Admission::PublicUsage | Admission::PublicMedia
+                Admission::PublicTimeline
+                    | Admission::PublicUsage
+                    | Admission::PublicMedia
+                    | Admission::PublicReviews
             ));
+        }
+        if row.admission == Admission::PublicReviews {
+            assert_eq!(row.route, PublicReviews);
         }
         if row.admission == Admission::ScrobbleSubmit {
             assert_eq!(row.route, ScrobbleSubmit);
@@ -238,6 +244,12 @@ fn unmatched_paths_and_method_mismatches_keep_least_privilege_defaults() {
     assert_eq!(
         scrobble_match.row().map(|row| row.route),
         Some(ScrobbleSubmit)
+    );
+    let public_reviews_match = match_route("GET", "/public/reviews");
+    assert_eq!(public_reviews_match.admission(), Admission::PublicReviews);
+    assert_eq!(
+        public_reviews_match.row().map(|row| row.route),
+        Some(PublicReviews)
     );
 }
 
@@ -450,9 +462,13 @@ fn app_session_gate_sets_are_pinned() {
         "GET /v1/image/discover/{}/{}",
         "GET /v1/image/events/{}",
         "GET /v1/media/events/{}/detail",
+        "GET /v1/media/{}",
+        "GET /v1/media/{}/children",
+        "GET /v1/media/{}/history",
         "GET /v1/now",
         "GET /v1/reviews",
         "GET /v1/reviews/{}/{}",
+        "GET /v1/search",
         "GET /v1/stats/detail/{}",
         "GET /v1/stats/series",
         "GET /v1/stats/summary",
