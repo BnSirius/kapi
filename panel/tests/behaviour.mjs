@@ -1204,9 +1204,9 @@ test('tokens require an enabled view, display names, retain Kontrol and recommen
   assert.equal(descendants(node).find(item => item.tag === 'label' && item.attrs.for === 'scope-control').textContent, 'Kontrol');
   assert.match(node.textContent, /admin.*sahip token.*read önerilir/);
   assert.match(descendants(node).find(item => item.tag === 'label' && item.attrs.for === 'scope-scrobble.write').textContent, /Scrobble gönderme/);
-  // `ingest` hiçbir ucu açmadığı için kaldırıldı; admin scrobble göndermez
-  assert.equal(descendants(node).some(item => item.attrs?.id === 'scope-ingest'), false);
-  assert.doesNotMatch(node.textContent, /ingest|okuma ve yazmayı/);
+  // `ingest:<ad>` genel veri gönderme ucu için izole kapsam olarak sunulur; admin scrobble göndermez
+  assert.equal(descendants(node).some(item => item.attrs?.id === 'scope-ingest'), true);
+  assert.doesNotMatch(node.textContent, /okuma ve yazmayı/);
   assert.match(node.textContent, /admin: her şeyi yönetir ve okur; scrobble göndermez/);
   byId(node, 'token-name').value = 'Widget';
   for (const value of ['', 'disabled', 'public', 'unknown']) {

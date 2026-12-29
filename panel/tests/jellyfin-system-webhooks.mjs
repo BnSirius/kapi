@@ -511,6 +511,115 @@ test('tokensView integrates webhooksCard and single pagehide wipes both token an
   assert.equal(byId(view.node, 'created-webhook-secret').value, '');
 });
 
+test('tokensView supports isolated ingest:<name> scope, validates pattern and reserved names', async t => {
+  let view;
+  t.after(() => view?.dispose());
+  makeDOM(t);
+  const f = makeCtx(async (path, options) => {
+    if (path === '/v1/views') return [{ id: 'owner', name: 'Owner', enabled: true, builtin: true, rules: [], event_types: [], now_slots: [], usage_kinds: [] }];
+    if (path === '/v1/tokens' && options.method === 'POST') return { token: 'kapi_ingest_fixture' };
+    if (path === '/v1/tokens') return [];
+    return null;
+  });
+
+  view = await tokensView(f.ctx);
+  const readBox = byId(view.node, 'scope-read');
+  const controlBox = byId(view.node, 'scope-control');
+  const adminBox = byId(view.node, 'scope-admin');
+  const swBox = byId(view.node, 'scope-scrobble.write');
+  const gsBox = byId(view.node, 'scope-game_scrobble.write');
+  const ingestBox = byId(view.node, 'scope-ingest');
+  const ingestName = byId(view.node, 'scope-ingest-name');
+  const form = walk(view.node).find(x => x.tag === 'form');
+
+  assert.ok(ingestBox);
+  assert.ok(ingestName);
+  assert.equal(ingestName.parent.hidden, true);
+  assert.equal(Boolean(ingestName.required), false);
+  assert.match(view.node.textContent, /ingest:<name> · Özel kaynak gönderimi/);
+
+  // Selecting ingest unchecks all other scopes and shows #scope-ingest-name
+  readBox.checked = true;
+  controlBox.checked = true;
+  adminBox.checked = true;
+  swBox.checked = true;
+  gsBox.checked = true;
+  ingestBox.checked = true;
+  ingestBox.handlers.change();
+  assert.equal(readBox.checked, false);
+  assert.equal(controlBox.checked, false);
+  assert.equal(adminBox.checked, false);
+  assert.equal(swBox.checked, false);
+  assert.equal(gsBox.checked, false);
+  assert.equal(ingestName.parent.hidden, false);
+  assert.equal(ingestName.required, true);
+
+  // Selecting another scope unchecks ingest and hides #scope-ingest-name
+  readBox.checked = true;
+  readBox.handlers.change();
+  assert.equal(ingestBox.checked, false);
+  assert.equal(ingestName.parent.hidden, true);
+  assert.equal(ingestName.required, false);
+
+  // Re-select ingest and reject empty / invalid names
+  ingestBox.checked = true;
+  ingestBox.handlers.change();
+  byId(view.node, 'token-name').value = 'KOReader';
+  byId(view.node, 'token-view').value = 'owner';
+
+  const invalidNames = ['', '   ', 'a', 'A1', 'BadName', '1script', 'has space', 'ko.reader', 'a'.repeat(33), 'Türkçe'];
+  for (const bad of invalidNames) {
+    ingestName.value = bad;
+    ingestName.validationMessage = '';
+    ingestName.reported = false;
+    await form.handlers.submit({ preventDefault() {} });
+    await tick();
+    assert.ok(ingestName.validationMessage, `expected validation error for "${bad}"`);
+    assert.equal(ingestName.reported, true);
+    assert.equal(f.calls.filter(c => c.method === 'POST').length, 0);
+  }
+
+  // Reject all 15 reserved built-in source names
+  const reserved = [
+    'activitywatch', 'lastfm', 'listenbrainz', 'maloja', 'koito',
+    'trakt', 'steam', 'retroachievements', 'heroic', 'lutris',
+    'game_scrobble', 'scrobble', 'hardcover', 'superproductivity', 'jellyfin',
+  ];
+  assert.equal(reserved.length, 15);
+  for (const name of reserved) {
+    ingestName.value = name;
+    ingestName.validationMessage = '';
+    ingestName.reported = false;
+    await form.handlers.submit({ preventDefault() {} });
+    await tick();
+    assert.match(ingestName.validationMessage, /yerleşik/, `expected reserved error for "${name}"`);
+    assert.equal(ingestName.reported, true);
+    assert.equal(f.calls.filter(c => c.method === 'POST').length, 0);
+  }
+
+  // Clearing validity on input works and valid name submits scopes: ['ingest:koreader']
+  ingestName.handlers.input();
+  assert.equal(ingestName.validationMessage, '');
+  ingestName.value = 'koreader';
+  await form.handlers.submit({ preventDefault() {} });
+  await tick();
+  const posts = f.calls.filter(c => c.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].body, {
+    name: 'KOReader',
+    scopes: ['ingest:koreader'],
+    view: 'owner',
+  });
+  assert.equal(ingestName.value, '');
+
+  // Also verify underscore and hyphen valid name
+  byId(view.node, 'token-name').value = 'My Script';
+  ingestName.value = 'my_script-2';
+  await form.handlers.submit({ preventDefault() {} });
+  await tick();
+  assert.deepEqual(f.calls.filter(c => c.method === 'POST').at(-1).body.scopes, ['ingest:my_script-2']);
+});
+
 test('EN locale leaks zero Turkish characters in Jellyfin, system/backups, and webhooks views', async t => {
   const store = new Map([['kapi.lang', 'en']]);
   makeDOM(t, { storage: store });
@@ -528,10 +637,12 @@ test('EN locale leaks zero Turkish characters in Jellyfin, system/backups, and w
       removeAttribute(n) { delete this.attrs[n]; }
       addEventListener(n, fn) { this.handlers[n] = fn; }
       removeEventListener() {}
-      append(...ns) { for (const c of ns) if (c != null && c !== false) this.children.push(c); }
+      append(...ns) { for (const c of ns) if (c != null && c !== false) { if (typeof c === 'object') { c.parent = this; } this.children.push(c); } }
       replaceChildren(...ns) { this.children = []; this.append(...ns); }
       remove() {}
       focus() {}
+      setCustomValidity(m) { this.validationMessage = m; }
+      reportValidity() { return !this.validationMessage; }
       set textContent(v) { this.children = []; this.content = String(v); }
       get textContent() { return this.content ?? this.children.map(c => c.textContent).join(''); }
       set innerHTML(_) { throw new Error('innerHTML forbidden'); }
@@ -542,12 +653,15 @@ test('EN locale leaks zero Turkish characters in Jellyfin, system/backups, and w
     const { jellyfinCard } = await import('./panel/assets/views/jellyfin.js');
     const { systemCard, backupsCard } = await import('./panel/assets/views/system-backups.js');
     const { webhooksCard } = await import('./panel/assets/views/webhooks.js');
+    const { tokensView } = await import('./panel/assets/views/tokens.js');
     const { fieldReasonText } = await import('./panel/assets/views/reasons.js');
     const ctx = {
       signal: new AbortController().signal,
       notify() {},
       refreshOverview() {},
       api: async p => {
+        if (p === '/v1/views') return [{ id: 'owner', name: 'Owner', enabled: true, builtin: true, rules: [], event_types: [], now_slots: [], usage_kinds: [] }];
+        if (p === '/v1/tokens') return [];
         if (p === '/v1/sources/jellyfin') return { settings: { enabled: false, base_url: '', user_id: '', api_key_set: false, poll_seconds: 60, include_music: true, include_video: true }, status: { state: 'off', reason: 'jellyfin_settings_required' } };
         if (p === '/v1/system/storage') return { db_bytes: 1024, wal_bytes: 0, backups_count: 1, backups_total_bytes: 1024, events_count: 1, media_items_count: 1, reviews_count: 1, schema_version: 18 };
         if (p === '/v1/system/health') return { status: 'ok', vault: 'unlocked', role: 'desktop', schema_version: 18, sources: [] };
@@ -561,11 +675,32 @@ test('EN locale leaks zero Turkish characters in Jellyfin, system/backups, and w
     const sys = systemCard(ctx);
     const bkp = backupsCard(ctx);
     const wh = await webhooksCard(ctx);
+    const tok = await tokensView(ctx);
+    const find = (node, id) => node.id === id ? node : (node.children ?? []).map(c => typeof c === 'object' ? find(c, id) : null).find(Boolean);
+    const ingestBox = find(tok.node, 'scope-ingest');
+    const ingestName = find(tok.node, 'scope-ingest-name');
+    const form = (function f(n) { return n.tag === 'form' ? n : (n.children ?? []).map(c => typeof c === 'object' ? f(c) : null).find(Boolean); })(tok.node);
+    ingestBox.checked = true;
+    ingestBox.handlers.change();
+    ingestName.value = 'lastfm';
+    find(tok.node, 'token-name').value = 'Test';
+    find(tok.node, 'token-view').value = 'owner';
+    await form.handlers.submit({ preventDefault() {} });
+    const reservedMsg = ingestName.validationMessage;
+    if (!/reserved/i.test(reservedMsg)) throw new Error('Expected EN reserved message, got: ' + reservedMsg);
+    ingestName.value = 'Bad!';
+    await form.handlers.submit({ preventDefault() {} });
+    const patternMsg = ingestName.validationMessage;
+    if (!/lowercase/i.test(patternMsg)) throw new Error('Expected EN pattern message, got: ' + patternMsg);
+    ingestName.value = '';
+    await form.handlers.submit({ preventDefault() {} });
+    const emptyMsg = ingestName.validationMessage;
+    if (!/Enter a source name/i.test(emptyMsg)) throw new Error('Expected EN empty message, got: ' + emptyMsg);
     for (let i = 0; i < 12; i++) await Promise.resolve();
-    const combined = [jf.node.textContent, sys.node.textContent, bkp.node.textContent, wh.node.textContent, fieldReasonText('jellyfin_settings_required')].join(' ');
+    const combined = [jf.node.textContent, sys.node.textContent, bkp.node.textContent, wh.node.textContent, tok.node.textContent, reservedMsg, patternMsg, emptyMsg, fieldReasonText('jellyfin_settings_required')].join(' ');
     const match = combined.match(/.{0,20}[çğıöşüÇĞİÖŞÜ].{0,20}/);
     if (match) throw new Error('Turkish leaked: ' + match[0]);
-    jf.dispose(); sys.dispose(); bkp.dispose(); wh.dispose();
+    jf.dispose(); sys.dispose(); bkp.dispose(); wh.dispose(); tok.dispose();
   `;
   execFileSync(process.execPath, ['--input-type=module', '-e', script], { stdio: 'inherit' });
 });

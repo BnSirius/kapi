@@ -5,8 +5,39 @@ import { copyText } from './sync-text.js';
 import { webhooksCard } from './webhooks.js';
 import { el, text, heading, card, button, actions, field, check, empty, errorBox, showError, confirmAction, more } from './ui.js';
 
-const scopeNames = { read: L('read · Okuma', 'read · Read'), control: L('Kontrol', 'Control'), admin: L('admin · Yönetim', 'admin · Manage'), 'scrobble.write': L('scrobble.write · Scrobble gönderme', 'scrobble.write · Send scrobbles'), 'game_scrobble.write': L('game_scrobble.write · Oyun scrobble gönderme', 'game_scrobble.write · Send game scrobbles') };
-const isolatedScopes = new Set(['scrobble.write', 'game_scrobble.write']);
+const scopeNames = {
+  read: L('read · Okuma', 'read · Read'),
+  control: L('Kontrol', 'Control'),
+  admin: L('admin · Yönetim', 'admin · Manage'),
+  'scrobble.write': L('scrobble.write · Scrobble gönderme', 'scrobble.write · Send scrobbles'),
+  'game_scrobble.write': L('game_scrobble.write · Oyun scrobble gönderme', 'game_scrobble.write · Send game scrobbles'),
+  ingest: L('ingest:<name> · Özel kaynak gönderimi', 'ingest:<name> · Custom source ingest'),
+};
+const isolatedScopes = new Set(['scrobble.write', 'game_scrobble.write', 'ingest']);
+const INGEST_NAME_PATTERN = /^[a-z][a-z0-9_-]{1,31}$/;
+const RESERVED_INGEST_NAMES = new Set([
+  'activitywatch', 'lastfm', 'listenbrainz', 'maloja', 'koito', 'trakt',
+  'steam', 'retroachievements', 'heroic', 'lutris', 'game_scrobble',
+  'scrobble', 'hardcover', 'superproductivity', 'jellyfin',
+]);
+
+function ingestNameError(raw) {
+  const value = raw.trim();
+  if (!value) return L('ingest kapsamı için bir kaynak adı yaz.', 'Enter a source name for the ingest scope.');
+  if (!INGEST_NAME_PATTERN.test(value)) {
+    return L(
+      'Kaynak adı küçük harfle başlamalı ve yalnız a–z, 0–9, _ veya - içermeli (2–32 karakter).',
+      'Source name must start with a lowercase letter and use only a–z, 0–9, _ or - (2–32 characters).'
+    );
+  }
+  if (RESERVED_INGEST_NAMES.has(value)) {
+    return L(
+      `“${value}” yerleşik bir kaynak adıdır ve kullanılamaz.`,
+      `“${value}” is a reserved built-in source name and can’t be used.`
+    );
+  }
+  return '';
+}
 
 export async function tokensView(ctx) {
   let disposed = false;
@@ -73,6 +104,21 @@ export async function tokensView(ctx) {
   };
   const name = el('input', { type: 'text', required: true, maxlength: 100, autocomplete: 'off', name: 'name' });
   const scopes = Object.keys(scopeNames).map(scope => ({ scope, ...check(`scope-${scope}`, scopeNames[scope], scope === 'read') }));
+  const ingestScope = scopes.find(item => item.scope === 'ingest');
+  const ingestNameInput = el('input', { type: 'text', maxlength: 32, autocomplete: 'off', spellcheck: 'false', name: 'ingest_name', placeholder: 'koreader' });
+  const ingestNameField = field(
+    'scope-ingest-name',
+    L('Özel kaynak adı', 'Custom source name'),
+    ingestNameInput,
+    L('Küçük harfle başlayan 2–32 karakter (a–z, 0–9, _ veya -; ör. koreader, my-script). Yerleşik kaynak adları kullanılamaz.', '2–32 characters starting with a lowercase letter (a–z, 0–9, _ or -; e.g. koreader, my-script). Built-in source names are reserved.')
+  );
+  ingestNameField.hidden = true;
+  const syncIngestField = () => {
+    const active = Boolean(ingestScope?.input.checked);
+    ingestNameField.hidden = !active;
+    ingestNameInput.required = active;
+    if (!active) ingestNameInput.setCustomValidity('');
+  };
   const viewSelect = el('select', { required: true, name: 'view' });
   const create = el('button', { type: 'submit', class: 'primary', disabled: true }, L('Token oluştur', 'Create token'));
   const refresh = button(L('Listeyi yenile', 'Refresh list'), () => run(reload));
@@ -102,9 +148,15 @@ export async function tokensView(ctx) {
     event.preventDefault();
     if (!alive() || busy) return;
     if (!policiesReady || !views.some(view => view.id === viewSelect.value && view.enabled)) { error.textContent = L('Etkin bir görünüm seç. Görünüm listesi yüklenmeden token oluşturulamaz.', 'Choose an active view. A token can’t be created before the view list loads.'); error.hidden = false; return; }
-    const chosen = scopes.filter(item => item.input.checked).map(item => item.scope);
-    if (!chosen.length) { scopes[0].input.setCustomValidity(L('En az bir izin seç.', 'Choose at least one permission.')); scopes[0].input.reportValidity(); return; }
-    if (chosen.length > 1 && chosen.some(scope => isolatedScopes.has(scope))) { scopes[0].input.setCustomValidity(L('scrobble.write ve game_scrobble.write yalnız tek başına seçilebilir.', 'scrobble.write and game_scrobble.write can only be chosen on their own.')); scopes[0].input.reportValidity(); return; }
+    const chosenRaw = scopes.filter(item => item.input.checked).map(item => item.scope);
+    if (!chosenRaw.length) { scopes[0].input.setCustomValidity(L('En az bir izin seç.', 'Choose at least one permission.')); scopes[0].input.reportValidity(); return; }
+    if (chosenRaw.length > 1 && chosenRaw.some(scope => isolatedScopes.has(scope))) { scopes[0].input.setCustomValidity(L('scrobble.write, game_scrobble.write ve ingest:<name> yalnız tek başına seçilebilir.', 'scrobble.write, game_scrobble.write and ingest:<name> can only be chosen on their own.')); scopes[0].input.reportValidity(); return; }
+    let chosen = chosenRaw;
+    if (chosenRaw[0] === 'ingest') {
+      const bad = ingestNameError(ingestNameInput.value);
+      if (bad) { ingestNameInput.setCustomValidity(bad); ingestNameInput.reportValidity(); return; }
+      chosen = [`ingest:${ingestNameInput.value.trim()}`];
+    }
     if (!name.value.trim()) { name.setCustomValidity(L('Token için bir ad yaz.', 'Give the token a name.')); name.reportValidity(); return; }
     return run(async () => {
       wipe();
@@ -115,6 +167,7 @@ export async function tokensView(ctx) {
       result.token = null;
       secretBox.hidden = false;
       name.value = '';
+      if (chosenRaw[0] === 'ingest') ingestNameInput.value = '';
       secretBox.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       plaintext.focus();
       ctx.notify(L('Token oluşturuldu. Düz değerini şimdi kopyala.', 'Token created. Copy its plain value now.'));
@@ -122,8 +175,9 @@ export async function tokensView(ctx) {
       await reload();
     });
   } }, controls, error, status, actions(create, refresh));
-  controls.append(field('token-name', L('Token adı', 'Token name'), name, L('Hangi uygulama için olduğunu hatırlatan bir ad seç.', 'Pick a name that reminds you which app it’s for.')), el('fieldset', {}, el('legend', {}, L('İzin kapsamı', 'Permission scope')), el('div', { class: 'scope-options' }, scopes.map(item => item.node)), more(L('İzinler ne yapar?', 'What do the permissions do?'), L('read: veri okur. control: durum, duraklat, devam et ve kilitle. admin: her şeyi yönetir ve okur; scrobble göndermez. scrobble.write: yalnız ListenBrainz uyumlu scrobble alma ucuna (multi-scrobbler, Navidrome…) dinleme yazar; başka hiçbir şeye erişemez, tek başına seç. game_scrobble.write: yalnız oyun scrobble alma ucuna (/v1/games/scrobble, kapi game-wrap…) oyun oturumu yazar; başka hiçbir şeye erişemez, tek başına seç. Yalnız gerekli izinleri seç.', 'read: reads data. control: status, pause, resume and lock. admin: manages and reads everything; doesn’t send scrobbles. scrobble.write: only writes listens to the ListenBrainz-compatible scrobble endpoint (multi-scrobbler, Navidrome…); can’t access anything else, choose it on its own. game_scrobble.write: only writes game sessions to the game scrobble endpoint (/v1/games/scrobble, kapi game-wrap…); can’t access anything else, choose it on its own. Only choose the permissions you need.'))), field('token-view', L('Veri görünümü', 'Data view'), viewSelect, L('Paylaşım için read + özel görünüm seç. admin görünüm politikalarını değiştirebilir ve sahip token oluşturabilir; paylaşım amacıyla read önerilir.', 'For sharing, choose read + a custom view. admin can change view policies and create owner tokens; read is recommended for sharing.')));
+  controls.append(field('token-name', L('Token adı', 'Token name'), name, L('Hangi uygulama için olduğunu hatırlatan bir ad seç.', 'Pick a name that reminds you which app it’s for.')), el('fieldset', {}, el('legend', {}, L('İzin kapsamı', 'Permission scope')), el('div', { class: 'scope-options' }, scopes.map(item => item.node)), ingestNameField, more(L('İzinler ne yapar?', 'What do the permissions do?'), L('read: veri okur. control: durum, duraklat, devam et ve kilitle. admin: her şeyi yönetir ve okur; scrobble göndermez. scrobble.write: yalnız ListenBrainz uyumlu scrobble alma ucuna (multi-scrobbler, Navidrome…) dinleme yazar; başka hiçbir şeye erişemez, tek başına seç. game_scrobble.write: yalnız oyun scrobble alma ucuna (/v1/games/scrobble, kapi game-wrap…) oyun oturumu yazar; başka hiçbir şeye erişemez, tek başına seç. ingest:<name>: yalnız /v1/ingest/* uçlarına belirtilen özel kaynak adıyla olay yazar; başka hiçbir şeye erişemez, tek başına seç. Yalnız gerekli izinleri seç.', 'read: reads data. control: status, pause, resume and lock. admin: manages and reads everything; doesn’t send scrobbles. scrobble.write: only writes listens to the ListenBrainz-compatible scrobble endpoint (multi-scrobbler, Navidrome…); can’t access anything else, choose it on its own. game_scrobble.write: only writes game sessions to the game scrobble endpoint (/v1/games/scrobble, kapi game-wrap…); can’t access anything else, choose it on its own. ingest:<name>: only writes events to /v1/ingest/* under the given custom source name; can’t access anything else, choose it on its own. Only choose the permissions you need.'))), field('token-view', L('Veri görünümü', 'Data view'), viewSelect, L('Paylaşım için read + özel görünüm seç. admin görünüm politikalarını değiştirebilir ve sahip token oluşturabilir; paylaşım amacıyla read önerilir.', 'For sharing, choose read + a custom view. admin can change view policies and create owner tokens; read is recommended for sharing.')));
   name.addEventListener('input', () => name.setCustomValidity(''));
+  ingestNameInput.addEventListener('input', () => ingestNameInput.setCustomValidity(''));
   for (const item of scopes) item.input.addEventListener('change', () => {
     if (item.input.checked) {
       if (isolatedScopes.has(item.scope)) {
@@ -132,6 +186,7 @@ export async function tokensView(ctx) {
         for (const other of scopes) if (isolatedScopes.has(other.scope)) other.input.checked = false;
       }
     }
+    syncIngestField();
     scopes[0].input.setCustomValidity('');
   });
   await run(reload);

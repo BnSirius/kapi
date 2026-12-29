@@ -54,29 +54,35 @@ gönderilmez.
 
 **Toplar**
 - Kaynaklar: ActivityWatch, Super Productivity, Heroic Games Launcher, Lutris, Last.fm, ListenBrainz, Maloja,
-  Koito, Trakt, Steam, RetroAchievements, Hardcover. Hepsi sen açana kadar kapalıdır. Heroic ve Lutris
-  salt-okunur yerel/masaüstü kaynaklarıdır.
-- Scrobble alma: ListenBrainz uyumlu müzik ucu (`scrobble`) ve oyun scrobble ucu (`POST /v1/games/scrobble`
-  + `kapi game-wrap` CLI sarmalayıcısı); müzik istemcileri ve harici oyun başlatıcıları (Lutris, Heroic, Steam
-  özel başlatma seçenekleri) doğrudan kapi'ye gönderim yapabilir.
+  Koito, Trakt, Jellyfin, Steam, RetroAchievements, Hardcover. Hepsi sen açana kadar kapalıdır. Heroic ve
+  Lutris salt-okunur yerel/masaüstü kaynaklarıdır.
+- Scrobble ve veri gönderme (ingest): ListenBrainz uyumlu müzik ucu (`scrobble`), oyun scrobble ucu
+  (`POST /v1/games/scrobble` + `kapi game-wrap` CLI sarmalayıcısı) ve genel ingest API'si
+  (`POST /v1/ingest/{events,batch,now}`, yalıtılmış `ingest:<name>` token'larıyla); müzik istemcileri, oyun
+  başlatıcıları ve özel betikler doğrudan kapi'ye gönderim yapabilir.
 - Tek seferlik geçmiş içe aktarma (`kapi import`): Spotify, Goodreads, StoryGraph, Letterboxd, Backloggd ve
   HowLongToBeat dışa aktarım dosyaları için çevrimdışı içe aktarıcılar.
 - Medya zenginleştirme: TMDB'den afiş ve metadata, IGDB'den oyun metadata'sı ve kapağı, MusicBrainz'den müzik
   metadata'sı, Cover Art Archive'den albüm kapağı; yedek olarak Last.fm.
 
 **Saklar**
-- Şifreli kasa (SQLCipher). Parolan ve bir kurtarma anahtarı korur; düz metin saklanmaz.
+- Şifreli kasa (SQLCipher) ve dizi, sezon, bölüm, film, oyun, kitap ve müzik olaylarını birbirine bağlayan
+  kalıcı medya kataloğu. Parolan ve bir kurtarma anahtarı korur; düz metin saklanmaz.
+- Şifreli SQLCipher yedekleri (`/v1/backups*`, `VACUUM INTO`, `0o600`, saklama temizleme ve bütünlük
+  doğrulama) ile `/panel` üzerinde sahip-özel sistem tanılaması (`/v1/system/{health,storage,jobs,metrics}`).
 - Cihazlar arası senkron: ortak bir klasör (Syncthing, Nextcloud, USB bellek) ya da kendi sunucuna HTTPS ile
   şifreli paket gönderme.
 - Okunabilir verinin dışa aktarımı (`kapi export`, `GET /v1/export`); sırlar hiçbir zaman dahil edilmez.
 
 **Gösterir**
 - Tek API; her token, hangi olay türlerini ve "şu an" alanlarını göreceğini belirleyen bir görünüme bağlıdır.
-- `/app` adresinde özet, Wrapped ve İncelemeler uygulaması (dizi, film, bölüm, oyun veya kitaplara tıklanınca
-  önbellekteki metadata/özet ve kişisel geçmişi gösteren detay penceresi ile elle `item_key` girmeden yerinde
-  1–10 puanlama ve inceleme düzenleme açılır; `/app/incelemeler` sayfası inceleme arşivi olarak gezinme,
-  filtreleme, düzenleme ve E2EE senkron + spoiler korumalı herkese açık görünürlük yönetimi sunar), `/panel`
-  adresinde yönetim paneli; ikisi de ikiliye gömülüdür ve Türkçe ile İngilizce dillerini destekler.
+- `/app` adresinde özet, Wrapped ve İncelemeler uygulaması (tam sayfa `/app/medya/:eventId` detay görünümü ve
+  yerinde 1–10 puanlama/inceleme düzenleme, `Ctrl+K` ile `/app/ara` evrensel arama, hiyerarşi ve kişisel
+  zaman çizelgeli `/app/katalog/:id` birleşik katalog detayı ve E2EE senkron + spoiler korumalı
+  `/app/incelemeler` arşivi), `/panel` adresinde yönetim paneli; ikisi de ikiliye gömülüdür ve Türkçe ile
+  İngilizce dillerini destekler.
+- Görünüme bağlı imleçli değişim akışı (`GET /v1/changes`) ve opt-in imzalı webhook'lar (`/v1/webhooks`,
+  `/panel` üzerinden yönetilir).
 - Görünüme bağlı salt-okunur CLI ve yapay zekâ arayüzleri: `kapi query` (yerel betikler ve günlük notlar için
   JSONL çıktısı) ve `kapi mcp` (stdio MCP sunucusu).
 - Tokensız public JSON uçları (`/public/*`, varsayılan kapalı) ve origin izin listesi, sıfır-CDN ve katı
@@ -173,11 +179,13 @@ Ayarları panelde Kaynaklar sayfasından gir. Aynı anda yalnız bir müzik kayn
 | Koito | Koito sunucundaki scrobble'lar ve şu an çalan | Sunucu adresi; giriş kapısı açıksa API anahtarı |
 | Scrobble alma | İstemcilerin gönderdiği dinlemeler (ListenBrainz protokolü) | `scrobble.write` yetkili bir kapi token'ı |
 | Trakt | İzleme geçmişi ve puanlar | Trakt uygulama Client ID'si (<https://app.trakt.tv/settings/apps/api/new>); cihaz koduyla yetkilendirilir |
+| Jellyfin | Kendi barındırılan izleme ve dinleme geçmişi | Jellyfin sunucu adresi ve API anahtarı / erişim belirteci |
 | Steam | Kütüphane, oynama süresi, şu anki oyun, başarımlar | Steam Web API anahtarı (<https://steamcommunity.com/dev>) ve SteamID64 |
 | RetroAchievements | Son oynanan oyunlar ve kazanılan başarımlar (bulut, devredilebilir) | RetroAchievements kullanıcı adı ve Web API anahtarı |
 | Heroic | Yerel oynama süresi ve oyun kütüphanesi (Epic/Legendary, GOG, Amazon/Nile, Sideload; salt-okunur, yalnız masaüstü) | Aynı makinede Heroic Games Launcher (`store/timestamp.json` ve mağaza metadata'sı; XDG/Flatpak altında otomatik bulunur veya `/v1/sources/heroic` ile `config_dir` verilir) |
 | Lutris | `steam` runner'ı hariç yerel oynama süresi ve oyun kütüphanesi (salt-okunur, yalnız masaüstü) | Aynı makinede Lutris (`pga.db` kesinlikle salt-okunur açılır; XDG/Flatpak altında otomatik bulunur veya `/v1/sources/lutris` ile `db_path` verilir) |
 | Oyun scrobble alma | Başlatıcılar veya `kapi game-wrap` tarafından itilen canlı `playing_now` durumu ve kesin oyun oturumları | `game_scrobble.write` yetkili bir kapi token'ı |
+| Genel ingest API | Özel olaylar, toplu gönderim ve canlı durum (`POST /v1/ingest/{events,batch,now}`) | Yalıtılmış `ingest:<name>` yetkili bir kapi token'ı |
 | Hardcover | Kitaplar ve okuma durumu | Hardcover API token'ı (bkz. <https://docs.hardcover.app/api/getting-started/>) |
 | Medya zenginleştirme | Afişler, kapaklar, oyun ve müzik metadata'sı | İsteğe bağlı: TMDB okuma token'ı; IGDB Twitch `client_id` + `client_secret`; iletişim adresli MusicBrainz User-Agent'ı; kapak yedeği için Last.fm anahtarı |
 
@@ -236,9 +244,10 @@ target/release/kapi token create --data-dir ~/kapi-data --name demo --scope read
 curl -H "Authorization: Bearer kapi_..." http://127.0.0.1:8765/v1/now
 ```
 
-Yetkiler `read`, `control`, `admin`, `scrobble.write` ve `game_scrobble.write` (iki `*.write` alma kapsamı yalnız tek
-başına verilebilir ve `admin` tarafından kapsanmaz). Yanıtlar token'a bağlı görünüme göre süzülür. Uçlar, hatalar ve
-olay akışı için [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md); makine okunur şema `spec/openapi/kapi.json`.
+Yetkiler `read`, `control`, `admin`, `scrobble.write`, `game_scrobble.write` ve `ingest:<name>` (yazma/ingest
+alma kapsamları yalnız tek başına verilebilir ve `admin` tarafından kapsanmaz). Yanıtlar token'a bağlı görünüme
+göre süzülür. Uçlar, hatalar ve olay akışı için [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md); makine okunur
+şema `spec/openapi/kapi.json`.
 
 ### Sorgu CLI (JSONL)
 

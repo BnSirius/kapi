@@ -54,29 +54,35 @@ turn on.
 
 **Collect**
 - Sources: ActivityWatch, Super Productivity, Heroic Games Launcher, Lutris, Last.fm, ListenBrainz, Maloja, Koito,
-  Trakt, Steam, RetroAchievements, Hardcover. All of them are off until you turn them on. Heroic and Lutris are
-  read-only local/desktop sources.
-- Scrobble intake: a ListenBrainz-compatible music endpoint (`scrobble`) and a game scrobble endpoint
-  (`POST /v1/games/scrobble` with the `kapi game-wrap` CLI wrapper), so music scrobblers and external game
-  launchers (Lutris, Heroic, Steam custom launch options) can push straight to kapi.
+  Trakt, Jellyfin, Steam, RetroAchievements, Hardcover. All of them are off until you turn them on. Heroic and
+  Lutris are read-only local/desktop sources.
+- Scrobble and ingest intake: a ListenBrainz-compatible music endpoint (`scrobble`), a game scrobble endpoint
+  (`POST /v1/games/scrobble` with the `kapi game-wrap` CLI wrapper), and a generic ingest API
+  (`POST /v1/ingest/{events,batch,now}` with isolated `ingest:<name>` tokens), so music scrobblers, game
+  launchers and custom scripts can push straight to kapi.
 - One-time history import (`kapi import`): offline importers for Spotify, Goodreads, StoryGraph, Letterboxd,
   Backloggd and HowLongToBeat export files.
 - Media enrichment: posters and metadata from TMDB, game metadata and covers from IGDB, music metadata from
   MusicBrainz, album covers from the Cover Art Archive with Last.fm as a fallback.
 
 **Keep**
-- Encrypted vault (SQLCipher). Your password and a recovery key protect it; nothing is stored in plain text.
+- Encrypted vault (SQLCipher) and persistent media catalog linking events across shows, seasons, episodes,
+  movies, games, books and music. Your password and a recovery key protect it; nothing is stored in plain text.
+- Encrypted SQLCipher backups (`/v1/backups*`, `VACUUM INTO`, `0o600`, retention pruning and integrity
+  verification) alongside owner-only diagnostics (`/v1/system/{health,storage,jobs,metrics}`) in `/panel`.
 - Sync between devices through a shared folder (Syncthing, Nextcloud, a USB stick) or by pushing encrypted
   packets to your own server over HTTPS.
 - Export of readable data (`kapi export`, `GET /v1/export`); secrets are never included.
 
 **Show**
 - One API; each token is bound to a view that decides which event types and "now" slots it can see.
-- Summary, Wrapped and Reviews web app at `/app` (clicking shows, movies, episodes, games or books opens a
-  detail modal with cached metadata/overview and personal history, plus in-place 1–10 rating and review editing
-  without manual `item_key` entry; `/app/incelemeler` serves as the review archive for browsing, filtering,
-  editing and managing public visibility with E2EE sync and spoiler guard), admin panel at `/panel`; both are
-  embedded in the binary and support English and Turkish.
+- Summary, Wrapped and Reviews web app at `/app` (full-page `/app/medya/:eventId` detail view with in-place
+  1–10 rating and review editing, universal search at `/app/ara` via `Ctrl+K`, unified catalog detail at
+  `/app/katalog/:id` with hierarchy and personal timeline, and `/app/incelemeler` review archive with E2EE
+  sync and spoiler guard), admin panel at `/panel`; both are embedded in the binary and support English and
+  Turkish.
+- View-scoped incremental change feed (`GET /v1/changes`) and opt-in signed webhooks (`/v1/webhooks`, managed
+  in `/panel`).
 - View-scoped read-only CLI and AI interfaces: `kapi query` (JSONL output for local scripts and daily notes) and
   `kapi mcp` (stdio MCP server).
 - Public JSON endpoints (`/public/*`, no token, off by default) with an origin allowlist, a zero-CDN strict-CSP
@@ -174,11 +180,13 @@ Enter the settings in the panel under Sources. Only one music source can be acti
 | Koito | Scrobbles and now playing from your Koito server | Server address; API key if the login gate is on |
 | Scrobble intake | Listens pushed by clients (ListenBrainz protocol) | A kapi token with the `scrobble.write` scope |
 | Trakt | Watch history and ratings | A Trakt application Client ID (create one at <https://app.trakt.tv/settings/apps/api/new>); you authorize with a device code |
+| Jellyfin | Self-hosted watch and listening history | Jellyfin server URL and API key / access token |
 | Steam | Library, playtime, current game, achievements | Steam Web API key (<https://steamcommunity.com/dev>) and your SteamID64 |
 | RetroAchievements | Recently played games and earned achievements (cloud, transferable) | RetroAchievements username and Web API key |
 | Heroic | Local playtime and game library (Epic/Legendary, GOG, Amazon/Nile, Sideload; read-only, desktop only) | Heroic Games Launcher on the same machine (`store/timestamp.json` and store metadata; auto-detected under XDG/Flatpak or set via `config_dir` in `/v1/sources/heroic`) |
 | Lutris | Local playtime and game library, excluding `steam` runner (read-only, desktop only) | Lutris on the same machine (`pga.db` opened strictly read-only; auto-detected under XDG/Flatpak or set via `db_path` in `/v1/sources/lutris`) |
 | Game scrobble intake | Live `playing_now` status and exact game sessions pushed by launchers or `kapi game-wrap` | A kapi token with the `game_scrobble.write` scope |
+| Generic ingest API | Custom events, batches and live presence (`POST /v1/ingest/{events,batch,now}`) | An isolated kapi token with an `ingest:<name>` scope |
 | Hardcover | Books and reading status | Hardcover API token (see <https://docs.hardcover.app/api/getting-started/>) |
 | Media enrichment | Posters, covers, game & music metadata | Optional: TMDB read access token; IGDB Twitch `client_id` + `client_secret`; a MusicBrainz User-Agent with a contact address; Last.fm key for cover fallback |
 
@@ -236,10 +244,10 @@ target/release/kapi token create --data-dir ~/kapi-data --name demo --scope read
 curl -H "Authorization: Bearer kapi_..." http://127.0.0.1:8765/v1/now
 ```
 
-Scopes are `read`, `control`, `admin`, `scrobble.write` and `game_scrobble.write` (the two `*.write` intake
-scopes are single-scope only and are not implied by `admin`). Responses are filtered by the view bound to the
-token. See [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md) for endpoints, errors and the event stream (the
-document is in Turkish); a machine readable schema is in `spec/openapi/kapi.json`.
+Scopes are `read`, `control`, `admin`, `scrobble.write`, `game_scrobble.write` and `ingest:<name>` (the
+write/ingest intake scopes are single-scope only and are not implied by `admin`). Responses are filtered by
+the view bound to the token. See [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md) for endpoints, errors and
+the event stream (the document is in Turkish); a machine readable schema is in `spec/openapi/kapi.json`.
 
 ### Query CLI (JSONL)
 

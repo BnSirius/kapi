@@ -58,6 +58,8 @@ jobs:
           done
       - name: "examples/site-karti/*.test.mjs"
         run: node --test examples/site-karti/
+      - name: "examples/ingest-ve-webhook/example.test.mjs"
+        run: node --test examples/ingest-ve-webhook/example.test.mjs
       - name: Panel varlık manifesti güncel mi
         run: python3 -I -S scripts/panel-manifest.py --check
 
@@ -122,3 +124,17 @@ jobs:
         working-directory: app
         continue-on-error: true
         run: npm audit --audit-level=moderate --package-lock-only
+
+  packaging:
+    name: packaging (paketleme, yayın betikleri)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Paketleme ve yayın doğrulaması
+        run: python3 -I -S scripts/verify-packaging.py
+      - name: Yayın artefaktı testleri
+        run: python3 -I -S -m unittest discover -s scripts/tests -p 'test_release_artifacts.py' -v
