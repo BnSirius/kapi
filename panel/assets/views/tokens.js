@@ -2,6 +2,7 @@ import { L } from '../i18n.js';
 import { viewList } from './view-policy.js';
 import { date } from '../format.js';
 import { copyText } from './sync-text.js';
+import { webhooksCard } from './webhooks.js';
 import { el, text, heading, card, button, actions, field, check, empty, errorBox, showError, confirmAction, more } from './ui.js';
 
 const scopeNames = { read: L('read · Okuma', 'read · Read'), control: L('Kontrol', 'Control'), admin: L('admin · Yönetim', 'admin · Manage'), 'scrobble.write': L('scrobble.write · Scrobble gönderme', 'scrobble.write · Send scrobbles'), 'game_scrobble.write': L('game_scrobble.write · Oyun scrobble gönderme', 'game_scrobble.write · Send game scrobbles') };
@@ -134,7 +135,11 @@ export async function tokensView(ctx) {
     scopes[0].input.setCustomValidity('');
   });
   await run(reload);
-  const node = el('div', { class: 'page' }, heading(L('Token’lar', 'Tokens'), L('Uygulamalarına ayrı erişim anahtarları ver ve izinlerini yönet.', 'Give your apps separate access keys and manage their permissions.'), '04'), secretBox, card(L('Erişim token’ları', 'Access tokens'), list), card(L('Yeni erişim token’ı', 'New access token'), el('p', {}, L('Token bir API parolasıdır: izinler ne yapabileceğini, bağlı görünüm hangi veriyi okuyabileceğini belirler.', 'A token is an API password: the permissions decide what it can do, the linked view decides which data it can read.')), form));
-  if (alive()) window.addEventListener('pagehide', wipe);
-  return { node, dispose() { disposed = true; policiesReady = false; wipe(); closeDialog(); window.removeEventListener('pagehide', wipe); } };
+  let webhooks = null;
+  try { webhooks = await webhooksCard(ctx, { registerPagehide: false }); }
+  catch { webhooks = null; }
+  const wipeAll = () => { wipe(); webhooks?.wipe?.(); };
+  const node = el('div', { class: 'page' }, heading(L('Token’lar', 'Tokens'), L('Uygulamalarına ayrı erişim anahtarları ver ve izinlerini yönet.', 'Give your apps separate access keys and manage their permissions.'), '04'), secretBox, card(L('Erişim token’ları', 'Access tokens'), list), card(L('Yeni erişim token’ı', 'New access token'), el('p', {}, L('Token bir API parolasıdır: izinler ne yapabileceğini, bağlı görünüm hangi veriyi okuyabileceğini belirler.', 'A token is an API password: the permissions decide what it can do, the linked view decides which data it can read.')), form), webhooks?.node ?? null);
+  if (alive()) window.addEventListener('pagehide', wipeAll);
+  return { node, dispose() { disposed = true; policiesReady = false; wipeAll(); closeDialog(); webhooks?.dispose?.(); window.removeEventListener('pagehide', wipeAll); } };
 }

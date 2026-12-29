@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getReadState, subscribeReadState, type ReadState } from './client';
 import {
-  deleteReview, getDiscoverCalendar, getDiscoverContinue, getDiscoverFollows, getSession, getInstanceRole,
-  getDiscoverRecommendations, getDiscoverSimilar, getNow, getStatsDetail, getStatsSeries, getStatsSummary,
-  getStatsTop, upsertReview, type PeriodParams, type SeedParams, type SeriesParams, type TopParams,
+  deleteReview, getCatalogChildren, getCatalogHistory, getCatalogItem, getDiscoverCalendar, getDiscoverContinue,
+  getDiscoverFollows, getDiscoverRecommendations, getDiscoverSimilar, getInstanceRole, getNow, getSession,
+  getStatsDetail, getStatsSeries, getStatsSummary, getStatsTop, searchCatalog, upsertReview,
+  type CatalogChildrenParams, type CatalogHistoryParams, type CatalogSearchParams,
+  type PeriodParams, type SeedParams, type SeriesParams, type TopParams,
 } from './endpoints';
 import type { DetailSection, ReviewItem, ReviewKind, ReviewPutBody } from './types';
 import { useQuery, type QueryOptions } from './useQuery';
@@ -154,6 +156,32 @@ export function useDiscoverRecommendations(p: SeedParams = {}, o?: QueryOptions)
 /** Benzer yapımlar; tohum (tür + TMDB kimliği) yoksa (`null`) istek atılmaz. */
 export function useDiscoverSimilar(p: { kind: 'movie' | 'show'; tmdbId: number; limit?: number } | null, o?: QueryOptions) {
   return useQuery(p && `discover-similar|${p.kind}|${p.tmdbId}|${p.limit ?? ''}`, (s) => getDiscoverSimilar(p!, { signal: s }), o);
+}
+
+/** Yerel katalog ve inceleme araması (`GET /v1/search`). Sorgu yoksa (`null` veya boş) istek atılmaz. */
+export function useCatalogSearch(p: CatalogSearchParams | null, o?: QueryOptions) {
+  const q = p?.q.trim() ?? '';
+  const key = p && q.length > 0 ? `catalog-search|${q}|${p.kind ?? ''}|${p.limit ?? ''}` : null;
+  return useQuery(key, (s) => searchCatalog({ ...p!, q }, { signal: s }), { staleMs: 30_000, ...o });
+}
+
+/** Kalıcı medya öğesi detayı (`GET /v1/media/{id}`). */
+export function useCatalogItem(id: string | null | undefined, o?: QueryOptions) {
+  return useQuery(id ? `catalog-item|${id}` : null, (s) => getCatalogItem(id!, { signal: s }), { staleMs: 30_000, ...o });
+}
+
+/** Medya öğesi alt hiyerarşisi (`GET /v1/media/{id}/children`). */
+export function useCatalogChildren(id: string | null | undefined, p: CatalogChildrenParams = {}, o?: QueryOptions) {
+  return useQuery(id ? `catalog-children|${id}|${p.season ?? ''}` : null, (s) => getCatalogChildren(id!, p, { signal: s }), { staleMs: 30_000, ...o });
+}
+
+/** Medya öğesi geçmişi (`GET /v1/media/{id}/history`). */
+export function useCatalogHistory(id: string | null | undefined, p: CatalogHistoryParams = {}, o?: QueryOptions) {
+  return useQuery(
+    id ? `catalog-history|${id}|${p.limit ?? ''}|${p.cursor ?? ''}` : null,
+    (s) => getCatalogHistory(id!, p, { signal: s }),
+    { staleMs: 30_000, ...o },
+  );
 }
 
 export const NOW_POLL_MS = 15_000;

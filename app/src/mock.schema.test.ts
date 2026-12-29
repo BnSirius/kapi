@@ -73,7 +73,14 @@ function validate(schema: Schema, v: Json, path: string, errors: string[]): void
   }
 }
 
-const specKey = (path: string) => (path.startsWith('/v1/stats/detail/') ? '/v1/stats/detail/{section}' : path.startsWith('/v1/wrapped/') ? '/v1/wrapped/{year}' : path);
+const specKey = (path: string) => {
+  if (path.startsWith('/v1/stats/detail/')) return '/v1/stats/detail/{section}';
+  if (path.startsWith('/v1/wrapped/')) return '/v1/wrapped/{year}';
+  if (/^\/v1\/media\/(?!events\/|config$|tmdb\/|igdb\/)[^/]+\/children$/.test(path)) return '/v1/media/{id}/children';
+  if (/^\/v1\/media\/(?!events\/|config$|tmdb\/|igdb\/)[^/]+\/history$/.test(path)) return '/v1/media/{id}/history';
+  if (/^\/v1\/media\/(?!events\/|config$|tmdb\/|igdb\/)[^/]+$/.test(path)) return '/v1/media/{id}';
+  return path;
+};
 function responseSchema(path: string, status: number): Schema {
   const key = specKey(path);
   return spec.paths[key].get.responses[String(status)].content['application/json'].schema;
@@ -572,5 +579,73 @@ describe('VDS sayfası uçları (K34)', () => {
     expect((await call(mock, 'POST', '/v1/panel/login', { password: 'yanlis' })).status).toBe(401);
     expect((await call(mock, 'POST', '/v1/panel/login', { password: 'dogru' })).status).toBe(204);
     expect((await call(mock, 'PUT', '/v1/vds/read-mode', { read_mode: 'full' })).status).toBe(200);
+  });
+});
+
+describe('birleşik medya kataloğu ve yerel arama (/v1/search, /v1/media/{id}*)', () => {
+  it('dolu senaryoda 4 uç spec/openapi/kapi.json şemalarına uyar', async () => {
+    const mock = create({ senaryo: 'dolu', gecikme: '0' });
+    const searchAll = (await check(mock, '/v1/search?q=k')) as Schema;
+    expect(searchAll.items.length).toBeGreaterThan(0);
+    await check(mock, '/v1/search?q=k&kind=movie&limit=5');
+    await check(mock, '/v1/search?q=mavi&kind=artist');
+
+    const movie = (await check(mock, '/v1/media/cat-movie-w01')) as Schema;
+    expect(movie.kind).toBe('movie');
+    expect(movie.identifiers[0].scheme).toBe('tmdb');
+
+    const show = (await check(mock, '/v1/media/cat-show-s01')) as Schema;
+    expect(show.children_summary.season_count).toBe(2);
+    expect(show.review).not.toBeNull();
+
+    const seasons = (await check(mock, '/v1/media/cat-show-s01/children')) as Schema;
+    expect(seasons.season).toBeNull();
+    expect(seasons.items).toHaveLength(2);
+
+    const eps1 = (await check(mock, '/v1/media/cat-show-s01/children?season=1')) as Schema;
+    expect(eps1.season).toBe(1);
+    expect(eps1.items.length).toBeGreaterThan(0);
+
+    const eps2 = (await check(mock, '/v1/media/cat-show-s01/children?season=2')) as Schema;
+    expect(eps2.season).toBe(2);
+    expect(eps2.items.length).toBeGreaterThan(0);
+
+    const artistKids = (await check(mock, '/v1/media/cat-artist-01/children')) as Schema;
+    expect(artistKids.items.length).toBeGreaterThan(0);
+
+    const h1 = (await check(mock, '/v1/media/cat-movie-w01/history?limit=2')) as Schema;
+    expect(h1.items).toHaveLength(2);
+    expect(h1.next_cursor).toBeTruthy();
+
+    const h2 = (await check(mock, `/v1/media/cat-movie-w01/history?limit=2&cursor=${encodeURIComponent(h1.next_cursor)}`)) as Schema;
+    expect(h2.items.length).toBeGreaterThan(0);
+    expect(h2.items[0].id).not.toBe(h1.items[0].id);
+  });
+
+  it('bos senaryo boş sonuç ve 404 döner; geçersiz sorgular 400 QUERY_INVALID', async () => {
+    const empty = create({ senaryo: 'bos', gecikme: '0' });
+    expect(await check(empty, '/v1/search?q=test')).toEqual({ query: 'test', items: [], reviews: [] });
+    expect((await empty.request('/v1/media/cat-movie-w01')).status).toBe(404);
+
+    const mock = create({ senaryo: 'dolu', gecikme: '0' });
+    for (const u of [
+      '/v1/search',
+      '/v1/search?q=',
+      '/v1/search?q=test&unknown=1',
+      '/v1/search?q=test&kind=invalid',
+      '/v1/search?q=test&limit=99',
+      '/v1/media/cat-show-s01?foo=bar',
+      '/v1/media/cat-show-s01/children?season=0',
+      '/v1/media/cat-show-s01/children?extra=1',
+      '/v1/media/cat-movie-w01/history?limit=500',
+      '/v1/media/cat-movie-w01/history?cursor=bad-cursor',
+    ]) {
+      const r = await mock.request(u);
+      expect(r.status, u).toBe(400);
+      expect((r.body as Schema).code, u).toBe('QUERY_INVALID');
+    }
+    expect((await mock.request('/v1/media/yok-boyle-bir-oge')).status).toBe(404);
+    expect((await mock.request('/v1/media/yok-boyle-bir-oge/children')).status).toBe(404);
+    expect((await mock.request('/v1/media/yok-boyle-bir-oge/history')).status).toBe(404);
   });
 });

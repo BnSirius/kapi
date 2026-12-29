@@ -25,6 +25,7 @@ const fieldReasons = {
   superproductivity_token_invalid: L('Token geçersiz: boşluk içermeyen, görünür karakterlerden oluşmalı.', 'The token is invalid: it must contain visible characters without spaces.'),
   superproductivity_timezone_invalid: L('Saat dilimi geçersiz. “Gelişmiş” bölümünde düzelt; örnek: Europe/Istanbul.', 'The time zone is invalid. Fix it under “Advanced”; example: Europe/Istanbul.'),
   trakt_app_invalid: L('Trakt uygulama bilgisi (Client ID / Secret) geçersiz.', 'The Trakt app details (Client ID / Secret) are invalid.'),
+  jellyfin_settings_required: L('Önce Jellyfin sunucu adresini ve kullanıcı kimliğini gir.', 'Enter the Jellyfin server address and user ID first.'),
   another_music_source_enabled: L('Başka bir müzik kaynağı açık; aynı anda yalnız biri açık olabilir.', 'Another music source is on; only one can be on at a time.'),
 };
 
@@ -77,11 +78,12 @@ const statusReasons = {
   retroachievements_progress_pending: L('Bazı oyunların başarımları aktarılıyor. Sonraki yoklamalarda tamamlanacak.', 'Achievements for some games are being imported. They’ll finish on later polls.'),
   retroachievements_error: L('RetroAchievements verisi alınamadı. Daha sonra yeniden dene.', 'Couldn’t fetch RetroAchievements data. Try again later.'),
   game_scrobble_error: L('Oyun scrobble kaynağı hatayla karşılaştı. Daha sonra yeniden dene.', 'The game scrobble source encountered an error. Try again later.'),
+  jellyfin_settings_required: L('Önce Jellyfin sunucu adresini ve kullanıcı kimliğini gir.', 'Enter the Jellyfin server address and user ID first.'),
 };
 
 // Kaynağa özgü ortak gerekçeler (genel bakış gibi kartın dışında gösterilirken). Kartlar kendi daha ayrıntılı
 // metinlerini `reasonText(code, tablo)` ile önce kullanır.
-const SOURCE_NAMES = { lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', maloja: 'Maloja', koito: 'Koito', trakt: 'Trakt', steam: 'Steam', hardcover: 'Hardcover' };
+const SOURCE_NAMES = { lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', maloja: 'Maloja', koito: 'Koito', trakt: 'Trakt', jellyfin: 'Jellyfin', steam: 'Steam', hardcover: 'Hardcover' };
 const SOURCE_SUFFIXES = {
   unavailable: name => L(`${name}’e şu anda ulaşılamıyor.`, `Can’t reach ${name} right now.`),
   rate_limited: name => L(`${name} istek sınırına ulaşıldı; otomatik beklenecek.`, `${name} rate limit reached; it will wait automatically.`),

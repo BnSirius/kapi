@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from 'motion/react';
-import { useCallback, useState } from 'react';
-import { Outlet, useLocation } from 'react-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Outlet, useLocation, useNavigate } from 'react-router';
 import { Sidebar } from './Sidebar';
 import { TabBar } from './TabBar';
 import { TopBar } from './TopBar';
@@ -42,6 +42,22 @@ export function Shell() {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const reduce = useReducedMotion();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      if (pathname === '/ara') {
+        const input = document.getElementById('catalog-search-input');
+        if (input instanceof HTMLInputElement) input.focus();
+      } else {
+        navigate('/ara');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigate, pathname]);
   const toggle = useCallback(() => {
     setCollapsed((c) => {
       try {

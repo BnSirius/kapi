@@ -1,7 +1,10 @@
 import { getJson, writeJson, type Query } from './client';
 import type {
-  AppSession, CalendarResponse, FollowList, FollowState, MediaEventDetail, ReviewItem, ReviewKind, ReviewList, ReviewPutBody, ReviewSort, ReviewVisibility, Wrapped, WrappedBusiestDays, WrappedDayParts, WrappedGenres, WrappedMonthly, ContinueResponse, DetailSection, NowState, RankingKind,
-  StatsDetail, StatsSeries, StatsSummary, StatsTop, SummaryResult, PeriodBucket, TitleList, UpdateStatus,
+  AppSession, CalendarResponse, CatalogMediaKind, CatalogSearchResult, ContinueResponse, DetailSection, FollowList, FollowState,
+  MediaEventDetail, MediaItemChildren, MediaItemDetail, MediaItemHistory, NowState, PeriodBucket, RankingKind,
+  ReviewItem, ReviewKind, ReviewList, ReviewPutBody, ReviewSort, ReviewVisibility,
+  StatsDetail, StatsSeries, StatsSummary, StatsTop, SummaryResult, TitleList, UpdateStatus,
+  Wrapped, WrappedBusiestDays, WrappedDayParts, WrappedGenres, WrappedMonthly,
 } from './types';
 
 type Sig = { signal?: AbortSignal };
@@ -173,4 +176,46 @@ export const getMediaEventDetail = (
   getJson<MediaEventDetail>(`/v1/media/events/${encodeURIComponent(eventId)}/detail`, {
     signal: opts.signal,
     query: { scope: opts.scope },
+  });
+
+// ---- Birleşik medya kataloğu ve yerel arama (/v1/search, /v1/media/{id}*) -------------------
+
+export interface CatalogSearchParams {
+  q: string;
+  kind?: CatalogMediaKind;
+  limit?: number;
+}
+
+/** Görünüm kapsamlı yerel katalog ve inceleme araması (`GET /v1/search`). */
+export const searchCatalog = (p: CatalogSearchParams, o: Sig = {}) =>
+  getJson<CatalogSearchResult>('/v1/search', {
+    signal: o.signal,
+    query: { q: p.q, kind: p.kind, limit: p.limit },
+  });
+
+/** Kalıcı medya öğesi birleşik detayı (`GET /v1/media/{id}`). */
+export const getCatalogItem = (id: string, o: Sig = {}) =>
+  getJson<MediaItemDetail>(`/v1/media/${encodeURIComponent(id)}`, { signal: o.signal });
+
+export interface CatalogChildrenParams {
+  season?: number;
+}
+
+/** Medya öğesinin alt hiyerarşisi (`GET /v1/media/{id}/children`). */
+export const getCatalogChildren = (id: string, p: CatalogChildrenParams = {}, o: Sig = {}) =>
+  getJson<MediaItemChildren>(`/v1/media/${encodeURIComponent(id)}/children`, {
+    signal: o.signal,
+    query: { season: p.season },
+  });
+
+export interface CatalogHistoryParams {
+  limit?: number;
+  cursor?: string;
+}
+
+/** Medya öğesinin imleçli kişisel geçmişi (`GET /v1/media/{id}/history`). */
+export const getCatalogHistory = (id: string, p: CatalogHistoryParams = {}, o: Sig = {}) =>
+  getJson<MediaItemHistory>(`/v1/media/${encodeURIComponent(id)}/history`, {
+    signal: o.signal,
+    query: { limit: p.limit, cursor: p.cursor },
   });

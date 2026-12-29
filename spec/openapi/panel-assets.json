@@ -17,8 +17,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/format.js",
-      "sha256": "a1a4dca0efcf52fb2690e4db038462744a9d739cc8f76a952f6157a7a5eace84",
-      "size": 2706,
+      "sha256": "567e14832d5c9cf59aa6ac2dc77cf71b999ffab76e6db255d46a3358c5fb3e75",
+      "size": 2728,
       "url": "/panel/assets/format.js"
     },
     {
@@ -45,8 +45,8 @@
     {
       "content_type": "text/css; charset=utf-8",
       "path": "assets/panel.css",
-      "sha256": "477a75fb17aa9c6e79ff7cda780fc7664d012c69f67bc6c3986240c51cb21bc9",
-      "size": 80691,
+      "sha256": "55e937f4d33a5d7fb8a080754f6fbbfb8496a50347c9ee988417ad56165212af",
+      "size": 81772,
       "url": "/panel/assets/panel.css"
     },
     {
@@ -108,8 +108,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/data.js",
-      "sha256": "0143d4fae895bfdc55f65548a06aeeeee531dcc0e98abab75ae550a435f67065",
-      "size": 592,
+      "sha256": "92c2b7e0183939b78a79553c9f2581800185a481559c77af8e9ec0d34b45b88b",
+      "size": 964,
       "url": "/panel/assets/views/data.js"
     },
     {
@@ -132,6 +132,13 @@
       "sha256": "cdf150155aa31f17751c793859a2be3870449d0caf166ae4b4d2b7d13db7aa55",
       "size": 9567,
       "url": "/panel/assets/views/hardcover.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/jellyfin.js",
+      "sha256": "7c2a76e425767b0f0917213bcdb5882fa7879e7245752c0f7803a8f062c63089",
+      "size": 10529,
+      "url": "/panel/assets/views/jellyfin.js"
     },
     {
       "content_type": "text/javascript; charset=utf-8",
@@ -199,8 +206,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/reasons.js",
-      "sha256": "188f130f653f01eb7026af8b43ef7f8d6d156fb78e0f0661ab230fd5c86e41cc",
-      "size": 15592,
+      "sha256": "028cb831c0dfd8c4ac942dfc1c0d3d221de6e14e5d928c19dd609e5d3ecc0825",
+      "size": 15922,
       "url": "/panel/assets/views/reasons.js"
     },
     {
@@ -234,8 +241,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/source-card.js",
-      "sha256": "38d6a113e69fa10403243236963d52292509df4106fdb6a014395b161bdb0572",
-      "size": 28441,
+      "sha256": "cc14bcb60cf897c63273f02abff0af229b1fa291514ac0142cfffa3b68dc4f8c",
+      "size": 28460,
       "url": "/panel/assets/views/source-card.js"
     },
     {
@@ -248,8 +255,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sources.js",
-      "sha256": "9b8c04db2989e049f83b3f12f0f6d47dd4c68b4a7d401f98b90b42bbabd24f2b",
-      "size": 18885,
+      "sha256": "2d7fb011eaab3f358dcbdb4a26383ffd9bf8ceafc8730d29dd1b594cc3f47b74",
+      "size": 22254,
       "url": "/panel/assets/views/sources.js"
     },
     {
@@ -310,6 +317,13 @@
     },
     {
       "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/system-backups.js",
+      "sha256": "b528c6fe54eb8e59d6ad360c41815210d074ed0c798ec0d9a1c44a0aa4ab4d36",
+      "size": 12775,
+      "url": "/panel/assets/views/system-backups.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/today.js",
       "sha256": "5a522db59b46cc9b3a1d8c13687901af028a3c212c05ad93f3d93c4302dc7182",
       "size": 6297,
@@ -318,8 +332,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/tokens.js",
-      "sha256": "37414728634ee357005c31461cb159b67232ff5d97a42e4d1328b0107bdd6bdf",
-      "size": 12576,
+      "sha256": "5e6039660a5cb644ab278875ea56e0652210e5c039b5d6114eb42d4e0bb72136",
+      "size": 12862,
       "url": "/panel/assets/views/tokens.js"
     },
     {
@@ -349,6 +363,13 @@
       "sha256": "2aca13f6f583c13e2244c397f952a7cf51fd4f6329569550c466aef951335159",
       "size": 2012,
       "url": "/panel/assets/views/view-policy.js"
+    },
+    {
+      "content_type": "text/javascript; charset=utf-8",
+      "path": "assets/views/webhooks.js",
+      "sha256": "efc56ee20510d125d1f6237686af5178bf6c96a9f3dc2e54c1d803112861eb84",
+      "size": 11723,
+      "url": "/panel/assets/views/webhooks.js"
     },
     {
       "content_type": "text/javascript; charset=utf-8",

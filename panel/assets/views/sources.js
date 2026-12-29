@@ -1,7 +1,8 @@
 import { L, locale } from '../i18n.js';
 import { superproductivityCard } from './superproductivity.js';
 import { traktCard } from './trakt.js';
-import { stateLabel } from '../format.js';
+import { jellyfinCard } from './jellyfin.js';
+import { date, stateLabel } from '../format.js';
 import { lastfmCard } from './lastfm.js';
 import { listenbrainzCard } from './listenbrainz.js';
 import { malojaCard, koitoCard } from './selfhosted.js';
@@ -93,6 +94,10 @@ export async function sourcesView(ctx) {
     steam: [need('api_key_set', 'steam-key', askKey), need('steamid64_set', 'steam-id', L('Önce SteamID64 değerini gir ve “Ayarları kaydet”e bas.', 'First enter the SteamID64 and press “Save settings”.'))],
     retroachievements: [need('username', 'ra-user', askUser, ['retroachievements_username_required']), need('api_key_set', 'ra-key', askKey)],
     hardcover: [need('token_set', 'hc-token', L('Önce Hardcover token’ını gir ve “Ayarları kaydet”e bas.', 'First enter the Hardcover token and press “Save settings”.'))],
+    jellyfin: [
+      need('base_url', 'jf-url', askUrl, ['jellyfin_settings_required']),
+      need('user_id', 'jf-user-id', L('Önce kullanıcı kimliğini gir ve “Ayarları kaydet”e bas.', 'First enter the user ID and press “Save settings”.'), ['jellyfin_settings_required']),
+    ],
   };
   const views = [];
   const byName = {};
@@ -118,6 +123,10 @@ export async function sourcesView(ctx) {
   if (sources.some(item => item.name === 'game_scrobble')) await build('game_scrobble', 'gs-enabled', L('Oyun scrobble', 'Game scrobble'), L('Harici başlatıcılardan ve kapi game-wrap’ten oyun oturumlarını alır.', 'Accepts game sessions from external launchers and kapi game-wrap.'), gameScrobbleCard);
   if (sources.some(item => item.name === 'hardcover')) await build('hardcover', 'hc-enabled', 'Hardcover', L('Kitaplarını, okuma durumlarını ve bitirmelerini alır.', 'Fetches your books, reading statuses and finishes.'), hardcoverCard);
   if (sources.some(item => item.name === 'trakt')) await build('trakt', 'trakt-enabled', 'Trakt', L('Dizi ve film izlemelerini, ilerlemeyi ve puanları alır.', 'Fetches your show and movie watches, progress and ratings.'), traktCard);
+  if (sources.some(item => item.name === 'jellyfin')) {
+    await build('jellyfin', 'jf-enabled', 'Jellyfin', L('Kendi Jellyfin sunucundaki izleme ve dinleme geçmişini alır.', 'Fetches watching and listening history from your own Jellyfin server.'), jellyfinCard, null, ownChip);
+    byName.jellyfin?.setAttribute?.('data-source', 'watch');
+  }
   let media;
   try {
     if (!server && sources.some(item => item.name === 'superproductivity')) await build('superproductivity', 'sp-enabled', 'Super Productivity', L('Görevlerini ve günlük çalışma sürelerini alır.', 'Fetches your tasks and daily work time.'), superproductivityCard);
@@ -132,11 +141,46 @@ export async function sourcesView(ctx) {
   if (status.reason) awCard.append(el('p', { class: 'hint' }, reasonText(status.reason)));
   awCard.append(el('div', { class: 'danger-zone' }, el('h4', {}, L('Kayıtlı veriyi sil', 'Delete stored data')), el('p', {}, L('Bu işlem yalnız kapi’deki ActivityWatch verisini kaldırır; geri alınamaz.', 'This only removes the ActivityWatch data in kapi; it can’t be undone.')), remove));
   byName.activitywatch = aw.wrap(awCard, { title: 'ActivityWatch', description: L('Uygulama ve tarayıcı kullanım sürelerini alır.', 'Fetches app and browser usage time.'), enabledId: 'aw-enabled' });
+  // Optional fault-tolerant operational health snapshots; older mocks/backends may omit this route.
+  let healthEntries = [];
+  try {
+    const healthResp = await root.api('/v1/sources/health');
+    if (Array.isArray(healthResp?.sources)) healthEntries = healthResp.sources;
+  } catch {
+    // Silently skip when /v1/sources/health is unavailable.
+  }
+  for (const entry of healthEntries) {
+    const sourceName = entry?.source ?? entry?.name;
+    const targetCard = typeof sourceName === 'string' ? byName[sourceName] : null;
+    if (!targetCard) continue;
+    const authHalted = Boolean(entry.auth_halted);
+    const failuresRaw = Number(entry.consecutive_failures ?? entry.consecutive_errors ?? 0);
+    const failures = Number.isFinite(failuresRaw) && failuresRaw > 0 ? Math.floor(failuresRaw) : 0;
+    const retryRaw = Number(entry.retry_after ?? entry.retry_after_s);
+    const retryAfter = Number.isFinite(retryRaw) && retryRaw > 0 ? Math.round(retryRaw) : null;
+    const nextPollInRaw = Number(entry.next_poll_in_s);
+    const nextPollIn = entry.next_poll_in_s != null && Number.isFinite(nextPollInRaw) && nextPollInRaw >= 0 ? Math.round(nextPollInRaw) : null;
+    const nextPollAt = typeof entry.next_poll_at === 'string' && entry.next_poll_at ? entry.next_poll_at : null;
+    if (!authHalted && failures === 0 && retryAfter === null && nextPollIn === null && nextPollAt === null) continue;
+    const parts = [];
+    if (authHalted) parts.push(el('span', { class: 'badge bad' }, L('Kimlik doğrulama durduruldu', 'Auth halted')));
+    if (failures > 0) parts.push(el('span', { class: 'badge warn' }, L(`${failures} ardışık hata`, `${failures} consecutive errors`)));
+    if (retryAfter !== null) parts.push(el('span', { class: 'hint' }, L(`Yeniden deneme: ${retryAfter} sn`, `Retry in: ${retryAfter}s`)));
+    else if (nextPollAt !== null) parts.push(el('span', { class: 'hint' }, L(`Sonraki yoklama: ${date(nextPollAt)}`, `Next poll: ${date(nextPollAt)}`)));
+    else if (nextPollIn !== null) parts.push(el('span', { class: 'hint' }, L(`Sonraki yoklama: ${nextPollIn} sn`, `Next poll: ${nextPollIn}s`)));
+    if ((authHalted || failures > 0) && typeof entry.last_reason === 'string' && entry.last_reason) {
+      parts.push(el('span', { class: 'hint' }, reasonText(entry.last_reason)));
+    }
+    const strip = el('div', { class: 'source-card-health', role: 'status' }, ...parts);
+    const bodyNode = Array.from(targetCard.children ?? []).find(child => child.className === 'source-card-body');
+    if (bodyNode && typeof targetCard.insertBefore === 'function') targetCard.insertBefore(strip, bodyNode);
+    else targetCard.append(strip);
+  }
   // Kategoriye göre gruplar; boş grup gizlenir. Zenginleştirme kartlarının rengi `enrich`.
   media.nodes.forEach(item => { if (!item.getAttribute?.('data-source')) item.setAttribute('data-source', 'enrich'); });
   const groupDefs = [
     [L('Müzik', 'Music'), ['listenbrainz', 'maloja', 'koito', 'lastfm'].map(name => byName[name])],
-    [L('Dizi ve film', 'Shows and movies'), [byName.trakt]],
+    [L('Dizi ve film', 'Shows and movies'), [byName.trakt, byName.jellyfin]],
     [L('Oyun', 'Games'), [byName.steam, byName.retroachievements, byName.heroic, byName.lutris, byName.game_scrobble]],
     [L('Kitap', 'Books'), [byName.hardcover]],
     [L('Kullanım ve çalışma', 'Usage and work'), server ? [] : [byName.activitywatch, byName.superproductivity]],

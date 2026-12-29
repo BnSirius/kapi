@@ -208,4 +208,13 @@ describe('Kabuk', () => {
     mount('/app/yok');
     expect(screen.getByText('Sayfa bulunamadı')).toBeTruthy();
   });
+
+  it('üst çubuk arama butonu ve Ctrl+K kısayolu /ara sayfasına götürür', async () => {
+    mount('/app/');
+    const bar = document.querySelector<HTMLElement>('.k-topbar')!;
+    const searchBtn = within(bar).getByRole('link', { name: 'Ara (Ctrl+K)' });
+    expect(searchBtn.getAttribute('href')).toBe('/app/ara');
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/ara'));
+  });
 });

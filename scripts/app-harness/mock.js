@@ -18,11 +18,316 @@
   const SCENARIOS = ['dolu', 'bos', 'yavas', 'hata', '202', 'kismi', 'oturumsuz', 'yerel', 'kurulum'];
   const MANAGEMENT = ['/v1/sources', '/v1/tokens', '/v1/views', '/v1/settings', '/v1/export', '/v1/sync', '/v1/account', '/v1/lock', '/v1/panel'];
   const ALLOWED = {
-    '/v1/now': [], '/v1/app/session': [], '/v1/stats/summary': ['period', 'limit', 'device_id', 'compare', 'tz'],
+    '/v1/now': [], '/v1/app/session': [], '/v1/search': ['q', 'kind', 'limit'],
+    '/v1/stats/summary': ['period', 'limit', 'device_id', 'compare', 'tz'],
     '/v1/stats/series': ['period', 'start', 'end', 'bucket', 'device_id', 'tz'], '/v1/stats/top': ['kind', 'period', 'start', 'end', 'limit', 'device_id', 'tz'],
     '/v1/summary': ['year', 'month', 'limit', 'device_id', 'tz'], '/v1/discover/continue': ['limit'], '/v1/discover/calendar': ['days'],
     '/v1/discover/recommendations': ['kind', 'tmdb_id', 'limit'], '/v1/discover/similar': ['kind', 'tmdb_id', 'limit'], '/v1/discover/follows': [],
   };
+  const CATALOG_KINDS = ['show', 'season', 'episode', 'movie', 'game', 'book', 'artist', 'album', 'track'];
+  const RESERVED_MEDIA_IDS = new Set(['events', 'config', 'tmdb', 'igdb']);
+
+  function buildCatalogStore(catalog, empty, tsOf, nowMs, DAY) {
+    const items = new Map();
+    const children = new Map();
+    const seasonEpisodes = new Map();
+    const histories = new Map();
+    const reviews = [];
+    if (empty) return { items, children, seasonEpisodes, histories, reviews };
+
+    const baseUnix = Math.floor(nowMs / 1000) - 86400;
+    const norm = s => String(s || '').toLocaleLowerCase('tr-TR');
+    const makeHistory = (prefix, count, type, source, title, subtitle, dur) => {
+      const list = [];
+      for (let i = 0; i < count; i++) {
+        list.push({
+          id: prefix + '-h' + String(i + 1).padStart(2, '0'),
+          type,
+          source,
+          title,
+          subtitle,
+          started_at: tsOf(new Date(nowMs - (i + 1) * 3 * DAY)),
+          duration_s: dur,
+        });
+      }
+      return list;
+    };
+    const sumHistory = list => ({
+      count: list.length,
+      total_seconds: list.reduce((a, e) => a + (e.duration_s || 0), 0),
+      first_at: list.length ? list[list.length - 1].started_at : null,
+      last_at: list.length ? list[0].started_at : null,
+    });
+    const addItem = (entry, hist) => {
+      histories.set(entry.id, hist);
+      items.set(entry.id, Object.assign({
+        subtitle: null,
+        release_year: null,
+        identifiers: [],
+        metadata: {},
+        children_summary: {},
+        history_summary: sumHistory(hist),
+        review: null,
+        created_at: baseUnix - 86400 * 30,
+        updated_at: baseUnix,
+      }, entry));
+    };
+
+    catalog.movies.forEach((m, idx) => {
+      const id = 'cat-movie-' + m.id;
+      const tmdbVal = String(8001 + idx);
+      const rev = idx === 0 ? {
+        kind: 'movie',
+        item_key: 'tmdb:' + tmdbVal,
+        title: m.title,
+        rating: 8,
+        body: m.title + ' için yapay değerlendirme: görsel dili güçlü ve sürükleyici.',
+        spoiler: false,
+        visibility: 'public',
+        created_at: '2025-10-15T18:00:00Z',
+        updated_at: '2025-10-18T20:00:00Z',
+      } : null;
+      if (rev) reviews.push(rev);
+      addItem({
+        id,
+        kind: 'movie',
+        title: m.title,
+        subtitle: String(m.year),
+        release_year: m.year,
+        identifiers: [{ scheme: 'tmdb', value: tmdbVal }],
+        metadata: {
+          provider: 'tmdb',
+          overview: m.title + ' için yapay katalog özeti: kıyı kasabasında geçen gizemli bir yolculuk.',
+          tagline: 'Her iz bir hikâye taşır.',
+          genres: ['Drama', 'Gizem'],
+          duration_s: m.dur,
+          attribution: 'Veri kaynağı: yapay harness kataloğu',
+        },
+        review: rev,
+      }, makeHistory(id, idx === 0 ? 5 : 2, 'watch', 'trakt', m.title, String(m.year), m.dur));
+    });
+
+    catalog.shows.forEach((s, idx) => {
+      const showId = 'cat-show-' + s.id;
+      const tmdbVal = String(7001 + idx);
+      const rev = idx === 0 ? {
+        kind: 'show',
+        item_key: 'tmdb:' + tmdbVal,
+        title: s.name,
+        rating: 9,
+        body: 'Sezon finalindeki beklenmedik dönüş tüm hikâyeyi yeniden çerçeveliyor.',
+        spoiler: true,
+        visibility: 'private',
+        created_at: '2025-10-05T19:00:00Z',
+        updated_at: '2025-10-22T21:00:00Z',
+      } : null;
+      if (rev) reviews.push(rev);
+      const seasonNodes = [];
+      let totalEps = 0;
+      const showHist = [];
+      for (let sn = 1; sn <= 2; sn++) {
+        const seasonId = 'cat-season-' + s.id + '-' + sn;
+        const epNames = sn === 1 ? s.episodes : s.episodes.map(e => e + ' II');
+        const epNodes = [];
+        const seasonHist = [];
+        epNames.forEach((epTitle, ei) => {
+          totalEps += 1;
+          const epId = 'cat-ep-' + s.id + '-' + sn + '-' + (ei + 1);
+          const epHist = makeHistory(epId, 1, 'watch', 'trakt', epTitle, s.name + ' · S0' + sn + 'E0' + (ei + 1), 2700);
+          seasonHist.push(...epHist);
+          showHist.push(...epHist);
+          addItem({
+            id: epId,
+            kind: 'episode',
+            title: epTitle,
+            subtitle: s.name + ' · S0' + sn + 'E0' + (ei + 1),
+            release_year: 2021 + sn,
+            identifiers: [{ scheme: 'tmdb', value: tmdbVal + ':s' + sn + ':e' + (ei + 1) }],
+            metadata: {
+              provider: 'tmdb',
+              overview: epTitle + ' bölümü için yapay özet.',
+              duration_s: 2700,
+              genres: ['Drama'],
+            },
+          }, epHist);
+          epNodes.push({
+            id: epId,
+            kind: 'episode',
+            title: epTitle,
+            subtitle: 'S0' + sn + 'E0' + (ei + 1),
+            release_year: 2021 + sn,
+            position: ei + 1,
+            play_count: epHist.length,
+            total_seconds: 2700,
+            last_at: epHist[0].started_at,
+          });
+        });
+        children.set(seasonId, epNodes);
+        seasonEpisodes.set(showId + ':' + sn, epNodes);
+        addItem({
+          id: seasonId,
+          kind: 'season',
+          title: 'Sezon ' + sn,
+          subtitle: s.name,
+          release_year: 2021 + sn,
+          identifiers: [{ scheme: 'tmdb', value: tmdbVal + ':s' + sn }],
+          metadata: { provider: 'tmdb', genres: ['Drama'] },
+          children_summary: { episode_count: epNodes.length },
+        }, seasonHist);
+        seasonNodes.push({
+          id: seasonId,
+          kind: 'season',
+          title: 'Sezon ' + sn,
+          subtitle: epNodes.length + ' bölüm',
+          release_year: 2021 + sn,
+          position: sn,
+          play_count: seasonHist.length,
+          total_seconds: seasonHist.reduce((a, e) => a + (e.duration_s || 0), 0),
+          last_at: seasonHist[0] ? seasonHist[0].started_at : null,
+        });
+      }
+      children.set(showId, seasonNodes);
+      addItem({
+        id: showId,
+        kind: 'show',
+        title: s.name,
+        subtitle: '2 sezon · ' + totalEps + ' bölüm',
+        release_year: 2022,
+        identifiers: [{ scheme: 'tmdb', value: tmdbVal }, { scheme: 'imdb', value: 'tt000' + tmdbVal }],
+        metadata: {
+          provider: 'tmdb',
+          overview: s.name + ' dizisi için yapay katalog özeti.',
+          tagline: 'Sessizliğin ardındaki gerçek.',
+          genres: ['Drama', 'Gerilim'],
+          attribution: 'Veri kaynağı: yapay harness kataloğu',
+        },
+        children_summary: { season_count: 2, episode_count: totalEps },
+        review: rev,
+      }, showHist);
+    });
+
+    catalog.games.forEach((g, idx) => {
+      const id = 'cat-game-' + g.id;
+      addItem({
+        id,
+        kind: 'game',
+        title: g.name,
+        subtitle: 'Örnek Stüdyo',
+        release_year: 2020 + (idx % 5),
+        identifiers: [{ scheme: 'steam', value: String(501 + idx) }],
+        metadata: {
+          provider: 'igdb',
+          developer: 'Örnek Stüdyo',
+          platform: 'PC',
+          overview: g.name + ' oyunu için yapay katalog özeti.',
+          genres: ['Macera', 'Bağımsız'],
+        },
+      }, makeHistory(id, 3, 'game', 'steam', g.name, 'PC', 5400));
+    });
+
+    catalog.books.forEach((b, idx) => {
+      const id = 'cat-book-' + b.id;
+      addItem({
+        id,
+        kind: 'book',
+        title: b.title,
+        subtitle: b.author,
+        release_year: 2016 + (idx % 8),
+        identifiers: [{ scheme: 'hardcover', value: String(1001 + idx) }],
+        metadata: {
+          provider: 'hardcover',
+          author: b.author,
+          overview: b.title + ' kitabı için yapay katalog özeti.',
+          genres: ['Edebiyat'],
+        },
+      }, makeHistory(id, 1, 'read', 'hardcover', b.title, b.author, null));
+    });
+
+    const artistMap = new Map();
+    const albumMap = new Map();
+    catalog.music.forEach((m) => {
+      if (!artistMap.has(m.artist)) artistMap.set(m.artist, []);
+      if (!albumMap.has(m.artist + '|' + m.album)) albumMap.set(m.artist + '|' + m.album, []);
+      albumMap.get(m.artist + '|' + m.album).push(m);
+    });
+    let aIdx = 0;
+    let alIdx = 0;
+    for (const [artistName] of artistMap.entries()) {
+      aIdx += 1;
+      const artistId = 'cat-artist-' + String(aIdx).padStart(2, '0');
+      const albumNodes = [];
+      const artistHist = [];
+      for (const [key, tracks] of albumMap.entries()) {
+        const [aName, albumTitle] = key.split('|');
+        if (aName !== artistName) continue;
+        alIdx += 1;
+        const albumId = 'cat-album-' + String(alIdx).padStart(2, '0');
+        const trackNodes = [];
+        const albumHist = [];
+        tracks.forEach((t, ti) => {
+          const trackId = 'cat-track-' + t.id;
+          const th = makeHistory(trackId, 2, 'listen', 'lastfm', t.track, artistName + ' · ' + albumTitle, t.dur);
+          albumHist.push(...th);
+          artistHist.push(...th);
+          addItem({
+            id: trackId,
+            kind: 'track',
+            title: t.track,
+            subtitle: artistName + ' · ' + albumTitle,
+            release_year: 2023,
+            identifiers: [{ scheme: 'musicbrainz', value: 'mb-' + t.id }],
+            metadata: { duration_s: t.dur, artist: artistName, album: albumTitle },
+          }, th);
+          trackNodes.push({
+            id: trackId,
+            kind: 'track',
+            title: t.track,
+            subtitle: artistName,
+            release_year: 2023,
+            position: ti + 1,
+            play_count: th.length,
+            total_seconds: t.dur * th.length,
+            last_at: th[0].started_at,
+          });
+        });
+        children.set(albumId, trackNodes);
+        addItem({
+          id: albumId,
+          kind: 'album',
+          title: albumTitle,
+          subtitle: artistName,
+          release_year: 2023,
+          identifiers: [{ scheme: 'musicbrainz', value: 'mb-alb-' + alIdx }],
+          metadata: { artist: artistName },
+          children_summary: { track_count: trackNodes.length },
+        }, albumHist);
+        albumNodes.push({
+          id: albumId,
+          kind: 'album',
+          title: albumTitle,
+          subtitle: artistName,
+          release_year: 2023,
+          position: albumNodes.length + 1,
+          play_count: albumHist.length,
+          total_seconds: albumHist.reduce((a, e) => a + (e.duration_s || 0), 0),
+          last_at: albumHist[0] ? albumHist[0].started_at : null,
+        });
+      }
+      children.set(artistId, albumNodes);
+      addItem({
+        id: artistId,
+        kind: 'artist',
+        title: artistName,
+        subtitle: albumNodes.length + ' albüm',
+        release_year: null,
+        identifiers: [{ scheme: 'musicbrainz', value: 'mb-art-' + aIdx }],
+        metadata: {},
+        children_summary: { album_count: albumNodes.length },
+      }, artistHist);
+    }
+
+    return { items, children, seasonEpisodes, histories, reviews, norm };
+  }
 
   function ensureModules(scope) {
     const existing = scope.__kapiAppMockModules || root.__kapiAppMockModules;
@@ -92,6 +397,7 @@
 
     const stats = createStatsApi({ catalog, scenario, empty, withImages, wrappedView, genreMode, nowMs, todayStr });
     const discover = mods.discover.createDiscoverApi({ catalog, empty, withImages, nowMs, todayStr, DAY, pad, addDays, dayKey, parseDay, tsOf });
+    const catalogStore = buildCatalogStore(catalog, empty, tsOf, nowMs, DAY);
     const vds = mods.vds.createVdsHandler({ options: moduleOptions, scenario, err, ok });
     const setup = mods.setup.createSetupHandler({ options: moduleOptions, nowMs, tsOf, err, ok, vdsHandle: vds.vdsHandle, onDone: () => { scenario = 'dolu'; } });
 
@@ -115,6 +421,73 @@
         if (scenario === 'hata') return err(502, 'UPSTREAM_ERROR', 'Ayrıntılar alınamadı.');
         const detail = discover.mediaEventDetail(decodeURIComponent(mdm[1]), sc || undefined);
         return detail ? ok(detail) : err(404, 'NOT_FOUND', 'bulunamadı');
+      }
+      if (path === '/v1/search') {
+        for (const k of sp.keys()) if (ALLOWED['/v1/search'].indexOf(k) < 0) return bad('Bilinmeyen sorgu parametresi: ' + k);
+        const rawQ = sp.get('q');
+        if (rawQ === null) return bad('q gerekli');
+        const q = rawQ.trim();
+        if (!q || q.length > 200 || /[\u0000-\u001f\u007f-\u009f]/.test(q)) return bad('q geçersiz');
+        const kind = sp.get('kind');
+        if (kind !== null && CATALOG_KINDS.indexOf(kind) < 0) return bad('kind geçersiz');
+        const limit = intParam(sp, 'limit', 20, 1, 50);
+        if (Number.isNaN(limit)) return bad('limit geçersiz');
+        if (scenario === 'hata') return err(503, 'INTERNAL', 'Arama şu anda kullanılamıyor.');
+        if (empty) return ok({ query: q, items: [], reviews: [] });
+        const needle = catalogStore.norm(q);
+        const matchedItems = Array.from(catalogStore.items.values())
+          .filter(it => (!kind || it.kind === kind) && (catalogStore.norm(it.title).includes(needle) || catalogStore.norm(it.subtitle).includes(needle)))
+          .slice(0, limit)
+          .map(it => ({ id: it.id, kind: it.kind, title: it.title, subtitle: it.subtitle, release_year: it.release_year }));
+        const matchedReviews = (kind && ['show', 'movie', 'game', 'book'].indexOf(kind) < 0)
+          ? []
+          : catalogStore.reviews
+              .filter(r => (!kind || r.kind === kind) && (catalogStore.norm(r.title).includes(needle) || catalogStore.norm(r.body).includes(needle)))
+              .slice(0, limit);
+        return ok({ query: q, items: matchedItems, reviews: matchedReviews });
+      }
+      const catSub = /^\/v1\/media\/([^/]+)\/(children|history)$/.exec(path);
+      if (catSub) {
+        const rawId = decodeURIComponent(catSub[1]);
+        if (RESERVED_MEDIA_IDS.has(rawId)) return null;
+        if (!rawId || rawId.length > 200 || /[\s\u0000-\u001f\u007f]/.test(rawId)) return err(404, 'NOT_FOUND', 'bulunamadı');
+        if (catSub[2] === 'children') {
+          for (const k of sp.keys()) if (k !== 'season') return bad('Bilinmeyen sorgu parametresi: ' + k);
+          const season = sp.has('season') ? intParam(sp, 'season', 0, 1, 10000) : null;
+          if (season !== null && Number.isNaN(season)) return bad('season geçersiz');
+          if (scenario === 'hata') return err(503, 'INTERNAL', 'Alt öğeler alınamadı.');
+          if (!catalogStore.items.has(rawId)) return err(404, 'NOT_FOUND', 'bulunamadı');
+          const list = season !== null
+            ? (catalogStore.seasonEpisodes.get(rawId + ':' + season) || [])
+            : (catalogStore.children.get(rawId) || []);
+          return ok({ parent_id: rawId, season, items: list });
+        }
+        for (const k of sp.keys()) if (k !== 'limit' && k !== 'cursor') return bad('Bilinmeyen sorgu parametresi: ' + k);
+        const limit = intParam(sp, 'limit', 25, 1, 100);
+        if (Number.isNaN(limit)) return bad('limit geçersiz');
+        let offset = 0;
+        if (sp.has('cursor')) {
+          const cur = sp.get('cursor');
+          if (!cur || cur.length > 512 || !/^off:(\d+)$/.test(cur)) return bad('cursor geçersiz');
+          offset = Number(cur.slice(4));
+        }
+        if (scenario === 'hata') return err(503, 'INTERNAL', 'Geçmiş alınamadı.');
+        if (!catalogStore.items.has(rawId)) return err(404, 'NOT_FOUND', 'bulunamadı');
+        const all = catalogStore.histories.get(rawId) || [];
+        const slice = all.slice(offset, offset + limit);
+        const nextCursor = offset + limit < all.length ? 'off:' + (offset + limit) : null;
+        return ok({ media_item_id: rawId, items: slice, next_cursor: nextCursor });
+      }
+      const catItem = /^\/v1\/media\/([^/]+)$/.exec(path);
+      if (catItem) {
+        const rawId = decodeURIComponent(catItem[1]);
+        if (!RESERVED_MEDIA_IDS.has(rawId)) {
+          for (const k of sp.keys()) return bad('Bilinmeyen sorgu parametresi: ' + k);
+          if (!rawId || rawId.length > 200 || /[\s\u0000-\u001f\u007f]/.test(rawId)) return err(404, 'NOT_FOUND', 'bulunamadı');
+          if (scenario === 'hata') return err(503, 'INTERNAL', 'Öğe alınamadı.');
+          const found = catalogStore.items.get(rawId);
+          return found ? ok(found) : err(404, 'NOT_FOUND', 'bulunamadı');
+        }
       }
       const wm = /^\/v1\/wrapped\/([^/]*)(?:\/(day-parts|busiest-days|genres))?$/.exec(path);
       const allowed = path.indexOf('/v1/stats/detail/') === 0 ? ['period', 'limit', 'device_id', 'compare', 'tz'] : wm ? ['tz'] : ALLOWED[path];

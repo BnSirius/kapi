@@ -446,3 +446,99 @@ export interface MediaEventDetail {
   review_target: MediaReviewTarget | null;
   review: ReviewItem | null;
 }
+
+// ---- Birleşik medya kataloğu ve yerel arama (/v1/search, /v1/media/{id}*) -------------------
+
+export type CatalogMediaKind =
+  | 'show'
+  | 'season'
+  | 'episode'
+  | 'movie'
+  | 'game'
+  | 'book'
+  | 'artist'
+  | 'album'
+  | 'track';
+
+export interface CatalogSearchItem {
+  id: string;
+  kind: string;
+  title: string;
+  subtitle: string | null;
+  release_year: number | null;
+}
+
+export interface CatalogSearchResult {
+  query: string;
+  items: CatalogSearchItem[];
+  reviews: (Partial<ReviewItem> & Record<string, unknown>)[];
+}
+
+export interface MediaItemIdentifier {
+  scheme: string;
+  value: string;
+}
+
+export interface MediaItemHistorySummary {
+  count: number;
+  total_seconds: number;
+  first_at: Timestamp | null;
+  last_at: Timestamp | null;
+}
+
+export interface MediaItemChildrenSummary {
+  season_count?: number;
+  episode_count?: number;
+  track_count?: number;
+  album_count?: number;
+  [key: string]: unknown;
+}
+
+export interface MediaItemDetail {
+  id: string;
+  kind: CatalogMediaKind;
+  title: string;
+  subtitle: string | null;
+  release_year: number | null;
+  identifiers: MediaItemIdentifier[];
+  metadata: Record<string, unknown>;
+  children_summary: MediaItemChildrenSummary;
+  history_summary: MediaItemHistorySummary;
+  review: (Partial<ReviewItem> & Record<string, unknown>) | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface MediaItemChild {
+  id: string;
+  kind: string;
+  title: string;
+  subtitle: string | null;
+  release_year: number | null;
+  position: number | null;
+  play_count: number;
+  total_seconds: number;
+  last_at: Timestamp | null;
+}
+
+export interface MediaItemChildren {
+  parent_id: string;
+  season: number | null;
+  items: MediaItemChild[];
+}
+
+export interface MediaItemHistoryEntry {
+  id: string;
+  type: string;
+  source: string;
+  title: string;
+  subtitle: string | null;
+  started_at: Timestamp;
+  duration_s: number | null;
+}
+
+export interface MediaItemHistory {
+  media_item_id: string;
+  items: MediaItemHistoryEntry[];
+  next_cursor: string | null;
+}

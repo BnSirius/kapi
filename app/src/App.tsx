@@ -15,6 +15,7 @@ const PAGES: Record<string, React.ComponentType> = {
   '/': lazy(() => import('./pages/Overview').then((m) => ({ default: m.Overview }))),
   '/kesif': lazy(() => import('./pages/Discover').then((m) => ({ default: m.Discover }))),
   '/incelemeler': lazy(() => import('./pages/ReviewsPage').then((m) => ({ default: m.ReviewsPage }))),
+  '/ara': lazy(() => import('./pages/SearchPage').then((m) => ({ default: m.SearchPage }))),
   '/ozetler': lazy(() => import('./pages/Summaries').then((m) => ({ default: m.Summaries }))),
   '/muzik': lazy(() => import('./pages/MusicPage').then((m) => ({ default: m.MusicPage }))),
   '/izleme': lazy(() => import('./pages/WatchPage').then((m) => ({ default: m.WatchPage }))),
@@ -33,6 +34,7 @@ const WrappedIndex = lazy(() => import('./pages/wrapped/WrappedPage').then((m) =
 const SetupPage = lazy(() => import('./pages/setup/SetupPage').then((m) => ({ default: m.SetupPage })));
 const RepairPage = lazy(() => import('./pages/setup/Repair').then((m) => ({ default: m.Repair })));
 const MediaDetailPage = lazy(() => import('./pages/MediaDetailPage').then((m) => ({ default: m.MediaDetailPage })));
+const CatalogItemPage = lazy(() => import('./pages/CatalogItemPage').then((m) => ({ default: m.CatalogItemPage })));
 
 /**
  * Kabuğun bekçisi: oturum türü `setup` ise (pencere kurulum oturumuyla açıldı) normal sayfalar çalışmaz (yönetim dışı uçlar
@@ -83,6 +85,7 @@ export function App() {
           return n.path === '/' ? <Route key="index" index element={el} /> : <Route key={n.path} path={n.path.slice(1)} element={el} />;
         })}
         <Route path="medya/:eventId" element={<Suspense fallback={<PageFallback />}><MediaDetailPage /></Suspense>} />
+        <Route path="katalog/:id" element={<Suspense fallback={<PageFallback />}><CatalogItemPage /></Suspense>} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
