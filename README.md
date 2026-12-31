@@ -34,7 +34,7 @@ turn on.
 > source. Most of the other documentation in this repository is in Turkish.
 
 <p align="center">
-  <img src="docs/screenshots/overview.png" alt="Overview page of the summary app: now playing, and the month in one sentence" width="100%">
+  <img src="docs/screenshots/overview.png" alt="Overview page of the summary app: now playing, recent media shelf and monthly activity rhythm" width="100%">
 </p>
 
 <table>

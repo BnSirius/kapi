@@ -34,7 +34,7 @@ gönderilmez.
 > diğer belgelerin çoğu Türkçedir.
 
 <p align="center">
-  <img src="docs/screenshots/overview.png" alt="Özet uygulamasının genel bakış sayfası: şu an çalan ve ayın tek cümlelik özeti" width="100%">
+  <img src="docs/screenshots/overview.png" alt="Özet uygulamasının genel bakış sayfası: şu an çalan, son medyalar rafı ve aylık aktivite ritmi" width="100%">
 </p>
 
 <table>
