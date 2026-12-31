@@ -1,36 +1,39 @@
-/* Tasarım belirteçleri. Koyu varsayılan; açık tema [data-theme="light"] ya da sistem tercihi
-   (data-theme yoksa). Kaynak renkleri her iki temada okunur kalacak şekilde ayrı seçildi. */
+/* Tema 1 · Sinematik Medya Kütüphanesi tasarım belirteçleri.
+   Obsidyen koyu varsayılan; açık tema [data-theme="light"] ya da sistem tercihi (data-theme yoksa).
+   Kaynak renkleri her iki temada yüksek kontrastlı kalacak şekilde ayrı kalibre edilmiştir. */
 :root {
   color-scheme: dark;
 
-  /* Zemin ve yüzeyler (sinematik: siyaha yakın) */
-  --bg: #07080b;
-  --bg-elev: #0b0d12;
-  --surface: #0f1218;
-  --surface-2: #151922;
-  --surface-3: #1c212c;
-  --glass: rgb(10 12 17 / 0.62);
-  --scrim: rgb(0 0 0 / 0.55);
+  /* Zemin ve yüzeyler (Tema 1 Obsidyen Sinema katmanları — referans görsel kalibrasyonu) */
+  --bg: #0a0c10;
+  --bg-elev: #0d0f14;
+  --surface: #12151c;
+  --surface-1: var(--surface);
+  --surface-2: #181c26;
+  --surface-3: #202634;
+  --glass: rgb(10 12 16 / 0.84);
+  --scrim: rgb(4 6 10 / 0.72);
 
-  /* Metin */
-  --text: #eef0f5;
-  --text-2: #b2b9c8;
-  --text-3: #7d8496;
-  --text-inverse: #07080b;
+  /* Metin hiyerarşisi */
+  --text: #f3f5f8;
+  --text-2: #9ba6b8;
+  --text-3: #6c778c;
+  --text-inverse: #070a0f;
 
-  /* Kenarlık */
+  /* İnce yapısal kenarlıklar */
   --border: rgb(255 255 255 / 0.08);
   --border-strong: rgb(255 255 255 / 0.16);
+  --border-glow: rgb(255 255 255 / 0.22);
 
   /* Vurgu (kapi turkuazı) ve durumlar. Başka aksan seçilirse lib/accent.ts kökte --accent-dark/-light yazar. */
   --accent: var(--accent-dark, #2dd4bf);
   --accent-ink: var(--accent-dark-ink, #04201c);
-  --pos: #4ade80;
+  --pos: #34d399;
   --neg: #fb7185;
   --warn: #fbbf24;
   --focus: var(--accent-dark, #5eead4);
 
-  /* Kaynak renkleri */
+  /* Semantik kaynak renkleri */
   --c-music: #f0506e;
   --c-watch: #a98bfa;
   --c-games: #25b9e8;
@@ -38,14 +41,14 @@
   --c-usage: #38d39f;
   --c-work: #fb8b3d;
 
-  /* Isı haritası boş hücre */
+  /* Isı haritası ve çubuk boş izi */
   --cell-empty: rgb(255 255 255 / 0.06);
 
-  /* Gölgeler */
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-md: 0 8px 24px -8px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.35);
-  --shadow-lg: 0 24px 60px -16px rgb(0 0 0 / 0.7), 0 6px 18px rgb(0 0 0 / 0.4);
-  --shadow-glow: 0 0 0 1px var(--border-strong), 0 18px 48px -18px var(--src, var(--accent));
+  /* Derinlik (offset + yumuşak yayılım; ham dekoratif halo yok) */
+  --shadow-sm: 0 2px 6px rgb(0 0 0 / 0.32);
+  --shadow-md: 0 10px 28px -10px rgb(0 0 0 / 0.58), 0 2px 8px rgb(0 0 0 / 0.34);
+  --shadow-lg: 0 24px 64px -18px rgb(0 0 0 / 0.76), 0 6px 20px rgb(0 0 0 / 0.42);
+  --shadow-glow: 0 0 0 1px color-mix(in srgb, var(--src, var(--accent)) 42%, transparent), 0 18px 42px -18px color-mix(in srgb, var(--src, var(--accent)) 55%, rgb(0 0 0 / 0.7));
 
   /* Boşluk ölçeği (4px tabanlı) */
   --s-1: 0.25rem;
@@ -54,62 +57,68 @@
   --s-4: 1rem;
   --s-5: 1.25rem;
   --s-6: 1.5rem;
+  --s-7: 1.75rem;
   --s-8: 2rem;
   --s-10: 2.5rem;
   --s-12: 3rem;
   --s-16: 4rem;
 
-  /* Yarıçap */
+  /* Yarıçaplar (Tema 1 keskin sinematik kartlar) */
   --r-xs: 6px;
   --r-sm: 8px;
   --r-md: 12px;
-  --r-lg: 18px;
-  --r-xl: 26px;
+  --r-lg: 16px;
+  --r-xl: 20px;
   --r-pill: 999px;
 
   /* Tipografi */
   --font: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
   --fs-xs: 0.75rem;
   --fs-sm: 0.8125rem;
   --fs-md: 0.9375rem;
   --fs-lg: 1.125rem;
-  --fs-xl: 1.5rem;
-  --fs-2xl: 2rem;
-  --fs-display: clamp(2.25rem, 1.4rem + 3.4vw, 4rem);
-  --lh-tight: 1.1;
-  --lh-body: 1.5;
+  --fs-xl: 1.375rem;
+  --fs-2xl: 1.875rem;
+  --fs-display: clamp(2rem, 1.3rem + 2.8vw, 3.25rem);
+  --lh-tight: 1.12;
+  --lh-body: 1.52;
 
   /* Yerleşim */
-  --sidebar-w: 240px;
+  --sidebar-w: 232px;
   --sidebar-w-collapsed: 72px;
   --topbar-h: 64px;
   --tabbar-h: 62px;
-  --content-max: 1280px;
+  --content-max: 1840px;
 
   /* Hareket */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: var(--ease);
   --dur-1: 140ms;
-  --dur-2: 260ms;
-  --dur-3: 480ms;
+  --dur-2: 240ms;
+  --dur-3: 420ms;
+  --t-fast: var(--dur-1);
 }
 
-/* Açık tema: açıkça seçildiyse ya da sistem açıksa (ve koyu zorlanmadıysa). */
+/* Açık tema: Galeri Gündüz eşleniği */
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg: #f4f5f8;
+  --bg: #f5f7fb;
   --bg-elev: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f0f2f6;
-  --surface-3: #e6e9f0;
-  --glass: rgb(255 255 255 / 0.7);
-  --scrim: rgb(10 12 20 / 0.45);
-  --text: #12151c;
-  --text-2: #444c5c;
-  --text-3: #6b7385;
+  --surface-1: var(--surface);
+  --surface-2: #eef1f7;
+  --surface-3: #e3e8f2;
+  --glass: rgb(255 255 255 / 0.82);
+  --scrim: rgb(10 14 24 / 0.45);
+  --text: #10141e;
+  --text-2: #465066;
+  --text-3: #6c778d;
   --text-inverse: #ffffff;
-  --border: rgb(15 20 35 / 0.1);
-  --border-strong: rgb(15 20 35 / 0.2);
-  --accent: var(--accent-light, #0e7f73);
+  --border: rgb(15 23 42 / 0.09);
+  --border-strong: rgb(15 23 42 / 0.17);
+  --border-glow: rgb(15 23 42 / 0.24);
+  --accent: var(--accent-light, #0d8a7b);
   --accent-ink: var(--accent-light-ink, #ffffff);
   --pos: #15803d;
   --neg: #be123c;
@@ -121,29 +130,31 @@
   --c-books: #b4730a;
   --c-usage: #0b9a69;
   --c-work: #d0560c;
-  --cell-empty: rgb(15 20 35 / 0.07);
-  --shadow-sm: 0 1px 2px rgb(20 30 60 / 0.08);
-  --shadow-md: 0 10px 26px -10px rgb(20 30 60 / 0.22), 0 2px 6px rgb(20 30 60 / 0.08);
-  --shadow-lg: 0 26px 60px -20px rgb(20 30 60 / 0.3), 0 6px 18px rgb(20 30 60 / 0.1);
+  --cell-empty: rgb(15 23 42 / 0.07);
+  --shadow-sm: 0 1px 3px rgb(15 23 42 / 0.06);
+  --shadow-md: 0 10px 26px -10px rgb(15 23 42 / 0.14), 0 2px 6px rgb(15 23 42 / 0.06);
+  --shadow-lg: 0 24px 56px -20px rgb(15 23 42 / 0.22), 0 6px 16px rgb(15 23 42 / 0.08);
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme='dark']) {
     color-scheme: light;
-    --bg: #f4f5f8;
+    --bg: #f5f7fb;
     --bg-elev: #ffffff;
     --surface: #ffffff;
-    --surface-2: #f0f2f6;
-    --surface-3: #e6e9f0;
-    --glass: rgb(255 255 255 / 0.7);
-    --scrim: rgb(10 12 20 / 0.45);
-    --text: #12151c;
-    --text-2: #444c5c;
-    --text-3: #6b7385;
+    --surface-1: var(--surface);
+    --surface-2: #eef1f7;
+    --surface-3: #e3e8f2;
+    --glass: rgb(255 255 255 / 0.82);
+    --scrim: rgb(10 14 24 / 0.45);
+    --text: #10141e;
+    --text-2: #465066;
+    --text-3: #6c778d;
     --text-inverse: #ffffff;
-    --border: rgb(15 20 35 / 0.1);
-    --border-strong: rgb(15 20 35 / 0.2);
-    --accent: var(--accent-light, #0e7f73);
+    --border: rgb(15 23 42 / 0.09);
+    --border-strong: rgb(15 23 42 / 0.17);
+    --border-glow: rgb(15 23 42 / 0.24);
+    --accent: var(--accent-light, #0d8a7b);
     --accent-ink: var(--accent-light-ink, #ffffff);
     --pos: #15803d;
     --neg: #be123c;
@@ -155,10 +166,10 @@
     --c-books: #b4730a;
     --c-usage: #0b9a69;
     --c-work: #d0560c;
-    --cell-empty: rgb(15 20 35 / 0.07);
-    --shadow-sm: 0 1px 2px rgb(20 30 60 / 0.08);
-    --shadow-md: 0 10px 26px -10px rgb(20 30 60 / 0.22), 0 2px 6px rgb(20 30 60 / 0.08);
-    --shadow-lg: 0 26px 60px -20px rgb(20 30 60 / 0.3), 0 6px 18px rgb(20 30 60 / 0.1);
+    --cell-empty: rgb(15 23 42 / 0.07);
+    --shadow-sm: 0 1px 3px rgb(15 23 42 / 0.06);
+    --shadow-md: 0 10px 26px -10px rgb(15 23 42 / 0.14), 0 2px 6px rgb(15 23 42 / 0.06);
+    --shadow-lg: 0 24px 56px -20px rgb(15 23 42 / 0.22), 0 6px 16px rgb(15 23 42 / 0.08);
   }
 }
 

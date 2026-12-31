@@ -8,7 +8,7 @@ import type { ReviewItem, ReviewKind, ReviewList, ReviewSort, ReviewVisibility }
 import { EmptyState, ErrorState, Skeleton } from '../components';
 import { formatDecimal, formatNumber } from '../lib/format';
 import { L } from '../lib/i18n';
-import { formatReviewWriteError, validateReviewBody, validateReviewTitle } from '../lib/reviews';
+import { reviewKindSource, formatReviewWriteError, validateReviewBody, validateReviewTitle } from '../lib/reviews';
 import { editorFromItem, ReviewCard, ReviewEditModal, type EditorState } from './ReviewsKit';
 import './ReviewsPage.css';
 
@@ -344,6 +344,7 @@ export function ReviewsPage() {
                 key={value}
                 type="button"
                 className="rv-tab"
+                data-source={value === 'all' ? undefined : reviewKindSource(value)}
                 aria-pressed={kindFilter === value}
                 onClick={() => setKindFilter(value)}
               >

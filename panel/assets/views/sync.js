@@ -364,7 +364,7 @@ export async function syncView(ctx) {
   function draw() {
     wipeAll();
     revocationHost.replaceChildren();
-    const advanced = (...cards) => el('details', { class: 'more advanced' }, el('summary', {}, L('Gelişmiş: sunucuya gönderme ve anahtar kapsülü', 'Advanced: sending to a server and key capsules')), el('div', { class: 'stack' }, ...cards));
+    const advanced = (...cards) => el('details', { class: 'more advanced' }, el('summary', {}, L('Gelişmiş: sunucuya gönderme ve anahtar kapsülü', 'Advanced: sending to a server and key capsules')), el('div', { class: 'stack sync-grid' }, ...cards));
     if (isServer()) {
       // Sunucu rolü: grup başlat / davetle katıl / gönderim hedefi yok; yerine "Bilgisayarını bağla" (tek kod, K59).
       const manual = more(L('Gelişmiş: elle eşleştirme ve anahtar kapsülü', 'Advanced: manual pairing and key capsules'), ...(mode === 'owner' ? [ownerWizard()] : []), capsuleCard());

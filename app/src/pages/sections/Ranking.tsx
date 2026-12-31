@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useStatsTop, type RankingRow, type StatsDetail } from '../../api';
 import { useDiscoverFollows } from '../../api/hooks';
-import { EmptyState, ErrorState, initialOf, Poster, SectionHeader, Shelf, ShelfItem, Skeleton, detailTargetFor, type OpenMediaDetailFn } from '../../components';
+import { EmptyState, ErrorState, initialOf, Poster, SectionHeader, Skeleton, detailTargetFor, type OpenMediaDetailFn } from '../../components';
 import { formatPercent } from '../../lib/format';
 import type { SourceKey } from '../../lib/sources';
-import { primaryText, RANK_PAGE, rankValue, secondaryText, splitName, TOP_COUNT, type RankSpec } from './model';
+import { primaryText, rankValue, secondaryText, splitName, TOP_COUNT, type RankSpec } from './model';
 import { L } from '../../lib/i18n';
 import { FollowButton } from '../FollowButton';
 
@@ -38,7 +38,7 @@ interface ListProps {
 export function RankList({ rows, spec, source, startAt = 1, max, total, className, label, followed, onOpenDetail }: ListProps) {
   const top = max ?? Math.max(0, ...rows.map((r) => rankValue(r, spec)));
   return (
-    <ol className={['k-rank', className].filter(Boolean).join(' ')} data-source={source} aria-label={label}>
+    <ol start={startAt} className={['k-rank', className].filter(Boolean).join(' ')} data-source={source} aria-label={label}>
       {rows.map((row, i) => {
         const { title, sub } = splitName(row.name, spec.split);
         const v = rankValue(row, spec);
@@ -51,7 +51,7 @@ export function RankList({ rows, spec, source, startAt = 1, max, total, classNam
             className={detailTarget ? 'k-rank__row k-rank__row--interactive' : 'k-rank__row'}
             style={{ ['--i' as string]: Math.min(i, 14) }}
           >
-            <span className="k-rank__n k-num">{startAt + i}</span>
+            <span className="k-rank__n k-num" data-top={startAt + i <= 3 || undefined}>{startAt + i}</span>
             {spec.visual === 'poster' ? (
               <span className="k-rank__thumb" data-ratio={spec.ratio ?? '2:3'} data-round={spec.round || undefined}>
                 <Poster title={title} source={source} ratio={spec.ratio ?? '2:3'} eventId={row.image_event} hover={false} />
@@ -78,6 +78,9 @@ export function RankList({ rows, spec, source, startAt = 1, max, total, classNam
               )}
               <RowFollow row={row} spec={spec} followed={followed} title={title} />
             </span>
+            <span className="k-rank__bar" aria-hidden="true">
+              <i style={{ ['--w' as string]: w }} />
+            </span>
             <span className="k-rank__val k-num">
               <strong>{primaryText(row, spec)}</strong>
               {total && total > 0 ? (
@@ -86,9 +89,6 @@ export function RankList({ rows, spec, source, startAt = 1, max, total, classNam
                 second && <small>{second}</small>
               )}
             </span>
-            <span className="k-rank__bar" aria-hidden="true">
-              <i style={{ ['--w' as string]: w }} />
-            </span>
           </li>
         );
       })}
@@ -96,19 +96,17 @@ export function RankList({ rows, spec, source, startAt = 1, max, total, classNam
   );
 }
 
-function Shelfcards({ rows, spec, source, followed, onOpenDetail }: { rows: RankingRow[]; spec: RankSpec; source: SourceKey; followed: Followed; onOpenDetail?: OpenDetailFn }) {
+function TopStrip({ rows, spec, source, followed, onOpenDetail }: { rows: RankingRow[]; spec: RankSpec; source: SourceKey; followed: Followed; onOpenDetail?: OpenDetailFn }) {
   return (
-    <>
+    <ol className="k-sec-topstrip" aria-label={spec.label}>
       {rows.map((row, i) => {
         const { title, sub } = splitName(row.name, spec.split);
-        const second = secondaryText(row, spec);
         const detailTarget = onOpenDetail ? detailTargetFor(row, spec.detailScope, source, title) : null;
         return (
-          <ShelfItem key={`${row.id ?? row.name}|${i}`} width={spec.shelfWidth}>
-            <article className={detailTarget ? 'k-rankcard k-rankcard--interactive' : 'k-rankcard'} data-round={spec.round || undefined} style={{ ['--i' as string]: i }}>
+          <li key={`${row.id ?? row.name}|${i}`}>
+            <article className={detailTarget ? 'k-rankcard k-rankcard--interactive' : 'k-rankcard'} style={{ ['--i' as string]: i }}>
               <div className="k-rankcard__art">
                 <Poster title={title} source={source} ratio={spec.ratio ?? '2:3'} eventId={row.image_event} />
-                <span className="k-rankcard__n k-num" aria-hidden="true">{i + 1}</span>
               </div>
               <h3 className="k-rankcard__title" title={row.name}>
                 {onOpenDetail && detailTarget ? (
@@ -125,70 +123,62 @@ function Shelfcards({ rows, spec, source, followed, onOpenDetail }: { rows: Rank
               {sub && <p className="k-rankcard__sub">{sub}</p>}
               <p className="k-rankcard__val k-num">
                 <strong>{primaryText(row, spec)}</strong>
-                {second && <span> · {second}</span>}
               </p>
               <RowFollow row={row} spec={spec} followed={followed} title={title} />
             </article>
-          </ShelfItem>
+          </li>
         );
       })}
-    </>
+    </ol>
   );
 }
 
-function Rows({ rows, spec, source, scopeLabel, followed, onOpenDetail }: { rows: RankingRow[]; spec: RankSpec; source: SourceKey; scopeLabel: string; followed: Followed; onOpenDetail?: OpenDetailFn }) {
-  const [all, setAll] = useState(false);
-  if (rows.length === 0) {
-    return (
-      <EmptyState
-        title={L(`${spec.label} için kayıt yok`, `No ${spec.label.toLowerCase()} recorded`)}
-        description={L(`${scopeLabel} içinde bu sıralamada satır bulunmuyor.`, `Nothing in this ranking for ${scopeLabel}.`)}
-      />
-    );
+function rankingTitle(spec: RankSpec) {
+  switch (spec.kind) {
+    case 'artists': return L('En Çok Dinlenen Sanatçılar', 'Top artists');
+    case 'albums': return L('En Çok Dinlenen Albümler', 'Top albums');
+    case 'tracks': return L('En Çok Çalınan Parçalar', 'Top tracks');
+    default: return spec.label;
   }
-  const max = Math.max(0, ...rows.map((r) => rankValue(r, spec)));
-  const poster = spec.visual === 'poster';
-  const head = poster ? rows.slice(0, TOP_COUNT) : [];
-  const rest = poster ? rows.slice(TOP_COUNT) : rows;
-  const shown = all ? rest : rest.slice(0, RANK_PAGE);
+}
+
+function DetailList({ rows, spec, source, followed, onOpenDetail, tracks, scopeLabel }: Pick<ListProps, 'rows' | 'spec' | 'source' | 'followed' | 'onOpenDetail'> & {
+  tracks?: { spec: RankSpec; rows: RankingRow[] };
+  scopeLabel: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [showTracks, setShowTracks] = useState(true);
+  const alternative = showTracks && tracks;
+  const current = alternative ? tracks.spec : spec;
+  const items = alternative ? tracks.rows : rows;
+  const offset = !alternative && spec.visual === 'poster' && items.length > TOP_COUNT ? TOP_COUNT : 0;
+  const rest = items.slice(offset);
   return (
-    <>
-      {poster && (
-        <Shelf title={L(`${spec.label} · ilk ${head.length}`, `${spec.label} · top ${head.length}`)} subtitle={scopeLabel} className="k-rankshelf">
-          <Shelfcards rows={head} spec={spec} source={source} followed={followed} onOpenDetail={onOpenDetail} />
-        </Shelf>
+    <section className="k-card k-sec-listcard" aria-label={L(`${current.label} listesi`, `${current.label} list`)}>
+      <SectionHeader
+        title={rankingTitle(current)}
+        subtitle={scopeLabel}
+        action={tracks && (
+          <div className="k-seg" role="group" aria-label={L('Liste türü', 'List type')}>
+            {[spec, tracks.spec].map((option) => (
+              <button key={option.kind} type="button" className="k-seg__btn" aria-pressed={option === current}
+                onClick={() => { setShowTracks(option === tracks.spec); setExpanded(false); }}>
+                {option.label}
+              </button>
+            ))}
+          </div>
+        )}
+      />
+      <RankList rows={expanded ? rest : rest.slice(0, TOP_COUNT)} spec={current} source={source}
+        startAt={offset + 1} max={Math.max(0, ...items.map((r) => rankValue(r, current)))}
+        label={L(`${current.label} sıralaması`, `${current.label} ranking`)} followed={followed} onOpenDetail={onOpenDetail} />
+      {rest.length > TOP_COUNT && (
+        <button type="button" className="k-btn k-ranklist__more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? L('Daha az göster', 'Show less') : L(`Tümünü göster (${rest.length})`, `Show all (${rest.length})`)}
+        </button>
       )}
-      {rest.length > 0 && (
-        <section className="k-ranklist" aria-label={L(`${spec.label} listesi`, `${spec.label} list`)}>
-          <SectionHeader
-            level={poster ? 3 : 2}
-            title={poster ? L(`${TOP_COUNT + 1}. sıradan devamı`, `From #${TOP_COUNT + 1} on`) : spec.label}
-            subtitle={poster ? undefined : scopeLabel}
-          />
-          <RankList rows={shown} spec={spec} source={source} startAt={poster ? TOP_COUNT + 1 : 1} max={max} label={L(`${spec.label} sıralaması`, `${spec.label} ranking`)} followed={followed} onOpenDetail={onOpenDetail} />
-          {rest.length > RANK_PAGE && (
-            <button type="button" className="k-btn k-ranklist__more" onClick={() => setAll((a) => !a)}>
-              {all ? L('Daha az göster', 'Show less') : L(`Tümünü göster (${rest.length})`, `Show all (${rest.length})`)}
-            </button>
-          )}
-        </section>
-      )}
-    </>
+    </section>
   );
-}
-
-function TopRows({ spec, source, followed, onOpenDetail }: { spec: RankSpec; source: SourceKey; followed: Followed; onOpenDetail?: OpenDetailFn }) {
-  const q = useStatsTop({ kind: spec.kind, period: 'all', limit: 100 });
-  if (q.error && !q.data) return <ErrorState error={q.error} onRetry={q.refetch} title={L('Tüm zamanlar alınamadı', 'Could not load all-time data')} />;
-  if (!q.data) {
-    return (
-      <div className="k-rank__skel" aria-busy="true">
-        <Skeleton variant="block" height={spec.visual === 'poster' ? 260 : 160} />
-        <Skeleton variant="block" height={200} />
-      </div>
-    );
-  }
-  return <Rows rows={q.data.items} spec={spec} source={source} scopeLabel={L('Tüm zamanlar', 'All time')} followed={followed} onOpenDetail={onOpenDetail} />;
 }
 
 export interface RankingBoardProps {
@@ -196,23 +186,32 @@ export interface RankingBoardProps {
   specs: RankSpec[];
   source: SourceKey;
   periodLabel: string;
+  chart?: ReactNode;
   onOpenDetail?: OpenDetailFn;
 }
 
 /** Sıralama sekmeleri + "Tüm zamanlar" anahtarı; dönem verisi detail'den, tüm zamanlar `top?period=all`dan gelir. */
-export function RankingBoard({ detail, specs, source, periodLabel, onOpenDetail }: RankingBoardProps) {
+export function RankingBoard({ detail, specs, source, periodLabel, chart, onOpenDetail }: RankingBoardProps) {
   const available = useMemo(() => specs.filter((s) => detail.rankings[s.kind] !== undefined), [specs, detail]);
-  const [kind, setKind] = useState<string>(specs[0]?.kind ?? '');
+  const [kind, setKind] = useState<string>(detail.rankings.albums?.length ? 'albums' : specs[0]?.kind ?? '');
   const [allTime, setAllTime] = useState(false);
   // Takip durumu yalnız takip düğmeli sıralaması olan sayfada (İzle) istenir; tek istek tüm satırlara yeter.
   const follows = useDiscoverFollows({ enabled: specs.some((s) => s.follow) });
   const followed = useMemo<Followed>(() => (follows.data ? new Set(follows.data.items.map((i) => `${i.kind}:${i.tmdb_id}`)) : undefined), [follows.data]);
   const spec = available.find((s) => s.kind === kind) ?? available[0];
-  if (!spec) return null;
+  const top = useStatsTop(allTime && spec ? { kind: spec.kind, period: 'all', limit: 100 } : null);
+  if (!spec) return chart;
+  const rows = allTime ? top.data?.items : detail.rankings[spec.kind];
+  const scopeLabel = allTime ? L('Tüm zamanlar', 'All time') : periodLabel;
+  const trackSpec = available.find((s) => s.kind === 'tracks');
+  const tracks = !allTime && spec.kind !== 'tracks' && trackSpec && detail.rankings.tracks?.length
+    ? { spec: trackSpec, rows: detail.rankings.tracks } : undefined;
+  const shared = { spec, source, followed, onOpenDetail };
   return (
     <section className="k-board" aria-label={L('Sıralamalar', 'Rankings')} data-source={source}>
       <div className="k-board__bar">
-        {available.length > 1 ? (
+        <h2 className="k-board__title">{rankingTitle(spec)}</h2>
+        {available.length > 1 && (
           <div className="k-seg k-board__tabs" role="tablist" aria-label={L('Sıralama türü', 'Ranking type')}>
             {available.map((s) => (
               <button
@@ -229,8 +228,6 @@ export function RankingBoard({ detail, specs, source, periodLabel, onOpenDetail 
               </button>
             ))}
           </div>
-        ) : (
-          <h2 className="k-board__title">{spec.label}</h2>
         )}
         <label className="k-switch">
           <input type="checkbox" checked={allTime} onChange={(e) => setAllTime(e.target.checked)} />
@@ -238,12 +235,25 @@ export function RankingBoard({ detail, specs, source, periodLabel, onOpenDetail 
           <span className="k-switch__text">{L('Tüm zamanlar', 'All time')}</span>
         </label>
       </div>
-      <div className="k-board__panel" id="k-board-panel" role="tabpanel" aria-labelledby={available.length > 1 ? `k-board-tab-${spec.kind}` : undefined} key={`${spec.kind}|${allTime}`}>
-        {allTime ? (
-          <TopRows spec={spec} source={source} followed={followed} onOpenDetail={onOpenDetail} />
-        ) : (
-          <Rows rows={detail.rankings[spec.kind] ?? []} spec={spec} source={source} scopeLabel={periodLabel} followed={followed} onOpenDetail={onOpenDetail} />
+      <div className="k-board__panel" id="k-board-panel" role="tabpanel" aria-labelledby={available.length > 1 ? `k-board-tab-${spec.kind}` : undefined}>
+        {spec.visual === 'poster' && !!rows?.length && (
+          <TopStrip rows={rows.slice(0, TOP_COUNT)} {...shared} />
         )}
+        <div className="k-sec-grid">
+          {chart}
+          {rows?.length ? (
+            <DetailList key={`${spec.kind}|${allTime}|${periodLabel}`} rows={rows} scopeLabel={scopeLabel} tracks={tracks} {...shared} />
+          ) : allTime && top.error ? (
+            <ErrorState error={top.error} onRetry={top.refetch} title={L('Tüm zamanlar alınamadı', 'Could not load all-time data')} />
+          ) : allTime && !rows ? (
+            <Skeleton variant="block" height={340} />
+          ) : (
+            <EmptyState
+              title={L(`${spec.label} için kayıt yok`, `No ${spec.label.toLowerCase()} recorded`)}
+              description={L(`${scopeLabel} içinde bu sıralamada satır bulunmuyor.`, `Nothing in this ranking for ${scopeLabel}.`)}
+            />
+          )}
+        </div>
       </div>
     </section>
   );

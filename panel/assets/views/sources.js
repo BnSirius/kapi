@@ -13,7 +13,7 @@ import { gameScrobbleCard } from './game-scrobble.js';
 import { hardcoverCard } from './hardcover.js';
 import { connectionTest } from './connection-test.js';
 import { sourceCardContext, HISTORY_RULES } from './source-card.js';
-import { el, text, heading, card, button, actions, check, field, errorBox, submit, confirmAction, sourceEntries, serverLockNote, more } from './ui.js';
+import { el, text, card, button, actions, check, field, errorBox, submit, confirmAction, sourceEntries, serverLockNote, more } from './ui.js';
 import { reasonText, knownReason } from './reasons.js';
 
 // Kendi sunucunu gerektiren kaynakların kapalı kart satırında rozet.
@@ -27,7 +27,7 @@ export async function sourcesView(ctx) {
   const aw = sourceCardContext(root, { name: 'activitywatch', history: HISTORY_RULES.activitywatch });
   shells.push(aw);
   ctx = aw.ctx;
-  const node = el('div', { class: 'page' }, heading(L('Kaynaklar', 'Sources'), L('Nelerin toplandığını ve kapi’ye ne zaman aktarıldığını seç.', 'Choose what is collected and when it is imported into kapi.'), '02'));
+  const node = el('div', { class: 'page sources-page' });
   const list = await ctx.api('/v1/sources');
   const sources = sourceEntries(list);
   const response = await ctx.api('/v1/sources/activitywatch');
@@ -187,17 +187,22 @@ export async function sourcesView(ctx) {
     [L('Zenginleştirme', 'Enrichment'), media.nodes],
   ].map(([title, items]) => ({ title, items: items.filter(Boolean) })).filter(group => group.items.length);
   const all = groupDefs.flatMap(group => group.items);
+  const sourceCards = all.filter(item => item.className.split(' ').includes('source-card'));
   const groups = groupDefs.map(group => {
     const id = `source-group-${groupDefs.indexOf(group)}`;
     return { ...group, node: el('section', { class: 'source-group', 'aria-labelledby': id }, el('h2', { class: 'source-group-title', id }, group.title), el('div', { class: 'source-list' }, ...group.items)) };
   });
   const groupsBox = el('div', { class: 'source-groups' }, ...groups.map(group => group.node));
   let filter = 'all';
+  const summary = el('p', { class: 'sources-summary', role: 'status' });
   const search = el('input', { type: 'search', class: 'source-search', placeholder: L('Kaynak ara…', 'Search sources…'), 'aria-label': L('Kaynak ara', 'Search sources'), autocomplete: 'off' });
   const empty = el('p', { class: 'empty', role: 'status', hidden: true }, L('Eşleşen kaynak yok.', 'No matching source.'));
   const chips = [['all', L('Tümü', 'All')], ['on', L('Açık', 'On')], ['off', L('Kapalı', 'Off')]].map(([value, label]) => el('button', { type: 'button', 'aria-pressed': String(value === filter), onClick: () => { filter = value; apply(); } }, label));
   const fold = value => String(value ?? '').toLocaleLowerCase(locale());
   function apply() {
+    const active = sourceCards.filter(item => item.getAttribute?.('data-enabled') === 'true').length;
+    const count = L(`${active} kaynak aktif · Toplam ${sourceCards.length} kaynak`, `${active} sources active · ${sourceCards.length} total sources`);
+    if (summary.textContent !== count) summary.textContent = count;
     const term = fold(search.value).trim();
     let visible = 0;
     for (const item of all) {
@@ -213,7 +218,12 @@ export async function sourcesView(ctx) {
   }
   search.addEventListener('input', apply);
   const toolbar = el('div', { class: 'source-toolbar' }, search, el('div', { class: 'segmented', role: 'group', 'aria-label': L('Durum filtresi', 'Status filter') }, ...chips));
-  node.append(...(sources.some(item => item.server_role_disabled === true) ? [serverLockNote()] : []), toolbar, groupsBox, empty);
+  const hero = el('header', { class: 'sources-hero' },
+    el('div', { class: 'hero-copy' },
+      el('h1', { tabindex: '-1' }, L('Kişisel Kasa ve Veri Kaynakları', 'Personal Vault & Data Sources')),
+      summary),
+    toolbar);
+  node.append(hero, ...(sources.some(item => item.server_role_disabled === true) ? [serverLockNote()] : []), groupsBox, empty);
   const originalDispose = () => { shells.forEach(shell => shell.dispose()); closeDialog(); views.forEach(view => view?.dispose?.()); };
   groupsBox.addEventListener('sourcestate', apply);
   apply();

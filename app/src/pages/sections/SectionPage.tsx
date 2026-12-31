@@ -2,19 +2,19 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useStatsDetail, type StatsDetail } from '../../api';
 import {
-  AreaSeries, BarSeries, CountUp, EmptyState, ErrorState, Hero, Poster, SectionHeader, Skeleton, StatCard,
+  AreaSeries, BarSeries, CountUp, EmptyState, ErrorState, Hero, Poster, SectionHeader, Skeleton,
   detailTargetFor, useMediaDetailModal,
 } from '../../components';
 import { computeDelta, formatDelta, formatDuration, formatNumber } from '../../lib/format';
-import { compareLabelFor, periodDays } from '../../lib/period';
+import { compareLabelFor } from '../../lib/period';
 import { metricValue, seriesPoints } from '../../lib/series';
 import { SOURCES } from '../../lib/sources';
 import { usePeriod, type PeriodState } from '../../shell/usePeriod';
 import { RankingBoard, type OpenDetailFn } from './Ranking';
 import {
-  BUCKET_ADJ, BUCKET_NOUN, BUCKET_NOUNS, activity, bucketTitle, elapsedDays, hasData, peakRow, splitName, type SectionConfig, type Stat,
+  BUCKET_ADJ, BUCKET_NOUN, BUCKET_NOUNS, activity, hasData, splitName, type SectionConfig, type Stat,
 } from './model';
-import { L, locale, plural } from '../../lib/i18n';
+import { L, plural } from '../../lib/i18n';
 import { EmptyHint, emptyAction } from '../../shell/EmptyHint';
 
 export type { SectionConfig, RankSpec, Stat, SeriesOption, SectionCtx } from './model';
@@ -46,20 +46,30 @@ function HeroStat({ stat, compareLabel }: { stat: Stat; compareLabel: string }) 
     <div className="k-sec-hero__stat">
       <dt>{stat.label}</dt>
       <dd className="k-num"><CountUp value={stat.current} format={stat.fmt} duration={1100} /></dd>
-      {delta && (
-        <span className="k-sec-hero__delta" data-tone={deltaTone(delta.dir)}>
+      {delta ? (
+        <dd className="k-sec-hero__delta" data-tone={deltaTone(delta.dir)} title={compareLabel}>
           {formatDelta(delta)} <span>{compareLabel}</span>
-        </span>
-      )}
-      {!delta && stat.hint && <span className="k-sec-hero__hint">{stat.hint}</span>}
+        </dd>
+      ) : stat.hint && <dd className="k-sec-hero__hint">{stat.hint}</dd>}
     </div>
   );
 }
 
-function SectionHero({ config, detail, stats, period, onOpenDetail }: { config: SectionConfig; detail: StatsDetail; stats: Stat[]; period: PeriodState; onOpenDetail?: OpenDetailFn }) {
+interface SectionMetrics {
+  config: SectionConfig;
+  detail: StatsDetail;
+  stats: Stat[];
+  period: PeriodState;
+  act: ReturnType<typeof activity> | null;
+}
+
+function SectionHero({ config, detail, stats, period, act, onOpenDetail }: SectionMetrics & { onOpenDetail?: OpenDetailFn }) {
+  const bucket = detail.period.bucket;
   const lead = config.rankings[0];
   const leader = lead ? detail.rankings[lead.kind]?.[0] : undefined;
-  const Icon = config.icon;
+  const comparison = compareLabelFor(period.kind, detail.comparison?.partial);
+  const hasActivity = bucket && act && act.active > 0;
+  const visible = hasActivity ? 2 : 4;
   const name = leader && lead ? splitName(leader.name, lead.split) : null;
   const leaderTarget = onOpenDetail && leader && lead && name
     ? detailTargetFor(leader, lead.detailScope, config.source, name.title)
@@ -67,12 +77,6 @@ function SectionHero({ config, detail, stats, period, onOpenDetail }: { config: 
   const canOpenLeader = Boolean(leaderTarget);
   return (
     <Hero source={config.source} size="lg" backdropEventId={lead?.visual === 'poster' ? leader?.image_event : undefined} className="k-sec-hero">
-      <div className="k-sec-hero__top">
-        <span className="k-eyebrow k-sec-hero__eyebrow">
-          <Icon size={14} aria-hidden="true" /> {config.title}
-        </span>
-        <span className="k-sec-hero__period">{period.label}</span>
-      </div>
       <div className={canOpenLeader ? 'k-sec-hero__main k-sec-hero__main--interactive' : 'k-sec-hero__main'}>
         {leader && lead && name && lead.visual === 'poster' && (
           <div className="k-sec-hero__art" data-ratio={lead.ratio ?? '2:3'}>
@@ -80,9 +84,12 @@ function SectionHero({ config, detail, stats, period, onOpenDetail }: { config: 
           </div>
         )}
         <div className="k-sec-hero__text">
+          <div className="k-sec-hero__top">
+            <span className="k-sec-hero__kicker">{leader ? config.leaderLabel : config.title}</span>
+            <span className="k-sec-hero__period">{period.label}</span>
+          </div>
           {leader && name ? (
             <>
-              <p className="k-sec-hero__kicker">{config.leaderLabel}</p>
               <h2 className="k-display k-sec-hero__title" title={leader.name}>
                 {onOpenDetail && leaderTarget ? (
                   <button
@@ -100,88 +107,34 @@ function SectionHero({ config, detail, stats, period, onOpenDetail }: { config: 
           ) : (
             <h2 className="k-display k-sec-hero__title">{config.title}</h2>
           )}
+          <dl className="k-sec-hero__stats">
+            {stats.slice(0, visible).map((s) => (
+              <HeroStat key={s.label} stat={s} compareLabel={comparison} />
+            ))}
+            {hasActivity && (
+              <>
+                <div className="k-sec-hero__stat">
+                  <dt>{L(`Aktif ${BUCKET_NOUN[bucket]}`, `Active ${BUCKET_NOUNS[bucket]}`)}</dt>
+                  <dd className="k-num">{formatNumber(act.active)} / {formatNumber(act.total)}</dd>
+                </div>
+                <div className="k-sec-hero__stat">
+                  <dt>{L('En uzun seri', 'Longest streak')}</dt>
+                  <dd className="k-num">{formatNumber(act.longest)} {plural(act.longest, BUCKET_NOUN[bucket], BUCKET_NOUNS[bucket])}</dd>
+                </div>
+              </>
+            )}
+          </dl>
+          {stats.length > visible && (
+            <details className="k-sec-hero__more">
+              <summary>{L('Diğer ölçüler', 'More metrics')}</summary>
+              <dl className="k-sec-hero__stats">
+                {stats.slice(visible).map((s) => <HeroStat key={s.label} stat={s} compareLabel={comparison} />)}
+              </dl>
+            </details>
+          )}
         </div>
       </div>
-      <dl className="k-sec-hero__stats">
-        {stats.slice(0, 3).map((s) => (
-          <HeroStat key={s.label} stat={s} compareLabel={compareLabelFor(period.kind, detail.comparison?.partial)} />
-        ))}
-      </dl>
     </Hero>
-  );
-}
-
-function Kpis({ config, detail, stats, period }: { config: SectionConfig; detail: StatsDetail; stats: Stat[]; period: PeriodState }) {
-  const main = stats[0];
-  const cards: ReactNode[] = [];
-  const Icon = config.icon;
-  const prevKey = detail.comparison?.period.key ?? null;
-  if (main && config.average !== false && main.current !== null && main.current !== undefined && period.kind !== 'day') {
-    const days = Math.max(1, elapsedDays(period.key));
-    // Süren dönem karşılaştırmasında önceki dönem kısalmıştır (`partial`): ortalama kısalan aralığın gün sayısına bölünür.
-    const cmpPeriod = detail.comparison?.period;
-    const prevDays = detail.comparison?.partial && cmpPeriod
-      ? Math.max(1, Math.round((Date.parse(cmpPeriod.end) - Date.parse(cmpPeriod.start)) / 86_400_000))
-      : prevKey ? periodDays(prevKey) : 0;
-    const prev = main.previous !== null && main.previous !== undefined && prevDays > 0 ? main.previous / prevDays : undefined;
-    cards.push(
-      <StatCard
-        key="avg"
-        icon={Icon}
-        label={L('Günlük ortalama', 'Daily average')}
-        value={<CountUp value={main.current / days} format={main.avgFmt ?? main.fmt} />}
-        hint={L(`${formatNumber(days)} gün üzerinden`, `over ${formatNumber(days)} ${plural(days, 'day', 'days')}`)}
-        source={config.source}
-        current={main.current / days}
-        previous={prev}
-        compareLabel={compareLabelFor(period.kind, detail.comparison?.partial)}
-      />,
-    );
-  }
-  const opt = config.series[0];
-  const bucket = detail.period.bucket;
-  if (opt && bucket && detail.series.length > 0) {
-    // Hero'daki "önceki döneme göre" farkı tekrarlanmaz; bunun yerine etkinliğin dönem içindeki dağılımı.
-    const act = activity(detail.series, (r) => metricValue(r, opt.metric));
-    if (act.active > 0) {
-      cards.push(
-        <StatCard
-          key="active"
-          icon={Icon}
-          label={L(`Aktif ${BUCKET_NOUN[bucket]}`, `Active ${BUCKET_NOUNS[bucket]}`)}
-          value={<CountUp value={act.active} format={(n) => formatNumber(n ?? 0)} />}
-          hint={
-            L(`${formatNumber(act.total)} ${BUCKET_NOUN[bucket]} içinde`, `of ${formatNumber(act.total)} ${BUCKET_NOUNS[bucket]}`)
-            + (act.longest > 1 ? L(` · en uzun seri ${formatNumber(act.longest)}`, ` · longest streak ${formatNumber(act.longest)}`) : '')
-          }
-          source={config.source}
-        />,
-      );
-    }
-    const peak = peakRow(detail.series, (r) => metricValue(r, opt.metric));
-    if (peak) {
-      cards.push(
-        <StatCard
-          key="peak"
-          icon={Icon}
-          label={L(`En yoğun ${config.peakNoun ?? BUCKET_NOUN[bucket]}`, `Busiest ${config.peakNoun ?? BUCKET_NOUN[bucket]}`)}
-          value={opt.unit === 'duration' ? formatDuration(peak.value) : formatNumber(peak.value)}
-          hint={bucketTitle(peak.row, bucket)}
-          source={config.source}
-        />,
-      );
-    }
-  }
-  stats.slice(3).forEach((s) => {
-    cards.push(
-      <StatCard key={s.label} icon={Icon} label={s.label} value={<CountUp value={s.current} format={s.fmt} />} hint={s.hint} source={config.source} current={s.current} previous={s.previous} compareLabel={compareLabelFor(period.kind, detail.comparison?.partial)} />,
-    );
-  });
-  if (cards.length === 0) return null;
-  return (
-    <section aria-label={L('Öne çıkan sayılar', 'Key numbers')} className="k-grid-stats k-sec-kpis">
-      {cards}
-    </section>
   );
 }
 
@@ -193,11 +146,11 @@ function SeriesSection({ config, detail }: { config: SectionConfig; detail: Stat
   if (!opt || points.length === 0) return null;
   const fmt = opt.unit === 'duration' ? (v: number) => formatDuration(v) : (v: number) => formatNumber(v);
   const Chart = bucket === 'day' && points.length >= 8 ? AreaSeries : BarSeries;
+  const rhythm = config.section === 'music' ? L('Dinleme Ritmi', 'listening rhythm') : L('Etkinlik', 'activity');
   return (
     <section className="k-card k-sec-chart" aria-label={L('Zaman serisi', 'Time series')}>
       <SectionHeader
-        title={config.seriesTitle ?? L('Zaman içinde', 'Over time')}
-        subtitle={bucket ? `${BUCKET_ADJ[bucket]} ${opt.label.toLocaleLowerCase(locale())}` : opt.label}
+        title={config.seriesTitle ?? (bucket ? `${BUCKET_ADJ[bucket]} ${rhythm}` : opt.label)}
         action={
           config.series.length > 1 ? (
             <div className="k-seg" role="group" aria-label={L('Ölçü', 'Measure')}>
@@ -210,7 +163,7 @@ function SeriesSection({ config, detail }: { config: SectionConfig; detail: Stat
           ) : undefined
         }
       />
-      <Chart data={points} source={config.source} height={240} formatValue={fmt} ariaLabel={L(`${opt.label} grafiği`, `${opt.label} chart`)} />
+      <Chart data={points} source={config.source} height={260} formatValue={fmt} ariaLabel={L(`${opt.label} grafiği`, `${opt.label} chart`)} />
     </section>
   );
 }
@@ -218,27 +171,16 @@ function SeriesSection({ config, detail }: { config: SectionConfig; detail: Stat
 function SectionSkeleton({ config }: { config: SectionConfig }) {
   return (
     <div className="k-page k-sec" data-source={config.source} aria-busy="true" aria-label={L(`${config.title} yükleniyor`, `Loading ${config.title}`)}>
-      <Skeleton variant="block" height={380} />
-      <div className="k-grid-stats">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} variant="block" height={128} />
-        ))}
-      </div>
-      <Skeleton variant="block" height={300} />
-      <div className="k-sec-skelshelf">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} variant="poster" />
-        ))}
+      <Skeleton variant="block" height={230} />
+      {config.rankings[0]?.visual === 'poster' && <Skeleton variant="block" height={108} />}
+      <div className="k-sec-grid">
+        <Skeleton variant="block" height={368} />
+        <Skeleton variant="block" height={368} />
       </div>
     </div>
   );
 }
 
-/**
- * Altı bölüm sayfasının ortak iskeleti: hero (dönemin 1 numarası + büyük sayılar), KPI şeridi,
- * seri grafiği, sayfaya özel ek bölüm ve sıralamalar. Veri `useStatsDetail(section)` ile tek istekte gelir
- * (yanıtın `series`i dönemin varsayılan kovasıdır; ayrı `/series` isteği gerekmez).
- */
 export function SectionPage({ config }: { config: SectionConfig }) {
   const period = usePeriod();
   const params = useMemo(() => ({ period: period.key, compare: period.compare, limit: DETAIL_LIMIT }), [period.key, period.compare]);
@@ -258,6 +200,8 @@ export function SectionPage({ config }: { config: SectionConfig }) {
 
   const stats = config.stats(detail);
   const empty = !hasData(detail, stats);
+  const primary = config.series[0];
+  const act = primary ? activity(detail.series, (r) => metricValue(r, primary.metric)) : null;
   return (
     <div className="k-page k-sec" data-source={config.source} data-section={SOURCES[config.source].key}>
       {empty ? (
@@ -270,22 +214,18 @@ export function SectionPage({ config }: { config: SectionConfig }) {
           />
         </Reveal>
       ) : (
-        <>
-          <Reveal>
-            <SectionHero config={config} detail={detail} stats={stats} period={period} onOpenDetail={hasDetailModal ? openDetail : undefined} />
-          </Reveal>
-          <Reveal i={1}>
-            <Kpis config={config} detail={detail} stats={stats} period={period} />
-          </Reveal>
-          <Reveal i={2}>
-            <SeriesSection config={config} detail={detail} />
-          </Reveal>
-          {config.extra?.({ detail, period })}
-        </>
+        <Reveal>
+          <SectionHero config={config} detail={detail} stats={stats} period={period} act={act} onOpenDetail={hasDetailModal ? openDetail : undefined} />
+        </Reveal>
       )}
-      <Reveal i={3}>
-        <RankingBoard detail={detail} specs={config.rankings} source={config.source} periodLabel={period.label} onOpenDetail={hasDetailModal ? openDetail : undefined} />
+      <Reveal i={1}>
+        <RankingBoard
+          detail={detail} specs={config.rankings} source={config.source} periodLabel={period.label}
+          chart={!empty && <SeriesSection config={config} detail={detail} />}
+          onOpenDetail={hasDetailModal ? openDetail : undefined}
+        />
       </Reveal>
+      {!empty && config.extra?.({ detail, period })}
       {hasDetailModal && modal}
     </div>
   );

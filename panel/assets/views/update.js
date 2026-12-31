@@ -123,7 +123,7 @@ export async function updateView(ctx) {
     });
   });
 
-  const node = el('div', { class: 'page' },
+  const node = el('div', { class: 'page panel-grid' },
     heading(L('Güncelleme', 'Updates'), L('kapi yeni sürüm ve güvenlik düzeltmelerini imzalı bir bildirimden öğrenir; kendiliğinden kurulum yapmaz.', 'kapi learns about new versions and security fixes from a signed notice; it never installs anything by itself.'), '11'),
     card(L('Durum', 'Status'), body, actions(checkNow), checkError),
     card(L('Otomatik denetim', 'Automatic check'), toggle.node, error,

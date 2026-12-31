@@ -38,6 +38,7 @@ function sourceForKind(kind: string): SourceKey {
       return 'games';
     case 'book':
       return 'books';
+    case 'music':
     case 'artist':
     case 'album':
     case 'track':
@@ -345,6 +346,7 @@ export function SearchPage() {
                 key={chip.value}
                 type="button"
                 className="srch-tab"
+                data-source={chip.value === 'all' ? undefined : sourceForKind(chip.value)}
                 aria-pressed={chip.active}
                 onClick={() => applyFilter(chip.value)}
               >
@@ -354,7 +356,7 @@ export function SearchPage() {
           </div>
 
           {isMusicGroupActive && (
-            <div className="srch-tabs srch-tabs--sub" role="group" aria-label={L('Müzik alt filtresi', 'Music sub-filter')}>
+            <div className="srch-tabs srch-tabs--sub" data-source="music" role="group" aria-label={L('Müzik alt filtresi', 'Music sub-filter')}>
               {([
                 ['music', L('Tümü', 'All')],
                 ['artist', L('Sanatçı', 'Artists')],

@@ -86,7 +86,7 @@ export async function accountView(ctx) {
 
   // K36: the computers that may open this (VDS) panel with one click; no card elsewhere
   const grants = await grantsCard(ctx);
-  const node = el('div', { class: 'page' },
+  const node = el('div', { class: 'page panel-grid' },
     heading(L('Hesap', 'Account'), L('Kasa parolanı değiştir ve kurtarma anahtarını yenile.', 'Change your vault password and renew the recovery key.'), '09'),
     secretBox,
     card(L('Parolayı değiştir', 'Change password'), el('p', {}, L('Parola kasanın anahtarını açar. Yanlış denemeler giriş denemeleri gibi sınırlanır.', 'The password unlocks the vault key. Wrong attempts are rate-limited like sign-in attempts.')), passwordForm),

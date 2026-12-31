@@ -9,7 +9,7 @@ export * from './Skeleton';
 export * from './EmptyState';
 export * from './ErrorState';
 export * from './Duration';
-export * from './Charts';
+export { AreaSeries, BarSeries, MultiAreaSeries, type SeriesChartProps, type MultiAreaSeriesProps } from './Charts';
 export { CountUp } from './CountUp';
 export { PasswordInput } from './PasswordInput';
 export { RatingPicker } from './RatingPicker';

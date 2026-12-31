@@ -1,9 +1,14 @@
 /* Scrob tarzı medya ayrıntı penceresi (mdm-). Ortak modal/form/spoiler stilleri components.css içindedir. */
 
-.mdm-dialog {
-  width: min(100%, 820px);
+.k-modal.mdm-dialog {
+  width: min(100%, 920px);
   max-height: min(92vh, 900px);
   max-height: min(92dvh, 900px);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--bg-elev) 97%, transparent);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
 }
 
 .mdm-dialog::before {
@@ -14,8 +19,9 @@
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(85% 110% at 12% 0%, color-mix(in srgb, var(--src, var(--accent)) 28%, transparent), transparent 68%),
-    linear-gradient(to bottom, color-mix(in srgb, var(--src, var(--accent)) 8%, transparent), transparent);
+    radial-gradient(ellipse 52% 115% at 10% 18%, color-mix(in srgb, var(--src, var(--accent)) 30%, transparent), transparent 74%),
+    linear-gradient(115deg, transparent 50%, color-mix(in srgb, var(--src, var(--accent)) 7%, transparent));
+  filter: blur(20px);
 }
 
 .mdm-close {
@@ -26,6 +32,8 @@
   background: color-mix(in srgb, var(--surface-2) 86%, transparent);
   border-color: var(--border-strong);
   color: var(--text);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-sm);
 }
 .mdm-close:hover:not(:disabled) {
   background: var(--surface-3);
@@ -34,7 +42,7 @@
 .mdm-scroll {
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--s-6);
+  padding: clamp(1.25rem, 3vw, 2rem);
   display: flex;
   flex-direction: column;
   gap: var(--s-6);
@@ -56,6 +64,8 @@
   min-width: 0;
 }
 .mdm-poster-wrap .k-poster {
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-lg);
 }
 
@@ -72,12 +82,12 @@
   align-items: center;
   gap: 5px;
   padding: 3px 10px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
   font-size: var(--fs-xs);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--src, var(--accent));
+  color: color-mix(in srgb, var(--src, var(--accent)) 62%, var(--text));
   background: color-mix(in srgb, var(--src, var(--accent)) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--src, var(--accent)) 30%, transparent);
 }
@@ -100,7 +110,7 @@
 .mdm-tagline {
   font-size: var(--fs-sm);
   font-style: italic;
-  color: var(--text-3);
+  color: var(--text-2);
   line-height: var(--lh-body);
 }
 
@@ -114,14 +124,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 10px;
-  border-radius: var(--r-pill);
+  padding: 2px var(--s-3) 2px 0;
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-2);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
 }
+.mdm-chip:not(:last-child) { border-inline-end: 1px solid var(--border-strong); }
 .mdm-genre {
   padding: 2px 9px;
   border-radius: var(--r-pill);
@@ -142,9 +151,10 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .mdm-overview {
+  max-width: 68ch;
   font-size: var(--fs-sm);
   color: var(--text-2);
   line-height: 1.62;
@@ -153,7 +163,7 @@
 }
 .mdm-overview--empty {
   font-size: var(--fs-sm);
-  color: var(--text-3);
+  color: var(--text-2);
   font-style: italic;
 }
 .mdm-show-overview {
@@ -183,7 +193,7 @@
 
 .mdm-attribution {
   font-size: var(--fs-xs);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* ---- Bölüm başlığı & kişisel geçmiş ---- */
@@ -191,8 +201,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
-  padding-top: var(--s-5);
-  border-top: 1px solid var(--border);
+  padding: clamp(0.75rem, 2vw, 1.25rem);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
 }
 .mdm-section__title {
   font-size: var(--fs-md);
@@ -256,7 +268,7 @@
 }
 .mdm-history-row__date {
   flex: none;
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 .mdm-history-row__label {
@@ -288,7 +300,7 @@
   flex-wrap: wrap;
   gap: var(--s-2);
   font-size: var(--fs-xs);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .mdm-rating-badge {
   display: inline-flex;

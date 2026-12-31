@@ -45,10 +45,10 @@ export function VdsPage() {
           </Notice>
         )}
         {vds && (
-          <>
+          <div className="k-vds-panels">
             <StatusCard vds={vds} onConnect={() => setJoinOpen(true)} onAddress={() => { setAddressOnly(true); setJoinOpen(true); }} />
             {(joinOpen || vds.mode === 'pairing') && (
-              <section className="k-setup-card" aria-label={L('VDS’ye bağlan', 'Connect to your server')}>
+              <section className="k-setup-card k-vds-join" aria-label={L('VDS’ye bağlan', 'Connect to your server')}>
                 <p className="k-setup-card__title">{L('VDS’ye bağlan', 'Connect to your server')}</p>
                 <JoinFlow key="join" joining={vds.joining} startAt={addressOnly ? 'address' : undefined} guard={guard} onChanged={q.refetch} onConnected={q.refetch} />
               </section>
@@ -69,7 +69,7 @@ export function VdsPage() {
                 <CopyCard vds={vds} guard={guard} onChanged={q.refetch} />
               </>
             )}
-          </>
+          </div>
         )}
       </div>
     </div>

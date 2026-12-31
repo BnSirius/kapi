@@ -59,22 +59,24 @@ function HourSection({ period }: { period: SectionCtx['period'] }) {
   const err = a.error ?? b.error;
   if (err && !(a.data && (ranges.length < 2 || b.data))) return <ErrorState error={err} title={L('Saat dağılımı alınamadı', 'Could not load the hourly breakdown')} onRetry={() => { a.refetch(); b.refetch(); }} />;
   if (!a.data || (ranges.length > 1 && !b.data)) {
-    return <Skeleton variant="block" height={300} />;
+    return <Skeleton variant="block" height={368} />;
   }
   const rows = [...a.data.series, ...(b.data?.series ?? [])];
   const points = hourOfDayPoints(rows);
   const grid = period.kind === 'day' ? null : buildRhythm(rows, { kind: 'seconds', key: 'app' });
   return (
-    <section className="k-card k-sec-chart" aria-label={L('Saatlere göre dağılım', 'By hour of day')}>
-      <SectionHeader title={L('Günün saatleri', 'Hours of the day')} subtitle={L('Uygulama süresinin saate göre toplamı', 'App time summed by hour')} />
-      <BarSeries data={points} source="usage" height={200} formatValue={(v) => formatDuration(v)} ariaLabel={L('Saatlere göre uygulama süresi', 'App time by hour')} />
+    <>
+      <section className="k-card k-sec-chart" aria-label={L('Saatlere göre dağılım', 'By hour of day')}>
+        <SectionHeader title={L('Günün saatleri', 'Hours of the day')} subtitle={L('Uygulama süresinin saate göre toplamı', 'App time summed by hour')} />
+        <BarSeries data={points} source="usage" height={260} formatValue={(v) => formatDuration(v)} ariaLabel={L('Saatlere göre uygulama süresi', 'App time by hour')} />
+      </section>
       {grid && (
-        <div className="k-sec-rhythm">
+        <div className="k-card k-sec-rhythm">
           <SectionHeader level={3} title={L('Haftanın ritmi', 'Weekly rhythm')} subtitle={L('Gün ve saate göre yoğunluk', 'Activity by day and hour')} />
           <RhythmDots grid={grid} source="usage" formatValue={(v) => formatDuration(v)} />
         </div>
       )}
-    </section>
+    </>
   );
 }
 
@@ -112,10 +114,10 @@ const config = (): SectionConfig => ({
     { label: L('Alan adı', 'Domain'), metric: { kind: 'seconds', key: 'domain' }, unit: 'duration' },
   ],
   extra: ({ detail, period }) => (
-    <>
+    <div className="k-sec-grid k-sec-usage">
       <HourSection period={period} />
       <DeviceSection detail={detail} />
-    </>
+    </div>
   ),
 });
 

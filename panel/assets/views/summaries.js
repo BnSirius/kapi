@@ -34,7 +34,7 @@ export function summariesView(ctx) {
   const monthInput = el('input', { id: 'summary-month', type: 'number', min: 1, max: 12, value: month });
   const kindInput = el('select', { id: 'summary-kind' }, Object.entries(kinds).map(([value, label]) => el('option', { value }, label)));
   const status = el('p', { role: 'status', 'aria-live': 'polite' });
-  const results = el('div', { class: 'summary-results' });
+  const results = el('div', { class: 'summary-results panel-grid' });
   const chart = el('div');
   const monthField = field('summary-month', L('Ay', 'Month'), monthInput);
   const drawChart = () => {

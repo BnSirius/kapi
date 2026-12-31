@@ -22,11 +22,12 @@ import { L } from '../lib/i18n';
 // ---- Kapak -----------------------------------------------------------------------------------
 
 function Cover({ summary, period }: { summary: StatsSummary; period: PeriodState }) {
+  const backdrop = TOP_CONFIG.map(({ kind }) => summary.rankings[kind]?.[0]?.image_event).find(Boolean);
   const isYear = period.kind === 'year';
   const { search } = useLocation();
   const year = period.parsed.start.getUTCFullYear();
   return (
-    <Hero size="lg" className="sm-cover">
+    <Hero size="lg" className="sm-cover" backdropEventId={backdrop}>
       <div className="sm-cover__body">
         <p className="k-eyebrow sm-cover__eyebrow">{isYear ? L('Yıl özeti', 'Year in review') : L('Ay özeti', 'Month in review')}</p>
         <h2 className="sm-cover__title" aria-label={period.label}>
@@ -254,7 +255,7 @@ function SeriesSection({ summary, period }: { summary: StatsSummary; period: Per
         action={<Segment label={L('Etkinlik türü', 'Activity type')} value={act} onChange={setAct} options={ACTIVITY_KEYS.map((k) => ({ value: k, label: ACTIVITY[k].label }))} />}
       />
       <div className="k-card sm-series">
-        <BarSeries data={points} source={activitySource(act)} height={240} formatValue={(v) => formatDuration(v)} ariaLabel={L('Dönem serisi', 'Period series')} />
+        <BarSeries data={points} source={activitySource(act)} height={250} formatValue={(v) => formatDuration(v)} ariaLabel={L('Dönem serisi', 'Period series')} />
       </div>
     </section>
   );

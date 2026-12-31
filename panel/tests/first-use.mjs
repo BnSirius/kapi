@@ -133,10 +133,18 @@ test('a server *_required reason opens the card too; a filled setting goes on to
 });
 
 // ---- genel bakış boş durumu ------------------------------------------------------------------------
-test('overview with no enabled source points to the Sources page and hides the ActivityWatch health card', async t => {
+test('overview keeps activity, source health and device editing in the three-band layout', async t => {
   dom(t);
   const { generalView } = await import('../assets/views/general.js');
-  const ctx = { signal: new AbortController().signal, notify() {}, locked() {}, api: async () => ({ id: 'cihaz', name: 'Cihaz' }), state: { status: { kapi: { paused: false }, sources: { activitywatch: { state: 'off' }, lastfm: { state: 'off' } } }, today: { apps: [], domains: [] }, now: {} } };
+  const calls = [];
+  const ctx = {
+    signal: new AbortController().signal, notify() {}, locked() {},
+    async api(path, options) {
+      calls.push([path, options]);
+      return { id: 'fixture-device-001', name: options?.body?.name ?? 'Deneme cihazı' };
+    },
+    state: { status: { kapi: { paused: false }, sources: { activitywatch: { state: 'off' }, lastfm: { state: 'off' } } }, today: { apps: [], domains: [] }, now: {} },
+  };
   const view = generalView(ctx);
   t.after(() => view.dispose());
   const empty = find(view.node, 'card empty-sources');
@@ -146,7 +154,11 @@ test('overview with no enabled source points to the Sources page and hides the A
   assert.equal(all(empty).find(item => item.tag === 'a').attrs.href, '#/kaynaklar');
   assert.equal(health.hidden, true);
   // A failing Last.fm says why (its reason) and links to the sources.
-  view.update({ ...ctx.state, status: { kapi: { paused: false }, sources: { activitywatch: { state: 'ok' }, lastfm: { state: 'error', reason: 'lastfm_invalid_key' } } } });
+  view.update({
+    ...ctx.state,
+    now: { listening: { title: 'Deneme parçası' } },
+    status: { kapi: { paused: false }, sources: { activitywatch: { state: 'ok' }, lastfm: { state: 'error', reason: 'lastfm_invalid_key' } } },
+  });
   assert.equal(empty.hidden, true);
   assert.equal(health.hidden, false);
   const sub = all(view.node).find(item => item.className === 'stat-issues');
@@ -156,6 +168,20 @@ test('overview with no enabled source points to the Sources page and hides the A
   assert.match(issue.attrs.title, /API anahtarı geçersiz/);
   assert.ok(!sub.textContent.includes('lastfm_invalid_key') && !sub.textContent.includes(';'));
   assert.ok(all(sub).some(item => item.tag === 'a' && item.attrs.href === '#/kaynaklar'));
+  const [activity, sourceAndDevice] = find(view.node, 'split overview-primary').children;
+  assert.deepEqual(find(activity, 'now-grid').children.map(item => [item.attrs['data-source'], item.className]),
+    [['music', 'now-item is-active'], ['watch', 'now-item'], ['usage', 'now-item'], ['games', 'now-item']]);
+  assert.deepEqual(find(sourceAndDevice, 'health-list source-health').children.map(item => item.textContent),
+    ['ActivityWatchVeri geliyor', 'Last.fmUyarı']);
+  await Promise.resolve();
+  const device = find(sourceAndDevice, 'overview-device');
+  const summary = all(device).find(item => item.tag === 'summary');
+  assert.match(summary.textContent, /Deneme cihazıfixture-…$/);
+  assert.ok(!summary.textContent.includes('fixture-device-001'));
+  all(device).find(item => item.id === 'device-name').value = 'Yeni cihaz adı';
+  await find(device, 'device-form').handlers.submit({ preventDefault() {} });
+  assert.deepEqual(calls.at(-1), ['/v1/device', { method: 'PUT', body: { name: 'Yeni cihaz adı' } }]);
+  assert.match(summary.textContent, /Yeni cihaz adı/);
 });
 
 // ---- vault open failures on login ------------------------------------------------------------------

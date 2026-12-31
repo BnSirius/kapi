@@ -13,10 +13,9 @@ OUT_DIR/v1/image/discover/<kind>/<tmdb_id> = catalog.json'daki her öneri için 
 Gerçek kapi'ye hiçbir istek gitmez: mock.js tarayıcıda bütün /v1/* isteklerini kendisi cevaplar.
 Yalnız OUT_DIR/app ve OUT_DIR/v1 silinip yeniden yazılır. Bkz. README.md.
 """
-import colorsys
 import hashlib
-import html
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -31,7 +30,6 @@ TAGS = (
     + "".join(f'  <script src="/app/mock/{name}"></script>\n' for name in MOCK_MODULES)
     + '  <script src="/app/mock/mock.js"></script>\n  '
 )
-COLORS = {"music": "#f0506e", "watch": "#a98bfa", "games": "#25b9e8", "books": "#f5b13a"}
 
 
 def rng(seed):
@@ -46,71 +44,138 @@ def rng(seed):
     return nxt
 
 
-def hex_to_hsl(value):
-    r, g, b = (int(value[i : i + 2], 16) / 255 for i in (1, 3, 5))
-    h, l, s = colorsys.rgb_to_hls(r, g, b)
-    return h, s, l
-
-
-def hsl(h, s, l):
-    r, g, b = colorsys.hls_to_rgb(h % 1.0, max(0, min(1, l)), max(0, min(1, s)))
-    return "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255))
-
-
-def wrap(title, width):
-    lines, cur = [], ""
-    for word in title.split():
-        if cur and len(cur) + 1 + len(word) > width:
-            lines.append(cur)
-            cur = word
-        else:
-            cur = f"{cur} {word}".strip()
-    if cur:
-        lines.append(cur)
-    return lines[:4]
-
-
 def art(item_id, title, subtitle, kind, w, h):
-    """Soyut, kaynak renginde bir SVG: degrade, geometrik şekiller, uydurma başlık."""
+    """Merkezden kare kırpıldığında da okunabilen, yazısız sentetik sahne."""
     r = rng(item_id)
-    base_h, base_s, base_l = hex_to_hsl(COLORS[kind])
-    hue = base_h + (r() - 0.5) * 0.08
-    c1 = hsl(hue, base_s * 0.9, base_l * 0.62)
-    c2 = hsl(hue - 0.05 - r() * 0.05, base_s * 0.55, 0.07 + r() * 0.04)
-    accent = hsl(hue - 0.03, base_s, base_l + 0.08)
-    angle = int(110 + r() * 100)
-    shapes = []
-    unit = min(w, h)
-    for _ in range(3 + int(r() * 3)):
-        x, y = r() * w, r() * h
-        size = unit * (0.18 + r() * 0.5)
-        op = 0.10 + r() * 0.22
-        pick = int(r() * 4)
-        if pick == 0:
-            shapes.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{size / 2:.0f}" fill="{accent}" fill-opacity="{op:.2f}"/>')
-        elif pick == 1:
-            shapes.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{size / 2:.0f}" fill="none" stroke="#fff" stroke-opacity="{op:.2f}" stroke-width="{4 + r() * 8:.0f}"/>')
-        elif pick == 2:
-            rot = int(r() * 90)
-            shapes.append(f'<rect x="{x - size / 2:.0f}" y="{y - size / 2:.0f}" width="{size:.0f}" height="{size * 0.6:.0f}" rx="{size * 0.08:.0f}" fill="#fff" fill-opacity="{op * 0.6:.2f}" transform="rotate({rot} {x:.0f} {y:.0f})"/>')
+    themes = {
+        "music": ("sun", "wave", "vinyl"),
+        "watch": ("beacon", "stage", "aurora"),
+        "games": ("beacon", "compass"),
+        "books": ("portal",),
+    }
+    choices = themes[kind]
+    scene = choices[int(r() * len(choices))]
+    if kind == "music" and item_id in ("m01", "m11", "m12"):
+        scene = "sun"
+    if kind == "watch" and "Fener" in title:
+        scene = "beacon"
+    if scene in ("sun", "wave", "vinyl", "stage"):
+        palette = ("#ff7764", "#ff9674", "#eb566f")
+    elif scene == "portal":
+        palette = ("#ffe4ac", "#ffbb89", "#b9ebea")
+    else:
+        palette = ("#76ded5", "#acd4f8", "#94c7d7")
+    glow = palette[int(r() * len(palette))]
+    sky = {
+        "sun": ("#173b48", "#d44c55"), "stage": ("#060811", "#503132"),
+        "beacon": ("#18323f", "#acd2d6"), "aurora": ("#080e26", "#336278"),
+        "portal": ("#07131b", "#284758"), "compass": ("#11213c", "#356c73"),
+        "wave": ("#120e23", "#502339"), "vinyl": ("#110e24", "#943f50"),
+    }
+    top, horizon = sky[scene]
+    layers = []
+
+    def gradient(name, a, b):
+        return (f'<linearGradient id="{name}" x2="0" y2="1">'
+                f'<stop stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient>')
+
+    def path(d, fill, opacity=1):
+        layers.append(f'<path d="{d}" fill="{fill}" opacity="{opacity}"/>')
+
+    def light(x, y, radius, color="url(#halo)"):
+        layers.append(f'<circle cx="{x}" cy="{y}" r="{radius}" fill="{color}"/>')
+
+    def hills(y, amplitude, opacity):
+        points = " ".join(f"{x},{int(y + amplitude * (r() - .5))}" for x in range(0, 601, 20))
+        path(f"M{points} V600 H0Z", "#081521", opacity)
+
+    path("M0 0H600V600H0Z", "url(#sky)")
+    if scene in ("aurora", "compass", "wave", "vinyl"):
+        for _ in range(80):
+            light(int(r()*600), int(r()*350), round(.3 + r(), 1), "#cedbe9")
+    if scene in ("sun", "beacon", "aurora"):
+        x = int(260 + 80*r())
+        if scene == "sun":
+            light(x, 316, 204)
+            light(x, 316, 73, "url(#sun)")
+            path("M0 275L103 291 184 333 240 344H0ZM600 257L510 290 406 338 350 344H600Z", "#112132")
+        elif scene == "aurora":
+            layers.append('<g filter="url(#mist)">')
+            for i in range(36):
+                y = int(240 - 2*i + r()*35)
+                path(f"M90 310 Q230 {y} 320 {y+24} T540 20 L540 140 Q410 320 318 {y+70} T90 310", glow, .045)
+            layers.append("</g>")
+            hills(320, 50, .48)
+            for i in range(48):
+                a = int(r()*600)
+                size = int(15 + abs(300-a)*r()*.65)
+                path(f"M{a-16} 347 l16 -{size} 16 {size}Z", "#071725")
         else:
-            shapes.append(f'<path d="M{x:.0f} {y:.0f} a{size:.0f} {size:.0f} 0 0 1 {size:.0f} {size:.0f}" fill="none" stroke="{accent}" stroke-opacity="{op + 0.2:.2f}" stroke-width="{6 + r() * 10:.0f}" stroke-linecap="round"/>')
-    for i in range(6):
-        y = h * (0.12 + i * 0.03) if kind != "music" else unit * 0.1 + i * 10
-        shapes.append(f'<rect x="{w * 0.08:.0f}" y="{y:.0f}" width="{w * (0.1 + r() * 0.25):.0f}" height="3" fill="#fff" fill-opacity="0.12"/>')
-    fs = int(unit * (0.095 if kind != "games" else 0.11))
-    lines = wrap(title, 11 if kind != "games" else 18)
-    ty = h - unit * 0.1 - (len(lines) - 1) * fs * 1.12
-    text = "".join(
-        f'<text x="{w * 0.08:.0f}" y="{ty + i * fs * 1.12:.0f}" font-size="{fs}" font-weight="800" fill="#fff" letter-spacing="-1">{html.escape(line)}</text>'
-        for i, line in enumerate(lines)
-    )
-    sub = f'<text x="{w * 0.08:.0f}" y="{ty + len(lines) * fs * 1.12 + 6:.0f}" font-size="{int(fs * 0.46)}" font-weight="600" fill="#fff" fill-opacity="0.7">{html.escape(subtitle)}</text>' if subtitle else ""
+            hills(283, 58, .21)
+            hills(316, 42, .43)
+            path("M0 348L174 329 230 303 275 299 335 277 394 310 477 324 600 348Z", "#11222a")
+            path("M266 306L282 198H318L334 300Z", "url(#stone)")
+            path("M267 199H333V207H267ZM272 175L300 150 328 175Z", "#07151f")
+            path("M282 175H318V199H282Z", "#ffeabc")
+            path("M300 185L600 89V214Z", "#fff3d4", .22)
+            light(300, 185, 90, "url(#lamp)")
+            light(300, 185, 9, "#fffef2")
+        path("M0 342H600V600H0Z", "url(#sea)")
+        for i in range(68):
+            y = int(345 + 240*r())
+            a = int(x + (r()-.5)*(y-260))
+            path(f"M{a} {y}h{int(5+r()*52)}l-22 2Z", glow, round(.06 + r()*.39, 2))
+    elif scene == "stage":
+        path("M0 0H600V600H0Z", "#080913")
+        spread = int(120 + r()*95)
+        for i in range(12):
+            path(f"M{280+i*3} 86L{300-spread+i*spread//6} 418H300Z", "#ffdfa8", .08)
+        layers.append('<ellipse cx="300" cy="412" rx="184" ry="19" fill="#ffe3b8" filter="url(#mist)"/>')
+        light(300, 85, 73, "url(#lamp)")
+        for flip in ("", "translate(600) scale(-1 1)"):
+            layers.append(f'<g transform="{flip}">')
+            for i in range(5):
+                path(f"M0 0H{202-27*i}Q128 226 76 304L140 480H0Z", "url(#velvet)")
+            layers.append("</g>")
+    elif scene == "portal":
+        arch = "Q300 38 393 182" if r() > .5 else "H393"
+        path(f"M207 386V182{arch}V386Z", "url(#sun)")
+        door = int(270 + r()*90)
+        path(f"M207 386V182L{door} 220V363Z", "#0b1d27")
+        path(f"M207 386L{door} 363 393 386 600 600H0Z", "url(#floor)")
+        light(door + 18, 278, 158, "url(#lamp)")
+    elif scene == "compass":
+        hills(280, 180, .42)
+        hills(390, 90, .8)
+        light(300, 280, 195)
+        layers.append('<circle cx="300" cy="280" r="132" fill="none" stroke="#eddaac" stroke-width="3"/>')
+        for angle in range(0, 360, 90):
+            layers.append(f'<g transform="rotate({angle} 300 280)">')
+            path("M300 113L339 245 300 280Z", "#ffefc8")
+            path("M300 113L261 245 300 280Z", "#476270")
+            layers.append("</g>")
+    elif scene == "vinyl":
+        light(300, 287, 224, "#0a0c18")
+        for radius in range(72, 224, 6):
+            layers.append(f'<circle cx="300" cy="287" r="{radius}" stroke="url(#sun)" stroke-opacity=".36" fill="none"/>')
+        light(300, 287, 68, "url(#sun)")
+        light(300, 287, 10, "#060c17")
+    else:
+        light(264, 290, 193)
+        for x in range(0, 600, 4):
+            height = int(3 + abs(math.sin(x/59))**4 * (22 + 135*r()))
+            path(f"M{x} {290-height}h2v{height*2}h-2Z", "#ff998b" if x < 320 else "#a3cbfc")
+
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" font-family="Inter, Helvetica, Arial, sans-serif">'
-        f'<defs><linearGradient id="g" gradientTransform="rotate({angle} .5 .5)"><stop offset="0" stop-color="{c1}"/><stop offset="1" stop-color="{c2}"/></linearGradient>'
-        f'<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".62"/></linearGradient></defs>'
-        f'<rect width="{w}" height="{h}" fill="url(#g)"/>{"".join(shapes)}<rect width="{w}" height="{h}" fill="url(#s)"/>{text}{sub}</svg>\n'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" width="{w}" height="{h}">'
+        f'<defs>{gradient("sky", top, horizon)}{gradient("sea", "#305b65", "#070e1b")}'
+        f'{gradient("sun", "#fff3c5", glow)}{gradient("stone", "#61747d", "#11202a")}'
+        f'{gradient("floor", "#efdaa9", "#11232f")}{gradient("velvet", "#5a1924", "#0e090f")}'
+        f'<radialGradient id="halo"><stop stop-color="{glow}"/><stop offset="1" stop-color="{glow}" stop-opacity="0"/></radialGradient>'
+        '<radialGradient id="lamp"><stop stop-color="#fffce1"/><stop offset="1" stop-color="#ffcd91" stop-opacity="0"/></radialGradient>'
+        '<radialGradient id="edge" r=".68"><stop offset=".46" stop-opacity="0"/><stop offset="1" stop-opacity=".68"/></radialGradient>'
+        '<filter id="mist" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="12"/></filter></defs>'
+        f'{"".join(layers)}<rect width="600" height="600" fill="url(#edge)"/></svg>\n'
     )
 
 

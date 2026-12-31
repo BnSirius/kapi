@@ -3,7 +3,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { getMediaEventDetail } from '../api/endpoints';
+import { eventImageUrl, getMediaEventDetail } from '../api/endpoints';
 import { useCanWriteSession, useReviewMutations } from '../api/hooks';
 import type { MediaDetailType, MediaEventDetail, ReviewVisibility } from '../api/types';
 import { ErrorState, InlineDeleteConfirm, Poster, ReviewForm, Skeleton, SpoilerText } from '../components';
@@ -405,6 +405,9 @@ export function MediaDetailPage() {
       ) : detail ? (
         <>
           <header className="mdp-hero" data-ratio={ratio}>
+            {detail.image_event && (
+              <img className="mdp-backdrop" src={eventImageUrl(detail.image_event)} alt="" decoding="async" />
+            )}
             <div className="mdp-poster-wrap">
               <Poster
                 eventId={detail.image_event}
@@ -448,15 +451,17 @@ export function MediaDetailPage() {
                   ))}
                 </div>
               )}
-              {renderOverview(detail)}
-              {detail.metadata.attribution && (
-                <p className="mdp-attribution">{detail.metadata.attribution}</p>
-              )}
             </div>
           </header>
 
           <div className="mdp-body">
             <div className="mdp-main">
+              <div className="mdp-card">
+                {renderOverview(detail)}
+                {detail.metadata.attribution && (
+                  <p className="mdp-attribution">{detail.metadata.attribution}</p>
+                )}
+              </div>
               {renderReviewSection(detail)}
             </div>
 

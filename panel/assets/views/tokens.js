@@ -194,7 +194,7 @@ export async function tokensView(ctx) {
   try { webhooks = await webhooksCard(ctx, { registerPagehide: false }); }
   catch { webhooks = null; }
   const wipeAll = () => { wipe(); webhooks?.wipe?.(); };
-  const node = el('div', { class: 'page' }, heading(L('Token’lar', 'Tokens'), L('Uygulamalarına ayrı erişim anahtarları ver ve izinlerini yönet.', 'Give your apps separate access keys and manage their permissions.'), '04'), secretBox, card(L('Erişim token’ları', 'Access tokens'), list), card(L('Yeni erişim token’ı', 'New access token'), el('p', {}, L('Token bir API parolasıdır: izinler ne yapabileceğini, bağlı görünüm hangi veriyi okuyabileceğini belirler.', 'A token is an API password: the permissions decide what it can do, the linked view decides which data it can read.')), form), webhooks?.node ?? null);
+  const node = el('div', { class: 'page panel-grid' }, heading(L('Token’lar', 'Tokens'), L('Uygulamalarına ayrı erişim anahtarları ver ve izinlerini yönet.', 'Give your apps separate access keys and manage their permissions.'), '04'), secretBox, card(L('Erişim token’ları', 'Access tokens'), list), card(L('Yeni erişim token’ı', 'New access token'), el('p', {}, L('Token bir API parolasıdır: izinler ne yapabileceğini, bağlı görünüm hangi veriyi okuyabileceğini belirler.', 'A token is an API password: the permissions decide what it can do, the linked view decides which data it can read.')), form), webhooks?.node ?? null);
   if (alive()) window.addEventListener('pagehide', wipeAll);
   return { node, dispose() { disposed = true; policiesReady = false; wipeAll(); closeDialog(); webhooks?.dispose?.(); window.removeEventListener('pagehide', wipeAll); } };
 }

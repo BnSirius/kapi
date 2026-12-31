@@ -25,10 +25,10 @@ let urls: string[] = [];
 function stubApi(options: Record<string, string> = {}) {
   const mock = createMock(options);
   urls = [];
-  vi.stubGlobal('fetch', (input: string | URL | Request) => {
+  vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     urls.push(url);
-    return mock.request(url).then((r) => mock.toResponse(r));
+    return mock.request(url, init).then((r) => mock.toResponse(r));
   });
 }
 
@@ -60,7 +60,7 @@ interface Case {
   ratio?: string;
 }
 const PAGES: Case[] = [
-  { name: 'Müzik', path: '/muzik', source: 'music', kind: 'artists', poster: true, ratio: '1:1' },
+  { name: 'Müzik', path: '/muzik', source: 'music', kind: 'albums', poster: true, ratio: '1:1' },
   { name: 'İzleme', path: '/izleme', source: 'watch', kind: 'shows', poster: true, ratio: '2:3' },
   { name: 'Oyunlar', path: '/oyunlar', source: 'games', kind: 'games', poster: true, ratio: '16:9' },
   { name: 'Kitaplar', path: '/kitaplar', source: 'books', kind: 'books', poster: true, ratio: '2:3' },
@@ -69,7 +69,7 @@ const PAGES: Case[] = [
 ];
 
 describe.each(PAGES)('$name sayfası', (c) => {
-  it('dolu: hero, KPI şeridi, seri grafiği ve sıralama gösterilir', async () => {
+  it('dolu: hero içi ölçüler, seri grafiği ve sıralama gösterilir', async () => {
     stubApi();
     mount(c.path);
     // sayfa parçası inerken de, veri beklerken de yükleniyor yedeği görünür
@@ -78,13 +78,14 @@ describe.each(PAGES)('$name sayfası', (c) => {
     expect(sec().getAttribute('data-source')).toBe(c.source);
     expect(document.querySelector('.k-sec-hero__title')?.textContent).toBeTruthy();
     expect(document.querySelectorAll('.k-sec-hero__stat').length).toBeGreaterThanOrEqual(1);
-    expect(document.querySelector('.k-sec-kpis .k-stat')).toBeTruthy();
-    await waitFor(() => expect(document.querySelector('.k-sec-chart .k-chart')).toBeTruthy(), { timeout: 5000 });
-    // hero'daki önceki-dönem farkı KPI şeridinde tekrarlanmaz; yerine etkinlik dağılımı gelir
-    expect(document.querySelector('.k-sec-kpis')?.textContent).not.toMatch(/Önceki dönem/);
-    expect(document.querySelector('.k-sec-kpis')?.textContent).toMatch(/Aktif (gün|saat|hafta|ay)/);
+    const stats = sec().querySelector('.k-sec-hero .k-sec-hero__stats');
+    expect(stats?.textContent).toMatch(/Aktif (gün|saat|hafta|ay)/);
+    expect(stats?.textContent).toContain('En uzun seri');
+    expect(sec().querySelector('.k-sec-kpis')).toBeNull();
+    await waitFor(() => expect(sec().querySelector('.k-sec-grid > .k-sec-chart .k-chart')).toBeTruthy(), { timeout: 5000 });
+    expect(sec().querySelector('.k-sec-chart + .k-sec-listcard .k-rank__row .k-rank__bar')).toBeTruthy();
     if (c.poster) {
-      const cards = document.querySelectorAll('.k-rankcard');
+      const cards = sec().querySelectorAll('.k-sec-topstrip .k-rankcard');
       expect(cards.length).toBeGreaterThan(0);
       expect(cards.length).toBeLessThanOrEqual(5);
       expect(cards[0]?.querySelector('.k-poster')?.getAttribute('data-ratio')).toBe(c.ratio);
@@ -134,11 +135,24 @@ describe('activity', () => {
 });
 
 describe('Müzik: sekmeler ve görseller', () => {
+  it('parça listesinden seçili sıralamaya geçerken kart şeridi ve grafik korunur', async () => {
+    stubApi();
+    mount('/muzik');
+    const selector = await screen.findByRole('group', { name: 'Liste türü' });
+    const strip = sec().querySelector('.k-sec-topstrip');
+    const chart = sec().querySelector('.k-sec-chart');
+    expect(within(selector).getByRole('button', { name: 'Parçalar' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(selector).getByRole('button', { name: 'Albümler' }));
+    expect(sec().querySelector('.k-sec-topstrip')).toBe(strip);
+    expect(sec().querySelector('.k-sec-chart')).toBe(chart);
+    expect(screen.getByRole('list', { name: 'Albümler sıralaması' })).toBeTruthy();
+  });
+
   it('sıralama türü sekmeyle değişir', async () => {
     stubApi();
     mount('/muzik');
     const tabs = await screen.findByRole('tablist', { name: 'Sıralama türü' });
-    expect(within(tabs).getByRole('tab', { name: 'Sanatçılar' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(tabs).getByRole('tab', { name: 'Albümler' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.click(within(tabs).getByRole('tab', { name: 'Parçalar' }));
     expect(within(tabs).getByRole('tab', { name: 'Parçalar' }).getAttribute('aria-selected')).toBe('true');
     // "Parça · Sanatçı" adı ikiye ayrılır

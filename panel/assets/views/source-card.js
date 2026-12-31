@@ -136,7 +136,7 @@ const SOURCE_KIND = { lastfm: 'music', listenbrainz: 'music', maloja: 'music', k
 // `{ key, focus, message, reasons }` (`key`: ayar adı ya da `*_set` bayrağı, `focus`: odaklanacak
 // girdinin id'si, `reasons`: aynı eksiği bildiren sunucu `reason` kodları).
 export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, value = response => response?.settings?.enabled, persist, history, required = [] } = {}) {
-  let stored = null, info, alertStrip, alertText, about, describe;
+  let stored = null, info, alertStrip, alertText;
   let disposed = false, pending = 0, committed = false, input, body, toggle, state, node, disclosure;
   let asking = false, status = null, backfill, titleText = name;
   let restore = [], ownership, transfer, note, locked = [], serverRole, openCard = () => {}, askFor = () => {};
@@ -243,13 +243,13 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
     body = el('div', { id: `source-${name}-settings`, class: 'source-card-body', hidden: true });
     body.inert = true;
     // İki sütun: solda bilgi (açıklama, uyarı, sahiplik, silme), sağda form(lar).
-    // Sıra: (kesildiyse tam açıklama) → ne saklanır → uyarı → toplayan/sahiplik → diğer bilgi → silme.
+    // Sıra: tam açıklama → ne saklanır → uyarı → toplayan/sahiplik → diğer bilgi → silme.
     // Kategori/durum satırı (`section-meta`) başlıktaki çip ve grup başlığıyla tekrar olduğu için alınmaz.
     const rest = old.filter(item => item !== heading && attr(item, 'class') !== 'section-meta' && item.className !== 'section-meta');
     const forms = rest.filter(item => tag(item) === 'form');
     const others = rest.filter(item => !forms.includes(item));
     const aboutText = typeof description === 'string' ? description : description?.textContent;
-    about = aboutText ? el('p', { class: 'source-card-about', hidden: true }, aboutText) : null;
+    const about = aboutText ? el('p', { class: 'source-card-about' }, aboutText) : null;
     if (ownership) transfer = ownershipControls(local, name, ownership, value => { ownership = value; committed = false; render(); });
     const noticeText = typeof notice === 'string' ? notice : notice?.text;
     const noticeBox = noticeText ? el('div', { class: 'source-card-notice', role: 'note' }, el('p', {}, noticeText), notice.detail ? el('details', { class: 'more' }, el('summary', {}, L('Ayrıntı', 'Details')), el('p', {}, notice.detail)) : null) : null;
@@ -289,11 +289,11 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
       const open = node.getAttribute('data-open') !== 'true';
       if (!open) wipe();
       body.inert = !open;
+      // Measure the opening body after the card spans the full row.
+      if (open) node.setAttribute('data-open', 'true');
       slide(open);
       disclosure.setAttribute('aria-expanded', String(open));
-      // Tam açıklama yalnız başlıkta kesildiyse gövdede gösterilir.
-      if (open && about && describe) about.hidden = !(typeof describe.scrollWidth === 'number' && describe.scrollWidth > describe.clientWidth + 1);
-      node.setAttribute('data-open', String(open));
+      if (!open) node.setAttribute('data-open', 'false');
     };
     openCard = focusId => {
       if (node.getAttribute('data-open') !== 'true') toggleOpen();
@@ -310,10 +310,20 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
       failure.hidden = false;
       openCard(item.focus);
     };
-    disclosure = el('button', { type: 'button', class: 'source-card-disclosure', 'aria-expanded': 'false', 'aria-controls': body.id, onClick: toggleOpen }, el('span', { class: 'source-card-titleline' }, el('span', { class: 'source-card-name' }, title), chip ? el('span', { class: 'badge' }, chip) : null), describe = el('span', { class: 'source-card-description' }, description));
+    const nameId = `source-${name}-title`;
+    const descriptionId = `source-${name}-description`;
+    const stateId = `source-${name}-state`;
+    const describedBy = [input && stateId, description && descriptionId].filter(Boolean).join(' ');
+    state = el('span', { id: stateId, class: 'source-card-state', 'aria-live': 'polite' });
+    disclosure = el('button', {
+      type: 'button', class: 'source-card-disclosure', 'aria-expanded': 'false', 'aria-controls': body.id,
+      'aria-labelledby': nameId, 'aria-describedby': describedBy || null, onClick: toggleOpen,
+    }, el('span', { class: 'source-card-titleline' }, el('span', { id: nameId, class: 'source-card-name' }, title), input ? state : null));
+    const describe = el('div', { class: 'source-card-detail' },
+      el('span', { id: descriptionId, class: 'source-card-description' }, description),
+      chip ? el('span', { class: 'source-card-chip badge' }, chip) : null);
     const failure = errorBox();
     failure.className += ' source-card-error';
-    state = el('span', { class: 'source-card-state', 'aria-live': 'polite' });
     toggle = input ? el('button', { type: 'button', class: 'source-switch', role: 'switch', 'aria-label': L(`${title} etkin`, `${title} enabled`), onClick: async () => {
       if (!alive() || pending || toggle.disabled) return;
       const desired = !committed;
@@ -351,7 +361,7 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
       // Girdiler `busy` bitmeden etkin olmaz: odaklanma en son yapılır.
       if (ask && alive()) askFor(ask);
     } }, el('span', { class: 'source-switch-thumb', 'aria-hidden': 'true' })) : null;
-    const control = input ? el('div', { class: 'source-card-control' }, state, toggle) : el('span', { class: 'source-card-control source-card-dependency' }, dependency ?? L('Bağlı servis', 'Connected service'));
+    const control = input ? el('div', { class: 'source-card-control' }, toggle) : el('span', { class: 'source-card-control source-card-dependency' }, dependency ?? L('Bağlı servis', 'Connected service'));
     node.className += ' source-card';
     node.setAttribute('data-open', 'false');
     if (SOURCE_KIND[name]) node.setAttribute('data-source', SOURCE_KIND[name]);
@@ -359,7 +369,7 @@ export function sourceCardContext(ctx, { name, path = `/v1/sources/${name}`, val
     backfill = el('p', { class: 'source-card-backfill', role: 'status', hidden: true }, el('span', { class: 'source-card-backfill-dot', 'aria-hidden': 'true' }), L('Geçmiş arka planda çekiliyor', 'Fetching history in the background'));
     alertText = el('span', {});
     alertStrip = el('div', { class: 'source-card-alert', role: 'status', hidden: true }, alertText, el('button', { type: 'button', class: 'secondary', onClick: () => openCard() }, L('Bağlantı ayarlarını aç', 'Open connection settings')));
-    node.replaceChildren(el('div', { class: 'source-card-header' }, sourceIcon(SOURCE_KIND[name]), el('h3', {}, disclosure), control, el('span', { class: 'source-card-chevron', 'aria-hidden': 'true' })), alertStrip, note, backfill, failure, body);
+    node.replaceChildren(el('div', { class: 'source-card-header' }, sourceIcon(SOURCE_KIND[name]), el('h3', {}, disclosure), control, describe, el('span', { class: 'source-card-chevron', 'aria-hidden': 'true' })), alertStrip, note, backfill, failure, body);
     render();
     return node;
   }

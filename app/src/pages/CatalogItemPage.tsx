@@ -479,31 +479,30 @@ export function CatalogItemPage() {
               </div>
             </header>
 
-            <div className="cat-stats" aria-label={L('Geçmiş özeti', 'History summary')}>
-              <div className="cat-stat">
-                <span className="cat-stat__label">{L('Kayıt', 'Activity')}</span>
-                <strong className="cat-stat__value k-num">{countLabelFor(detail.kind, detail.history_summary.count)}</strong>
-              </div>
-              <div className="cat-stat">
-                <span className="cat-stat__label">{L('Toplam süre', 'Total duration')}</span>
-                <strong className="cat-stat__value k-num">
-                  {detail.history_summary.total_seconds > 0
-                    ? formatDuration(detail.history_summary.total_seconds)
-                    : '—'}
-                </strong>
-              </div>
-              <div className="cat-stat">
-                <span className="cat-stat__label">{L('İlk tarih', 'First seen')}</span>
-                <strong className="cat-stat__value">{firstDate || '—'}</strong>
-              </div>
-              <div className="cat-stat">
-                <span className="cat-stat__label">{L('Son tarih', 'Last seen')}</span>
-                <strong className="cat-stat__value">{lastDate || '—'}</strong>
-              </div>
-            </div>
-
             <div className="cat-body">
               <div className="cat-main">
+                <div className="cat-stats" aria-label={L('Geçmiş özeti', 'History summary')}>
+                  <div className="cat-stat">
+                    <span className="cat-stat__label">{L('Kayıt', 'Activity')}</span>
+                    <strong className="cat-stat__value k-num">{countLabelFor(detail.kind, detail.history_summary.count)}</strong>
+                  </div>
+                  <div className="cat-stat">
+                    <span className="cat-stat__label">{L('Toplam süre', 'Total duration')}</span>
+                    <strong className="cat-stat__value k-num">
+                      {detail.history_summary.total_seconds > 0
+                        ? formatDuration(detail.history_summary.total_seconds)
+                        : '—'}
+                    </strong>
+                  </div>
+                  <div className="cat-stat">
+                    <span className="cat-stat__label">{L('İlk tarih', 'First seen')}</span>
+                    <strong className="cat-stat__value">{firstDate || '—'}</strong>
+                  </div>
+                  <div className="cat-stat">
+                    <span className="cat-stat__label">{L('Son tarih', 'Last seen')}</span>
+                    <strong className="cat-stat__value">{lastDate || '—'}</strong>
+                  </div>
+                </div>
                 {renderChildrenSection(detail)}
                 {renderReviewCard(detail)}
               </div>

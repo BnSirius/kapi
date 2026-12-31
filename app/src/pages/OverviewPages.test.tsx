@@ -25,23 +25,61 @@ afterEach(() => {
 const T = { timeout: 5000 };
 
 describe('Genel bakış', () => {
-  it('dolu: şimdi hero, dönem cümlesi, KPI, raflar, ritim', async () => {
+  it('canlı kart, birleşik vitrin, dört kaynak ve üç ritim görünümü', async () => {
     installMock({ gorsel: '0' });
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: (entries: { contentRect: { width: number; height: number } }[]) => void) {}
+      observe() { this.callback([{ contentRect: { width: 560, height: 190 } }]); }
+      disconnect() {}
+    });
     const { container } = mount(<Overview />, '/?period=2026-11');
-    expect(await screen.findByText('Şimdi çalıyor', {}, T)).toBeTruthy();
-    // Genel bakış ayın özeti: ay cümlesi ve aynı yılın Yıl özeti'ne bağlantı.
-    expect(await screen.findByText(/müzik dinledin/, {}, T)).toBeTruthy();
-    expect(container.querySelector('.ov-sentence')?.textContent).toMatch(/^Kasım 2026'da /);
+    await screen.findByText('Şimdi dinleniyor', {}, T);
+    await screen.findByRole('heading', { name: 'Devam Et ve Son Medyalar' }, T);
+    expect(container.querySelector('.ov-now__progress')).toBeTruthy();
+    expect(container.querySelector('.ov-period-hero')).toBeNull();
+    expect(container.querySelectorAll('.ov-poster-card')).toHaveLength(5);
     expect(screen.getByRole('link', { name: /2026 yıl özeti/ }).getAttribute('href')).toBe('/ozetler?period=2026');
-    expect(screen.getAllByRole('link', { name: /sayfasına git/ })).toHaveLength(6);
+    expect(container.querySelectorAll('.ov-totals a')).toHaveLength(4);
     expect(screen.getAllByText(/▲|▼|= %0|yeni/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('heading', { name: 'En çok dinlediklerin' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'En çok oynadığın oyunlar' })).toBeTruthy();
-    expect(await screen.findByRole('img', { name: 'Haftanın günü ve saate göre yoğunluk' }, T)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Son 12 ay gün gün' })).toBeTruthy();
+    expect(await screen.findByRole('img', { name: /Aylık Aktivite Ritmi/ }, T)).toBeTruthy();
+    await waitFor(() => expect(container.querySelectorAll('.k-chart .recharts-area-curve')).toHaveLength(4), T);
+    expect(Array.from(container.querySelectorAll('.k-chart linearGradient stop:first-child'), stop => stop.getAttribute('stop-color')))
+      .toEqual(['#f0506e', '#a98bfa', '#25b9e8', '#38d39f']);
+    expect(await screen.findByText('Dönemin Öne Çıkanları', {}, T)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Isı haritası' }));
+    await screen.findByRole('heading', { name: 'Son 12 ay gün gün' }, T);
+    fireEvent.click(screen.getByRole('button', { name: 'Saatlik' }));
+    await screen.findByRole('img', { name: 'Haftanın günü ve saate göre yoğunluk' }, T);
     // Görselsiz veri: poster yedeği (baş harf), img yok
     expect(container.querySelector('.ov-rank img')).toBeNull();
     expect(container.querySelector('.ov-rank .k-poster__initial')).not.toBeNull();
+  });
+
+  it('canlı kayıt yoksa dönem vitrini ve son incelemeler gösterilir', async () => {
+    installMock();
+    const inner = globalThis.fetch;
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/v1/now')) return Promise.resolve(Response.json({ listening: null, watching: null, game: null, app: null }));
+      if (url.includes('/v1/reviews')) {
+        requests.push(url);
+        return Promise.resolve(Response.json({ items: [
+          { title: 'Kıyıda', kind: 'movie', item_key: '1', rating: 8, body: 'Sakin bir anlatım.' },
+          { title: 'Sis', kind: 'game', item_key: '2', rating: null, body: 'Gizli son', spoiler: true },
+        ] }));
+      }
+      return inner(input, init);
+    });
+    const { container } = mount(<Overview />, '/?period=2026-11');
+    await screen.findByText('Son İncelemeler ve Notlar', {}, T);
+    expect(requests[0]).toContain('limit=4');
+    expect(requests[0]).toContain('sort=updated');
+    expect(container.querySelector('.ov-period-hero .ov-sentence')?.textContent).toMatch(/^Kasım 2026'da /);
+    expect(screen.getByText('8/10').closest('a')?.getAttribute('href')).toBe('/incelemeler');
+    expect(screen.getByText('Sakin bir anlatım.')).toBeTruthy();
+    expect(screen.queryByText('Gizli son')).toBeNull();
   });
 
   it('karşılaştırma etiketi: süren dönemde (comparison.partial) "aynı günlerine", geçmiş dönemde eski metin', async () => {
@@ -49,13 +87,13 @@ describe('Genel bakış', () => {
     try {
       installMock();
       mount(<Overview />, '/?period=2026-11');
-      await screen.findByRole('heading', { name: 'En çok dinlediklerin' }, T);
+      await screen.findByRole('heading', { name: 'Devam Et ve Son Medyalar' }, T);
       expect(screen.getAllByText('geçen ayın aynı günlerine göre').length).toBeGreaterThan(0);
       expect(screen.queryByText('önceki aya göre')).toBeNull();
       cleanup();
       installMock();
       mount(<Overview />, '/?period=2026-10');
-      await screen.findByRole('heading', { name: 'En çok dinlediklerin' }, T);
+      await screen.findByRole('heading', { name: 'Devam Et ve Son Medyalar' }, T);
       expect(screen.getAllByText('önceki aya göre').length).toBeGreaterThan(0);
       expect(screen.queryByText('geçen ayın aynı günlerine göre')).toBeNull();
     } finally {
@@ -66,14 +104,15 @@ describe('Genel bakış', () => {
   it('görsel kimliği varsa poster /v1/image/events/{id} ister', async () => {
     installMock();
     const { container } = mount(<Overview />, '/?period=2026-11');
-    await screen.findByRole('heading', { name: 'En çok dinlediklerin' }, T);
+    await screen.findByRole('heading', { name: 'Devam Et ve Son Medyalar' }, T);
     expect(container.querySelector('.ov-rank img')?.getAttribute('src')).toMatch(/^\/v1\/image\/events\//);
   });
 
-  it('tür değiştirici albüm/sanatçı rafını değiştirir; yıl dönemi aya çevrilir (yıl Yıl özeti sayfasındadır)', async () => {
+  it('tür değiştirici albüm/sanatçı seçimini değiştirir; yıl dönemi aya çevrilir (yıl Yıl özeti sayfasındadır)', async () => {
     installMock();
     mount(<Overview />, '/?period=2025');
-    await screen.findByRole('heading', { name: 'En çok dinlediklerin' }, T);
+    await screen.findByRole('heading', { name: 'Devam Et ve Son Medyalar' }, T);
+    fireEvent.click(screen.getByRole('button', { name: 'Müzik' }));
     fireEvent.click(screen.getByRole('button', { name: 'Sanatçılar' }));
     expect(screen.getByRole('button', { name: 'Sanatçılar' }).getAttribute('aria-pressed')).toBe('true');
     // Geçmiş yıl → o yılın ilk ayı; URL de güncellenir.
@@ -85,7 +124,7 @@ describe('Genel bakış', () => {
     installMock({ senaryo: 'bos' });
     mount(<Overview />, '/?period=2026-11');
     expect(await screen.findByText('Bu dönemde kayıt yok', {}, T)).toBeTruthy();
-    expect(screen.queryByText('Şimdi çalıyor')).toBeNull();
+    expect(screen.queryByText('Şimdi dinleniyor')).toBeNull();
     // Hangi kaynakların açık olduğu uygulama oturumundan okunamaz: iki durum da söylenir, Kaynaklar sayfasına bağlantı verilir.
     expect(screen.getByText(/Henüz kaynak bağlamadıysan/)).toBeTruthy();
     expect(screen.getByText(/ilk veriler birkaç dakika içinde gelir/)).toBeTruthy();
@@ -97,7 +136,7 @@ describe('Genel bakış', () => {
     mount(<Overview />, '/?period=2026-11');
     const alerts = await screen.findAllByRole('alert', {}, T);
     expect(within(alerts[0]!).getByRole('button', { name: 'Yeniden dene' })).toBeTruthy();
-    // özet, ritim ve ısı haritası aynı nedenle düşer; yine de tek uyarı görünür
+    // Özet başarısızsa alt paneller yüklenmez.
     await new Promise((r) => setTimeout(r, 300));
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getAllByText('Bu dönemin özeti hazırlanamadı. Yeniden dene; sürerse panelde Kaynaklar’a bak.')).toHaveLength(1);
@@ -106,7 +145,7 @@ describe('Genel bakış', () => {
   it('şimdi: image_event ile hero backdrop ve poster /v1/image/events/{id} ister; rozet küçük görsel taşır', async () => {
     installMock();
     const { container } = mount(<Overview />, '/?period=2026-11');
-    await screen.findByText('Şimdi çalıyor', {}, T);
+    await screen.findByText('Şimdi dinleniyor', {}, T);
     expect(container.querySelector('.ov-now .k-hero__img')?.getAttribute('src')).toMatch(/^\/v1\/image\/events\/m\d\d$/);
     expect(container.querySelector('.ov-now__art img')?.getAttribute('src')).toMatch(/^\/v1\/image\/events\//);
     expect(container.querySelector('.ov-now__glyph')).toBeNull();
@@ -116,7 +155,7 @@ describe('Genel bakış', () => {
   it('şimdi: görsel kimliği yoksa baş harf kutusu yerine ışımalı yedek, kompakt hero', async () => {
     installMock({ gorsel: '0' });
     const { container } = mount(<Overview />, '/?period=2026-11');
-    await screen.findByText('Şimdi çalıyor', {}, T);
+    await screen.findByText('Şimdi dinleniyor', {}, T);
     expect(container.querySelector('.ov-now__art')).toBeNull();
     expect(container.querySelector('.ov-now .k-poster__initial')).toBeNull();
     expect(container.querySelector('.ov-now__glyph svg')).not.toBeNull();
@@ -130,7 +169,7 @@ describe('Genel bakış', () => {
     expect(await screen.findByText('Şimdi aktif', {}, T)).toBeTruthy();
   });
 
-  it('raf kartları: dizi (scope=show), film/oyun/kitap (scope=event) ayrıntı penceresini açar; müzik kartları açmaz', async () => {
+  it('vitrin kartları: dizi (scope=show), film/oyun/kitap (scope=event) ayrıntı sayfasını açar; müzik kartları açmaz', async () => {
     installMock();
     const seen: string[] = [];
     const inner = globalThis.fetch;
@@ -147,7 +186,7 @@ describe('Genel bakış', () => {
         <Where />
       </MemoryRouter>,
     );
-    await screen.findByRole('heading', { name: 'En çok izlediklerin' }, T);
+    await screen.findByRole('heading', { name: 'Devam Et ve Son Medyalar' }, T);
 
     // Müzik kartlarında tetikleyici düğme yok
     expect(container.querySelector('.ov-rank[data-source="music"] .ov-rank__btn')).toBeNull();
@@ -163,10 +202,11 @@ describe('Genel bakış', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(seen.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=show'))).toBe(true), T);
     fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
-    await screen.findByRole('heading', { name: 'En çok izlediklerin' }, T);
+    await screen.findByRole('heading', { name: 'Devam Et ve Son Medyalar' }, T);
 
     // Film -> /medya/:id?scope=event
     seen.length = 0;
+    fireEvent.click(screen.getByRole('button', { name: 'İzleme' }));
     fireEvent.click(screen.getByRole('button', { name: 'Filmler' }));
     const movieBtn = await waitFor(() => {
       const b = container.querySelector('.ov-rank[data-source="watch"] .ov-rank__btn') as HTMLButtonElement | null;
@@ -179,7 +219,7 @@ describe('Genel bakış', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(seen.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=event'))).toBe(true), T);
     fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
-    await screen.findByRole('heading', { name: 'En çok izlediklerin' }, T);
+    await screen.findByRole('heading', { name: 'Devam Et ve Son Medyalar' }, T);
 
     // Oyun -> /medya/:id?scope=event
     seen.length = 0;
@@ -191,7 +231,7 @@ describe('Genel bakış', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(seen.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=event'))).toBe(true), T);
     fireEvent.click(screen.getByRole('button', { name: 'Geri' }));
-    await screen.findByRole('heading', { name: 'En çok izlediklerin' }, T);
+    await screen.findByRole('heading', { name: 'Devam Et ve Son Medyalar' }, T);
 
     // Kitap -> /medya/:id?scope=event
     seen.length = 0;
@@ -204,10 +244,10 @@ describe('Genel bakış', () => {
     await waitFor(() => expect(seen.some((u) => u.includes('/v1/media/events/') && u.includes('/detail?scope=event'))).toBe(true), T);
   });
 
-  it('görsel kimliği yokken raf kartlarında ayrıntı düğmesi gösterilmez', async () => {
+  it('görsel kimliği yokken vitrin kartlarında ayrıntı düğmesi gösterilmez', async () => {
     installMock({ gorsel: '0' });
     const { container } = mount(<Overview />, '/?period=2026-11');
-    await screen.findByRole('heading', { name: 'En çok izlediklerin' }, T);
+    await screen.findByRole('heading', { name: 'Devam Et ve Son Medyalar' }, T);
     expect(container.querySelector('.ov-rank__btn')).toBeNull();
   });
 });

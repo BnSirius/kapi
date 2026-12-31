@@ -458,6 +458,11 @@ test('app shell replaces all static Turkish index.html text when English is acti
   brand.setAttribute('aria-label', 'kapi genel bakış');
   const nav = register('#navigation', Object.assign(new MiniElement('nav'), { id: 'navigation' }));
   nav.setAttribute('aria-label', 'Ana gezinme');
+  const navGroups = [['summary', 'Özet'], ['manage', 'Yönetim'], ['vault', 'Kasa']].map(([group, label]) => {
+    const node = register(`.nav-group-label[data-group="${group}"]`, new MiniElement('span'));
+    node.textContent = label;
+    return node;
+  });
   const navLinks = [
     ['genel', 'Genel bakış'], ['bugun', 'Bugün'], ['ozetler', 'Özetler'], ['kaynaklar', 'Kaynaklar'],
     ['gorunumler', 'Görünümler'], ['gizlilik', 'Gizlilik'], ['tokenlar', 'Token’lar'], ['senkron', 'Senkron'],
@@ -518,6 +523,7 @@ test('app shell replaces all static Turkish index.html text when English is acti
   assert.equal(rail.getAttribute('aria-label'), 'Panel tools');
   assert.equal(brand.getAttribute('aria-label'), 'kapi overview');
   assert.equal(nav.getAttribute('aria-label'), 'Main navigation');
+  assert.deepEqual(navGroups.map(group => group.textContent), ['Summary', 'Management', 'Vault']);
   assert.deepEqual(navLinks.map(link => link.children[0].textContent), ['Overview', 'Today', 'Recaps', 'Sources', 'Views', 'Privacy', 'Tokens', 'Sync', 'Account', 'Data', 'Updates']);
   assert.equal(paletteSpan.textContent, 'Search or go…');
   assert.equal(themeLabel.textContent, 'Appearance');

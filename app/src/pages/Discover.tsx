@@ -252,7 +252,7 @@ function TitleShelf({ title, subtitle, results, icon, emptyText, action }: {
   return (
     <Shelf title={title} subtitle={subtitle} action={action} className="dc-shelf">
       {results.map((t) => (
-        <ShelfItem key={`${t.kind}-${t.tmdb_id}`} width={160}><TitleCard t={t} /></ShelfItem>
+        <ShelfItem key={`${t.kind}-${t.tmdb_id}`}><TitleCard t={t} /></ShelfItem>
       ))}
     </Shelf>
   );
@@ -371,7 +371,7 @@ export function Discover() {
   return (
     <FollowChanged.Provider value={followChanged}>
       <div className="k-page dc-page" data-source="watch">
-        <Reveal><ContinueSection q={cont} /></Reveal>
+        <Reveal className="dc-hero"><ContinueSection q={cont} /></Reveal>
         <Reveal delay={0.06}><CalendarSection q={cal} /></Reveal>
         <Reveal delay={0.08}><FollowsSection q={follows} /></Reveal>
         <Reveal delay={0.1}><RecommendationsSection q={recs} /></Reveal>

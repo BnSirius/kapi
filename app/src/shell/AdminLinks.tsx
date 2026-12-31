@@ -26,36 +26,27 @@ export function SourcesLink({ className = 'k-btn' }: { className?: string }) {
   );
 }
 
-export function AdminLinks({ collapsed = false }: { collapsed?: boolean }) {
+export function AdminLinks({ collapsed = false, compact = false }: { compact?: boolean; collapsed?: boolean }) {
   const readOnly = useReadOnly();
   const label = L('Kaynakları bağla ve ayarla', 'Connect sources and settings');
-  const kind = L('yönetim paneli', 'admin panel');
-  const note = L('parola gerekir', 'password required');
-  if (!readOnly) {
-    return (
-      <a className="k-navlink" href="/panel/" aria-label={`${label}, ${kind}`} title={collapsed ? `${label} · ${kind}` : panelExplain()}>
-        <ExternalLink size={20} />
-        <span className="k-navlink__text">
-          {label}
-          <small className="k-navlink__note">{kind}</small>
-        </span>
-      </a>
-    );
-  }
+  const note = readOnly ? L('parola gerekir', 'password required') : L('yönetim paneli', 'admin panel');
+  const PanelIcon = readOnly ? Lock : ExternalLink;
   const login = L('Parolayla giriş', 'Sign in with password');
   return (
     <>
-      <a className="k-navlink" href="/panel/" data-locked="true" aria-label={`${label}, ${note}`} title={collapsed ? `${label} · ${note}` : panelExplain()}>
-        <Lock size={20} />
+      <a className="k-navlink k-adminlink" href="/panel/" data-locked={readOnly || undefined} aria-label={`${label}, ${note}`} title={collapsed ? `${label} · ${note}` : panelExplain()}>
+        <PanelIcon size={compact ? 12 : 16} aria-hidden="true" />
         <span className="k-navlink__text">
-          {label}
-          <small className="k-navlink__note">{note}</small>
+          {compact ? 'Panel' : label}
+          {(!compact || readOnly) && <small className="k-navlink__note">{note}</small>}
         </span>
       </a>
-      <a className="k-navlink" href={LOGIN_PATH} title={collapsed ? login : L('Salt okuma kipindesin; parolayla girersen yönetim de açılır.', 'You are in read-only mode; sign in with your password to manage too.')}>
-        <KeyRound size={20} />
-        <span className="k-navlink__text">{login}</span>
-      </a>
+      {readOnly && (
+        <a className="k-navlink k-adminlogin" href={LOGIN_PATH} aria-label={login} title={collapsed ? login : L('Salt okuma kipindesin; parolayla girersen yönetim de açılır.', 'You are in read-only mode; sign in with your password to manage too.')}>
+          <KeyRound size={compact ? 13 : 16} aria-hidden="true" />
+          <span className="k-navlink__text">{login}</span>
+        </a>
+      )}
     </>
   );
 }

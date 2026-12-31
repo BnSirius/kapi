@@ -9,7 +9,7 @@ export function dataView(ctx) {
   const exp = exportCard(ctx);
   const system = systemCard(ctx);
   const backups = backupsCard(ctx);
-  const node = el('div', { class: 'page' },
+  const node = el('div', { class: 'page panel-grid data-page' },
     heading(L('Veri', 'Data'), L('Dönem sınırları için saat dilimini seç, kasandaki veriyi dışa aktar, sistem durumunu izle ve şifreli yedekleri yönet.', 'Choose the time zone for period boundaries, export your vault data, check system health and manage encrypted backups.'), '10'),
     tz.node, exp.node, system.node, backups.node);
   return { node, dispose() { tz.dispose?.(); exp.dispose?.(); system.dispose?.(); backups.dispose?.(); } };

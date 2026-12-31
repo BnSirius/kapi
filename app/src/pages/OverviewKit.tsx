@@ -3,10 +3,10 @@ import { motion, useReducedMotion } from 'motion/react';
 import type { ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import type { RankingRow, StatsSummary } from '../api/types';
-import { CountUp, Poster, type PosterRatio } from '../components';
+import { CountUp, Poster } from '../components';
 import { formatDuration, formatNumber } from '../lib/format';
 import type { SourceKey } from '../lib/sources';
-import { periodPhrase, rankLabel, sentenceParts } from './OverviewLib';
+import { periodPhrase, sentenceParts } from './OverviewLib';
 import { isEn, L } from '../lib/i18n';
 
 /** Girişte hafifçe yükselerek belirir (reduced-motion'da animasyonsuz). `delay` sıra gecikmesi (sn). */
@@ -54,16 +54,14 @@ export function rankMeta(row: RankingRow, unit: string, unitOne?: string): strin
   return parts.join(' · ');
 }
 
-/** Raf kartı: poster (görsel kimliği varsa görsel, yoksa degrade + baş harf), sıra numarası, ad ve alt metin. */
-export function RankCard({ row, rank, source, ratio = '2:3', unit, unitOne, onOpen }: {
-  row: RankingRow; rank: number; source: SourceKey; ratio?: PosterRatio; unit: string; unitOne?: string;
+export function RankCard({ groupCount, row, kind, source, unit, unitOne, onOpen }: {
+  groupCount: number; row: RankingRow; kind: string; source: SourceKey; unit: string; unitOne?: string;
   onOpen?: (trigger: HTMLElement) => void;
 }) {
   return (
-    <article className={onOpen ? 'ov-rank ov-rank--interactive' : 'ov-rank'} data-source={source}>
+    <article className={onOpen ? "ov-poster-card ov-rank ov-rank--interactive" : "ov-poster-card ov-rank"} data-source={source}>
       <div className="ov-rank__art">
-        <Poster eventId={row.image_event} title={row.name} source={source} ratio={ratio} />
-        <span className="ov-rank__no k-num" aria-hidden="true">{rankLabel(rank)}</span>
+        <Poster eventId={row.image_event} title={row.name} source={source} hover={false} />
       </div>
       <h3 className="ov-rank__name" title={row.name}>
         {onOpen ? (
@@ -77,15 +75,14 @@ export function RankCard({ row, rank, source, ratio = '2:3', unit, unitOne, onOp
           </button>
         ) : row.name}
       </h3>
-      <p className="ov-rank__meta k-num">{rankMeta(row, unit, unitOne)}</p>
+      <p className="ov-rank__meta k-num">{kind} · {rankMeta(row, unit, unitOne)}</p>
+      <progress className="ov-rank__accent" max={Math.max(1, groupCount)} value={row.count}
+        aria-label={L(`${kind} sıralamasındaki kayıt payı`, `Share of ranked entries · ${kind}`)} />
     </article>
   );
 }
 
-/**
- * Dönemin anlatı cümlesi ("Kasım 2026'da 38 sa müzik dinledin, …"). Yalnız Özetler sayfasının kapağında kullanılır:
- * Genel bakış sayıları KPI kartlarında verir, anlatı Özetler'e aittir (iki sayfa aynı şeyi söylemesin).
- */
+/** Dönemin anlatı cümlesi. */
 export function PeriodSentence({ summary, periodKey, className }: { summary: StatsSummary; periodKey: string; className?: string }) {
   const parts = sentenceParts(summary.totals, summary.usage);
   return (

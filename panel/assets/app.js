@@ -45,6 +45,9 @@ function localizeShell() {
   set('.rail', 'Panel tools', 'aria-label');
   set('.brand', 'kapi overview', 'aria-label');
   set('#navigation', 'Main navigation', 'aria-label');
+  set('.nav-group-label[data-group="summary"]', 'Summary');
+  set('.nav-group-label[data-group="manage"]', 'Management');
+  set('.nav-group-label[data-group="vault"]', 'Vault');
   set('#palette-open span', 'Search or go…');
   set('#connection', 'Connecting');
   set('#theme-label', 'Appearance');
@@ -86,44 +89,6 @@ function setupLanguage() {
       type: 'button', lang: value, 'aria-pressed': String(value === lang), 'aria-label': name, title: name, onClick: () => changeLanguage(value),
     }, value.toUpperCase())));
   tools.insertBefore(group, theme ?? tools.firstChild);
-}
-
-/**
- * Arama çubuğunu üst çubuğun tam ortasında tutar (dilden bağımsız): iki yan sütuna başlık ve araçların
- * genişini en az genişlik olarak verir. Bu simetriye yer yetmezse ayar kaldırılır; çubuk aradaki boşluğa sığar.
- */
-function centerPalette() {
-  const bar = document.querySelector('.topbar');
-  const title = bar?.querySelector('.topbar-title');
-  const tools = bar?.querySelector('.topbar-tools');
-  if (!bar || !title || !tools || typeof ResizeObserver !== 'function') return;
-  // Sütun genişliğinden bağımsız ölçü: görünür çocukların kapladığı yatay aralık.
-  const span = node => {
-    const rects = [...node.children].map(child => child.getBoundingClientRect()).filter(rect => rect.width > 0);
-    return rects.length ? Math.max(...rects.map(rect => rect.right)) - Math.min(...rects.map(rect => rect.left)) : 0;
-  };
-  const room = () => {
-    const style = getComputedStyle(bar);
-    const inner = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const side = Math.ceil(Math.max(span(title), span(tools)));
-    return { side, fits: inner - 2 * side - 2 * (parseFloat(style.columnGap) || 0) >= 170 };
-  };
-  const fit = () => {
-    // Masaüstü düzeni değilse (başlık gizli) hiçbir ayar uygulanmaz.
-    if (!title.offsetParent) { bar.classList.remove('is-compact'); bar.style.removeProperty('--side'); return; }
-    bar.classList.remove('is-compact');
-    let { side, fits } = room();
-    if (!fits) { bar.classList.add('is-compact'); ({ side, fits } = room()); }
-    const value = fits ? `${side}px` : '';
-    if (bar.style.getPropertyValue('--side') !== value) value ? bar.style.setProperty('--side', value) : bar.style.removeProperty('--side');
-  };
-  const observer = new ResizeObserver(fit);
-  for (const node of [bar, ...title.children, ...tools.children]) observer.observe(node);
-  // Gizli → görünür (ör. giriş sonrası "Oturumu kapat") ve metin değişimleri ResizeObserver'a her zaman yansımaz.
-  // Geri çağrı zaten mikro görevde toplu gelir; rAF arka plan sekmesinde durduğu için kullanılmaz.
-  new MutationObserver(fit).observe(tools, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
-  document.fonts?.ready?.then(fit);
-  fit();
 }
 
 localizeShell();
@@ -192,7 +157,6 @@ function setupAccent() {
 
 setupLanguage();
 setupAccent();
-centerPalette();
 
 const state = { status: null, now: null, today: null };
 let authenticated = false;
@@ -240,8 +204,8 @@ function notify(message, failed = false) {
 }
 
 function connectionState(value) {
-  connection.textContent = ({ live: L('Canlı bağlantı', 'Live connection'), connecting: L('Bağlanıyor', 'Connecting'), offline: L('Bağlantı kesildi · yeniden deneniyor', 'Disconnected · retrying'), locked: L('Kasa kilitli', 'Vault locked'), login: L('Giriş gerekli', 'Sign-in required'), setup: L('Kurulum gerekli', 'Setup required') })[value] || value;
-  connection.title = connection.textContent;
+  connection.textContent = ({ live: L('Bağlı', 'Connected'), connecting: L('Bağlanıyor', 'Connecting'), offline: L('Bağlantı kesildi', 'Disconnected'), locked: L('Kasa kilitli', 'Vault locked'), login: L('Giriş gerekli', 'Sign-in required'), setup: L('Kurulum gerekli', 'Setup required') })[value] || value;
+  connection.title = value === 'offline' ? L('Bağlantı kesildi · yeniden deneniyor', 'Disconnected · retrying') : connection.textContent;
   connection.dataset.state = value;
 }
 
@@ -412,7 +376,7 @@ async function renderRoute() {
     else link.removeAttribute('aria-current');
   }
   document.title = `kapi · ${titles[route]}`;
-  if (pageTitle) pageTitle.textContent = titles[route];
+  if (pageTitle) pageTitle.textContent = route === 'genel' ? L('Kontrol Paneli', 'Control Panel') : titles[route];
   content.setAttribute('aria-busy', 'true');
   content.append(el('p', { class: 'loading', role: 'status' }, L('Veriler alınıyor…', 'Loading data…')));
   const ctx = viewContext(signal);

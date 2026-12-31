@@ -50,22 +50,27 @@ export function TopBar() {
     <header className="k-topbar" data-hidden={hidden} data-period={item?.period ? 'true' : 'false'} onFocusCapture={show}>
       <h1 className="k-topbar__title" data-source={item?.source}>
         {item?.source && <span className="k-topbar__dot" aria-hidden="true" />}
-        {item?.label ?? (pathname.startsWith('/medya/') ? L('Medya', 'Media') : pathname.startsWith('/katalog/') ? L('Katalog', 'Catalog') : 'kapi')}
+        <span className="k-topbar__title-text">
+          {item?.label ?? (pathname.startsWith('/medya/') ? L('Medya', 'Media') : pathname.startsWith('/katalog/') ? L('Katalog', 'Catalog') : 'kapi')}
+        </span>
       </h1>
+      <Link
+        to="/ara"
+        className="k-searchpill"
+        aria-keyshortcuts="Control+k Meta+k"
+        aria-label={L('Ara (Ctrl+K)', 'Search (Ctrl+K)')}
+        title={L('Ara (Ctrl+K)', 'Search (Ctrl+K)')}
+        aria-current={item?.path === '/ara' ? 'page' : undefined}
+      >
+        <Search size={18} aria-hidden="true" />
+        <span className="k-searchpill__text">{L('Katalogda ara…', 'Search catalog…')}</span>
+        <kbd className="k-searchpill__kbd">Ctrl K</kbd>
+      </Link>
       {item?.period && <PeriodPicker onMenuOpenChange={setMenuOpen} />}
       <div className="k-topbar__tools">
-        <Link
-          to="/ara"
-          className="k-iconbtn"
-          aria-label={L('Ara (Ctrl+K)', 'Search (Ctrl+K)')}
-          title={L('Ara (Ctrl+K)', 'Search (Ctrl+K)')}
-          aria-current={pathname === '/ara' ? 'page' : undefined}
-        >
-          <Search size={18} aria-hidden="true" />
-        </Link>
+        <ThemeSwitch />
         <LangSwitch />
         <AccentPicker />
-        <ThemeSwitch />
       </div>
     </header>
   );

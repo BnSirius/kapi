@@ -1,8 +1,8 @@
 import { lazy, Suspense } from 'react';
-import type { SeriesChartProps } from './ChartsImpl';
+import type { MultiAreaSeriesProps, SeriesChartProps } from './ChartsImpl';
 import { Skeleton } from './Skeleton';
 
-export type { SeriesChartProps } from './ChartsImpl';
+export type { MultiAreaSeriesProps, SeriesChartProps } from './ChartsImpl';
 
 // recharts ayrı bir parçada yaşar; yalnız grafik gösteren sayfalar yüklerken indirilir.
 const Area = lazy(() => import('./ChartsImpl').then((m) => ({ default: m.AreaSeries })));
@@ -20,4 +20,10 @@ export function AreaSeries(props: SeriesChartProps) {
 /** Kaynak rengini alan çubuk grafiği; recharts tembel yüklenir. */
 export function BarSeries(props: SeriesChartProps) {
   return <Suspense fallback={<Fallback height={props.height} />}><Bar {...props} /></Suspense>;
+}
+
+const MultiArea = lazy(() => import('./ChartsImpl').then((m) => ({ default: m.MultiAreaSeries })));
+
+export function MultiAreaSeries(props: MultiAreaSeriesProps) {
+  return <Suspense fallback={<Fallback height={props.height} />}><MultiArea {...props} /></Suspense>;
 }
