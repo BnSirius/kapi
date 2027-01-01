@@ -53,42 +53,37 @@ gönderilmez.
 ## Ne yapar
 
 **Toplar**
-- Kaynaklar: ActivityWatch, Super Productivity, Heroic Games Launcher, Lutris, Last.fm, ListenBrainz, Maloja,
-  Koito, Trakt, Jellyfin, Steam, RetroAchievements, Hardcover. Hepsi sen açana kadar kapalıdır. Heroic ve
-  Lutris salt-okunur yerel/masaüstü kaynaklarıdır.
-- Scrobble ve veri gönderme (ingest): ListenBrainz uyumlu müzik ucu (`scrobble`), oyun scrobble ucu
-  (`POST /v1/games/scrobble` + `kapi game-wrap` CLI sarmalayıcısı) ve genel ingest API'si
-  (`POST /v1/ingest/{events,batch,now}`, yalıtılmış `ingest:<name>` token'larıyla); müzik istemcileri, oyun
-  başlatıcıları ve özel betikler doğrudan kapi'ye gönderim yapabilir.
-- Tek seferlik geçmiş içe aktarma (`kapi import`): Spotify, Goodreads, StoryGraph, Letterboxd, Backloggd ve
-  HowLongToBeat dışa aktarım dosyaları için çevrimdışı içe aktarıcılar.
-- Medya zenginleştirme: TMDB'den afiş ve metadata, IGDB'den oyun metadata'sı ve kapağı, MusicBrainz'den müzik
-  metadata'sı, Cover Art Archive'den albüm kapağı; yedek olarak Last.fm.
+- **Yerleşik kaynaklar (tümü varsayılan kapalı):** ActivityWatch, Super Productivity, Heroic Games Launcher,
+  Lutris, Last.fm, ListenBrainz, Maloja, Koito, Trakt, Jellyfin, Steam, RetroAchievements ve Hardcover.
+- **İtme (push) uçları:** ListenBrainz uyumlu müzik scrobble ucu (`scrobble`), oyun scrobble ucu
+  (`kapi game-wrap` + `POST /v1/games/scrobble`) ve yalıtılmış `ingest:<name>` token'larıyla genel ingest
+  API'si (`POST /v1/ingest/{events,batch,now}`).
+- **Çevrimdışı geçmiş aktarımı (`kapi import`):** Spotify, Goodreads, StoryGraph, Letterboxd, Backloggd ve
+  HowLongToBeat dışa aktarımları.
+- **Medya zenginleştirme:** TMDB, IGDB, MusicBrainz ve Cover Art Archive'den afiş, kapak ve metadata
+  (kapak yedeği olarak Last.fm).
 
 **Saklar**
-- Şifreli kasa (SQLCipher) ve dizi, sezon, bölüm, film, oyun, kitap ve müzik olaylarını birbirine bağlayan
-  kalıcı medya kataloğu. Parolan ve bir kurtarma anahtarı korur; düz metin saklanmaz.
-- Şifreli SQLCipher yedekleri (`/v1/backups*`, `VACUUM INTO`, `0o600`, saklama temizleme ve bütünlük
-  doğrulama) ile `/panel` üzerinde sahip-özel sistem tanılaması (`/v1/system/{health,storage,jobs,metrics}`).
-- Cihazlar arası senkron: ortak bir klasör (Syncthing, Nextcloud, USB bellek) ya da kendi sunucuna HTTPS ile
-  şifreli paket gönderme.
-- Okunabilir verinin dışa aktarımı (`kapi export`, `GET /v1/export`); sırlar hiçbir zaman dahil edilmez.
+- **Şifreli kasa:** Parolan ve tek seferlik kurtarma anahtarıyla korunan SQLCipher veritabanı; dizi, sezon,
+  bölüm, film, oyun, kitap ve müzik olaylarını bağlayan kalıcı medya kataloğu.
+- **Şifreli yedekler ve tanılama:** Bütünlük doğrulamalı ve saklama sınırlı SQLCipher yedekleri ile `/panel`
+  altında sahip-özel sağlık/depolama tanılaması.
+- **Cihazlar arası senkron:** Ortak klasör (Syncthing, Nextcloud, USB) veya kendi sunucuna HTTPS üzerinden
+  uçtan uca şifreli paket gönderimi.
+- **Temiz dışa aktarma:** Sırları asla içermeyen okunabilir JSON/CSV dışa aktarımı (`kapi export`,
+  `GET /v1/export`).
 
 **Gösterir**
-- Tek API; her token, hangi olay türlerini ve "şu an" alanlarını göreceğini belirleyen bir görünüme bağlıdır.
-- `/app` adresinde özet, Wrapped ve İncelemeler uygulaması (tam sayfa `/app/medya/:eventId` detay görünümü ve
-  yerinde 1–10 puanlama/inceleme düzenleme, `Ctrl+K` ile `/app/ara` evrensel arama, hiyerarşi ve kişisel
-  zaman çizelgeli `/app/katalog/:id` birleşik katalog detayı ve E2EE senkron + spoiler korumalı
-  `/app/incelemeler` arşivi), `/panel` adresinde yönetim paneli; ikisi de ikiliye gömülüdür ve Türkçe ile
-  İngilizce dillerini destekler.
-- Görünüme bağlı imleçli değişim akışı (`GET /v1/changes`) ve opt-in imzalı webhook'lar (`/v1/webhooks`,
-  `/panel` üzerinden yönetilir).
-- Görünüme bağlı salt-okunur CLI ve yapay zekâ arayüzleri: `kapi query` (yerel betikler ve günlük notlar için
-  JSONL çıktısı) ve `kapi mcp` (stdio MCP sunucusu).
-- Tokensız public JSON uçları (`/public/*`, varsayılan kapalı) ve origin izin listesi, sıfır-CDN ve katı
-  CSP'li herkese açık inceleme vitrini (`/reviews`, yine `public` görünümüne bağlı) ve `examples/site-karti/`
-  altında örnek bir site kartı.
-- Masaüstü: sistem tepsisi, systemd kullanıcı servisi, XDG autostart ve isteğe bağlı Tauri penceresi.
+- **Görünüme bağlı API:** Her token, hangi olay türlerini, gizleme kurallarını ve "şu an" alanlarını
+  okuyacağını belirleyen bir görünüme bağlıdır.
+- **Gömülü web arayüzleri (TR/EN):** `/app` altında özet, Wrapped, evrensel arama (`Ctrl+K`), medya/katalog
+  sayfaları ve inceleme arşivi; `/panel` altında yönetim paneli.
+- **Otomasyon ve yapay zekâ:** İmleçli değişim akışı (`GET /v1/changes`), opt-in imzalı webhook'lar
+  (`/v1/webhooks`), yerel JSONL sorgu aracı (`kapi query`) ve görünüme bağlı salt-okunur MCP sunucusu
+  (`kapi mcp`).
+- **İsteğe bağlı herkese açık paylaşım:** Tokensız `/public/*` JSON uçları (varsayılan kapalı, origin izin
+  listeli), sıfır-CDN `/reviews` vitrini ve `examples/` altında hazır örnekler.
+- **Linux masaüstü:** Sistem tepsisi, systemd kullanıcı servisi, XDG autostart ve isteğe bağlı Tauri penceresi.
 
 ## Kurulum
 
@@ -152,18 +147,19 @@ target/release/kapi doctor [--data-dir ~/kapi-data] [--json]
 
 ### Sunucu (Docker)
 
-Sunucuya işaret eden bir alan adı ve dışarıdan açık 80 ve 443 portları gerekir. İlk sürümle hazır imaj
-yayımlanana kadar imajı kaynaktan derle (aynı `vendor/` dizinini kullanır); TLS'i Caddy yönetir.
+`deploy/docker/compose.yaml` yalnızca `127.0.0.1:8765` üzerinde dinleyen `kapi` kapsayıcısını çalıştırır;
+HTTPS ters vekilini veya tünelini (Caddy, Nginx, Traefik, Cloudflare Tunnel, Tailscale Serve) kendin
+seçersin. İlk sürümle hazır imaj yayımlanana kadar imajı kaynaktan derle (aynı `vendor/` dizinini kullanır):
 
 ```sh
 cd deploy/docker
-cp env.ornek .env          # KAPI_DOMAIN ve ACME_EMAIL'i doldur
+cp env.ornek .env          # KAPI_DOMAIN (ve vekilin için KAPI_TRUSTED_PROXIES) doldur
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
-docker compose exec kapi kapi setup-code   # ilk kurulum ekranı için tek kullanımlık kod
+docker compose exec kapi kapi setup-code --data-dir /data   # ilk kurulum kodu
 ```
 
-Sonra `https://KAPI_DOMAIN/panel` adresini açıp kasayı orada oluştur. Yeniden başlatma, güncelleme ve kilit
-davranışı [docs/DOCKER.md](docs/DOCKER.md) içinde.
+Sonra kendi ters vekilin/tünelin üzerinden `https://KAPI_DOMAIN/panel` adresini açıp kasayı oluştur. Ters
+vekil örnekleri, yeniden başlatma, güncelleme ve kilit davranışı [docs/DOCKER.md](docs/DOCKER.md) içinde.
 
 ## Kaynaklar
 
@@ -281,7 +277,16 @@ KAPI_MCP_TOKEN="kapi_..." target/release/kapi mcp [--url http://127.0.0.1:8765] 
   `http://127.0.0.1:8765`'tir; yalnız kimlik bilgisiz loopback `http://` veya `https://` adresleri kabul
   edilir. Hata mesajları token, URL veya ham HTTP gövdesi sızdırmaz.
 - **Sunulan araçlar (tümü salt-okunur):** `kapi_status`, `kapi_now`, `kapi_timeline`, `kapi_summary`,
-  `kapi_stats_top`, `kapi_wrapped`.
+  `kapi_stats_top`, `kapi_wrapped`, `kapi_search`, `kapi_media`, `kapi_reviews`.
+
+## Belgeler ve örnekler
+
+- [Docker ve sunucu rehberi](docs/DOCKER.md) — yalın Docker Compose, ters vekil/tünel örnekleri, yedekleme ve kilit açma
+- [Senkron kullanım rehberi](docs/SENKRON-KULLANIM.md) — cihaz eşleştirme, ortak klasör ve HTTPS gönderimi
+- [Paketleme ve yayın rehberi](docs/PAKETLEME.md) — Linux arşivleri, AppImage, `.deb`/`.rpm`, AUR (`kapi` / `kapi-bin`) ve imza
+- [API sözleşmesi](docs/API-SOZLESMESI.md) ve [OpenAPI şeması](spec/openapi/kapi.json) — uçlar, yetkiler, hatalar ve SSE akışı
+- [Sürüm notları](docs/SURUM-NOTLARI.md) — v0.1.0 özeti ve uyumluluk notları
+- [Örnekler](examples/) — sıfır bağımlılıklı [site kartı](examples/site-karti/) ve [ingest/webhook istemcisi](examples/ingest-ve-webhook/)
 
 ## Gizlilik ve güven
 
@@ -294,8 +299,8 @@ KAPI_MCP_TOKEN="kapi_..." target/release/kapi mcp [--url http://127.0.0.1:8765] 
   kapatabilirsin (ya da veri dizinindeki `update.json` içinde `enabled` değerini `false` yap); kapalıyken hiç
   istek atılmaz.
 - API anahtarları ve token'lar kasada şifreli saklanır; düz yapılandırma dosyalarına ya da loglara yazılmaz.
-- Sunucu varsayılan olarak `127.0.0.1`'i dinler. Uzaktan erişim için TLS ters vekilin arkasına koy (Docker
-  kurulumu bunu Caddy ile yapar).
+- Sunucu varsayılan olarak `127.0.0.1`'i dinler (Docker Compose dahil). Uzaktan erişim için kendi TLS ters
+  vekilinin veya tünelinin (Caddy, Nginx, Traefik, Cloudflare Tunnel, Tailscale) arkasına koy.
 - Bir güvenlik açığı mı buldun? Lütfen gizli bildir: [SECURITY.md](SECURITY.md).
 
 ## Katkı
@@ -337,7 +342,8 @@ Seçimler bu yüzden küçük ayak izi, az parça ve şifreli kalan veri yönün
 - **Masaüstü penceresi için Tauri 2.** Chromium taşımak yerine sistemin WebView'unu kullanır: kabuk ikilisi
   yaklaşık 3,3 MiB, açılışı yaklaşık 350–420 ms. Seçilmeden önce bir Wayland bileşikleyicisinde (Hyprland)
   denendi.
-- **Sunucu için Docker Compose ve Caddy.** Tek komutla kurulum ve güncelleme, otomatik HTTPS.
+- **Sunucu için yalın Docker Compose.** Yalnızca `127.0.0.1:8765`'e bağlı sertleştirilmiş `kapi` kapsayıcısını
+  verir; ters vekilini veya tünelini kendin bağlarsın.
 - **Vendor'lanmış bağımlılıklar ve `--locked --offline` derleme.** Vendor adımından sonra derleme ağ istemez ve
   tam olarak `Cargo.lock`'taki sürümleri kullanır; `cargo deny` ve `npm audit` CI'da denetler.
 - **AGPL-3.0.** kapi bir sunucu. AGPL'de değiştirilmiş bir sürümü hizmet olarak çalıştıran herkes kaynağını

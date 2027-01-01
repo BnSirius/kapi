@@ -58,7 +58,7 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 - **Heroic ve Lutris yerel oyun toplayıcıları:** Heroic Games Launcher ve Lutris (`steam` runner'ı hariç)
   için salt-okunur, masaüstü-özel oyun süresi ve kütüphane toplayıcıları ile panel kartları eklendi.
 - **Jellyfin toplayıcısı:** Kendi barındırılan Jellyfin sunucusu için yerleşik toplayıcı ve `/panel` kaynak
-  kartı eklendi (MPRIS kaldırıldı).
+  kartı eklendi.
 - **RetroAchievements ve IGDB zenginleştirmesi:** Bulut tabanlı ve devredilebilir RetroAchievements oyun
   kaynağı ile IGDB oyun metadata'sı/kapak zenginleştirmesi (ve panel ayar kartları) eklendi.
 - **`game_scrobble` itme ucu ve `kapi game-wrap`:** Harici oyun başlatıcıları ve kabuk betikleri için canlı
@@ -132,17 +132,18 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 - **Schema 35:** Webhook delivery cursors and retry state move into a separate table at startup.
 - **Security:** The core and desktop lockfiles update `curve25519-dalek`, `serde_json`, `zbus`,
   and `zvariant` to patched versions.
-- **Highlights (as of `f97fd26`):** Full English parity in `/panel`; read-only Heroic and Lutris local game
-  collectors; built-in Jellyfin collector and `/panel` card (MPRIS removed); RetroAchievements source and
-  IGDB metadata/cover enrichment; `game_scrobble` intake API and `kapi game-wrap` CLI; adaptive poll
-  scheduler, `GET /v1/sources/health`, and `/panel` source health badges; generic ingest API
-  (`POST /v1/ingest/{events,batch,now}`), cursor change feed (Schema 33, `GET /v1/changes`), and opt-in
-  signed webhooks (`/v1/webhooks` + `/panel` management); persistent media catalog (Schema 32) and unified
-  endpoints (`GET /v1/media/{id}`, `/children`, `/history`, `/v1/search`); full-page `/app/medya/:eventId`
-  (replacing modal), `/app/ara` (`Ctrl+K`) universal search, and `/app/katalog/:id` catalog detail page;
-  E2EE reviews (`kind: "book"` supported), `/app/incelemeler`, and zero-CDN `/reviews` showcase; encrypted
-  SQLCipher backup manager (`VACUUM INTO`, `0o600`, retention pruner, integrity verification) with 7 admin
-  endpoints (`/v1/system/{health,storage,jobs,metrics}`, `/v1/backups*`) and `/panel/#/veri` cards;
-  view-scoped `kapi mcp` and `kapi query`; offline `kapi import`; explicit pairing cancel; offline
-  `kapi doctor`; isolated synthetic `kapi serve --demo --data-dir /tmp/kapi-demo --no-tray`.
+- **Highlights:**
+  - Full English and Turkish parity in `/panel` and `/app`.
+  - Sources: ActivityWatch, Super Productivity, Heroic, Lutris (desktop read-only), Jellyfin, Last.fm,
+    ListenBrainz, Maloja, Koito, Trakt, Steam, RetroAchievements, Hardcover, plus TMDB/IGDB/MusicBrainz
+    enrichment.
+  - Push intake: `scrobble` (ListenBrainz protocol), `game_scrobble` + `kapi game-wrap`, and generic
+    `POST /v1/ingest/{events,batch,now}` with isolated `ingest:<name>` tokens.
+  - Persistent media catalog (`GET /v1/media/{id}`, `/children`, `/history`, `/v1/search`), full-page
+    `/app/medya/:eventId`, universal search (`/app/ara`, `Ctrl+K`), `/app/katalog/:id`, E2EE reviews
+    (`/app/incelemeler`) and zero-CDN `/reviews` showcase.
+  - Cursor change feed (`GET /v1/changes`), opt-in signed webhooks (`/v1/webhooks`), encrypted SQLCipher
+    backups (`/v1/backups*`) and admin diagnostics (`/v1/system/*`).
+  - CLI & AI tools: `kapi mcp` (9 read-only tools), `kapi query` (JSONL), `kapi import`, `kapi doctor` and
+    synthetic `kapi serve --demo`.
 - **Known limitations:** Linux-only.

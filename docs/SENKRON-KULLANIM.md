@@ -68,7 +68,7 @@ kapi sync leave --handoff lastfm=CİHAZ_KİMLİĞİ --release steam
   yalnız bu kasada kalır; gruba yayılmaz.
 - Durum: `kapi sync status` ya da `kapi sync leave`'i tekrar çalıştır. Panelde aynı bilgi `GET /v1/sync/status` ile görünür.
 
-**Owner** tarafı otomatiktir (25 Kasım kararı): owner cihazda `kapi serve` çalışırken ve kasa açıkken her senkron turunda
+**Owner** tarafı otomatiktir: owner cihazda `kapi serve` çalışırken ve kasa açıkken her senkron turunda
 ayrılma isteği olan üyenin bekleyen kaynak devirleri onaylanır; üyenin ayrılış duyurusu uygulanmışsa üye gruptan çıkarılır,
 anahtar dönemi yenilenir ve devredilmeyen kaynaklar owner'a düşer. **Duyuru uygulanmadan iptal edilmez** (veri kaybı olmasın).
 `kapi sync status` bunu bilgi olarak gösterir ("Ayrılma isteği ...", "... gruptan ayrıldı (otomatik)"; her otomatik işlem
@@ -80,13 +80,13 @@ bitirmişse "zaten tamamlandı" der. **Katılma onayı (`join`/`approve`, parmak
 
 Aynı cihazı gruba sonradan eklemek normal davettir (`kapi sync invite` / `join`): kasa **yeni bir cihaz kimliği** alır, eski
 kimlik iptal edilmiş kalır. Olaylar upstream anahtarıyla tekilleşir, çift sayım olmaz; çalışan `kapi serve`'ü yeniden başlat.
-Mod B'de (masaüstleri yalnız VDS'ye iter) owner ayrılış kaydını almaz; orada otomatik onay bir şey yapmaz (kayıt owner'a gelmez); owner cihazı elle `kapi sync revoke` ile çıkarır.
+Yalnız sunucuya HTTPS ile gönderim yapılan kurulumlarda owner ayrılış kaydını doğrudan almaz; bu durumda owner cihazı elle `kapi sync revoke` ile çıkarır.
 
 ## Katılım öncesi bulut kayıtları
 
 Gruba katılan cihazın katılımdan **önce** topladığı bulut kayıtları (Last.fm, ListenBrainz, Trakt, Steam, Hardcover, Maloja,
 Koito ve `scrobble`) gruba gönderilir; owner'da ve diğer cihazlarda görünür. Elle bir şey yapmazsın: owner'ın `kapi sync finalize` adımı katılan cihaza tek seferlik
-bir izin (`history_grant`) imzalar, katılan cihazın `kapi serve`'ü kayıtları parça parça yollar. **K14'ten önce katılmış cihazlar**
+bir izin (`history_grant`) imzalar, katılan cihazın `kapi serve`'ü kayıtları parça parça yollar. Eski sürümden yükseltilen ve geçmiş izni henüz tanımlanmamış cihazlar
 için owner `kapi sync history-grant` çalıştırır (izni olmayan her cihaza tek revizyon). Aynı hesabı iki cihaz toplamışsa kayıtlar aynı kayıt anahtarıyla tek kalır; çift sayım olmaz ve
 gruptaki mevcut kayıtlar değişmez. İlerleme: `kapi sync status` ("Katılım öncesi bulut kayıtları ... gönderiliyor") ya da
 `GET /v1/sync/status` içindeki `backfill`. İş bitmeden `kapi sync leave` reddedilir (`LEAVE_BASELINE`).

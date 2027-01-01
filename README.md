@@ -53,42 +53,36 @@ turn on.
 ## What it does
 
 **Collect**
-- Sources: ActivityWatch, Super Productivity, Heroic Games Launcher, Lutris, Last.fm, ListenBrainz, Maloja, Koito,
-  Trakt, Jellyfin, Steam, RetroAchievements, Hardcover. All of them are off until you turn them on. Heroic and
-  Lutris are read-only local/desktop sources.
-- Scrobble and ingest intake: a ListenBrainz-compatible music endpoint (`scrobble`), a game scrobble endpoint
-  (`POST /v1/games/scrobble` with the `kapi game-wrap` CLI wrapper), and a generic ingest API
-  (`POST /v1/ingest/{events,batch,now}` with isolated `ingest:<name>` tokens), so music scrobblers, game
-  launchers and custom scripts can push straight to kapi.
-- One-time history import (`kapi import`): offline importers for Spotify, Goodreads, StoryGraph, Letterboxd,
-  Backloggd and HowLongToBeat export files.
-- Media enrichment: posters and metadata from TMDB, game metadata and covers from IGDB, music metadata from
-  MusicBrainz, album covers from the Cover Art Archive with Last.fm as a fallback.
+- **Built-in sources (all off by default):** ActivityWatch, Super Productivity, Heroic Games Launcher, Lutris,
+  Last.fm, ListenBrainz, Maloja, Koito, Trakt, Jellyfin, Steam, RetroAchievements and Hardcover.
+- **Push intake:** ListenBrainz-compatible music scrobble endpoint (`scrobble`), game session scrobble
+  endpoint (`kapi game-wrap` + `POST /v1/games/scrobble`), and a generic ingest API
+  (`POST /v1/ingest/{events,batch,now}`) with isolated `ingest:<name>` tokens.
+- **Offline history import (`kapi import`):** Spotify, Goodreads, StoryGraph, Letterboxd, Backloggd and
+  HowLongToBeat exports.
+- **Media enrichment:** posters, covers and metadata from TMDB, IGDB, MusicBrainz and Cover Art Archive
+  (with Last.fm cover fallback).
 
 **Keep**
-- Encrypted vault (SQLCipher) and persistent media catalog linking events across shows, seasons, episodes,
-  movies, games, books and music. Your password and a recovery key protect it; nothing is stored in plain text.
-- Encrypted SQLCipher backups (`/v1/backups*`, `VACUUM INTO`, `0o600`, retention pruning and integrity
-  verification) alongside owner-only diagnostics (`/v1/system/{health,storage,jobs,metrics}`) in `/panel`.
-- Sync between devices through a shared folder (Syncthing, Nextcloud, a USB stick) or by pushing encrypted
-  packets to your own server over HTTPS.
-- Export of readable data (`kapi export`, `GET /v1/export`); secrets are never included.
+- **Encrypted vault:** SQLCipher database protected by your password and a one-time recovery key, with a
+  persistent media catalog linking shows, seasons, episodes, movies, games, books and music.
+- **Encrypted backups & diagnostics:** on-demand SQLCipher backups with integrity verification and retention
+  pruning, plus owner-only health and storage diagnostics in `/panel`.
+- **Device sync:** end-to-end encrypted packets synced over a shared folder (Syncthing, Nextcloud, USB) or
+  pushed to your own server over HTTPS.
+- **Clean export:** human-readable JSON/CSV export (`kapi export`, `GET /v1/export`) that never includes
+  secrets.
 
 **Show**
-- One API; each token is bound to a view that decides which event types and "now" slots it can see.
-- Summary, Wrapped and Reviews web app at `/app` (full-page `/app/medya/:eventId` detail view with in-place
-  1–10 rating and review editing, universal search at `/app/ara` via `Ctrl+K`, unified catalog detail at
-  `/app/katalog/:id` with hierarchy and personal timeline, and `/app/incelemeler` review archive with E2EE
-  sync and spoiler guard), admin panel at `/panel`; both are embedded in the binary and support English and
-  Turkish.
-- View-scoped incremental change feed (`GET /v1/changes`) and opt-in signed webhooks (`/v1/webhooks`, managed
-  in `/panel`).
-- View-scoped read-only CLI and AI interfaces: `kapi query` (JSONL output for local scripts and daily notes) and
-  `kapi mcp` (stdio MCP server).
-- Public JSON endpoints (`/public/*`, no token, off by default) with an origin allowlist, a zero-CDN strict-CSP
-  public reviews showcase at `/reviews` (also gated by the `public` view), and an example site card in
-  `examples/site-karti/`.
-- Desktop: system tray, systemd user service, XDG autostart and an optional Tauri window.
+- **View-scoped API:** every token is bound to a view that controls which event types, hide rules and "now"
+  slots it can read.
+- **Embedded web UIs (EN/TR):** summary, Wrapped, universal search (`Ctrl+K`), media/catalog pages and
+  reviews archive at `/app`, plus the admin panel at `/panel`.
+- **Automation & AI:** cursor-based change feed (`GET /v1/changes`), opt-in signed webhooks (`/v1/webhooks`),
+  local JSONL query CLI (`kapi query`) and a view-scoped read-only MCP server (`kapi mcp`).
+- **Optional public sharing:** token-free `/public/*` JSON endpoints (off by default, origin allowlist), a
+  zero-CDN `/reviews` showcase, and ready-to-use examples in `examples/`.
+- **Linux desktop:** system tray, systemd user service, XDG autostart and an optional Tauri window.
 
 ## Install
 
@@ -153,18 +147,19 @@ target/release/kapi doctor [--data-dir ~/kapi-data] [--json]
 
 ### Server (Docker)
 
-You need a domain pointing at the server and ports 80 and 443 open. Until the first release publishes a ready
-image, build it from source (it uses the same `vendor/` directory); Caddy handles TLS.
+`deploy/docker/compose.yaml` runs only `kapi` bound to `127.0.0.1:8765`. Put your own HTTPS reverse proxy
+or tunnel (Caddy, Nginx, Traefik, Cloudflare Tunnel, Tailscale Serve) in front of it. Until the first
+release publishes a ready image, build it from source (it uses the same `vendor/` directory):
 
 ```sh
 cd deploy/docker
-cp env.ornek .env          # fill in KAPI_DOMAIN and ACME_EMAIL
+cp env.ornek .env          # fill in KAPI_DOMAIN (and KAPI_TRUSTED_PROXIES for your proxy)
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
-docker compose exec kapi kapi setup-code   # the one-time setup code for the first-run screen
+docker compose exec kapi kapi setup-code --data-dir /data   # one-time setup code
 ```
 
-Then open `https://KAPI_DOMAIN/panel` and create the vault there. Restarts, updates and the lock behaviour are
-described in [docs/DOCKER.md](docs/DOCKER.md).
+Then open `https://KAPI_DOMAIN/panel` through your reverse proxy/tunnel and create the vault there. Reverse
+proxy examples, restarts, updates and the lock behaviour are described in [docs/DOCKER.md](docs/DOCKER.md).
 
 ## Sources
 
@@ -280,7 +275,16 @@ KAPI_MCP_TOKEN="kapi_..." target/release/kapi mcp [--url http://127.0.0.1:8765] 
   accepts only loopback `http://` or `https://` URLs without credentials. Error messages never expose tokens,
   URLs or raw HTTP bodies.
 - **Exposed tools (all read-only):** `kapi_status`, `kapi_now`, `kapi_timeline`, `kapi_summary`,
-  `kapi_stats_top`, `kapi_wrapped`.
+  `kapi_stats_top`, `kapi_wrapped`, `kapi_search`, `kapi_media`, `kapi_reviews`.
+
+## Documentation & examples
+
+- [Docker & server guide](docs/DOCKER.md) — minimal Docker Compose, reverse proxy/tunnel examples, backups and unlock flow (TR)
+- [Sync guide](docs/SENKRON-KULLANIM.md) — pairing devices, shared folders and HTTPS push sync (TR)
+- [Packaging & releases](docs/PAKETLEME.md) — Linux archives, AppImage, `.deb`/`.rpm`, AUR (`kapi` / `kapi-bin`) and update signing (TR)
+- [API contract](docs/API-SOZLESMESI.md) & [OpenAPI spec](spec/openapi/kapi.json) — endpoints, scopes, errors and SSE stream
+- [Release notes](docs/SURUM-NOTLARI.md) — v0.1.0 summary and compatibility notes (TR/EN)
+- [Examples](examples/) — zero-dependency [site card](examples/site-karti/) and [ingest/webhook client](examples/ingest-ve-webhook/)
 
 ## Privacy and trust
 
@@ -294,8 +298,8 @@ KAPI_MCP_TOKEN="kapi_..." target/release/kapi mcp [--url http://127.0.0.1:8765] 
   directory); when it is off, no request is made.
 - API keys and tokens are stored encrypted in the vault, never in plain configuration files, and are not
   written to logs.
-- The server listens on `127.0.0.1` by default. For remote access put it behind a TLS reverse proxy (the
-  Docker setup does this with Caddy).
+- The server listens on `127.0.0.1` by default (including in Docker Compose). For remote access put it behind
+  your own TLS reverse proxy or tunnel (Caddy, Nginx, Traefik, Cloudflare Tunnel, Tailscale).
 - Found a vulnerability? Please report it privately: [SECURITY.md](SECURITY.md).
 
 ## Contributing
@@ -336,7 +340,8 @@ and data that stays encrypted.
 - **Tauri 2 for the desktop window.** It uses the system WebView instead of shipping Chromium: the shell binary
   is about 3.3 MiB and opens in roughly 350–420 ms. It was tested on a Wayland compositor (Hyprland) before it
   was chosen.
-- **Docker Compose with Caddy for servers.** One command to install or update, with automatic HTTPS.
+- **Minimal Docker Compose for servers.** Ships only the hardened `kapi` container bound to `127.0.0.1:8765`
+  so you can plug in your own reverse proxy or tunnel.
 - **Vendored dependencies and `--locked --offline` builds.** After vendoring, builds need no network and use
   exactly the versions in `Cargo.lock`; `cargo deny` and `npm audit` check them in CI.
 - **AGPL-3.0.** kapi is a server. Under the AGPL, anyone who runs a modified version as a service has to share

@@ -36,3 +36,7 @@ local-data/
 /target/
 /shell/tauri/vendor/
 /shell/tauri/target/
+/shell/tauri/gen/
+
+# Local staging/cleanup folder
+/trash/
