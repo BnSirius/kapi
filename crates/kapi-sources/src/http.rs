@@ -8,8 +8,10 @@
 //! gzip bomb is never decoded); a wrong or missing `Content-Length` cannot raise the cap;
 //! the body is closed on every path.
 use serde_json::Value;
+use std::error::Error as StdError;
+use std::fmt;
 use std::future::Future;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -250,6 +252,9 @@ pub fn quote(value: &str) -> String {
 
 // ---- request target policy -------------------------------------------------------------
 
+/// Maximum number of DNS addresses accepted for a single hostname resolution.
+pub const MAX_DNS_ADDRS: usize = 16;
+
 /// Addresses no source may ever connect to: unspecified, multicast, broadcast and link-local
 /// (including the cloud metadata address `169.254.169.254` and `fe80::/10`), also when they
 /// are hidden inside an IPv4-mapped/compatible, NAT64 (`64:ff9b::/96`) or 6to4 (`2002::/16`)
@@ -263,111 +268,67 @@ pub fn quote(value: &str) -> String {
 /// only requests that reach such an address are the user's own fixed-path `GET`s, with no
 /// redirects, and no response content ever leaves the process (only fixed reason codes).
 pub fn is_blocked_target(address: IpAddr) -> bool {
-    match address {
-        IpAddr::V4(a) => blocked_v4(a),
-        IpAddr::V6(a) => blocked_v6(a),
-    }
-}
-fn blocked_v4(a: Ipv4Addr) -> bool {
-    a.is_unspecified()
-        || a.is_multicast()
-        || a.is_broadcast()
-        || a.is_link_local()
-        || a.octets()[0] == 0
-        // IETF protocol assignments `192.0.0.0/24` (incl. the Oracle metadata `192.0.0.192`)
-        || a.octets()[..3] == [192, 0, 0]
-        // Alibaba Cloud metadata
-        || a == Ipv4Addr::new(100, 100, 100, 200)
-}
-fn blocked_v6(a: Ipv6Addr) -> bool {
-    if a.is_unspecified() || a.is_multicast() {
-        return true;
-    }
-    let s = a.segments();
-    if (s[0] & 0xffc0) == 0xfe80 {
-        return true;
-    }
-    // AWS IPv6 metadata `fd00:ec2::254`
-    if a == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254) {
-        return true;
-    }
-    // Local-use NAT64 `64:ff9b:1::/48` and Teredo `2001::/32` (the client IPv4 is obfuscated).
-    if (s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0x0001) || (s[0] == 0x2001 && s[1] == 0) {
-        return true;
-    }
-    let embedded = |hi: u16, lo: u16| {
-        let [a, b] = hi.to_be_bytes();
-        let [c, d] = lo.to_be_bytes();
-        Ipv4Addr::new(a, b, c, d)
-    };
-    if let Some(v4) = a.to_ipv4_mapped() {
-        return blocked_v4(v4);
-    }
-    // IPv4-compatible `::a.b.c.d` (deprecated; `::1` is the loopback and stays allowed).
-    if s[..6].iter().all(|x| *x == 0) && !a.is_loopback() {
-        return blocked_v4(embedded(s[6], s[7]));
-    }
-    if s[0] == 0x0064 && s[1] == 0xff9b && s[2..6].iter().all(|x| *x == 0) {
-        return blocked_v4(embedded(s[6], s[7]));
-    }
-    if s[0] == 0x2002 {
-        return blocked_v4(embedded(s[1], s[2]));
-    }
-    false
+    kapi_model::net::is_blocked_source_ip(address)
 }
 
 /// Whether an address is permitted for cleartext `http://` requests: strictly loopback or
 /// private LAN (RFC 1918, CGNAT/Tailscale, IPv6 ULA) and never a blocked target, global IP,
 /// or IPv6 transition prefix (`64:ff9b::/96`, `2002::/16`, `::/96`).
 pub fn is_allowed_cleartext_ip(address: IpAddr) -> bool {
-    if is_blocked_target(address) || kapi_model::is_global_ip(address) {
-        return false;
-    }
-    match address {
-        IpAddr::V4(a) => local_v4(a),
-        IpAddr::V6(a) => {
-            if let Some(v4) = a.to_ipv4_mapped() {
-                return local_v4(v4);
-            }
-            a.is_loopback() || (a.segments()[0] & 0xfe00) == 0xfc00
-        }
+    !is_blocked_target(address)
+        && !kapi_model::is_global_ip(address)
+        && kapi_model::net::is_local_or_cgnat_ip(address)
+}
+
+pub type DnsError = Box<dyn StdError + Send + Sync>;
+
+/// Typed DNS resolution error returned when a hostname resolves to an empty set, exceeds
+/// [`MAX_DNS_ADDRS`], or yields any IP rejected by the caller's policy predicate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlockedTargetError;
+
+impl fmt::Display for BlockedTargetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("blocked_target")
     }
 }
 
-fn local_v4(a: Ipv4Addr) -> bool {
-    let o = a.octets();
-    a.is_loopback() || a.is_private() || (o[0] == 100 && (64..128).contains(&o[1]))
+impl StdError for BlockedTargetError {}
+
+/// Returns `true` when `err` (or any error in its source chain) is [`BlockedTargetError`].
+pub fn is_blocked_target_error(err: &reqwest::Error) -> bool {
+    let mut cur: Option<&(dyn StdError + 'static)> = err.source();
+    while let Some(source) = cur {
+        if source.is::<BlockedTargetError>() {
+            return true;
+        }
+        cur = source.source();
+    }
+    false
 }
 
-type DnsError = Box<dyn std::error::Error + Send + Sync>;
-
-fn validate_resolved_addrs(
-    found: Vec<std::net::SocketAddr>,
-    cleartext_local_only: bool,
-) -> Result<Vec<std::net::SocketAddr>, DnsError> {
-    if found.is_empty() || found.len() > 16 {
-        return Err("blocked_target".into());
+/// Validate a resolved DNS address set against [`MAX_DNS_ADDRS`] and `allow`.
+pub fn validate_resolved_addrs(
+    found: Vec<SocketAddr>,
+    allow: impl Fn(IpAddr) -> bool,
+) -> Result<Vec<SocketAddr>, DnsError> {
+    if found.is_empty() || found.len() > MAX_DNS_ADDRS {
+        return Err(Box::new(BlockedTargetError));
     }
-    let allowed = |ip: IpAddr| {
-        if cleartext_local_only {
-            is_allowed_cleartext_ip(ip)
-        } else {
-            !is_blocked_target(ip)
-        }
-    };
-    if found.iter().any(|a| !allowed(a.ip())) {
-        return Err("blocked_target".into());
+    if found.iter().any(|a| !allow(a.ip())) {
+        return Err(Box::new(BlockedTargetError));
     }
     Ok(found)
 }
 
-struct SystemResolver;
+/// System DNS resolver bounded by [`IO_TIMEOUT`].
+pub struct SystemResolver;
 impl reqwest::dns::Resolve for SystemResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         Box::pin(async move {
             let host = name.as_str().to_owned();
             let lookup = tokio::net::lookup_host((host.as_str(), 443));
-            let found: Vec<std::net::SocketAddr> = tokio::time::timeout(IO_TIMEOUT, lookup)
+            let found: Vec<SocketAddr> = tokio::time::timeout(IO_TIMEOUT, lookup)
                 .await
                 .map_err(|_| -> DnsError { "dns_timeout".into() })?
                 .map_err(|_| -> DnsError { "dns".into() })?
@@ -377,17 +338,38 @@ impl reqwest::dns::Resolve for SystemResolver {
     }
 }
 
-struct CheckedResolver {
+/// Parametric connection-time DNS SSRF enforcement resolver.
+///
+/// Wraps any [`reqwest::dns::Resolve`] implementation and enforces [`MAX_DNS_ADDRS`],
+/// non-empty resolution, and the caller-supplied IP predicate on every resolved address.
+pub struct PolicyDnsResolver {
     inner: Arc<dyn reqwest::dns::Resolve>,
-    cleartext_local_only: bool,
+    allow: Arc<dyn Fn(IpAddr) -> bool + Send + Sync>,
 }
-impl reqwest::dns::Resolve for CheckedResolver {
+
+impl PolicyDnsResolver {
+    pub fn new(
+        inner: Arc<dyn reqwest::dns::Resolve>,
+        allow: impl Fn(IpAddr) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            inner,
+            allow: Arc::new(allow),
+        }
+    }
+
+    pub fn system(allow: impl Fn(IpAddr) -> bool + Send + Sync + 'static) -> Self {
+        Self::new(Arc::new(SystemResolver), allow)
+    }
+}
+
+impl reqwest::dns::Resolve for PolicyDnsResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let inner = Arc::clone(&self.inner);
-        let cleartext_local_only = self.cleartext_local_only;
+        let allow = Arc::clone(&self.allow);
         Box::pin(async move {
-            let found: Vec<std::net::SocketAddr> = inner.resolve(name).await?.collect();
-            let validated = validate_resolved_addrs(found, cleartext_local_only)?;
+            let found: Vec<SocketAddr> = inner.resolve(name).await?.collect();
+            let validated = validate_resolved_addrs(found, |ip| allow(ip))?;
             Ok(Box::new(validated.into_iter()) as reqwest::dns::Addrs)
         })
     }
@@ -399,11 +381,7 @@ impl reqwest::dns::Resolve for CheckedResolver {
 pub struct NoBlockedTargets;
 impl reqwest::dns::Resolve for NoBlockedTargets {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        CheckedResolver {
-            inner: Arc::new(SystemResolver),
-            cleartext_local_only: false,
-        }
-        .resolve(name)
+        PolicyDnsResolver::system(|ip| !is_blocked_target(ip)).resolve(name)
     }
 }
 
@@ -434,10 +412,10 @@ impl ReqwestTransport {
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(IO_TIMEOUT)
             .read_timeout(IO_TIMEOUT)
-            .dns_resolver(Arc::new(CheckedResolver {
-                inner: Arc::clone(&resolver),
-                cleartext_local_only: false,
-            }))
+            .dns_resolver(Arc::new(PolicyDnsResolver::new(
+                Arc::clone(&resolver),
+                |ip| !is_blocked_target(ip),
+            )))
             .build()
             .map_err(|_| TransportError("client"))?;
         let cleartext_client = crate::tls::client_builder()
@@ -446,10 +424,10 @@ impl ReqwestTransport {
             .connect_timeout(IO_TIMEOUT)
             .read_timeout(IO_TIMEOUT)
             .pool_max_idle_per_host(0)
-            .dns_resolver(Arc::new(CheckedResolver {
-                inner: resolver,
-                cleartext_local_only: true,
-            }))
+            .dns_resolver(Arc::new(PolicyDnsResolver::new(
+                resolver,
+                is_allowed_cleartext_ip,
+            )))
             .build()
             .map_err(|_| TransportError("client"))?;
         Ok(Self {

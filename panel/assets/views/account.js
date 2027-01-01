@@ -1,5 +1,5 @@
 import { L } from '../i18n.js';
-import { el, heading, card, button, actions, field, passwordField, check, errorBox, submit, explain, confirmAction, rich, recoveryTools } from './ui.js';
+import { el, heading, card, button, actions, field, passwordField, check, errorBox, submit, explain, confirmAction, rich, recoveryTools, wipeInput, createWipeScope } from './ui.js';
 import { grantsCard } from './panel-grants.js';
 
 import { MIN_PASSWORD } from '../password-policy.js';
@@ -14,7 +14,8 @@ export async function accountView(ctx) {
   const next = el('input', { type: 'password', id: 'account-new', autocomplete: 'new-password', maxlength: 1024 });
   const again = el('input', { type: 'password', id: 'account-again', autocomplete: 'new-password', maxlength: 1024 });
   const passwordError = errorBox();
-  const wipePasswords = () => { current.value = ''; next.value = ''; again.value = ''; };
+  const wipeScope = createWipeScope();
+  const wipePasswords = () => { wipeInput(current); wipeInput(next); wipeInput(again); };
   const change = el('button', { type: 'submit', class: 'primary' }, L('Parolayı değiştir', 'Change password'));
   const passwordForm = el('form', { onSubmit: event => {
     event.preventDefault();
@@ -57,7 +58,7 @@ export async function accountView(ctx) {
       }
     }), ...recoveryTools(() => keyBox.value, copyStatus)),
     copyStatus, saved.node, actions(hide));
-  const wipeKey = () => { keyBox.value = ''; secretBox.hidden = true; copyStatus.textContent = ''; saved.input.checked = false; hide.disabled = true; };
+  const wipeKey = () => { wipeInput(keyBox); secretBox.hidden = true; copyStatus.textContent = ''; saved.input.checked = false; hide.disabled = true; };
   saved.input.addEventListener('change', () => { hide.disabled = !saved.input.checked; });
   hide.addEventListener('click', wipeKey);
   const rotate = el('button', { type: 'button', class: 'secondary' }, L('Yeni kurtarma anahtarı üret', 'Generate a new recovery key'));
@@ -68,7 +69,7 @@ export async function accountView(ctx) {
       rotate.disabled = true;
       rotateError.hidden = true;
       const body = { password: rotatePassword.value };
-      rotatePassword.value = '';
+      wipeInput(rotatePassword);
       try {
         const result = await ctx.api('/v1/account/recovery-key', { method: 'POST', body });
         if (typeof result?.recovery_key !== 'string' || !result.recovery_key) throw fail('', L('Yanıt okunamadı. Eski anahtarın çalışıp çalışmadığını kontrol et.', 'The response couldn’t be read. Check whether the old key still works.'));
@@ -93,7 +94,8 @@ export async function accountView(ctx) {
     card(L('Kurtarma anahtarını yenile', 'Renew the recovery key'), el('p', {}, L('Kurtarma anahtarını kaybettiysen veya paylaştıysan yenile. Eski anahtar çalışmaz hale gelir; yenisi yalnız bir kez gösterilir.', 'Renew it if you lost or shared the recovery key. The old key stops working; the new one is shown only once.')), rotateForm),
     card(L('Bu cihaza özel ayarlar', 'Settings for this device'), el('p', {}, rich(L('Cihaz anahtarı (`kapi device …`) ve otomatik başlatma (`kapi autostart …`) bu bilgisayarın yerel ayarlarıdır; panelden değil, komut satırından veya tepsi menüsünden yönetilir.', 'The device key (`kapi device …`) and autostart (`kapi autostart …`) are local settings of this computer; they’re managed from the command line or the tray menu, not from the panel.')))),
     grants?.node);
-  const wipeAll = () => { wipePasswords(); rotatePassword.value = ''; wipeKey(); };
-  window.addEventListener?.('pagehide', wipeAll);
-  return { node, dispose() { disposed = true; wipeAll(); closeDialog(); grants?.dispose(); window.removeEventListener?.('pagehide', wipeAll); } };
+  wipeScope.add(wipePasswords);
+  wipeScope.add(rotatePassword);
+  wipeScope.add(wipeKey);
+  return { node, dispose() { disposed = true; wipeScope.dispose(); closeDialog(); grants?.dispose(); } };
 }

@@ -39,8 +39,7 @@ impl Auth {
 impl Inner {
     // -- tokens ------------------------------------------------------------------------
 
-    /// The reference `_store_token`.
-    pub(super) fn store_token(&self, env: &Env<'_>, raw: &Value) -> TResult<()> {
+    fn parse_token(&self, env: &Env<'_>, raw: &Value) -> TResult<(String, String)> {
         let raw = object(Some(raw))?;
         let access = text(raw.get("access_token"), 4096)?;
         let refresh = text(raw.get("refresh_token"), 4096)?;
@@ -59,11 +58,51 @@ impl Inner {
         let stored = json_text(&json!({
             "access_token": access, "refresh_token": refresh, "expires_at": expires.timestamp(),
         }))?;
-        env.db.set_secret(SECRET_OAUTH, &stored)?;
+        Ok((access, stored))
+    }
+
+    fn write_stored_token(&self, env: &Env<'_>, stored: &str) -> TResult<()> {
+        env.db.set_secret(SECRET_OAUTH, stored)?;
         let mut auth = lock(&self.auth);
         auth.state = "connected";
         auth.reason = None;
+        auth.pending_until = None;
         Ok(())
+    }
+
+    fn update_auth_if_current(
+        &self,
+        env: &Env<'_>,
+        generation: u64,
+        update: impl FnOnce(&mut Auth),
+    ) {
+        env.db.exclusive(|| {
+            if self.same_generation(Some(generation)).is_ok() {
+                let mut auth = lock(&self.auth);
+                update(&mut auth);
+            }
+        });
+    }
+
+    /// The reference `_store_token`.
+    pub(super) fn store_token(&self, env: &Env<'_>, raw: &Value) -> TResult<()> {
+        let (_, stored) = self.parse_token(env, raw)?;
+        env.db.exclusive(|| self.write_stored_token(env, &stored))
+    }
+
+    /// Atomically checks readiness and generation inside [`Database::exclusive`] before
+    /// persisting a newly refreshed or authorized OAuth token.
+    pub(super) fn store_token_guarded(
+        &self,
+        env: &Env<'_>,
+        generation: u64,
+        raw: &Value,
+    ) -> TResult<String> {
+        let (access, stored) = self.parse_token(env, raw)?;
+        self.guarded(env, generation, || {
+            self.write_stored_token(env, &stored)?;
+            Ok(access)
+        })
     }
 
     pub(super) async fn access_token(&self, env: &Env<'_>, generation: u64) -> TResult<String> {
@@ -86,13 +125,14 @@ impl Inner {
         call.generation = Some(generation);
         let reply = self.request(env, call).await?;
         if reply.status != 200 {
-            lock(&self.auth).reason = Some("trakt_token_expired".into());
+            self.guarded(env, generation, || {
+                lock(&self.auth).reason = Some("trakt_token_expired".into());
+                Ok(())
+            })?;
             return Err(SourceError::new("trakt_token_expired").into());
         }
         let raw = reply.json.ok_or_else(invalid)?;
-        self.store_token(env, &raw)?;
-        let refreshed = oauth(env.db)?.ok_or_else(invalid)?;
-        Ok(oauth_field(&refreshed, "access_token")?)
+        self.store_token_guarded(env, generation, &raw)
     }
 
     pub(super) fn auth_status(&self, env: &Env<'_>) -> PollResult<Value> {
@@ -128,10 +168,14 @@ impl Inner {
     pub(super) async fn start_auth(self: &Arc<Self>, ctx: Arc<SourceContext>) -> TResult<Value> {
         let env = Env::of(&ctx);
         self.ready(&env)?;
-        self.cancel_auth();
+        let generation = env.db.exclusive(|| {
+            self.cancel_auth();
+            self.generation.fetch_add(1, Ordering::SeqCst) + 1
+        });
         let (client_id, _) = self.credentials(env.db)?;
         let mut call = Call::post("/oauth/device/code", json!({"client_id": client_id}));
         call.allowed = &[200, 400, 401, 403];
+        call.generation = Some(generation);
         let reply = self.request(&env, call).await?;
         let Some(raw) = reply.json else {
             return Err(SourceError::new("trakt_invalid_client").into());
@@ -146,25 +190,41 @@ impl Inner {
         let seconds = integer(raw.get("expires_in"), 1, 3600)?;
         let interval = integer(raw.get("interval"), 1, 300)?;
         let until = env.now().checked_add_seconds(seconds).ok_or_else(invalid)?;
-        {
+        let poll_ctx = Arc::clone(&ctx);
+        self.guarded(&env, generation, || {
             let mut auth = lock(&self.auth);
             auth.pending_until = Some(until);
             auth.state = "pending";
             auth.reason = None;
-        }
-        let inner = self.clone();
-        let task = tokio::spawn(async move {
-            inner.device_poll(ctx, device_code, interval).await;
-        });
-        lock(&self.auth).task = Some(task);
+            let inner = self.clone();
+            let task = tokio::spawn(async move {
+                inner
+                    .device_poll(poll_ctx, device_code, interval, generation)
+                    .await;
+            });
+            auth.task = Some(task);
+            Ok(())
+        })?;
         Ok(json!({"user_code": user_code, "verification_url": url, "expires_in": seconds}))
     }
 
     /// Background poll of `/oauth/device/token` until approved, denied or expired.
-    async fn device_poll(&self, ctx: Arc<SourceContext>, code: String, mut interval: i64) {
+    pub(super) async fn device_poll(
+        &self,
+        ctx: Arc<SourceContext>,
+        code: String,
+        mut interval: i64,
+        generation: u64,
+    ) {
+        enum PollOutcome {
+            Finished,
+            Expired,
+        }
+
         let env = Env::of(&ctx);
-        let result: PollResult<()> = async {
+        let result: PollResult<PollOutcome> = async {
             loop {
+                self.same_generation(Some(generation))?;
                 let Some(until) = lock(&self.auth).pending_until else {
                     break;
                 };
@@ -172,6 +232,7 @@ impl Inner {
                     break;
                 }
                 (env.sleep)(interval as u64).await;
+                self.same_generation(Some(generation))?;
                 match lock(&self.auth).pending_until {
                     Some(until) if env.now() < until => {}
                     _ => break,
@@ -184,6 +245,7 @@ impl Inner {
                 body.extend(self.oauth_credentials(env.db)?);
                 let mut call = Call::post("/oauth/device/token", Value::Object(body));
                 call.allowed = &[200, 400, 404, 409, 410, 418];
+                call.generation = Some(generation);
                 let reply = match self.request(&env, call).await {
                     Ok(reply) => reply,
                     Err(TraktError(PollError::Source(e))) if e.reason == "trakt_rate_limited" => {
@@ -195,56 +257,61 @@ impl Inner {
                 match reply.status {
                     200 => {
                         let raw = reply.json.ok_or_else(invalid)?;
-                        self.store_token(&env, &raw).map_err(|e| e.0)?;
-                        lock(&self.auth).pending_until = None;
-                        return Ok(());
+                        self.store_token_guarded(&env, generation, &raw)
+                            .map_err(|e| e.0)?;
+                        return Ok(PollOutcome::Finished);
                     }
                     400 => continue,
                     status => {
-                        let connected = status == 409 && oauth(env.db)?.is_some();
-                        let mut auth = lock(&self.auth);
-                        auth.state = if connected {
-                            "connected"
-                        } else if status == 409 || status == 410 {
-                            "expired"
-                        } else {
-                            "none"
-                        };
-                        auth.reason = if status == 418 {
-                            Some("trakt_auth_denied".into())
-                        } else if connected {
-                            None
-                        } else {
-                            Some("trakt_auth_required".into())
-                        };
-                        auth.pending_until = None;
-                        return Ok(());
+                        self.guarded(&env, generation, || {
+                            let connected = status == 409 && oauth(env.db)?.is_some();
+                            let mut auth = lock(&self.auth);
+                            auth.state = if connected {
+                                "connected"
+                            } else if status == 409 || status == 410 {
+                                "expired"
+                            } else {
+                                "none"
+                            };
+                            auth.reason = if status == 418 {
+                                Some("trakt_auth_denied".into())
+                            } else if connected {
+                                None
+                            } else {
+                                Some("trakt_auth_required".into())
+                            };
+                            auth.pending_until = None;
+                            Ok(())
+                        })
+                        .map_err(|e| e.0)?;
+                        return Ok(PollOutcome::Finished);
                     }
                 }
             }
-            let mut auth = lock(&self.auth);
-            auth.state = "expired";
-            auth.reason = Some("trakt_auth_required".into());
-            Ok(())
+            Ok(PollOutcome::Expired)
         }
         .await;
-        let mut auth = lock(&self.auth);
         match result {
-            Ok(()) => {}
-            Err(PollError::Suspended) => {
-                auth.state = "none";
-                auth.reason = Some("trakt_auth_required".into());
+            Ok(PollOutcome::Finished) => {}
+            Ok(PollOutcome::Expired) => {
+                self.update_auth_if_current(&env, generation, |auth| {
+                    auth.state = "expired";
+                    auth.reason = Some("trakt_auth_required".into());
+                    auth.pending_until = None;
+                });
             }
-            Err(PollError::Source(e)) => {
-                auth.state = "none";
-                auth.reason = Some(e.reason);
-            }
-            Err(PollError::Other(_)) => {
-                auth.state = "none";
-                auth.reason = Some("trakt_unavailable".into());
+            Err(err) => {
+                self.update_auth_if_current(&env, generation, |auth| {
+                    auth.state = "none";
+                    auth.reason = Some(match err {
+                        PollError::Suspended => "trakt_auth_required".into(),
+                        PollError::Source(e) => e.reason,
+                        PollError::Other(_) => "trakt_unavailable".into(),
+                    });
+                    auth.pending_until = None;
+                });
             }
         }
-        auth.pending_until = None;
     }
 
     pub(super) async fn disconnect(&self, ctx: &SourceContext) -> TResult<Value> {

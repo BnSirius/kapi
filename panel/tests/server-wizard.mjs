@@ -540,6 +540,27 @@ test('grup oluşturma isteği reddedilince kurtarma anahtarı gövdeden silinir'
   assert.equal(sent.recovery_key, null);
 });
 
+test('bağlantı kurulumunda kurtarma anahtarı pagehide ve dispose ile temizlenir', async t => {
+  const f = connectFixture(t, { grup: 'yok', senaryo: 'senkronsuz', rol: 'server' });
+  let hide;
+  t.mock.method(window, 'addEventListener', (name, fn) => { if (name === 'pagehide') hide = fn; });
+  const view = connectComputer({ api: f.api });
+  t.after(() => view.dispose());
+  await view.ready;
+  const key = input(view, 'connect-recovery');
+  assert.equal(key.attrs.autocomplete, 'new-password');
+  key.setAttribute('value', 'fixture-before-hide');
+  key.value = 'fixture-before-hide';
+  hide();
+  assert.equal(key.value, '');
+  assert.equal(key.attrs.value, undefined);
+  key.setAttribute('value', 'fixture-after-hide');
+  key.value = 'fixture-after-hide';
+  view.dispose();
+  assert.equal(key.value, '');
+  assert.equal(key.attrs.value, undefined);
+});
+
 test('pagehide öncesi istenen davetin geç yanıtı kodu yeniden göstermez', async t => {
   const f = connectFixture(t);
   f.mock.state.sync.devices = f.mock.state.sync.devices.filter(item => item.is_self);

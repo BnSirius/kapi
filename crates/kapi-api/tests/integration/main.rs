@@ -1,12 +1,14 @@
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "common/webhooks.rs"]
+mod webhook_helpers;
 
 mod api;
 mod audit_6_x;
 mod audit_7_0;
 mod audit_p7;
 mod catalog;
-mod changes_webhooks;
+mod changes;
 mod cidr;
 mod contract;
 mod data_accuracy_p0;
@@ -48,5 +50,7 @@ mod track_length;
 mod update;
 mod vds_read;
 mod webapp;
+mod webhook_worker;
+mod webhooks;
 mod wizard;
 mod wrapped;

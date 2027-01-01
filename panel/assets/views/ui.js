@@ -199,6 +199,42 @@ export function explain(error) {
 }
 
 export function errorBox() { return el('p', { class: 'form-error', role: 'alert', hidden: true }); }
+
+/** Hassas giriş alanının değerini ve başlangıç `value` niteliğini güvenli biçimde temizler. */
+export function wipeInput(input) {
+  if (!input) return;
+  input.value = '';
+  input.removeAttribute?.('value');
+}
+
+/**
+ * Birden çok hassas alan/temizleyiciyi tek yaşam döngüsünde toplar.
+ * `pagehide` dinleyicisini bağlar; `dispose()` hepsini temizleyip dinleyiciyi kaldırır.
+ */
+export function createWipeScope({ registerPagehide = true } = {}) {
+  const callbacks = new Set();
+  const clear = () => {
+    for (const fn of callbacks) fn();
+  };
+  let disposed = false;
+  if (registerPagehide) window.addEventListener?.('pagehide', clear);
+  return {
+    add(target) {
+      if (!target) return () => {};
+      const fn = typeof target === 'function' ? target : () => wipeInput(target);
+      callbacks.add(fn);
+      return () => { callbacks.delete(fn); };
+    },
+    clear,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      clear();
+      callbacks.clear();
+      if (registerPagehide) window.removeEventListener?.('pagehide', clear);
+    },
+  };
+}
 export function showError(node, error, format = null) {
   const message = typeof format === 'function' ? format(error) : error?.message;
   node.textContent = message || L('İşlem tamamlanamadı.', 'The action couldn’t be completed.');

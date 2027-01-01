@@ -72,6 +72,7 @@ export function systemCard(ctx) {
   let disposed = false;
   const alive = () => !disposed && !ctx.signal?.aborted;
   const details = el('dl', { class: 'kv' });
+  const webhookWarning = el('p', { class: 'error', role: 'alert', hidden: true });
   const jobsBox = el('div', { class: 'system-jobs' });
   const status = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' }, L('Sistem durumu okunuyor…', 'Reading system status…'));
   const error = errorBox();
@@ -83,6 +84,16 @@ export function systemCard(ctx) {
       rows.push(kvRow(L('Durum', 'Status'), health.status === 'ok' ? L('Sağlıklı', 'Healthy') : text(health.status)));
       rows.push(kvRow(L('Kasa', 'Vault'), vaultStateLabel(health.vault)));
       if (health.role) rows.push(kvRow(L('Rol', 'Role'), health.role === 'server' ? L('Sunucu', 'Server') : health.role === 'desktop' ? L('Masaüstü', 'Desktop') : text(health.role)));
+    }
+    if (health?.webhook_transport === 'init_failed') {
+      webhookWarning.hidden = false;
+      webhookWarning.textContent = L(
+        'Webhook iletim istemcisi başlatılamadı; arka plan webhook teslimatları şu anda devre dışı.',
+        'Webhook delivery client failed to initialize; background webhook deliveries are currently unavailable.',
+      );
+    } else {
+      webhookWarning.hidden = true;
+      webhookWarning.textContent = '';
     }
     const schemaVersion = storage?.schema_version ?? health?.schema_version;
     if (schemaVersion !== undefined && schemaVersion !== null) {
@@ -149,7 +160,7 @@ export function systemCard(ctx) {
   load(false);
   const node = card(L('Sistem tanılama', 'System diagnostics'),
     el('p', {}, L('Veritabanı ve yedek boyutları, kayıt sayıları, şema sürümü ve aktif arka plan işleri.', 'Database and backup sizes, record counts, schema version and active background jobs.')),
-    status, error, details, jobsBox, actions(refresh));
+    status, error, webhookWarning, details, jobsBox, actions(refresh));
   return { node, dispose() { disposed = true; } };
 }
 

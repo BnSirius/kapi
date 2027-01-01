@@ -49,18 +49,33 @@ pub fn create_webhook(state: S, ctx: &Ctx) -> R {
     state.with_state(|| {
         let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
         ctx.query.only(&[])?;
-        let body = object(ctx, &["name", "url", "events", "allow_local", "enabled"])?;
+        let body = object(
+            ctx,
+            &["name", "url", "events", "allow_local", "enabled", "view_id"],
+        )?;
         let name = req_str(&body, "name")?;
         let url = req_str(&body, "url")?;
         let events = str_list(&body, "events")?;
         let allow_local = opt_bool(&body, "allow_local", false)?;
         let enabled = opt_bool(&body, "enabled", false)?;
-        let created =
-            webhooks::create_webhook(&live.db, &name, &url, &events, allow_local, enabled)
-                .map_err(|err| match err {
-                    StoreError::Value(_) | StoreError::Invalid => Fail::field_invalid(),
-                    other => dbf(other),
-                })?;
+        let view_id = match body.get("view_id") {
+            None => None,
+            Some(serde_json::Value::String(v)) => Some(v.as_str()),
+            Some(_) => return Err(Fail::field_type()),
+        };
+        let created = webhooks::create_webhook_with_view(
+            &live.db,
+            &name,
+            &url,
+            &events,
+            allow_local,
+            enabled,
+            view_id,
+        )
+        .map_err(|err| match err {
+            StoreError::Value(_) | StoreError::Invalid => Fail::field_invalid(),
+            other => dbf(other),
+        })?;
         Ok(json_response(201, &json!(created)))
     })
 }
@@ -68,9 +83,10 @@ pub fn create_webhook(state: S, ctx: &Ctx) -> R {
 /// `DELETE /v1/webhooks/{id}` (owner/admin only; `404` when absent).
 pub fn delete_webhook(state: S, ctx: &Ctx) -> R {
     state.with_state(|| {
-        let live = OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?.live;
+        OwnerGate::admin(state, ctx, OwnerDenied::NotFound)?;
         ctx.query.only(&[])?;
-        let deleted = webhooks::delete_webhook(&live.db, ctx.param(0)).map_err(dbf)?;
+        let id = ctx.param(0);
+        let deleted = state.delete_webhook(id).map_err(dbf)?;
         if !deleted {
             return Err(Fail::new(404));
         }

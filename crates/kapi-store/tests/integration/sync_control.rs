@@ -153,25 +153,12 @@ fn migration_14_is_additive_goes_from_13_and_survives_reopen() {
     let mut env = setup();
     env.db.set_setting("keep", "\"1\"").unwrap();
     let objects = user_objects(&env.db);
-    for table in TRUST_TABLES {
-        env.db.execute(&format!("DROP TABLE {table}"), []).unwrap();
-    }
-    // migration 26 adds `media_cache.event_at` again
-    env.db
-        .execute("ALTER TABLE media_cache DROP COLUMN event_at", [])
-        .unwrap();
-    env.db
-        .execute("DROP INDEX IF EXISTS events_media_item_time", [])
-        .unwrap();
-    env.db
-        .execute("ALTER TABLE events DROP COLUMN media_item_id", [])
-        .unwrap();
-    env.db.execute("DROP TABLE webhooks", []).unwrap();
-    env.db
-        .execute("UPDATE schema_version SET version = 13", [])
-        .unwrap();
+    common::rewind_schema_to(&env.db, 13);
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(34));
+    assert_eq!(
+        env.db.schema_version().unwrap(),
+        Some(common::LATEST_SCHEMA)
+    );
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     for table in TRUST_TABLES {
@@ -210,7 +197,10 @@ fn migration_14_is_additive_goes_from_13_and_survives_reopen() {
         .execute("DELETE FROM sync_controls WHERE 0", [])
         .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(34));
+    assert_eq!(
+        env.db.schema_version().unwrap(),
+        Some(common::LATEST_SCHEMA)
+    );
 }
 
 #[test]
@@ -218,32 +208,12 @@ fn migration_15_is_additive_goes_from_14_and_guards_pair_state() {
     let mut env = setup();
     env.db.set_setting("keep", "\"1\"").unwrap();
     let objects = user_objects(&env.db);
-    for table in ["sync_pair_owner", "sync_pair_join"] {
-        env.db.execute(&format!("DROP TABLE {table}"), []).unwrap();
-    }
-    // Back to the v14 shape of `sync_devices` (migration 24 adds this column).
-    env.db
-        .execute("DROP INDEX sync_devices_kx_pq_pk", [])
-        .unwrap();
-    env.db
-        .execute("ALTER TABLE sync_devices DROP COLUMN kx_pq_pk", [])
-        .unwrap();
-    // migration 26 adds `media_cache.event_at` again
-    env.db
-        .execute("ALTER TABLE media_cache DROP COLUMN event_at", [])
-        .unwrap();
-    env.db
-        .execute("DROP INDEX IF EXISTS events_media_item_time", [])
-        .unwrap();
-    env.db
-        .execute("ALTER TABLE events DROP COLUMN media_item_id", [])
-        .unwrap();
-    env.db.execute("DROP TABLE webhooks", []).unwrap();
-    env.db
-        .execute("UPDATE schema_version SET version = 14", [])
-        .unwrap();
+    common::rewind_schema_to(&env.db, 14);
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(34));
+    assert_eq!(
+        env.db.schema_version().unwrap(),
+        Some(common::LATEST_SCHEMA)
+    );
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     assert_eq!(env.count("sync_pair_owner"), 0);
@@ -266,7 +236,10 @@ fn migration_15_is_additive_goes_from_14_and_guards_pair_state() {
         .execute("UPDATE sync_pair_owner SET state = 'open'", [])
         .is_err());
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(34));
+    assert_eq!(
+        env.db.schema_version().unwrap(),
+        Some(common::LATEST_SCHEMA)
+    );
 }
 
 // ---- genesis ----------------------------------------------------------------------------
@@ -1050,15 +1023,7 @@ fn migration_24_adds_the_pq_columns_to_a_vault_with_an_old_group_row() {
     let mut env = setup();
     env.db.set_setting("keep", "\"1\"").unwrap();
     // A v23 vault: no ML-KEM columns, one device row written by the old code.
-    env.db
-        .execute("DROP INDEX sync_devices_kx_pq_pk", [])
-        .unwrap();
-    env.db
-        .execute("ALTER TABLE sync_devices DROP COLUMN kx_pq_pk", [])
-        .unwrap();
-    env.db
-        .execute("ALTER TABLE sync_pair_owner DROP COLUMN kx_pq_pk", [])
-        .unwrap();
+    common::rewind_schema_to(&env.db, 23);
     env.db
         .execute(
             "INSERT INTO sync_devices (device_id, sign_pk, kx_pk, role, status, admitted_revision) \
@@ -1066,22 +1031,11 @@ fn migration_24_adds_the_pq_columns_to_a_vault_with_an_old_group_row() {
             [],
         )
         .unwrap();
-    // migration 26 adds `media_cache.event_at` again
-    env.db
-        .execute("ALTER TABLE media_cache DROP COLUMN event_at", [])
-        .unwrap();
-    env.db
-        .execute("DROP INDEX IF EXISTS events_media_item_time", [])
-        .unwrap();
-    env.db
-        .execute("ALTER TABLE events DROP COLUMN media_item_id", [])
-        .unwrap();
-    env.db.execute("DROP TABLE webhooks", []).unwrap();
-    env.db
-        .execute("UPDATE schema_version SET version = 23", [])
-        .unwrap();
     env.reopen();
-    assert_eq!(env.db.schema_version().unwrap(), Some(34));
+    assert_eq!(
+        env.db.schema_version().unwrap(),
+        Some(common::LATEST_SCHEMA)
+    );
     assert_eq!(env.db.setting("keep").unwrap().as_deref(), Some("\"1\""));
     let pq: Option<Vec<u8>> = env
         .db

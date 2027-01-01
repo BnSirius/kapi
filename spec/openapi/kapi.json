@@ -7569,6 +7569,14 @@
           },
           "vault": {
             "type": "string"
+          },
+          "webhook_transport": {
+            "enum": [
+              "disabled",
+              "ready",
+              "init_failed"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -9461,6 +9469,9 @@
             "maxLength": 2048,
             "minLength": 1,
             "type": "string"
+          },
+          "view_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -9498,6 +9509,9 @@
             "type": "integer"
           },
           "url": {
+            "type": "string"
+          },
+          "view_id": {
             "type": "string"
           }
         },
@@ -9553,6 +9567,9 @@
             "type": "integer"
           },
           "url": {
+            "type": "string"
+          },
+          "view_id": {
             "type": "string"
           }
         },

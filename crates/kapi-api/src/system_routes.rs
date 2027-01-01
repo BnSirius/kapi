@@ -45,6 +45,7 @@ pub fn health(state: S, ctx: &Ctx) -> R {
             "schema_version": schema_version,
             "role": state.cfg.instance_role(),
             "sources": sources,
+            "webhook_transport": state.webhook_transport_status(),
         }))
     })
 }

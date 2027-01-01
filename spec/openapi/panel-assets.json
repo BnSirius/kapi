@@ -73,8 +73,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/account.js",
-      "sha256": "bef3cf585fb7cc00660cf3437570bee96e5b9900c3c827018177b8b27dea7a92",
-      "size": 9548,
+      "sha256": "78219f32f27537e7782eba65ffe7f64eade9757c396a87f3c70b39525dd31c07",
+      "size": 9531,
       "url": "/panel/assets/views/account.js"
     },
     {
@@ -87,8 +87,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/connect-computer.js",
-      "sha256": "32db2d4c5be66cd5e644bed204dac7864e5012f1f36453c41582625f8de75132",
-      "size": 15917,
+      "sha256": "6b8b95c8514e11ab98f685084f4849c5f543f65f77eb347098b1fb037be5955a",
+      "size": 16069,
       "url": "/panel/assets/views/connect-computer.js"
     },
     {
@@ -297,8 +297,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sync-text.js",
-      "sha256": "50b96f65206e39e6390247c799b3a020e6eff611293df1d278d7182aed18d499",
-      "size": 2906,
+      "sha256": "78ca2fadc3882c81bbaa896ad72489f547fdda1d00e03e9b62045d1bb4dc17bb",
+      "size": 2917,
       "url": "/panel/assets/views/sync-text.js"
     },
     {
@@ -311,15 +311,15 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/sync.js",
-      "sha256": "49ce203d1fb776e10f723731b0fe8fe29dbb841f7b10bffb1cec2a38cd73c9f9",
-      "size": 38174,
+      "sha256": "022cd80680b98ea0e008e83b7235ab184d2a6218000851421a97cb1382fa13e6",
+      "size": 38583,
       "url": "/panel/assets/views/sync.js"
     },
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/system-backups.js",
-      "sha256": "b528c6fe54eb8e59d6ad360c41815210d074ed0c798ec0d9a1c44a0aa4ab4d36",
-      "size": 12775,
+      "sha256": "580bd88928f71dc5d112fc7e6e6d3e1b6137f2c1a44305f9bf9f580e46b162fe",
+      "size": 13331,
       "url": "/panel/assets/views/system-backups.js"
     },
     {
@@ -346,8 +346,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/ui.js",
-      "sha256": "d9a9059a0347a3a9ade4321c8f15f3c7e9a80be3ffe38858e6fd393658733ffd",
-      "size": 21941,
+      "sha256": "d3bad3d97f521bc543796ec53a07e7f86a5fd2aaca40a6a01e221309108cad79",
+      "size": 23032,
       "url": "/panel/assets/views/ui.js"
     },
     {
@@ -367,8 +367,8 @@
     {
       "content_type": "text/javascript; charset=utf-8",
       "path": "assets/views/webhooks.js",
-      "sha256": "efc56ee20510d125d1f6237686af5178bf6c96a9f3dc2e54c1d803112861eb84",
-      "size": 11723,
+      "sha256": "f303472f50c08baec5f6a374e63a924678519f384389aba930ae51f887df0788",
+      "size": 11743,
       "url": "/panel/assets/views/webhooks.js"
     },
     {

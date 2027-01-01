@@ -268,6 +268,7 @@ impl AppState {
         self.with_state(|| {
             // Unavailable before the runner is awaited; the DB stays open until it stops.
             self.session.set_closing(true);
+            self.webhook_cancellations.cancel_all();
             self.bus.close("locked", Value::Null);
             self.forget_all_sessions();
         });

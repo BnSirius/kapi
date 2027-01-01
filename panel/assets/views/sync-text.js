@@ -1,5 +1,5 @@
 import { L } from '../i18n.js';
-import { el, button } from './ui.js';
+import { el, button, wipeInput } from './ui.js';
 
 export { explain } from './ui.js';
 
@@ -61,6 +61,6 @@ export function pasteField(id, label, hint) {
     area,
     node: el('div', { class: 'field' }, el('label', { for: id }, label), area, hint ? el('p', { class: 'hint' }, hint) : null),
     read() { return area.value.trim(); },
-    clear() { area.value = ''; },
+    clear() { wipeInput(area); },
   };
 }

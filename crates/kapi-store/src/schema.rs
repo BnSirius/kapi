@@ -330,4 +330,15 @@ pub const MIGRATIONS: &[&[&str]] = &[
     &[
         r##"ALTER TABLE webhooks ADD COLUMN allow_local INTEGER NOT NULL DEFAULT 0 CHECK (allow_local IN (0, 1))"##,
     ],
+    // Migration 35 (Rust-native, purely additive): record review visibility on `change_log`
+    // rows (`KAPI-301`), optional per-webhook `view_id` scoping, and store per-webhook delivery
+    // cursors in an indexed table (`KAPI-310`), migrating any existing
+    // `settings["webhooks.delivery_state"]` JSON entries into it.
+    &[
+        r##"ALTER TABLE change_log ADD COLUMN visibility TEXT"##,
+        r##"ALTER TABLE webhooks ADD COLUMN view_id TEXT"##,
+        r##"CREATE TABLE IF NOT EXISTS webhook_delivery_state (webhook_id TEXT PRIMARY KEY REFERENCES webhooks(id) ON DELETE CASCADE, last_seq INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, next_retry_at INTEGER NOT NULL DEFAULT 0)"##,
+        r##"INSERT OR IGNORE INTO webhook_delivery_state (webhook_id, last_seq, failures, next_retry_at) SELECT j.key, COALESCE(CAST(json_extract(j.value, '$.last_seq') AS INTEGER), 0), COALESCE(CAST(json_extract(j.value, '$.failures') AS INTEGER), 0), COALESCE(CAST(json_extract(j.value, '$.next_retry_at') AS INTEGER), 0) FROM settings s, json_each(s.value_json) j WHERE s.key = 'webhooks.delivery_state' AND json_valid(s.value_json) AND json_type(s.value_json) = 'object' AND json_type(j.value) = 'object' AND EXISTS (SELECT 1 FROM webhooks w WHERE w.id = j.key)"##,
+        r##"DELETE FROM settings WHERE key = 'webhooks.delivery_state'"##,
+    ],
 ];

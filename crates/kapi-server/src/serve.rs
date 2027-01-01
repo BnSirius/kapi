@@ -510,10 +510,18 @@ async fn run_server_inner(
     config.sync.push_target_validator = Some(Arc::new(|text| {
         crate::sync_push::validate_target(text, false)
     }));
-    config.webhook_backend = profile
-        .allows_webhooks()
-        .then(|| crate::webhook_transport::ReqwestWebhookTransport::shared().ok())
-        .flatten();
+    if profile.allows_webhooks() {
+        config.webhook_transport = match crate::webhook_transport::ReqwestWebhookTransport::shared()
+        {
+            Ok(transport) => kapi_api::webhook_worker::WebhookTransport::Ready(transport),
+            Err(_) => {
+                eprintln!(
+                        "kapi: uyarı: webhook HTTP taşıyıcısı başlatılamadı; webhook teslimatı devre dışı"
+                    );
+                kapi_api::webhook_worker::WebhookTransport::InitFailed
+            }
+        };
+    }
     let app = App::new(vault, config);
     app.state
         .startup(app.state.cfg.device.unlock.is_some())

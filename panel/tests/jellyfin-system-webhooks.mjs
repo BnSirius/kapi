@@ -396,6 +396,24 @@ test('systemCard and backupsCard: display metrics/jobs, create and verify backup
   assert.match(sys.node.textContent, /kullanılamıyor/);
   sys.dispose();
 
+  // Webhook transport init_failed renders a clear warning without URL/secret
+  const initFailCtx = makeCtx(async path => {
+    if (path === '/v1/system/health') {
+      return { status: 'ok', vault: 'unlocked', schema_version: 35, role: 'desktop', sources: [], webhook_transport: 'init_failed' };
+    }
+    if (path === '/v1/system/storage') {
+      return { db_bytes: 1024, wal_bytes: 0, backups_count: 0, backups_total_bytes: 0, events_count: 0, reviews_count: 0, media_items_count: 0, schema_version: 35 };
+    }
+    if (path === '/v1/system/jobs') return { jobs: [] };
+    return {};
+  });
+  const sysWarn = systemCard(initFailCtx.ctx);
+  await tick();
+  const warnAlerts = alerts(sysWarn.node);
+  assert.equal(warnAlerts.length, 1);
+  assert.match(warnAlerts[0].textContent, /Webhook iletim istemcisi başlatılamadı/);
+  sysWarn.dispose();
+
   const bkp = backupsCard(badCtx.ctx);
   await tick();
   assert.equal(alerts(bkp.node).length, 0);
@@ -459,10 +477,6 @@ test('webhooksCard: lists, creates with one-time secret, clipboard fallback, wip
   assert.match(card.node.textContent, /elle kopyala/);
   assert.equal(secretInput.selectionEnd, 'whsec_fixture_once'.length);
 
-  // pagehide wipes secret
-  dom.listeners.get('pagehide')();
-  assert.equal(secretInput.value, '');
-
   // Delete via confirmAction
   findButton(card.node, 'Sil').handlers.click();
   const dlg = dom.dialog();
@@ -471,6 +485,11 @@ test('webhooksCard: lists, creates with one-time secret, clipboard fallback, wip
   await tick();
   assert.ok(f.calls.some(c => c.path === '/v1/webhooks/wh-1' && c.method === 'DELETE'));
   assert.doesNotMatch(card.node.textContent, /Existing/);
+  assert.equal(secretInput.value, '');
+
+  secretInput.value = 'fixture-before-hide';
+  dom.listeners.get('pagehide')();
+  assert.equal(secretInput.value, '');
 
   // Re-populate secret and verify dispose wipes it
   secretInput.value = 'temp-secret';
@@ -664,7 +683,7 @@ test('EN locale leaks zero Turkish characters in Jellyfin, system/backups, and w
         if (p === '/v1/tokens') return [];
         if (p === '/v1/sources/jellyfin') return { settings: { enabled: false, base_url: '', user_id: '', api_key_set: false, poll_seconds: 60, include_music: true, include_video: true }, status: { state: 'off', reason: 'jellyfin_settings_required' } };
         if (p === '/v1/system/storage') return { db_bytes: 1024, wal_bytes: 0, backups_count: 1, backups_total_bytes: 1024, events_count: 1, media_items_count: 1, reviews_count: 1, schema_version: 18 };
-        if (p === '/v1/system/health') return { status: 'ok', vault: 'unlocked', role: 'desktop', schema_version: 18, sources: [] };
+        if (p === '/v1/system/health') return { status: 'ok', vault: 'unlocked', role: 'desktop', schema_version: 18, sources: [], webhook_transport: 'init_failed' };
         if (p === '/v1/system/jobs') return { jobs: [{ kind: 'summary', active: 0, state: 'idle' }] };
         if (p === '/v1/backups') return { backups: [{ id: 'b1', created_at: '2026-12-28T10:00:00Z', size_bytes: 1024, sha256: 'abc123def456', verified: true }] };
         if (p === '/v1/webhooks') return { webhooks: [{ id: 'w1', name: 'Hook', url: 'https://example.org', events: ['event.created'], enabled: true, created_at: 1700000000, updated_at: 1700000000 }] };

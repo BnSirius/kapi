@@ -277,6 +277,11 @@ pub const POLICY: &[Policy] = &[
         excluded: Excluded::Table("local webhook endpoints and signing secrets"),
     },
     Policy {
+        table: "webhook_delivery_state",
+        exported: &[],
+        excluded: Excluded::Table("internal webhook delivery cursor and retry state"),
+    },
+    Policy {
         table: "sync_event_aliases",
         exported: &[],
         excluded: Excluded::Table("sync state"),

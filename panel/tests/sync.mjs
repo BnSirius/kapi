@@ -22,6 +22,7 @@ function setup(t, handler) {
   class Element {
     constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.handlers = {}; this.value = ''; this.checked = false; this.isConnected = true; }
     setAttribute(name, value) { this.attrs[name] = value; if (['id', 'value'].includes(name)) this[name] = value; }
+    removeAttribute(name) { delete this.attrs[name]; }
     addEventListener(name, fn) { this.handlers[name] = fn; }
     append(...nodes) { this.children.push(...nodes); }
     replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
@@ -88,7 +89,7 @@ test('sync off: enable sends the key only in the body, wipes it, shows folder no
   assert.match(text, /kapi’yi çalıştıran bilgisayardadır/);
   assert.match(text, /Başka bir cihazın grubuna katıl/);
   const recovery = byId(view.node, 'enable-recovery-field');
-  assert.equal(recovery.attrs.type, 'password'); assert.equal(recovery.attrs.autocomplete, 'off');
+  assert.equal(recovery.attrs.type, 'password'); assert.equal(recovery.attrs.autocomplete, 'new-password');
   byId(view.node, 'enable-folder-field').value = '/srv/kapi'; recovery.value = 'sentetik-kurtarma-anahtari';
   const form = walk(view.node).find(x => x.tag === 'form' && walk(x).includes(recovery));
   form.handlers.submit({ preventDefault() {} }); await tick();
@@ -103,6 +104,49 @@ test('sync off: enable sends the key only in the body, wipes it, shows folder no
   assert.match(view.node.textContent, /Grup parmak izi/);
   assert.match(view.node.textContent, /AB{1}AB{1}ABAB|ABABABAB ABABABAB/);
   view.dispose();
+});
+
+test('sync clears recovery and capsule values on pagehide and after refilling on dispose', async t => {
+  for (const [status, fieldId] of [[{ enabled: false }, 'enable-recovery-field'], [ownerStatus(), 'capsule-text']]) {
+    const f = setup(t, async () => status);
+    const listeners = new Set();
+    t.mock.method(window, 'addEventListener', (name, listener) => { if (name === 'pagehide') listeners.add(listener); });
+    t.mock.method(window, 'removeEventListener', (name, listener) => { if (name === 'pagehide') listeners.delete(listener); });
+    const view = await syncView(f.ctx);
+    const field = byId(view.node, fieldId);
+    field.setAttribute('value', 'fixture-before-hide');
+    assert.equal(listeners.size, 1);
+    for (const hide of listeners) hide();
+    assert.equal(field.value, '');
+    assert.equal(field.attrs.value, undefined);
+    field.setAttribute('value', 'fixture-after-hide');
+    view.dispose();
+    assert.equal(field.value, '');
+    assert.equal(field.attrs.value, undefined);
+    assert.equal(listeners.size, 0);
+  }
+});
+
+test('sync clears the capsule field before sending and clears the request payload on failure', async t => {
+  let capsule, sent, fail;
+  const f = setup(t, async (path, options) => {
+    if (path !== '/v1/sync/capsule-install') return ownerStatus();
+    sent = options.body;
+    await new Promise((_, reject) => { fail = reject; });
+  });
+  const view = await syncView(f.ctx);
+  t.after(view.dispose);
+  capsule = byId(view.node, 'capsule-text');
+  capsule.setAttribute('value', 'synthetic-capsule');
+  const submitted = click(view.node, 'Kapsülü kur');
+  assert.equal(sent.capsule, 'synthetic-capsule');
+  assert.equal(capsule.value, '');
+  assert.equal(capsule.attrs.value, undefined);
+  fail(new Error('fixture'));
+  await submitted;
+  assert.equal(sent.capsule, null);
+  assert.equal(capsule.value, '');
+  assert.equal(capsule.attrs.value, undefined);
 });
 
 test('owner wizard: invite, request, approve, finalize, with copy buttons and typed fingerprints', async t => {

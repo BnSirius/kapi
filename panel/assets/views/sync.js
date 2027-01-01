@@ -1,6 +1,6 @@
 import { L, locale } from '../i18n.js';
 import { ago } from '../format.js';
-import { el, text, heading, card, button, actions, field, empty, errorBox, submit, explain, confirmAction, more } from './ui.js';
+import { el, text, heading, card, button, actions, field, empty, errorBox, submit, explain, confirmAction, more, wipeInput, createWipeScope } from './ui.js';
 import { leaveCard, leaveRequestsCard, pushCard } from './sync-leave.js';
 import { fingerprintBlock, groupFingerprint, messageBox, pasteField, roleLabel } from './sync-text.js';
 import { FOLDER_NOTE, ownerWizard as buildOwnerWizard, joinWizard as buildJoinWizard } from './sync-wizards.js';
@@ -97,6 +97,7 @@ export async function syncView(ctx) {
   let closeDialog = () => {}, timer = null;
   const alive = () => !disposed && !ctx.signal?.aborted;
   const boxes = [];
+  const clearInputs = [];
   const abortControllers = new Set();
   const trackAbort = () => {
     const controller = new AbortController();
@@ -105,7 +106,14 @@ export async function syncView(ctx) {
   };
   const abortAll = () => { for (const controller of abortControllers) controller.abort(); abortControllers.clear(); };
   const secret = (label, hint) => { const box = messageBox(label, hint); boxes.push(box); return box; };
-  const wipeAll = () => { abortAll(); for (const box of boxes) box.wipe(); boxes.length = 0; };
+  const wipeScope = createWipeScope();
+  const wipeAll = () => {
+    abortAll();
+    for (const clear of clearInputs) clear();
+    for (const box of boxes) box.wipe();
+    boxes.length = 0;
+  };
+  wipeScope.add(wipeAll);
 
   const statusHost = el('div', { class: 'stack' });
   const body = el('div', { class: 'stack' });
@@ -299,13 +307,21 @@ export async function syncView(ctx) {
   // ---- capsule install, ActivityWatch ----------------------------------------------------------------------
   function capsuleCard() {
     const capsule = pasteField('capsule-text', L('Anahtar kapsülü', 'Key capsule'), L('Sahip cihazda cihaz iptali sonrası veya cihaz satırından üretilen kapsül (10 dakika geçerli).', 'A capsule generated on the owner after revoking a device or from the device row (valid for 10 minutes).'));
+    const clearCapsule = () => capsule.clear();
+    clearInputs.push(clearCapsule);
     const error = errorBox();
     const install = button(L('Kapsülü kur', 'Install capsule'), () => submit(install, error, async () => {
       const value = capsule.read();
       if (!value) throw Object.assign(new Error(L('Kapsül boş.', 'The capsule is empty.')), { code: 'SYNC_INPUT' });
-      const result = await post(ctx, '/v1/sync/capsule-install', { capsule: value });
+      const payload = { capsule: value };
+      clearCapsule();
+      let result;
+      try {
+        result = await post(ctx, '/v1/sync/capsule-install', payload);
+      } finally {
+        payload.capsule = null;
+      }
       if (!alive()) return;
-      capsule.clear();
       ctx.notify(result.installed ? L(`Anahtar dönemi ${text(result.epoch)} kuruldu.`, `Key epoch ${text(result.epoch)} installed.`) : L(`Anahtar dönemi ${text(result.epoch)} zaten kuruluydu.`, `Key epoch ${text(result.epoch)} was already installed.`));
       refreshQuiet();
     }, { explain }), 'primary');
@@ -326,7 +342,9 @@ export async function syncView(ctx) {
   // ---- off: enable ------------------------------------------------------------------------------------------
   function enableCard() {
     const folder = el('input', { type: 'text', id: 'enable-folder', maxlength: 4096, autocomplete: 'off', spellcheck: 'false', placeholder: L('/home/kullanıcı/Syncthing/kapi', '/home/user/Syncthing/kapi') });
-    const recovery = el('input', { type: 'password', id: 'enable-recovery', maxlength: 1024, autocomplete: 'off', spellcheck: 'false' });
+    const recovery = el('input', { type: 'password', id: 'enable-recovery', maxlength: 1024, autocomplete: 'new-password', spellcheck: 'false' });
+    const clearRecovery = () => wipeInput(recovery);
+    clearInputs.push(clearRecovery);
     const error = errorBox();
     const go = el('button', { type: 'submit', class: 'primary' }, L('Senkronu aç', 'Turn on sync'));
     const form = el('form', { onSubmit: event => {
@@ -334,7 +352,7 @@ export async function syncView(ctx) {
       return submit(go, error, async () => {
         if (!folder.value.trim() || !recovery.value.trim()) throw Object.assign(new Error(L('Alan boş.', 'The field is empty.')), { code: 'SYNC_INPUT' });
         const payload = { folder: folder.value.trim(), recovery_key: recovery.value.trim() };
-        recovery.value = '';
+        clearRecovery();
         try { await post(ctx, '/v1/sync/enable', payload); }
         finally { payload.recovery_key = null; }
         if (!alive()) return;
@@ -363,6 +381,7 @@ export async function syncView(ctx) {
 
   function draw() {
     wipeAll();
+    clearInputs.length = 0;
     revocationHost.replaceChildren();
     const advanced = (...cards) => el('details', { class: 'more advanced' }, el('summary', {}, L('Gelişmiş: sunucuya gönderme ve anahtar kapsülü', 'Advanced: sending to a server and key capsules')), el('div', { class: 'stack sync-grid' }, ...cards));
     if (isServer()) {
@@ -389,7 +408,6 @@ export async function syncView(ctx) {
   root.append(heading(L('Senkron', 'Sync'), lead, '08'), introHost, body);
   timer = setInterval(() => { if (alive() && !document.hidden) refreshQuiet(); },  15000);
   timer?.unref?.();
-  const dispose = () => { disposed = true; clearInterval(timer); connect?.dispose(); wipeAll(); closeDialog(); window.removeEventListener?.('pagehide', wipeAll); };
-  window.addEventListener?.('pagehide', wipeAll);
+  const dispose = () => { disposed = true; clearInterval(timer); connect?.dispose(); wipeScope.dispose(); closeDialog(); };
   return { node: root, dispose, onLive: () => refreshQuiet(), explain };
 }

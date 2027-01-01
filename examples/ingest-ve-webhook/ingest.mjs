@@ -7,6 +7,9 @@ const MAX_TITLE_CHARS = 500;
 const MAX_SUBTITLE_CHARS = 500;
 const MAX_DURATION_SECONDS = 86_400;
 const MAX_CHANGES_LIMIT = 200;
+const MAX_REQUEST_BYTES = 64 * 1024;
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const DEFAULT_TIMEOUT_MS = 15_000;
 
 function isLoopbackHost(hostname) {
   const host = String(hostname ?? '').replace(/^\[|\]$/g, '').toLowerCase();
@@ -123,13 +126,52 @@ export function buildIngestEventPayload({
   return payload;
 }
 
-async function readErrorCode(response) {
-  try {
-    const body = await response.json();
-    return typeof body?.code === 'string' ? body.code : null;
-  } catch {
-    return null;
+async function readResponseText(response) {
+  const tooLarge = () => new RangeError(`Response body exceeds ${MAX_RESPONSE_BYTES} bytes`);
+  if (Number(response.headers.get('content-length')) > MAX_RESPONSE_BYTES) {
+    void response.body?.cancel().catch(() => {});
+    throw tooLarge();
   }
+  if (!response.body) return '';
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_RESPONSE_BYTES) {
+        void reader.cancel().catch(() => {});
+        throw tooLarge();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, size).toString('utf8');
+}
+
+async function requestJson(fetchImpl, url, init, signal, timeoutMs, errorLabel) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const response = await fetchImpl(url, { ...init, redirect: 'error', signal: requestSignal });
+  const text = await readResponseText(response);
+  if (response.ok) return JSON.parse(text);
+
+  let code;
+  try {
+    const body = JSON.parse(text);
+    if (typeof body?.code === 'string') code = body.code;
+  } catch {
+    // A non-JSON error response still carries an HTTP status.
+  }
+  const error = new Error(code ? `${errorLabel} (${response.status} ${code})` : `${errorLabel} (${response.status})`);
+  error.status = response.status;
+  if (code) error.code = code;
+  throw error;
 }
 
 /**
@@ -141,6 +183,7 @@ export async function pushIngestEvent({
   event,
   fetchImpl = globalThis.fetch,
   signal,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
 }) {
   const base = normalizeBaseUrl(baseUrl);
   const bearer = validateToken(token);
@@ -159,24 +202,19 @@ export async function pushIngestEvent({
     durationSeconds: event.duration_s,
     data: event.data,
   });
-  const response = await fetchImpl(`${base}/v1/ingest/events`, {
+  const body = JSON.stringify(payload);
+  if (Buffer.byteLength(body) > MAX_REQUEST_BYTES) {
+    throw new RangeError(`Ingest JSON body exceeds ${MAX_REQUEST_BYTES} bytes`);
+  }
+  return requestJson(fetchImpl, `${base}/v1/ingest/events`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${bearer}`,
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify(payload),
-    signal,
-  });
-  if (!response.ok) {
-    const code = await readErrorCode(response);
-    const err = new Error(code ? `Ingest failed (${response.status} ${code})` : `Ingest failed (${response.status})`);
-    err.status = response.status;
-    if (code) err.code = code;
-    throw err;
-  }
-  return response.json();
+    body,
+  }, signal, timeoutMs, 'Ingest failed');
 }
 
 /**
@@ -190,6 +228,7 @@ export async function pollChanges({
   limit = 50,
   fetchImpl = globalThis.fetch,
   signal,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
 }) {
   const base = normalizeBaseUrl(baseUrl);
   const bearer = validateToken(token);
@@ -206,23 +245,18 @@ export async function pollChanges({
     }
     params.set('cursor', cursor);
   }
-  const response = await fetchImpl(`${base}/v1/changes?${params.toString()}`, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${bearer}`,
-      Accept: 'application/json',
-    },
-    signal,
-  });
-  if (!response.ok) {
-    const code = await readErrorCode(response);
-    const err = new Error(code ? `Changes poll failed (${response.status} ${code})` : `Changes poll failed (${response.status})`);
-    err.status = response.status;
-    if (code) err.code = code;
-    if (response.status === 409 && code === 'CURSOR_EXPIRED') {
-      err.cursorExpired = true;
+  try {
+    return await requestJson(fetchImpl, `${base}/v1/changes?${params.toString()}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${bearer}`,
+        Accept: 'application/json',
+      },
+    }, signal, timeoutMs, 'Changes poll failed');
+  } catch (error) {
+    if (error?.status === 409 && error.code === 'CURSOR_EXPIRED') {
+      error.cursorExpired = true;
     }
-    throw err;
+    throw error;
   }
-  return response.json();
 }

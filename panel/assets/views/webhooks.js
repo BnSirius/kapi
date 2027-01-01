@@ -1,7 +1,7 @@
 import { L } from '../i18n.js';
 import { date } from '../format.js';
 import { copyText } from './sync-text.js';
-import { el, text, card, button, actions, field, check, empty, errorBox, showError, confirmAction } from './ui.js';
+import { el, text, card, button, actions, field, check, empty, errorBox, showError, confirmAction, wipeInput, createWipeScope } from './ui.js';
 
 const WEBHOOK_EVENTS = [
   ['event.created', L('event.created · Yeni olay', 'event.created · Event created')],
@@ -45,11 +45,13 @@ export async function webhooksCard(ctx, { registerPagehide = true } = {}) {
   const plaintext = el('textarea', { id: 'created-webhook-secret', readOnly: true, rows: 2, spellcheck: 'false', autocomplete: 'off', 'aria-describedby': 'webhook-warning' });
   const copyStatus = el('p', { class: 'hint', role: 'status', 'aria-live': 'polite' });
 
+  const wipeScope = createWipeScope({ registerPagehide: registerPagehide && alive() });
   const wipe = () => {
-    plaintext.value = '';
+    wipeInput(plaintext);
     secretBox.hidden = true;
     copyStatus.textContent = '';
   };
+  wipeScope.add(wipe);
 
   const copy = button(L('Sırrı kopyala', 'Copy secret'), async () => {
     if (!alive()) return;
@@ -85,6 +87,7 @@ export async function webhooksCard(ctx, { registerPagehide = true } = {}) {
           action: () => run(async () => {
             await ctx.api(`/v1/webhooks/${encodeURIComponent(hook.id)}`, { method: 'DELETE' });
             if (!alive()) return;
+            wipe();
             await load(false);
             if (!alive()) return;
             ctx.notify?.(L('Webhook silindi.', 'Webhook deleted.'));
@@ -210,15 +213,13 @@ export async function webhooksCard(ctx, { registerPagehide = true } = {}) {
     el('p', {}, L('Seçilen olaylarda imzalı HTTP bildirimi gönder. İmza sırrı yalnız oluşturulduğu anda bir kez gösterilir.', 'Send signed HTTP notifications for selected events. The signing secret is shown only once at creation.')),
     secretBox, list, el('h3', {}, L('Yeni webhook', 'New webhook')), form);
 
-  if (registerPagehide && alive()) window.addEventListener('pagehide', wipe);
   return {
     node,
     wipe,
     dispose() {
       disposed = true;
-      wipe();
+      wipeScope.dispose();
       closeDialog();
-      if (registerPagehide) window.removeEventListener('pagehide', wipe);
     },
   };
 }

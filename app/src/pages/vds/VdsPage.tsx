@@ -76,6 +76,18 @@ export function VdsPage() {
   );
 }
 
+function originLabel(origin: VdsStatus['origin']) {
+  if (origin) {
+    try {
+      const host = new URL(origin).host;
+      if (host) return host;
+    } catch {
+      // Older or malformed status data can contain an invalid origin.
+    }
+  }
+  return L('bilinmiyor', 'unknown');
+}
+
 function StatusCard({ vds, onConnect, onAddress }: { vds: VdsStatus; onConnect: () => void; onAddress: () => void }) {
   if (vds.mode === 'local') {
     return (
@@ -102,7 +114,7 @@ function StatusCard({ vds, onConnect, onAddress }: { vds: VdsStatus; onConnect: 
       <p className="k-setup-card__title">{L('Bu bilgisayar bir VDS’ye bağlı', 'This computer is connected to your server')}</p>
       <dl className="k-vds-grid">
         <dt>{L('VDS adresi', 'Server address')}</dt>
-        <dd>{vds.origin ? new URL(vds.origin).host : L('bilinmiyor', 'unknown')}</dd>
+        <dd>{originLabel(vds.origin)}</dd>
         <dt>{L('VDS durumu', 'Server state')}</dt>
         <dd>{serverStatusText(vds.server_status)}</dd>
         <dt>{L('Son gönderme', 'Last upload')}</dt>

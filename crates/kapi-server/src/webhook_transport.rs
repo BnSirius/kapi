@@ -10,104 +10,20 @@ use kapi_api::runner::BoxFuture;
 use kapi_api::webhook_worker::{
     WebhookDeliveryBackend, WebhookDeliveryOutcome, WebhookDeliveryRequest,
 };
-use kapi_sources::http::{is_allowed_cleartext_ip, is_blocked_target, IO_TIMEOUT};
-use kapi_store::webhooks::{validate_webhook_url, SIGNATURE_HEADER, TIMESTAMP_HEADER};
+use kapi_sources::http::{is_blocked_target_error, PolicyDnsResolver, SystemResolver};
+use kapi_store::webhooks::{
+    is_webhook_ip_allowed, validate_webhook_url, WebhookTargetPolicy, SIGNATURE_HEADER,
+    TIMESTAMP_HEADER,
+};
 use std::error::Error as StdError;
 use std::fmt;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use url::{Host, Url};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_DNS_ADDRS: usize = 16;
-
-type DnsError = Box<dyn StdError + Send + Sync>;
-
-#[derive(Debug)]
-struct BlockedWebhookTarget;
-
-impl fmt::Display for BlockedWebhookTarget {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("blocked_webhook_target")
-    }
-}
-
-impl StdError for BlockedWebhookTarget {}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TargetPolicy {
-    /// `allow_local == false`, `https://` only: strictly global, non-blocked, non-transition IPs.
-    GlobalHttps,
-    /// `allow_local == true`, `https://`: non-blocked, non-transition IPs (loopback/LAN/global).
-    LocalHttps,
-    /// `allow_local == true`, `http://`: strictly loopback/LAN (`is_allowed_cleartext_ip`).
-    LocalHttp,
-}
-
-fn ip_allowed_for_policy(ip: IpAddr, policy: TargetPolicy) -> bool {
-    if let IpAddr::V6(v6) = ip {
-        if kapi_model::net::is_transition_address(v6) {
-            return false;
-        }
-    }
-    match policy {
-        TargetPolicy::GlobalHttps => kapi_model::is_global_ip(ip) && !is_blocked_target(ip),
-        TargetPolicy::LocalHttps => !is_blocked_target(ip),
-        TargetPolicy::LocalHttp => is_allowed_cleartext_ip(ip),
-    }
-}
-
-fn validate_resolved_addrs(
-    found: Vec<SocketAddr>,
-    policy: TargetPolicy,
-) -> Result<Vec<SocketAddr>, DnsError> {
-    if found.is_empty() || found.len() > MAX_DNS_ADDRS {
-        return Err(Box::new(BlockedWebhookTarget));
-    }
-    if found
-        .iter()
-        .any(|addr| !ip_allowed_for_policy(addr.ip(), policy))
-    {
-        return Err(Box::new(BlockedWebhookTarget));
-    }
-    Ok(found)
-}
-
-struct SystemResolver;
-
-impl reqwest::dns::Resolve for SystemResolver {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        Box::pin(async move {
-            let host = name.as_str().to_owned();
-            let lookup = tokio::net::lookup_host((host.as_str(), 443));
-            let found: Vec<SocketAddr> = tokio::time::timeout(IO_TIMEOUT, lookup)
-                .await
-                .map_err(|_| -> DnsError { "dns_timeout".into() })?
-                .map_err(|_| -> DnsError { "dns".into() })?
-                .collect();
-            Ok(Box::new(found.into_iter()) as reqwest::dns::Addrs)
-        })
-    }
-}
-
-struct PolicyResolver {
-    inner: Arc<dyn reqwest::dns::Resolve>,
-    policy: TargetPolicy,
-}
-
-impl reqwest::dns::Resolve for PolicyResolver {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let inner = Arc::clone(&self.inner);
-        let policy = self.policy;
-        Box::pin(async move {
-            let found: Vec<SocketAddr> = inner.resolve(name).await?.collect();
-            let validated = validate_resolved_addrs(found, policy)?;
-            Ok(Box::new(validated.into_iter()) as reqwest::dns::Addrs)
-        })
-    }
-}
 
 /// Error returned when the hardened webhook HTTP client cannot be constructed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,7 +39,7 @@ impl StdError for TransportInitError {}
 
 fn build_client(
     resolver: Arc<dyn reqwest::dns::Resolve>,
-    policy: TargetPolicy,
+    policy: WebhookTargetPolicy,
 ) -> Result<reqwest::Client, TransportInitError> {
     kapi_sources::tls::client_builder()
         .no_proxy()
@@ -131,23 +47,11 @@ fn build_client(
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(TOTAL_TIMEOUT)
         .pool_max_idle_per_host(0)
-        .dns_resolver(Arc::new(PolicyResolver {
-            inner: resolver,
-            policy,
-        }))
+        .dns_resolver(Arc::new(PolicyDnsResolver::new(resolver, move |ip| {
+            is_webhook_ip_allowed(ip, policy)
+        })))
         .build()
         .map_err(|_| TransportInitError)
-}
-
-fn is_blocked_target_error(err: &reqwest::Error) -> bool {
-    let mut cur: Option<&(dyn StdError + 'static)> = err.source();
-    while let Some(source) = cur {
-        if source.is::<BlockedWebhookTarget>() {
-            return true;
-        }
-        cur = source.source();
-    }
-    false
 }
 
 /// Hardened reqwest-based webhook delivery transport with connection-time DNS SSRF enforcement.
@@ -171,9 +75,9 @@ impl ReqwestWebhookTransport {
     pub fn new_with_resolver(
         resolver: Arc<dyn reqwest::dns::Resolve>,
     ) -> Result<Self, TransportInitError> {
-        let global_https = build_client(Arc::clone(&resolver), TargetPolicy::GlobalHttps)?;
-        let local_https = build_client(Arc::clone(&resolver), TargetPolicy::LocalHttps)?;
-        let local_http = build_client(resolver, TargetPolicy::LocalHttp)?;
+        let global_https = build_client(Arc::clone(&resolver), WebhookTargetPolicy::GlobalHttps)?;
+        let local_https = build_client(Arc::clone(&resolver), WebhookTargetPolicy::LocalHttps)?;
+        let local_http = build_client(resolver, WebhookTargetPolicy::LocalHttp)?;
         Ok(Self {
             global_https,
             local_https,
@@ -185,11 +89,11 @@ impl ReqwestWebhookTransport {
         &self,
         url: &Url,
         allow_local: bool,
-    ) -> Option<(TargetPolicy, &reqwest::Client)> {
+    ) -> Option<(WebhookTargetPolicy, &reqwest::Client)> {
         match (allow_local, url.scheme()) {
-            (false, "https") => Some((TargetPolicy::GlobalHttps, &self.global_https)),
-            (true, "https") => Some((TargetPolicy::LocalHttps, &self.local_https)),
-            (true, "http") => Some((TargetPolicy::LocalHttp, &self.local_http)),
+            (false, "https") => Some((WebhookTargetPolicy::GlobalHttps, &self.global_https)),
+            (true, "https") => Some((WebhookTargetPolicy::LocalHttps, &self.local_https)),
+            (true, "http") => Some((WebhookTargetPolicy::LocalHttp, &self.local_http)),
             _ => None,
         }
     }
@@ -213,12 +117,12 @@ impl WebhookDeliveryBackend for ReqwestWebhookTransport {
             // IP policy here before issuing the request.
             match parsed.host() {
                 Some(Host::Ipv4(v4)) => {
-                    if !ip_allowed_for_policy(IpAddr::V4(v4), policy) {
+                    if !is_webhook_ip_allowed(IpAddr::V4(v4), policy) {
                         return WebhookDeliveryOutcome::PermanentFailure;
                     }
                 }
                 Some(Host::Ipv6(v6)) => {
-                    if !ip_allowed_for_policy(IpAddr::V6(v6), policy) {
+                    if !is_webhook_ip_allowed(IpAddr::V6(v6), policy) {
                         return WebhookDeliveryOutcome::PermanentFailure;
                     }
                 }
@@ -265,6 +169,7 @@ impl WebhookDeliveryBackend for ReqwestWebhookTransport {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+    use std::net::SocketAddr;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -312,44 +217,49 @@ mod tests {
 
     #[test]
     fn policy_enforces_global_local_transition_and_metadata_rules() {
-        // GlobalHttps: accepts global IP, rejects loopback/LAN/metadata/transition.
-        assert!(ip_allowed_for_policy(
+        // GlobalHttps: accepts global IP, rejects loopback/LAN/CGNAT/metadata/transition/Teredo.
+        assert!(is_webhook_ip_allowed(
             "93.184.216.34".parse().unwrap(),
-            TargetPolicy::GlobalHttps
+            WebhookTargetPolicy::GlobalHttps
         ));
         for blocked in [
             "127.0.0.1",
             "10.0.0.1",
             "192.168.1.10",
+            "100.64.0.1",
             "169.254.169.254",
+            "100.100.100.200",
             "::1",
             "fe80::1",
+            "2001::1",
             "64:ff9b::5db8:d822",
             "2002:5db8:d822::1",
             "::ffff:169.254.169.254",
         ] {
             assert!(
-                !ip_allowed_for_policy(blocked.parse().unwrap(), TargetPolicy::GlobalHttps),
+                !is_webhook_ip_allowed(blocked.parse().unwrap(), WebhookTargetPolicy::GlobalHttps),
                 "GlobalHttps must reject {blocked}"
             );
         }
 
-        // LocalHttps: accepts loopback/LAN/global, rejects metadata/transition.
-        assert!(ip_allowed_for_policy(
+        // LocalHttps: accepts loopback/LAN/global, rejects metadata/transition/Teredo.
+        assert!(is_webhook_ip_allowed(
             "127.0.0.1".parse().unwrap(),
-            TargetPolicy::LocalHttps
+            WebhookTargetPolicy::LocalHttps
         ));
-        assert!(ip_allowed_for_policy(
+        assert!(is_webhook_ip_allowed(
             "192.168.1.10".parse().unwrap(),
-            TargetPolicy::LocalHttps
+            WebhookTargetPolicy::LocalHttps
         ));
-        assert!(ip_allowed_for_policy(
+        assert!(is_webhook_ip_allowed(
             "93.184.216.34".parse().unwrap(),
-            TargetPolicy::LocalHttps
+            WebhookTargetPolicy::LocalHttps
         ));
         for blocked in [
             "169.254.169.254",
+            "100.100.100.200",
             "fe80::1",
+            "2001::1",
             "64:ff9b::7f00:1",
             "64:ff9b::5db8:d822",
             "2002:7f00:1::1",
@@ -357,34 +267,37 @@ mod tests {
             "fd00:ec2::254",
         ] {
             assert!(
-                !ip_allowed_for_policy(blocked.parse().unwrap(), TargetPolicy::LocalHttps),
+                !is_webhook_ip_allowed(blocked.parse().unwrap(), WebhookTargetPolicy::LocalHttps),
                 "LocalHttps must reject {blocked}"
             );
         }
 
-        // LocalHttp: accepts loopback/LAN only, rejects global/metadata/transition.
-        assert!(ip_allowed_for_policy(
+        // LocalHttp: accepts loopback/LAN only, rejects CGNAT/global/metadata/transition/Teredo.
+        assert!(is_webhook_ip_allowed(
             "127.0.0.1".parse().unwrap(),
-            TargetPolicy::LocalHttp
+            WebhookTargetPolicy::LocalHttp
         ));
-        assert!(ip_allowed_for_policy(
+        assert!(is_webhook_ip_allowed(
             "192.168.1.10".parse().unwrap(),
-            TargetPolicy::LocalHttp
+            WebhookTargetPolicy::LocalHttp
         ));
-        assert!(ip_allowed_for_policy(
+        assert!(is_webhook_ip_allowed(
             "::1".parse().unwrap(),
-            TargetPolicy::LocalHttp
+            WebhookTargetPolicy::LocalHttp
         ));
         for blocked in [
             "93.184.216.34",
+            "100.64.0.1",
             "169.254.169.254",
+            "100.100.100.200",
             "fe80::1",
+            "2001::1",
             "64:ff9b::7f00:1",
             "2002:7f00:1::1",
             "fd00:ec2::254",
         ] {
             assert!(
-                !ip_allowed_for_policy(blocked.parse().unwrap(), TargetPolicy::LocalHttp),
+                !is_webhook_ip_allowed(blocked.parse().unwrap(), WebhookTargetPolicy::LocalHttp),
                 "LocalHttp must reject {blocked}"
             );
         }
@@ -396,6 +309,8 @@ mod tests {
             ("rebind-local.example", &["127.0.0.1"]),
             ("rebind-meta.example", &["93.184.216.34", "169.254.169.254"]),
             ("rebind-nat64.example", &["64:ff9b::5db8:d822"]),
+            ("rebind-teredo.example", &["2001::1"]),
+            ("cgnat-cleartext.local", &["100.64.0.1"]),
             ("global-cleartext.local", &["93.184.216.34"]),
         ]);
         let transport = ReqwestWebhookTransport::new_with_resolver(resolver).unwrap();
@@ -432,6 +347,39 @@ mod tests {
         assert_eq!(
             transport
                 .deliver(sample_req("https://rebind-nat64.example/hook", true))
+                .await,
+            WebhookDeliveryOutcome::PermanentFailure
+        );
+
+        // Teredo (2001::/32) literal and DNS resolution -> PermanentFailure (both modes)
+        for allow_local in [false, true] {
+            assert_eq!(
+                transport
+                    .deliver(sample_req("https://[2001::1]/hook", allow_local))
+                    .await,
+                WebhookDeliveryOutcome::PermanentFailure
+            );
+            assert_eq!(
+                transport
+                    .deliver(sample_req(
+                        "https://rebind-teredo.example/hook",
+                        allow_local
+                    ))
+                    .await,
+                WebhookDeliveryOutcome::PermanentFailure
+            );
+        }
+
+        // CGNAT (100.64.0.1) literal and DNS resolution on local http:// -> PermanentFailure
+        assert_eq!(
+            transport
+                .deliver(sample_req("http://100.64.0.1/hook", true))
+                .await,
+            WebhookDeliveryOutcome::PermanentFailure
+        );
+        assert_eq!(
+            transport
+                .deliver(sample_req("http://cgnat-cleartext.local/hook", true))
                 .await,
             WebhookDeliveryOutcome::PermanentFailure
         );

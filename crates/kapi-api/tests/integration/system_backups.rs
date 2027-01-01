@@ -227,6 +227,7 @@ async fn system_endpoints_return_expected_shape_and_no_personal_content() {
     assert!(hj["schema_version"].as_i64().unwrap() >= 1);
     assert!(hj["role"].is_string());
     assert!(hj["sources"].is_array());
+    assert_eq!(hj["webhook_transport"], "disabled");
     assert_no_secrets(&hj);
 
     // /v1/system/storage
@@ -276,6 +277,25 @@ async fn system_endpoints_return_expected_shape_and_no_personal_content() {
         assert!(mj.get(key).is_some(), "missing {key} in metrics");
     }
     assert_no_secrets(&mj);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn system_health_reports_webhook_transport_init_failed() {
+    let world = World::with(Options {
+        configure: Some(Box::new(|cfg| {
+            cfg.webhook_transport = kapi_api::webhook_worker::WebhookTransport::InitFailed;
+        })),
+        ..Default::default()
+    });
+    world.unlock().await;
+    let tokens = world.tokens();
+    let auth = [("authorization", tokens.admin.as_str())];
+
+    let health = world.send("GET", "/v1/system/health", &auth, None).await;
+    assert_eq!(health.status, 200);
+    let hj = health.json();
+    assert_eq!(hj["webhook_transport"], "init_failed");
+    assert_no_secrets(&hj);
 }
 
 fn assert_no_secrets(value: &Value) {

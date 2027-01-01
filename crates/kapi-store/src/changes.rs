@@ -13,6 +13,8 @@ use rusqlite::params;
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use std::cell::OnceCell;
+use std::collections::BTreeSet;
 
 pub const DEFAULT_LIMIT: usize = 50;
 pub const MAX_LIMIT: usize = 200;
@@ -103,6 +105,16 @@ pub fn latest_change_seq(db: &Database) -> Result<i64> {
     db.read(latest_change_seq_in)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawChangeEntry {
+    pub seq: i64,
+    pub kind: String,
+    pub id: String,
+    pub event_type: Option<String>,
+    pub visibility: Option<String>,
+    pub created_at: i64,
+}
+
 /// Read raw `change_log` entries strictly after `after_seq`, ordered `seq ASC`.
 ///
 /// Intended for internal owner-level workers (such as the opt-in webhook delivery runner).
@@ -110,22 +122,24 @@ pub fn list_raw_changes_after(
     db: &Database,
     after_seq: i64,
     limit: usize,
-) -> Result<Vec<ChangeEntry>> {
+) -> Result<Vec<RawChangeEntry>> {
     if limit == 0 {
         return Ok(Vec::new());
     }
     let cap = limit.min(MAX_SCAN_ROWS) as i64;
     db.read(|c| {
         c.all(
-            "SELECT seq, kind, entity_id, created_at \
+            "SELECT seq, kind, entity_id, event_type, visibility, created_at \
              FROM change_log WHERE seq > ? ORDER BY seq ASC LIMIT ?",
             params![after_seq, cap],
             |r| {
-                Ok(ChangeEntry {
+                Ok(RawChangeEntry {
                     seq: r.get(0)?,
                     kind: r.get(1)?,
                     id: r.get(2)?,
-                    created_at: r.get(3)?,
+                    event_type: r.get(3)?,
+                    visibility: r.get(4)?,
+                    created_at: r.get(5)?,
                 })
             },
         )
@@ -139,28 +153,33 @@ pub fn append_change_in(
     entity_id: &str,
     event_type: Option<&str>,
 ) -> Result<i64> {
+    append_change_with_visibility_in(c, kind, entity_id, event_type, None)
+}
+
+/// Append a change-log row with an explicit visibility tag (e.g. `"public"` / `"private"` for
+/// reviews) inside the caller's active transaction.
+pub fn append_change_with_visibility_in(
+    c: &Conn<'_>,
+    kind: &str,
+    entity_id: &str,
+    event_type: Option<&str>,
+    visibility: Option<&str>,
+) -> Result<i64> {
     let created_at = Utc::now().micros().div_euclid(1_000_000);
     c.execute(
-        "INSERT INTO change_log (kind, entity_id, event_type, created_at) VALUES (?, ?, ?, ?)",
-        params![kind, entity_id, event_type, created_at],
+        "INSERT INTO change_log (kind, entity_id, event_type, visibility, created_at) \
+         VALUES (?, ?, ?, ?, ?)",
+        params![kind, entity_id, event_type, visibility, created_at],
     )?;
     let seq = c.one("SELECT last_insert_rowid()", [], |r| r.get::<_, i64>(0))?;
     Ok(seq.unwrap_or(0))
-}
-
-struct RawChange {
-    seq: i64,
-    kind: String,
-    entity_id: String,
-    event_type: Option<String>,
-    created_at: i64,
 }
 
 fn event_visible_to_view(
     c: &Conn<'_>,
     view: &View,
     policy: Option<&dyn ViewPolicy>,
-    allowed_types: &std::collections::BTreeSet<String>,
+    allowed_types: &BTreeSet<String>,
     entity_id: &str,
     event_type: Option<&str>,
 ) -> Result<bool> {
@@ -201,34 +220,162 @@ fn review_visible_to_view(c: &Conn<'_>, view: &View, entity_id: &str) -> Result<
     Ok(reviews::get_for_view(c, view, kind, item_key)?.is_some())
 }
 
-fn change_visible(
-    c: &Conn<'_>,
-    view: &View,
-    policy: Option<&dyn ViewPolicy>,
-    allowed_types: &std::collections::BTreeSet<String>,
-    row: &RawChange,
-) -> Result<bool> {
-    match row.kind.as_str() {
-        "event.created" => event_visible_to_view(
-            c,
-            view,
-            policy,
-            allowed_types,
-            &row.entity_id,
-            row.event_type.as_deref(),
-        ),
-        "review.updated" => {
-            if view.id == "owner" {
-                Ok(true)
-            } else {
-                review_visible_to_view(c, view, &row.entity_id)
-            }
+fn review_entry_is_public(c: &Conn<'_>, entry: &RawChangeEntry) -> Result<bool> {
+    match entry.visibility.as_deref() {
+        Some("public") => Ok(true),
+        Some(_) => Ok(false),
+        None => {
+            let Some((kind_str, item_key)) = entry.id.split_once(':') else {
+                return Ok(false);
+            };
+            let Some(kind) = reviews::Kind::parse(kind_str) else {
+                return Ok(false);
+            };
+            Ok(reviews::get(c, kind, item_key)?
+                .is_some_and(|r| r.visibility == reviews::Visibility::Public))
         }
-        // Never leak deletions of private/hidden reviews or internal source/sync events to
-        // restricted views.
-        "review.deleted" | "source.failed" | "sync.completed" => Ok(view.id == "owner"),
-        _ => Ok(view.id == "owner"),
     }
+}
+
+/// Shared visibility evaluator for both `GET /v1/changes` and webhook delivery.
+///
+/// Computes view `allowed_types` once and loads `store_rules` at most once per evaluator
+/// instance (avoiding N+1 rule queries when evaluating batches of `event.created` entries).
+pub struct ChangeVisibility<'a> {
+    scope: VisibilityScope<'a>,
+}
+
+enum VisibilityScope<'a> {
+    View {
+        view: &'a View,
+        policy: Option<&'a dyn ViewPolicy>,
+        allowed_types: BTreeSet<String>,
+        public_reviews_only: bool,
+    },
+    DefaultWebhook {
+        store_rules: OnceCell<Vec<(String, String)>>,
+    },
+}
+
+impl<'a> ChangeVisibility<'a> {
+    /// Evaluator for `GET /v1/changes` scoped to `view` (owner sees private reviews).
+    pub fn for_view_feed(view: &'a View, policy: Option<&'a dyn ViewPolicy>) -> Self {
+        Self {
+            scope: VisibilityScope::View {
+                view,
+                policy,
+                allowed_types: view.visible_event_types(),
+                public_reviews_only: false,
+            },
+        }
+    }
+
+    /// Evaluator for webhook delivery (`KAPI-301`).
+    ///
+    /// When `view` is `Some`, enforces the view's allowed event types and hide rules (failing
+    /// closed if `policy` is absent for a restricted view) and excludes private reviews and
+    /// restricted-view deletions/internal events. When `view` is `None` (default scope),
+    /// excludes private reviews and events matching `store_rules` (or already deleted).
+    pub fn for_webhook(view: Option<&'a View>, policy: Option<&'a dyn ViewPolicy>) -> Self {
+        match view {
+            Some(view) => Self {
+                scope: VisibilityScope::View {
+                    view,
+                    policy,
+                    allowed_types: view.visible_event_types(),
+                    public_reviews_only: true,
+                },
+            },
+            None => Self {
+                scope: VisibilityScope::DefaultWebhook {
+                    store_rules: OnceCell::new(),
+                },
+            },
+        }
+    }
+
+    pub fn is_visible(&self, c: &Conn<'_>, entry: &RawChangeEntry) -> Result<bool> {
+        match &self.scope {
+            VisibilityScope::View {
+                view,
+                policy,
+                allowed_types,
+                public_reviews_only,
+            } => match entry.kind.as_str() {
+                "event.created" => event_visible_to_view(
+                    c,
+                    view,
+                    *policy,
+                    allowed_types,
+                    &entry.id,
+                    entry.event_type.as_deref(),
+                ),
+                "review.updated" => {
+                    if *public_reviews_only && !review_entry_is_public(c, entry)? {
+                        return Ok(false);
+                    }
+                    if view.id == "owner" {
+                        Ok(true)
+                    } else {
+                        review_visible_to_view(c, view, &entry.id)
+                    }
+                }
+                // Never leak deletions of private/hidden reviews or internal source/sync events to
+                // restricted views; webhooks also exclude private review deletions.
+                "review.deleted" => {
+                    if *public_reviews_only && entry.visibility.as_deref() != Some("public") {
+                        return Ok(false);
+                    }
+                    Ok(view.id == "owner")
+                }
+                "source.failed" | "sync.completed" => Ok(view.id == "owner"),
+                _ => Ok(view.id == "owner"),
+            },
+            VisibilityScope::DefaultWebhook { store_rules } => match entry.kind.as_str() {
+                "review.updated" => review_entry_is_public(c, entry),
+                "review.deleted" => Ok(entry.visibility.as_deref() == Some("public")),
+                "event.created" => {
+                    let Some(row) = c.one(
+                        &format!(
+                            "SELECT {} FROM events WHERE id = ?",
+                            crate::ingest::EVENT_COLUMNS
+                        ),
+                        [entry.id.as_str()],
+                        event_from_row,
+                    )?
+                    else {
+                        return Ok(false);
+                    };
+                    let event = row?;
+                    let rules = match store_rules.get() {
+                        Some(cached) => cached,
+                        None => {
+                            let loaded = crate::ingest::Ingest::store_rules(c)?;
+                            let _ = store_rules.set(loaded);
+                            store_rules.get().expect("store_rules just initialized")
+                        }
+                    };
+                    Ok(!crate::ingest::Ingest::matches_event_rules(rules, &event))
+                }
+                _ => Ok(true),
+            },
+        }
+    }
+}
+
+/// Evaluate whether a `change_log` entry may be delivered to a webhook (`KAPI-301`).
+///
+/// When `view` is `Some`, enforces the view's allowed event types and hide rules (failing closed
+/// if `policy` is absent for a restricted view) and excludes private reviews and restricted-view
+/// deletions/internal events. When `view` is `None` (default scope), excludes private reviews and
+/// events matching `store_rules` (or already deleted).
+pub fn change_visible_for_webhook(
+    c: &Conn<'_>,
+    view: Option<&View>,
+    policy: Option<&dyn ViewPolicy>,
+    entry: &RawChangeEntry,
+) -> Result<bool> {
+    ChangeVisibility::for_webhook(view, policy).is_visible(c, entry)
 }
 
 /// Read a page of changes visible to `view` strictly after `cursor`.
@@ -242,7 +389,7 @@ pub fn list_changes(
     let fp = view_fingerprint(view);
     let mut last_seq = parse_cursor(cursor, &fp)?;
     let limit = limit.clamp(1, MAX_LIMIT);
-    let allowed_types = view.visible_event_types();
+    let evaluator = ChangeVisibility::for_view_feed(view, policy);
 
     db.read(|c| {
         let mut out = Vec::with_capacity(limit);
@@ -252,16 +399,17 @@ pub fn list_changes(
 
         loop {
             let rows = c.all(
-                "SELECT seq, kind, entity_id, event_type, created_at \
+                "SELECT seq, kind, entity_id, event_type, visibility, created_at \
                  FROM change_log WHERE seq > ? ORDER BY seq ASC LIMIT ?",
                 params![last_seq, batch_size],
                 |r| {
-                    Ok(RawChange {
+                    Ok(RawChangeEntry {
                         seq: r.get(0)?,
                         kind: r.get(1)?,
-                        entity_id: r.get(2)?,
+                        id: r.get(2)?,
                         event_type: r.get(3)?,
-                        created_at: r.get(4)?,
+                        visibility: r.get(4)?,
+                        created_at: r.get(5)?,
                     })
                 },
             )?;
@@ -276,11 +424,11 @@ pub fn list_changes(
                 }
                 scanned += 1;
                 last_seq = row.seq;
-                if change_visible(c, view, policy, &allowed_types, &row)? {
+                if evaluator.is_visible(c, &row)? {
                     out.push(ChangeEntry {
                         seq: row.seq,
                         kind: row.kind,
-                        id: row.entity_id,
+                        id: row.id,
                         created_at: row.created_at,
                     });
                 }

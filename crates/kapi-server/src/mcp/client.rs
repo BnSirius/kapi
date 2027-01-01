@@ -3,10 +3,13 @@
 use crate::cli_parse::McpArgs;
 use crate::sync_push::parse_target;
 use crate::CliError;
-use kapi_sources::http::{literal_host_blocked, NoBlockedTargets, IO_TIMEOUT};
+use kapi_sources::http::{
+    is_blocked_target, literal_host_blocked, PolicyDnsResolver, SystemResolver, IO_TIMEOUT,
+};
 use serde_json::Value;
 use std::fs;
 use std::io::Read;
+use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,6 +31,18 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_JOB_POLLS: usize = 40;
 /// Default delay between `202 pending` job polls.
 const JOB_POLL_INTERVAL: Duration = Duration::from_millis(250);
+
+fn is_allowed_http_ip(ip: IpAddr) -> bool {
+    !is_blocked_target(ip) && kapi_model::net::is_loopback_ip(ip)
+}
+
+fn literal_host_disallowed_for_http(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => !is_allowed_http_ip(ip.into()),
+        Some(url::Host::Ipv6(ip)) => !is_allowed_http_ip(ip.into()),
+        _ => false,
+    }
+}
 
 /// Response from the kapi HTTP API.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,11 +74,12 @@ pub trait McpClient {
     }
 }
 
-/// Validates `--url`: only loopback `http://` or `https://` without credentials, query,
-/// fragment, or blocked metadata/link-local addresses.
+/// Validates `--url`: local loopback `http://` or remote `https://` without credentials,
+/// query, fragment, or blocked metadata/link-local addresses.
 pub fn validate_mcp_url(text: &str) -> Result<Url, String> {
     let url = parse_target(text).ok_or_else(|| {
-        "Geçersiz --url: yalnız loopback http:// veya https:// adresleri kabul edilir.".to_owned()
+        "Geçersiz --url: yerel loopback http:// veya uzak https:// adresleri kabul edilir."
+            .to_owned()
     })?;
     if literal_host_blocked(&url) {
         return Err(
@@ -178,12 +194,50 @@ impl Drop for HttpMcpClient {
 
 impl HttpMcpClient {
     pub fn new(base_url: Url, token: impl Into<Zeroizing<String>>) -> Result<Self, String> {
-        let client = kapi_sources::tls::client_builder()
+        Self::new_with_resolver(base_url, token, Arc::new(SystemResolver))
+    }
+
+    fn new_with_resolver(
+        base_url: Url,
+        token: impl Into<Zeroizing<String>>,
+        resolver: Arc<dyn reqwest::dns::Resolve>,
+    ) -> Result<Self, String> {
+        if !matches!(base_url.scheme(), "http" | "https") {
+            return Err(
+                "Geçersiz --url: yerel loopback http:// veya uzak https:// adresleri kabul edilir."
+                    .to_owned(),
+            );
+        }
+        if literal_host_blocked(&base_url) {
+            return Err(
+                "Geçersiz --url: engellenen ağ adresine (metadata/link-local) bağlanılamaz."
+                    .to_owned(),
+            );
+        }
+        if base_url.scheme() == "http" && literal_host_disallowed_for_http(&base_url) {
+            return Err(
+                "Geçersiz --url: yerel loopback http:// veya uzak https:// adresleri kabul edilir."
+                    .to_owned(),
+            );
+        }
+        let mut builder = kapi_sources::tls::client_builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(IO_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
-            .dns_resolver(Arc::new(NoBlockedTargets))
+            .timeout(REQUEST_TIMEOUT);
+        builder = if base_url.scheme() == "http" {
+            builder
+                .pool_max_idle_per_host(0)
+                .dns_resolver(Arc::new(PolicyDnsResolver::new(
+                    resolver,
+                    is_allowed_http_ip,
+                )))
+        } else {
+            builder.dns_resolver(Arc::new(PolicyDnsResolver::new(resolver, |ip| {
+                !is_blocked_target(ip)
+            })))
+        };
+        let client = builder
             .build()
             .map_err(|_| "HTTP istemcisi başlatılamadı.".to_string())?;
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -210,7 +264,10 @@ impl HttpMcpClient {
         let joined = format!("{}{}", url.path().trim_end_matches('/'), path_tail);
         url.set_path(&joined);
         url.set_query(query);
-        if literal_host_blocked(&url) {
+        if !matches!(url.scheme(), "http" | "https") || literal_host_blocked(&url) {
+            return Err(ClientError::InvalidUrl);
+        }
+        if url.scheme() == "http" && literal_host_disallowed_for_http(&url) {
             return Err(ClientError::InvalidUrl);
         }
         Ok(url)
@@ -370,7 +427,10 @@ pub(crate) fn call_api<C: McpClient>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kapi_sources::http::validate_resolved_addrs;
     use reqwest::header::{HeaderMap, HeaderValue, CONTENT_ENCODING};
+    use std::net::SocketAddr;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn content_encoding_check_inspects_all_header_values() {
@@ -412,5 +472,171 @@ mod tests {
         let big = dir.path().join("big.tok");
         fs::write(&big, "a".repeat(MAX_TOKEN_FILE_BYTES as usize + 1)).unwrap();
         assert!(read_token_file(&big).is_err());
+    }
+
+    struct StaticResolver(Vec<SocketAddr>);
+
+    impl reqwest::dns::Resolve for StaticResolver {
+        fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+            let addrs = self.0.clone();
+            Box::pin(async move { Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs) })
+        }
+    }
+
+    #[test]
+    fn loopback_addr_validator_enforces_loopback_and_limits() {
+        assert!(validate_resolved_addrs(vec![], is_allowed_http_ip).is_err());
+        let too_many = (1..=17)
+            .map(|i| SocketAddr::from(([127, 0, 0, i], 8765)))
+            .collect();
+        assert!(validate_resolved_addrs(too_many, is_allowed_http_ip).is_err());
+
+        for good in ["127.0.0.1:8765", "[::1]:8765", "[::ffff:127.0.0.1]:8765"] {
+            let addr: SocketAddr = good.parse().unwrap();
+            assert!(
+                validate_resolved_addrs(vec![addr], is_allowed_http_ip).is_ok(),
+                "{good}"
+            );
+        }
+        for bad in [
+            "192.168.1.50:8765",
+            "93.184.216.34:8765",
+            "[::ffff:192.168.1.50]:8765",
+            "169.254.169.254:8765",
+            "0.0.0.0:8765",
+        ] {
+            let addr: SocketAddr = bad.parse().unwrap();
+            assert!(
+                validate_resolved_addrs(vec![addr], is_allowed_http_ip).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    struct CountingResolver {
+        addrs: Vec<SocketAddr>,
+        calls: Arc<AtomicUsize>,
+    }
+
+    impl reqwest::dns::Resolve for CountingResolver {
+        fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let addrs = self.addrs.clone();
+            Box::pin(async move { Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs) })
+        }
+    }
+
+    #[test]
+    fn https_client_uses_injected_resolver_and_blocks_ssrf_targets() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let url = validate_mcp_url("https://mcp-ssrf.invalid:8443").unwrap();
+        let client = HttpMcpClient::new_with_resolver(
+            url,
+            "fixture-token".to_owned(),
+            Arc::new(CountingResolver {
+                addrs: vec![SocketAddr::from(([169, 254, 169, 254], 8443))],
+                calls: Arc::clone(&calls),
+            }),
+        )
+        .unwrap();
+        assert_eq!(client.get("/v1/status"), Err(ClientError::Network));
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "https client must invoke the injected resolver instead of ignoring it"
+        );
+
+        // When the injected resolver returns an allowed address, https attempts to connect to it.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let accepted_clone = Arc::clone(&accepted);
+        let server = std::thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                accepted_clone.fetch_add(1, Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+
+        let calls_ok = Arc::new(AtomicUsize::new(0));
+        let url_ok = validate_mcp_url(&format!("https://mcp-allowed.invalid:{port}")).unwrap();
+        let client_ok = HttpMcpClient::new_with_resolver(
+            url_ok,
+            "fixture-token".to_owned(),
+            Arc::new(CountingResolver {
+                addrs: vec![SocketAddr::from(([127, 0, 0, 1], port))],
+                calls: Arc::clone(&calls_ok),
+            }),
+        )
+        .unwrap();
+        // Raw TCP listener drops before TLS completes, yielding ClientError::Network after connect.
+        assert_eq!(client_ok.get("/v1/status"), Err(ClientError::Network));
+        server.join().unwrap();
+        assert_eq!(calls_ok.load(Ordering::SeqCst), 1);
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn http_client_rejects_non_loopback_ip_literals_and_dns_answers() {
+        for bad in ["http://192.168.1.50:8765", "http://93.184.216.34:8765"] {
+            let url = Url::parse(bad).unwrap();
+            assert!(HttpMcpClient::new(url, "fixture-token".to_owned()).is_err());
+        }
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let url = validate_mcp_url(&format!("http://localhost:{port}")).unwrap();
+
+        for bad_addrs in [
+            vec![SocketAddr::from(([192, 168, 1, 50], port))],
+            vec![SocketAddr::from(([93, 184, 216, 34], port))],
+            vec![
+                SocketAddr::from(([127, 0, 0, 1], port)),
+                SocketAddr::from(([192, 168, 1, 50], port)),
+            ],
+        ] {
+            let client = HttpMcpClient::new_with_resolver(
+                url.clone(),
+                "fixture-token".to_owned(),
+                Arc::new(StaticResolver(bad_addrs)),
+            )
+            .unwrap();
+            assert_eq!(client.get("/v1/status"), Err(ClientError::Network));
+        }
+    }
+
+    #[test]
+    fn http_client_connects_when_localhost_resolves_to_loopback() {
+        use std::io::Write;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut req_buf = [0u8; 1024];
+            let _ = stream.read(&mut req_buf);
+            let body = br#"{"ok":true}"#;
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(header.as_bytes()).unwrap();
+            stream.write_all(body).unwrap();
+        });
+
+        let url = validate_mcp_url(&format!("http://localhost:{port}")).unwrap();
+        let client = HttpMcpClient::new_with_resolver(
+            url,
+            "fixture-token".to_owned(),
+            Arc::new(StaticResolver(vec![SocketAddr::from((
+                [127, 0, 0, 1],
+                port,
+            ))])),
+        )
+        .unwrap();
+        let reply = client.get("/v1/status").unwrap();
+        assert_eq!(reply.status, 200);
+        assert_eq!(reply.body, r#"{"ok":true}"#);
+        server.join().unwrap();
     }
 }

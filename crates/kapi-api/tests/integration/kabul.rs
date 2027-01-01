@@ -273,7 +273,7 @@ async fn panel_assets_are_byte_identical_to_the_recorded_hashes() {
     )
     .unwrap();
     let files = manifest["files"].as_array().unwrap();
-    assert_eq!(files.len(), 54);
+    assert_eq!(files.len(), 57);
     let mut listed: Vec<&str> = files.iter().map(|f| f["path"].as_str().unwrap()).collect();
     listed.sort_unstable();
     assert_eq!(

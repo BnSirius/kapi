@@ -8,6 +8,7 @@ import {
   SIGNATURE_HEADER,
   TIMESTAMP_HEADER,
   signWebhookPayload,
+  verifyWebhookDelivery,
   verifyWebhookSignature,
 } from './verify-webhook.mjs';
 import {
@@ -24,11 +25,7 @@ const BASE_URL = 'http://127.0.0.1:8765';
 const EXAMPLE_TOKEN = 'kapi_example_token';
 
 function mockResponse(status, body) {
-  return {
-    status,
-    ok: status >= 200 && status < 300,
-    json: async () => body,
-  };
+  return Response.json(body, { status });
 }
 
 test('signWebhookPayload matches crates/kapi-store/src/webhooks.rs:sign_payload format', () => {
@@ -276,6 +273,7 @@ test('pushIngestEvent posts validated JSON with Bearer auth and surfaces errors 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, `${BASE_URL}/v1/ingest/events`);
   assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.redirect, 'error');
   assert.equal(calls[0].init.headers.Authorization, `Bearer ${EXAMPLE_TOKEN}`);
   assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(calls[0].init.body), event);
@@ -295,7 +293,7 @@ test('pushIngestEvent posts validated JSON with Bearer auth and surfaces errors 
 test('pollChanges paginates via cursor and flags 409 CURSOR_EXPIRED', async () => {
   const seen = [];
   const fetchImpl = async (url, init) => {
-    seen.push({ url, auth: init.headers.Authorization, method: init.method });
+    seen.push({ url, auth: init.headers.Authorization, method: init.method, redirect: init.redirect });
     if (seen.length === 1) {
       return mockResponse(200, {
         changes: [{ seq: 1, type: 'event.created', id: 'e1', created_at: 1_766_000_000 }],
@@ -311,6 +309,7 @@ test('pollChanges paginates via cursor and flags 409 CURSOR_EXPIRED', async () =
   assert.equal(page.next_cursor, '0123456789abcdef:1');
   assert.equal(seen[0].url, `${BASE_URL}/v1/changes?limit=25`);
   assert.equal(seen[0].method, 'GET');
+  assert.equal(seen[0].redirect, 'error');
   assert.equal(seen[0].auth, `Bearer ${EXAMPLE_TOKEN}`);
 
   await assert.rejects(
@@ -329,4 +328,82 @@ test('pollChanges paginates via cursor and flags 409 CURSOR_EXPIRED', async () =
     () => pollChanges({ baseUrl: BASE_URL, token: EXAMPLE_TOKEN, limit: 201, fetchImpl }),
     RangeError
   );
+});
+
+const fixtureEvent = { type: 'read', external_id: 'fixture-1', title: 'Fixture', started_at: 1 };
+const requestOptions = { baseUrl: BASE_URL, token: EXAMPLE_TOKEN, event: fixtureEvent };
+
+test('pushIngestEvent rejects oversized UTF-8 data before making a request', async () => {
+  await assert.rejects(pushIngestEvent({
+    ...requestOptions,
+    event: { ...fixtureEvent, data: { text: 'ş'.repeat(33_000) } },
+    fetchImpl: () => assert.fail('An oversized body reached fetch'),
+  }), /Ingest JSON body exceeds 65536 bytes/);
+});
+
+for (const request of [pushIngestEvent, pollChanges]) {
+  test(`${request.name} times out while reading the response and honors caller cancellation`, async () => {
+    const fetchImpl = async (_url, { signal }) => new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+      },
+    }));
+    // AbortSignal.timeout uses an unreferenced timer.
+    const keepAlive = setTimeout(() => {}, 1000);
+    try {
+      await assert.rejects(request({ ...requestOptions, timeoutMs: 5, fetchImpl }), { name: 'TimeoutError' });
+    } finally {
+      clearTimeout(keepAlive);
+    }
+
+    const controller = new AbortController();
+    const pending = request({ ...requestOptions, signal: controller.signal, fetchImpl });
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+  });
+
+  test(`${request.name} rejects both declared and streamed oversized responses`, async () => {
+    const limit = 2 * 1024 * 1024;
+    for (const response of [
+      new Response('{}', { headers: { 'content-length': String(limit + 1) } }),
+      new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array(limit));
+          controller.enqueue(new Uint8Array(1));
+          controller.close();
+        },
+      }), { status: 500, headers: { 'content-length': '1' } }),
+    ]) {
+      await assert.rejects(request({ ...requestOptions, fetchImpl: async () => response }), /Response body exceeds 2097152 bytes/);
+    }
+  });
+}
+
+test('verifyWebhookDelivery claims only verified sequences once per trusted webhook', async () => {
+  const seen = new Set();
+  const options = {
+    webhookId: 'hook-one',
+    async claimDelivery({ webhookId, seq }) {
+      const key = JSON.stringify([webhookId, seq]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    },
+    secretHex: TEST_SECRET_HEX,
+    timestamp: TEST_TIMESTAMP,
+    nowSeconds: TEST_TIMESTAMP + 300,
+    body: Buffer.from('{"event":"event.created","seq":42}'),
+  };
+  options.signature = signWebhookPayload(TEST_SECRET_HEX, TEST_TIMESTAMP, options.body);
+  assert.equal((await verifyWebhookDelivery({ ...options, body: '{"seq":99}' })).reason, 'signature_mismatch');
+  assert.equal((await verifyWebhookDelivery({ ...options, nowSeconds: TEST_TIMESTAMP + 301 })).reason, 'timestamp_out_of_window');
+  assert.equal(seen.size, 0);
+
+  const results = await Promise.all([verifyWebhookDelivery(options), verifyWebhookDelivery(options)]);
+  assert.deepEqual(results, [{ ok: true, reason: null }, { ok: false, reason: 'duplicate_delivery' }]);
+  assert.equal((await verifyWebhookDelivery({ ...options, webhookId: 'hook-two' })).ok, true);
+
+  const body = '{"seq":9007199254740992}';
+  const signature = signWebhookPayload(TEST_SECRET_HEX, TEST_TIMESTAMP, body);
+  assert.equal((await verifyWebhookDelivery({ ...options, body, signature })).reason, 'invalid_seq');
 });

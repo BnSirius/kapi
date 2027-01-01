@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { VdsStatus } from '../../api/setup';
 import { setLang } from '../../lib/i18n';
 import { installMock } from '../_overviewMock';
 import { JoinFlow } from './JoinFlow';
@@ -21,6 +22,16 @@ function mock(options: Record<string, string> = {}, override?: (method: string, 
     const method = String(init?.method ?? 'GET').toUpperCase();
     calls.push({ method, url, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
     return Promise.resolve(override?.(method, url) ?? inner(input, init));
+  });
+}
+function mockVdsStatus(patch: Partial<VdsStatus>) {
+  mock({ vds: 'vds' });
+  const inner = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await inner(input, init);
+    if (input !== '/v1/vds') return response;
+    const status = (await response.json()) as VdsStatus;
+    return Response.json({ ...status, ...patch });
   });
 }
 const mount = () => render(<MemoryRouter><VdsPage /></MemoryRouter>);
@@ -59,18 +70,17 @@ describe('durum kartı', () => {
   });
 
   it('vds: son gönderme hatası Türkçe metne çevrilir', async () => {
-    mock({ vds: 'vds' });
-    const inner = globalThis.fetch;
-    vi.stubGlobal('fetch', async (i: RequestInfo | URL, init?: RequestInit) => {
-      const res = await inner(i, init);
-      const url = typeof i === 'string' ? i : i instanceof URL ? i.href : i.url;
-      if (url !== '/v1/vds') return res;
-      const body = (await res.json()) as Record<string, unknown>;
-      return new Response(JSON.stringify({ ...body, push_error: 'PUSH_NETWORK' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    });
+    mockVdsStatus({ push_error: 'PUSH_NETWORK' });
     mount();
     expect(await screen.findByText(/VDS’ye ulaşılamıyor/, undefined, T)).toBeTruthy();
     expect(document.body.textContent).not.toContain('PUSH_NETWORK');
+  });
+
+  it('vds: bozuk sunucu adresi durum kartını bozmaz', async () => {
+    mockVdsStatus({ origin: 'https://[' });
+    mount();
+    await found('Bu bilgisayar bir VDS’ye bağlı');
+    expect(screen.getByText('bilinmiyor')).toBeTruthy();
   });
 
   it('pairing: istek oluşturulmuş → teklif adımından sürer', async () => {

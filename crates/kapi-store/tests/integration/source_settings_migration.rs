@@ -56,23 +56,10 @@ fn old_backfill_key_is_converted_and_everything_else_is_kept() {
         Ok(())
     })
     .unwrap();
-    // Rewinding to 18 re-runs migration 24, which adds columns: take them off first.
-    for sql in [
-        "DROP INDEX sync_devices_kx_pq_pk",
-        "ALTER TABLE sync_devices DROP COLUMN kx_pq_pk",
-        "ALTER TABLE sync_pair_owner DROP COLUMN kx_pq_pk",
-        "ALTER TABLE media_cache DROP COLUMN event_at",
-        "DROP INDEX IF EXISTS events_media_item_time",
-        "ALTER TABLE events DROP COLUMN media_item_id",
-        "DROP TABLE webhooks",
-    ] {
-        db.execute(sql, []).unwrap();
-    }
-    db.execute("UPDATE schema_version SET version = 18", [])
-        .unwrap();
+    common::rewind_schema_to(&db, 18);
     db.close();
     let db = Arc::new(Database::open(vault.clone(), path).unwrap());
-    assert_eq!(db.schema_version().unwrap(), Some(34));
+    assert_eq!(db.schema_version().unwrap(), Some(common::LATEST_SCHEMA));
 
     assert_eq!(
         stored(&db, "source:lastfm").unwrap(),
@@ -101,20 +88,7 @@ fn old_backfill_key_is_converted_and_everything_else_is_kept() {
     assert_eq!(stored(&db, "source:steam").unwrap(), rows[7].1);
 
     // running it again changes nothing
-    // Rewinding to 18 re-runs migration 24, which adds columns: take them off first.
-    for sql in [
-        "DROP INDEX sync_devices_kx_pq_pk",
-        "ALTER TABLE sync_devices DROP COLUMN kx_pq_pk",
-        "ALTER TABLE sync_pair_owner DROP COLUMN kx_pq_pk",
-        "ALTER TABLE media_cache DROP COLUMN event_at",
-        "DROP INDEX IF EXISTS events_media_item_time",
-        "ALTER TABLE events DROP COLUMN media_item_id",
-        "DROP TABLE webhooks",
-    ] {
-        db.execute(sql, []).unwrap();
-    }
-    db.execute("UPDATE schema_version SET version = 18", [])
-        .unwrap();
+    common::rewind_schema_to(&db, 18);
     let before = stored(&db, "source:lastfm");
     db.migrate(&|| Ok(DEVICE.to_owned())).unwrap();
     assert_eq!(stored(&db, "source:lastfm"), before);

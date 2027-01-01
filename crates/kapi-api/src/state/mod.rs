@@ -31,6 +31,7 @@ use crate::sync_runtime::SyncSupervisor;
 use crate::vault_session::{LifecycleGuard, VaultSession};
 pub use crate::vault_session::{Live, UnlockGen};
 use crate::webapp::WebAppState;
+pub use crate::webhook_worker::{WebhookCancellations, WebhookTransport};
 use kapi_model::{Utc, Zone};
 use kapi_store::tokens::TokenStore;
 use kapi_store::views::ViewStore;
@@ -200,9 +201,9 @@ pub struct Config {
     pub game_scrobble: GameScrobbleConfig,
     pub ingest_api: IngestConfig,
     pub export: ExportConfig,
-    /// Opt-in background HTTP webhook delivery transport (`None` in tests unless explicitly
-    /// configured so no outbound worker task is spawned by default).
-    pub webhook_backend: Option<Arc<dyn crate::webhook_worker::WebhookDeliveryBackend>>,
+    /// Opt-in background HTTP webhook delivery transport (`WebhookTransport::Disabled` in tests
+    /// unless explicitly configured so no outbound worker task is spawned by default).
+    pub webhook_transport: WebhookTransport,
     /// Pacing and backoff options for the background webhook delivery worker.
     pub webhook_options: crate::webhook_worker::WebhookDeliveryOptions,
     /// The process role (`kapi serve --role server`), reported as `instance_role` by
@@ -273,7 +274,7 @@ impl Config {
             game_scrobble: GameScrobbleConfig::default(),
             ingest_api: IngestConfig::default(),
             export: ExportConfig::default(),
-            webhook_backend: None,
+            webhook_transport: WebhookTransport::Disabled,
             webhook_options: crate::webhook_worker::WebhookDeliveryOptions::default(),
             role: Role::Desktop,
         }
@@ -359,6 +360,7 @@ pub struct AppState {
     poll_task: Mutex<Option<JoinHandle<()>>>,
     auto_task: Mutex<Option<JoinHandle<()>>>,
     webhook_task: Mutex<Option<JoinHandle<()>>>,
+    pub webhook_cancellations: WebhookCancellations,
     retry_task: Mutex<Option<JoinHandle<()>>>,
     pub(crate) sync: SyncSupervisor,
     pub test_attempts: Mutex<HashMap<String, f64>>,
@@ -434,6 +436,7 @@ impl AppState {
                 poll_task: Mutex::new(None),
                 auto_task: Mutex::new(None),
                 webhook_task: Mutex::new(None),
+                webhook_cancellations: WebhookCancellations::default(),
                 retry_task: Mutex::new(None),
                 sync: SyncSupervisor::new(),
                 test_attempts: Mutex::new(HashMap::new()),
@@ -448,6 +451,41 @@ impl AppState {
 
     pub fn runner(&self) -> Option<Arc<dyn SourceHost>> {
         lock(&self.runner).clone()
+    }
+
+    /// Current runtime status of the outbound webhook HTTP transport (`KAPI-312`).
+    pub fn webhook_transport_status(&self) -> &'static str {
+        self.cfg.webhook_transport.as_str()
+    }
+
+    /// Enable or disable a webhook under the API serialization mutex, cancelling any in-flight
+    /// delivery immediately when disabling (`KAPI-304`).
+    pub fn set_webhook_enabled(&self, id: &str, enabled: bool) -> kapi_store::Result<bool> {
+        self.with_state(|| {
+            let Some(live) = self.live() else {
+                return Err(StoreError::Locked);
+            };
+            let updated = kapi_store::webhooks::set_webhook_enabled(&live.db, id, enabled)?;
+            if updated && !enabled {
+                self.webhook_cancellations.cancel(id);
+            }
+            Ok(updated)
+        })
+    }
+
+    /// Delete a webhook under the API serialization mutex, cancelling any in-flight delivery
+    /// immediately (`KAPI-304`).
+    pub fn delete_webhook(&self, id: &str) -> kapi_store::Result<bool> {
+        self.with_state(|| {
+            let Some(live) = self.live() else {
+                return Err(StoreError::Locked);
+            };
+            let deleted = kapi_store::webhooks::delete_webhook(&live.db, id)?;
+            if deleted {
+                self.webhook_cancellations.cancel(id);
+            }
+            Ok(deleted)
+        })
     }
 
     // ---- lock state ----------------------------------------------------------------------

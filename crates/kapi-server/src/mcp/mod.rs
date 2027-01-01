@@ -5,7 +5,7 @@
 //! - Never opens the raw vault directly; every query goes over HTTP to `kapi` using a
 //!   view-scoped `read` bearer token, so the AI client sees only what that view allows.
 //! - The bearer token is never accepted as a CLI argument (only environment variable or file).
-//! - Non-loopback `http://` targets are refused (only loopback `http://` or `https://`).
+//! - Non-loopback `http://` targets are refused (only local loopback `http://` or remote `https://`).
 //! - Fixed, secret-free Turkish error messages; raw HTTP error bodies, URLs, and tokens never
 //!   appear in MCP responses or stderr output.
 mod client;
@@ -120,6 +120,9 @@ mod tests {
         ] {
             assert!(validate_mcp_url(bad).is_err(), "{bad}");
         }
+        let err = validate_mcp_url("http://kapi.example.org").unwrap_err();
+        assert!(err.contains("yerel loopback http://"), "{err}");
+        assert!(err.contains("uzak https://"), "{err}");
     }
 
     #[test]

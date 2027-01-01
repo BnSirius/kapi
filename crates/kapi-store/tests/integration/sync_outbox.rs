@@ -29,17 +29,6 @@ const IMPORT_TABLES: [&str; 14] = [
     "sync_handoffs",
     "sync_handoff_parts",
 ];
-/// Migration 14 (persistent trust).
-const TRUST_TABLES: [&str; 8] = [
-    "sync_trust_anchor",
-    "sync_controls",
-    "sync_control_forks",
-    "sync_devices",
-    "sync_keys",
-    "sync_owner",
-    "sync_pair_owner",
-    "sync_pair_join",
-];
 const SYNC_TABLES: [&str; 5] = [
     "sync_baseline",
     "sync_packets",
@@ -138,33 +127,19 @@ fn user_objects(db: &Database) -> Vec<(String, String)> {
 #[test]
 fn migration_12_is_additive_and_survives_reopen() {
     let mut env = setup();
-    assert_eq!(env.db.schema_version().unwrap(), Some(34));
+    assert_eq!(
+        env.db.schema_version().unwrap(),
+        Some(common::LATEST_SCHEMA)
+    );
     env.db.set_setting("keep", "\"1\"").unwrap();
     let objects = user_objects(&env.db);
     // Rebuild what an existing v11 vault looks like: no sync tables, version 11.
-    for table in IMPORT_TABLES
-        .iter()
-        .chain(SYNC_TABLES.iter())
-        .chain(TRUST_TABLES.iter())
-    {
-        env.db.execute(&format!("DROP TABLE {table}"), []).unwrap();
-    }
-    // migration 26 adds `media_cache.event_at` again
-    env.db
-        .execute("ALTER TABLE media_cache DROP COLUMN event_at", [])
-        .unwrap();
-    env.db
-        .execute("DROP INDEX IF EXISTS events_media_item_time", [])
-        .unwrap();
-    env.db
-        .execute("ALTER TABLE events DROP COLUMN media_item_id", [])
-        .unwrap();
-    env.db.execute("DROP TABLE webhooks", []).unwrap();
-    env.db
-        .execute("UPDATE schema_version SET version = 11", [])
-        .unwrap();
+    common::rewind_schema_to(&env.db, 11);
     reopen(&mut env);
-    assert_eq!(env.db.schema_version().unwrap(), Some(34));
+    assert_eq!(
+        env.db.schema_version().unwrap(),
+        Some(common::LATEST_SCHEMA)
+    );
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(setting(&env.db, "keep").as_deref(), Some("\"1\""));
     let counts: Vec<i64> = SYNC_TABLES
@@ -180,7 +155,10 @@ fn migration_12_is_additive_and_survives_reopen() {
     assert!(!env.db.read(outbox::is_enabled).unwrap());
     // A second reopen is a no-op.
     reopen(&mut env);
-    assert_eq!(env.db.schema_version().unwrap(), Some(34));
+    assert_eq!(
+        env.db.schema_version().unwrap(),
+        Some(common::LATEST_SCHEMA)
+    );
     assert_eq!(user_objects(&env.db), objects);
 }
 
@@ -199,25 +177,12 @@ fn migration_13_is_additive_goes_from_12_and_survives_reopen() {
     assert_eq!(sync_before, 1);
     // An existing v12 vault: only the importer tables are missing (their triggers and
     // indexes go with them).
-    for table in IMPORT_TABLES.iter().chain(TRUST_TABLES.iter()) {
-        env.db.execute(&format!("DROP TABLE {table}"), []).unwrap();
-    }
-    // migration 26 adds `media_cache.event_at` again
-    env.db
-        .execute("ALTER TABLE media_cache DROP COLUMN event_at", [])
-        .unwrap();
-    env.db
-        .execute("DROP INDEX IF EXISTS events_media_item_time", [])
-        .unwrap();
-    env.db
-        .execute("ALTER TABLE events DROP COLUMN media_item_id", [])
-        .unwrap();
-    env.db.execute("DROP TABLE webhooks", []).unwrap();
-    env.db
-        .execute("UPDATE schema_version SET version = 12", [])
-        .unwrap();
+    common::rewind_schema_to(&env.db, 12);
     reopen(&mut env);
-    assert_eq!(env.db.schema_version().unwrap(), Some(34));
+    assert_eq!(
+        env.db.schema_version().unwrap(),
+        Some(common::LATEST_SCHEMA)
+    );
     // Everything that existed before is untouched; the new tables are empty.
     assert_eq!(user_objects(&env.db), objects);
     assert_eq!(setting(&env.db, "keep").as_deref(), Some("\"1\""));
@@ -260,7 +225,10 @@ fn migration_13_is_additive_goes_from_12_and_survives_reopen() {
         .is_err());
     // Reopening a fully migrated vault changes nothing.
     reopen(&mut env);
-    assert_eq!(env.db.schema_version().unwrap(), Some(34));
+    assert_eq!(
+        env.db.schema_version().unwrap(),
+        Some(common::LATEST_SCHEMA)
+    );
 }
 
 #[test]

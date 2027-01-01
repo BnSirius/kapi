@@ -1,5 +1,5 @@
 import { L } from '../i18n.js';
-import { el, text, button, actions, errorBox, field, submit, explain } from './ui.js';
+import { el, text, button, actions, errorBox, field, submit, explain, wipeInput, createWipeScope } from './ui.js';
 import { fingerprintBlock, messageBox } from './sync-text.js';
 import { createCancelSlot } from './sync-wizards.js';
 
@@ -53,7 +53,10 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
   const wipe = () => { for (const box of boxes) box.wipe(); boxes.length = 0; };
 
   let generation = 0;
-  const forget = () => { generation++; invite = null; wipe(); };
+  let clearRecovery = () => {};
+  const forget = () => { generation++; invite = null; clearRecovery(); wipe(); };
+  const wipeScope = createWipeScope();
+  wipeScope.add(forget);
   const post = (path, body = {}) => api(path, { method: 'POST', body });
   const cancelPairing = (targetPairId, btn, error, doneNote) => submit(btn, error, () => cancelSlot.run(
     signal => api('/v1/sync/reject', { method: 'POST', body: targetPairId ? { pair_id: targetPairId } : {}, signal }),
@@ -72,7 +75,8 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
     : null);
 
   function setup() {
-    const key = el('input', { type: 'password', name: 'connect-recovery', autocomplete: 'off', spellcheck: 'false', maxlength: 1024 });
+    const key = el('input', { type: 'password', name: 'connect-recovery', autocomplete: 'new-password', spellcheck: 'false', maxlength: 1024 });
+    clearRecovery = () => wipeInput(key);
     const folder = el('input', { type: 'text', name: 'connect-folder', autocomplete: 'off', spellcheck: 'false', maxlength: 4096, value: DEFAULT_FOLDER });
     const error = errorBox();
     const go = el('button', { type: 'submit', class: 'primary' }, L('Bağlanmaya hazırla', 'Get ready to connect'));
@@ -81,7 +85,7 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
       return submit(go, error, async () => {
         if (!key.value.trim() || !folder.value.trim()) throw Object.assign(new Error(L('Alan boş.', 'The field is empty.')), { code: 'SYNC_INPUT' });
         const payload = { folder: folder.value.trim(), recovery_key: key.value.trim() };
-        key.value = '';
+        clearRecovery();
         let next;
         try { next = await post('/v1/sync/enable', payload); }
         finally { payload.recovery_key = null; }
@@ -200,6 +204,8 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
     if (!force && sig === signature) return;
     signature = sig;
     wipe();
+    clearRecovery();
+    clearRecovery = () => {};
     const next = draw();
     host.replaceChildren(...next.parts, note);
     if (next.phase === 'connected') onConnected(devices());
@@ -239,14 +245,12 @@ export function connectComputer({ api, signal, origin = () => globalThis.locatio
       host.replaceChildren(failure);
     }
   })();
-  window.addEventListener?.('pagehide', forget);
   const dispose = () => {
     disposed = true;
-    window.removeEventListener?.('pagehide', forget);
     cancelSlot.abort();
     clearInterval(timer);
     timer = null;
-    forget();
+    wipeScope.dispose();
   };
   return { node: host, ready, poll, dispose, get phase() { return connectPhase(status, memory); }, get devices() { return devices(); } };
 }

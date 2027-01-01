@@ -193,3 +193,219 @@ async fn full_headerless_pages_preserve_snapshots_and_history_cursor_until_short
     assert!(!state.contains_key("history_job"));
     assert_eq!(state["since"], "2023-11-13T22:13:20.000000Z");
 }
+
+struct CredentialResetOnPath {
+    target_path: &'static str,
+    response_body: Vec<u8>,
+    on_hit: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Transport for CredentialResetOnPath {
+    fn send(&self, request: Request) -> BoxFuture<'_, Result<Response, TransportError>> {
+        assert_eq!(request.url.path(), self.target_path);
+        (self.on_hit)();
+        let body = self.response_body.clone();
+        Box::pin(async move {
+            Ok(Response {
+                status: 200,
+                headers: Headers::from_pairs([("content-type", "application/json")]),
+                body: Box::new(MemBody(Some(body))),
+            })
+        })
+    }
+}
+
+fn reset_trakt_credentials(trakt: &Trakt, db: &Database, new_client_id: &str) {
+    db.transaction(|c| {
+        let mut values = Map::from_iter([("client_id".into(), Value::from(new_client_id))]);
+        trakt.prepare_settings(c, &mut values).unwrap();
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[tokio::test]
+async fn oauth_refresh_does_not_restore_token_after_credential_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let trakt = Arc::new(Trakt::new());
+    let db_slot: Arc<Mutex<Option<Arc<Database>>>> = Arc::new(Mutex::new(None));
+    let trakt_for_hook = Arc::clone(&trakt);
+    let db_for_hook = Arc::clone(&db_slot);
+    let refreshed_token = json!({
+        "access_token": "stale-refreshed-access",
+        "refresh_token": "stale-refreshed-refresh",
+        "expires_in": 7200,
+    });
+    let transport = Arc::new(CredentialResetOnPath {
+        target_path: "/oauth/token",
+        response_body: serde_json::to_vec(&refreshed_token).unwrap(),
+        on_hit: Arc::new(move || {
+            let db = lock(&db_for_hook).as_ref().unwrap().clone();
+            reset_trakt_credentials(&trakt_for_hook, &db, "rotated-client-id");
+        }),
+    });
+    let ctx = context(dir.path(), transport);
+    *lock(&db_slot) = Some(Arc::clone(&ctx.db));
+
+    // Seed an expiring OAuth token so `access_token` initiates a refresh request.
+    trakt
+        .store_token(
+            &ctx,
+            &json!({
+                "access_token": "old-access",
+                "refresh_token": "old-refresh",
+                "expires_in": 60,
+            }),
+        )
+        .unwrap();
+    let env = Env::of(&ctx);
+    let generation = trakt.inner.gen();
+
+    let err = trakt
+        .inner
+        .access_token(&env, generation)
+        .await
+        .unwrap_err();
+    assert!(matches!(err.0, PollError::Suspended));
+    assert!(oauth(&ctx.db).unwrap().is_none());
+    assert_eq!(trakt.inner.auth_status(&env).unwrap()["state"], "none");
+
+    // Directly exercise the post-response TOCTOU window: writing with a stale generation
+    // must be rejected atomically inside `Database::exclusive`.
+    let guarded_err = trakt
+        .inner
+        .store_token_guarded(&env, generation, &refreshed_token)
+        .unwrap_err();
+    assert!(matches!(guarded_err.0, PollError::Suspended));
+    assert!(oauth(&ctx.db).unwrap().is_none());
+    assert_eq!(trakt.inner.auth_status(&env).unwrap()["state"], "none");
+}
+
+#[tokio::test]
+async fn device_poll_does_not_write_token_after_credential_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let trakt = Arc::new(Trakt::new());
+    let db_slot: Arc<Mutex<Option<Arc<Database>>>> = Arc::new(Mutex::new(None));
+    let trakt_for_hook = Arc::clone(&trakt);
+    let db_for_hook = Arc::clone(&db_slot);
+    let device_token = json!({
+        "access_token": "stale-device-access",
+        "refresh_token": "stale-device-refresh",
+        "expires_in": 7200,
+    });
+    let transport = Arc::new(CredentialResetOnPath {
+        target_path: "/oauth/device/token",
+        response_body: serde_json::to_vec(&device_token).unwrap(),
+        on_hit: Arc::new(move || {
+            let db = lock(&db_for_hook).as_ref().unwrap().clone();
+            reset_trakt_credentials(&trakt_for_hook, &db, "rotated-client-id-device");
+        }),
+    });
+    let ctx = Arc::new(context(dir.path(), transport));
+    *lock(&db_slot) = Some(Arc::clone(&ctx.db));
+
+    let generation = trakt.inner.gen();
+    {
+        let mut auth = lock(&trakt.inner.auth);
+        auth.state = "pending";
+        auth.reason = None;
+        auth.pending_until = Some(ctx.now().checked_add_seconds(600).unwrap());
+    }
+
+    trakt
+        .inner
+        .device_poll(
+            Arc::clone(&ctx),
+            "fixture-device-code".into(),
+            1,
+            generation,
+        )
+        .await;
+
+    let env = Env::of(&ctx);
+    assert!(oauth(&ctx.db).unwrap().is_none());
+    let status = trakt.inner.auth_status(&env).unwrap();
+    assert_eq!(status["state"], "none");
+    assert!(status["reason"].is_null());
+}
+
+struct DeviceCodeTransport;
+
+impl Transport for DeviceCodeTransport {
+    fn send(&self, request: Request) -> BoxFuture<'_, Result<Response, TransportError>> {
+        let body = match request.url.path() {
+            "/oauth/device/code" => serde_json::to_vec(&json!({
+                "device_code": "fixture-device-code",
+                "user_code": "ABCD-1234",
+                "verification_url": "https://trakt.tv/activate",
+                "expires_in": 600,
+                "interval": 5,
+            }))
+            .unwrap(),
+            "/oauth/device/token" => serde_json::to_vec(&json!({
+                "access_token": "stale-poll-access",
+                "refresh_token": "stale-poll-refresh",
+                "expires_in": 7200,
+            }))
+            .unwrap(),
+            other => panic!("unexpected trakt path {other}"),
+        };
+        Box::pin(async move {
+            Ok(Response {
+                status: 200,
+                headers: Headers::from_pairs([("content-type", "application/json")]),
+                body: Box::new(MemBody(Some(body))),
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn start_auth_increments_generation_and_isolates_canceled_device_poll() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ctx = context(dir.path(), Arc::new(DeviceCodeTransport));
+    ctx.sleep = Arc::new(|secs| {
+        if secs <= 1 {
+            Box::pin(async {})
+        } else {
+            Box::pin(std::future::pending())
+        }
+    });
+    let ctx = Arc::new(ctx);
+    let trakt = Trakt::new();
+
+    let gen0 = trakt.inner.gen();
+    let first = trakt
+        .inner
+        .start_auth(Arc::clone(&ctx))
+        .await
+        .ok()
+        .expect("first start_auth succeeds");
+    assert_eq!(first["user_code"], "ABCD-1234");
+    let gen1 = trakt.inner.gen();
+    assert_eq!(gen1, gen0 + 1);
+
+    let second = trakt
+        .inner
+        .start_auth(Arc::clone(&ctx))
+        .await
+        .ok()
+        .expect("second start_auth succeeds");
+    assert_eq!(second["user_code"], "ABCD-1234");
+    let gen2 = trakt.inner.gen();
+    assert_eq!(gen2, gen1 + 1);
+
+    // A stale device_poll from gen1 must exit without storing a token or clobbering gen2's pending state.
+    trakt
+        .inner
+        .device_poll(Arc::clone(&ctx), "stale-code".into(), 1, gen1)
+        .await;
+
+    let env = Env::of(&ctx);
+    assert!(oauth(&ctx.db).unwrap().is_none());
+    let status = trakt.inner.auth_status(&env).unwrap();
+    assert_eq!(status["state"], "pending");
+    assert!(status["reason"].is_null());
+
+    trakt.inner.cancel_auth();
+}
