@@ -10699,7 +10699,7 @@
   "info": {
     "description": "Elle bakımı yapılan makine-okunur sözleşme (P.1). Kaynak: `crates/kapi-api/src/app.rs` yönlendirici tablosu ve handler'lar. `crates/kapi-api/tests/contract.rs` yönlendiriciyle birebir eşitliği ve gövde sınırlarını denetler. `openapi.json` ilk sürümün dondurulmuş çıktısıdır. Genel kurallar: kilitliyken (OPEN yolları, /panel ve /app hariç) her yol 503 `{detail}` (`/public/*` 404); bilinmeyen yol 404; yolun başka yöntemi varsa 405 + `Allow`; hiçbir uç 415 dönmez (yanlış içerik türü 400 `BAD_CONTENT_TYPE`); `HEAD`/`OPTIONS` yoktur. Her yanıtta `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. Gövdeli uçlar `Content-Type: application/json` ister (sync alıcıları kendi vendor türünü), aksi 400; gövde sınırı `x-kapi-body-limit` (aşım 413, gövde okunmadan). Hata gövdesi `Error`; ListenBrainz uyumlu uçlar `LbError`, HTTPS senkron alıcısı `SyncReject` kullanır.",
     "title": "kapi API",
-    "version": "0.9.0-rc.1"
+    "version": "0.1.0"
   },
   "openapi": "3.1.0",
   "paths": {

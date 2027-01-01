@@ -1,6 +1,6 @@
 # kapi dış API sözleşmesi (Rust R4/R5 için)
 
-> **Rust notu (18 Kasım 2026).** Rust sunucusu bu sözleşmeye uyar ve R4–R6'da karşılaştırmalı testlerle doğrulandı (`crates/kapi-api`; yönlendirici elle, hyper 1; 58 OpenAPI işlemi + panel sayfaları). Kaynak için `crates/kapi-api/src/` (`app.rs`, `handlers*.rs`, `sessions.rs`, `stream.rs`, `bus.rs`, `identity.rs`, `summary.rs`) bak. **Bilinçli sapmalar:** `/openapi.json` Rust'ta **404** (aşağıdaki G3 ilk öneride "açık" der); `Retry-After` yalnız IMF-fixdate biçimini kabul eder; `Content-Length` yalnız ASCII rakam biçiminde; sürüm `0.9.0-rc.1`; görsel codec olmadığından Rust'ta poster/kapak saklanmaz (`/media/.../image` yalnız görsel varsa döner).
+> **Rust notu (18 Kasım 2026).** Rust sunucusu bu sözleşmeye uyar ve R4–R6'da karşılaştırmalı testlerle doğrulandı (`crates/kapi-api`; yönlendirici elle, hyper 1; 58 OpenAPI işlemi + panel sayfaları). Kaynak için `crates/kapi-api/src/` (`app.rs`, `handlers*.rs`, `sessions.rs`, `stream.rs`, `bus.rs`, `identity.rs`, `summary.rs`) bak. **Bilinçli sapmalar:** `/openapi.json` Rust'ta **404** (aşağıdaki G3 ilk öneride "açık" der); `Retry-After` yalnız IMF-fixdate biçimini kabul eder; `Content-Length` yalnız ASCII rakam biçiminde; sürüm `0.1.0`; görsel codec olmadığından Rust'ta poster/kapak saklanmaz (`/media/.../image` yalnız görsel varsa döner).
 
 > **Makine-okunur şema (P.1).** [spec/openapi/kapi.json](../spec/openapi/kapi.json), Rust sunucusunun
 > **güncel** OpenAPI 3.1 şemasıdır: yönlendiricideki 105 yöntem+yolun her biri için `operationId`, kimlik
@@ -589,7 +589,8 @@ Cihaz anahtarı ve otomatik başlatma (`kapi device`, `kapi autostart`) bilerek 
 
 multi-scrobbler'ın ListenBrainz hedefi, Navidrome, Web Scrobbler, Pano Scrobbler ve Koito aktarımı kapi'ye
 doğrudan dinleme yazabilsin diye ListenBrainz'in **protokolü** izlenir (kamusal belgeler; sunucu kodu
-alınmadı). Kurulum: SCROBBLE-ALMA.md. Taban adres `<kapi>/apis/listenbrainz`.
+alınmadı). Panel kurulumu ve istemci rehberi 1.0 sonrasına planlandı. Taban adres
+`<kapi>/apis/listenbrainz`.
 
 * **Kimlik:** `Authorization: Token <kapi token>` (`Bearer` şeması da kabul). Token **açıkça** `scrobble.write`
   taşımalıdır; `admin`, çerez, yerel kontrol belirteci ve diğer scope'lar kabul edilmez. Token URL'de taşınmaz

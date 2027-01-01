@@ -6,8 +6,8 @@
 # After every release: bump pkgver (no hyphen; Arch forbids '-' in pkgver) and _ver, run `updpkgsums`,
 # `makepkg --printsrcinfo > .SRCINFO`.
 pkgname=kapi
-pkgver=0.9.0rc1
-_ver=0.9.0-rc.1
+pkgver=0.1.0
+_ver=0.1.0
 pkgrel=1
 pkgdesc='Personal data archive: collects your own activity and media history on your machine'
 arch=('x86_64')

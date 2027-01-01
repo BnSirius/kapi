@@ -6,9 +6,9 @@ VDS'de kapi'yi Docker ile çalıştırmak için dosyalar `deploy/docker/` altın
 itilen **hazır imajı** çeker (VDS'e yalnız üç dosya konur, aşağıda "Kurulum"); kaynaktan derleme yedek yoldur
 (`compose.build.yaml`). GitHub sürümlerindeki hazır Linux ikilisi Docker'sız kurulum içindir.
 
-> **Durum:** Dosyalar yazıldı, kaynak tarafı (yapılandırma, CIDR) izole ortamda test edildi.
-> Geliştirme ortamında imaj derlenmediği ve Docker çalıştırılmadığı için `docker build` ve
-> `docker compose up` **canlı doğrulanmadı**; ilk kurulumda sonuçları gözle (aşağıdaki liste).
+> **0.1.0 hazırlığı:** GHCR imajı yayınlanana kadar [kaynaktan derleme](#kaynaktan-derleme-yedek-yol) yolunu kullan.
+> Yapılandırma ve CIDR kontrolleri izole ortamda geçti. İmajı derleme, yapay kasayla başlatma ve kalıcı birimle
+> yeniden başlatma sınaması yayın hazırlığının parçasıdır.
 
 ## Mimari
 

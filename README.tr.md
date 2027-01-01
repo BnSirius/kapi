@@ -30,7 +30,7 @@ bağlıdır; kişisel siten, bir widget ya da bir arkadaşın yalnız paylaşmay
 Bilgisayarında, kendi sunucunda ya da ikisinde birden çalışır. Senin açtığın servisler dışında hiçbir yere veri
 gönderilmez.
 
-> **Durum:** sürüm adayı (0.9.0-rc.1). Şimdilik yalnız Linux. Henüz hazır ikili yok; kaynaktan derlenir. Bu depodaki
+> **Durum:** ilk herkese açık sürüm (0.1.0) hazırlanıyor. Şimdilik yalnız Linux. Henüz hazır ikili yok; kaynaktan derlenir. Bu depodaki
 > diğer belgelerin çoğu Türkçedir.
 
 <p align="center">

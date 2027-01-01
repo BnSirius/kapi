@@ -5,8 +5,8 @@
 # `makepkg --printsrcinfo > .SRCINFO`.
 # Replace SKIP with the published archive digest. prepare() refuses placeholder builds.
 pkgname=kapi-bin
-pkgver=0.9.0rc1
-_ver=0.9.0-rc.1
+pkgver=0.1.0
+_ver=0.1.0
 pkgrel=1
 pkgdesc='Personal data archive: collects your own activity and media history on your machine'
 arch=('x86_64')

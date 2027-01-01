@@ -1,9 +1,9 @@
 # Sürüm Notları
 
-## v0.9.0-rc.1 (Sürüm Adayı)
+## v0.1.0 (Hazırlık)
 
-Bu belge, `v0.9.0-rc.1` (`f97fd26` itibarıyla) sürüm adayında yer alan özellikleri,
-uyumluluk notlarını ve bilinen sınırlamaları özetler.
+İlk herkese açık Linux sürümü için hazırlık. Bu notlar özellikleri, uyumluluk değişikliklerini ve
+doğrulanması gereken dağıtım adımlarını kapsar.
 Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI.md) ve
 [spec/openapi/kapi.json](../spec/openapi/kapi.json) dosyalarına bakın.
 
@@ -39,6 +39,18 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 - **Şema 34 (`webhooks.allow_local`):** Yerel/LAN teslimat izni webhook başına kalıcı olarak saklanır
   (mevcut kayıtlar varsayılan `0` ile taşınır). IPv4-uyumlu IPv6 (`::/96`), NAT64 (`64:ff9b::/96`,
   `64:ff9b:1::/48`) ve 6to4 (`2002::/16`) geçiş aralıkları `allow_local` açık olsa dahi reddedilir.
+- **Şema 35 (webhook teslimi):** Teslim imleçleri ve yeniden deneme durumu, açılışta ayarlar kaydından
+  ayrı bir tabloya taşınır. İmzalı teslimat ve yeniden deneme arka plan işçisi tarafından yürütülür.
+- **Webhook ve MCP bağlantıları:** Webhook hedefinin adres denetimi DNS yanıtlarına da uygulanır.
+  HTTP MCP istemcisi yerel döngü adresleriyle sınırlıdır. HTTPS MCP istemcisi engellenen hedefleri reddeder.
+- **Güncelleme sıralaması:** Geliştirme için kullanılan `0.9.0-rc.1` derlemesi, SemVer açısından
+  `0.1.0`'dan daha yenidir. Eski geliştirme derlemelerinden geçiş için şifreli kasa yedeği alıp
+  yeni sürümü elle kurun.
+
+### Güvenlik
+
+- Çekirdek ve Tauri kilit dosyaları RustSec düzeltmelerini içeren `curve25519-dalek 4.1.4`,
+  `serde_json 1.0.157`, `zbus 5.19.3` ve `zvariant 5.15.2` sürümlerine taşındı.
 
 ### Yeni Özellikler
 
@@ -88,12 +100,16 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 ### Bilinen Sınırlamalar
 
 - **Yalnız Linux:** Masaüstü, tepsi ve sunucu derlemeleri şu aşamada yalnızca Linux'ta desteklenir.
+- **Dağıtım:** Hazır Linux paketleri ve Docker imajı, ilgili kurulum ve geri dönüş denemeleri
+  tamamlandığında yayınlanabilir. [Paketleme ve yayın sırası](PAKETLEME.md).
+- **Müzik scrobble:** ListenBrainz uyumlu alma ucu kodda bulunur. Panel kurulumu ve genişletilmiş
+  istemci desteği 1.0 sonrasına planlandı.
 
 ---
 
 ### English Summary
 
-**v0.9.0-rc.1 (Release Candidate)**
+**v0.1.0 (in preparation)**
 
 - **API compatibility notes:**
   - Strict query validation (`400 QUERY_INVALID`) on timeline, media detail, reviews, and `/v1/ingest/*`
@@ -110,7 +126,12 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
     closed).
   - Schema 34 (`webhooks.allow_local`): local/LAN delivery opt-in is stored per webhook (existing rows
     default to `0`); IPv4-compatible IPv6 (`::/96`), NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), and 6to4
-    (`2002::/16`) ranges are rejected even with `allow_local`.
+  (`2002::/16`) ranges are rejected even with `allow_local`.
+- **Upgrade from development builds:** `0.9.0-rc.1` sorts above `0.1.0`. Back up the encrypted vault
+  and install the new version manually when moving from that development build.
+- **Schema 35:** Webhook delivery cursors and retry state move into a separate table at startup.
+- **Security:** The core and desktop lockfiles update `curve25519-dalek`, `serde_json`, `zbus`,
+  and `zvariant` to patched versions.
 - **Highlights (as of `f97fd26`):** Full English parity in `/panel`; read-only Heroic and Lutris local game
   collectors; built-in Jellyfin collector and `/panel` card (MPRIS removed); RetroAchievements source and
   IGDB metadata/cover enrichment; `game_scrobble` intake API and `kapi game-wrap` CLI; adaptive poll
