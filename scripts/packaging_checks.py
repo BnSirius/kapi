@@ -332,9 +332,10 @@ def check_release_workflow() -> str:
     wf_tauri = re.search(r"TAURI_CLI_VERSION:\s*'([^']+)'", text)
     cargo_tauri_ver = re.search(r'^tauri\s*=\s*\{\s*version\s*=\s*"=([^"]+)"', cargo_tauri, re.M)
     _require(wf_tauri is not None and cargo_tauri_ver is not None, "TAURI_CLI_VERSION veya tauri sürümü okunamadı")
+    _require(re.fullmatch(r"\d+\.\d+\.\d+", wf_tauri.group(1)) is not None, "TAURI_CLI_VERSION sabit semver değil")
     _require(
-        wf_tauri.group(1) == cargo_tauri_ver.group(1),
-        f"TAURI_CLI_VERSION ({wf_tauri.group(1)}) != Cargo.toml ({cargo_tauri_ver.group(1)})",
+        wf_tauri.group(1).split(".")[:2] == cargo_tauri_ver.group(1).split(".")[:2],
+        f"TAURI_CLI_VERSION ({wf_tauri.group(1)}) minor sürümü Cargo.toml ({cargo_tauri_ver.group(1)}) ile uyuşmuyor",
     )
 
     update_rs = ROOT / "crates" / "kapi-server" / "src" / "update" / "mod.rs"

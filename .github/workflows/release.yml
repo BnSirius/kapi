@@ -127,8 +127,8 @@ jobs:
     timeout-minutes: 120
     env:
       VERSION: ${{ needs.build.outputs.version }}
-      # Sabit tauri-cli sürümü (vars.KAPI_TAURI_CLI_VERSION yerine); shell/tauri/Cargo.toml tauri = "=2.12.7" ile eşleşir.
-      TAURI_CLI_VERSION: '2.12.7'
+      # Sabit tauri-cli sürümü (2.12 serisinin crates.io'daki en son sürümü; shell/tauri/Cargo.toml tauri = "=2.12.7" ile uyumlu).
+      TAURI_CLI_VERSION: '2.12.6'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
