@@ -239,7 +239,6 @@ def check_docker_security_and_contract() -> str:
     dockerfile = (DOCKER / "Dockerfile").read_text(encoding="utf-8")
     compose = (DOCKER / "compose.yaml").read_text(encoding="utf-8")
     compose_build = (DOCKER / "compose.build.yaml").read_text(encoding="utf-8")
-    caddyfile = (DOCKER / "Caddyfile").read_text(encoding="utf-8")
     env_sample = (DOCKER / "env.ornek").read_text(encoding="utf-8")
     dockerignore = (DOCKER / "Dockerfile.dockerignore").read_text(encoding="utf-8")
 
@@ -251,32 +250,25 @@ def check_docker_security_and_contract() -> str:
     _require("KAPI_ROLE=server" in final, "Dockerfile KAPI_ROLE=server eksik")
 
     images = re.findall(r"^FROM (\S+)", dockerfile, re.M)
-    caddy_img = re.search(r"^\s+image: (caddy\S+)", compose, re.M)
-    _require(caddy_img is not None, "compose.yaml caddy imajı bulunamadı")
-    images.append(caddy_img.group(1))
-    _require(len(images) == 3, f"3 taban imaj bekleniyordu, bulunan: {images}")
+    _require(len(images) == 2, f"2 taban imaj bekleniyordu, bulunan: {images}")
     for image in images:
         tag = image.split("@")[0].partition(":")[2]
         _require(bool(tag) and tag != "latest", f"etiketsiz veya :latest imaj: {image}")
     _require(any(re.search(r":\d+\.\d+\.\d+", image) for image in images), "sabit semver imaj etiketi yok")
 
     kapi = compose_service(compose, "kapi")
-    caddy = compose_service(compose, "caddy")
-    _require(re.search(r"^    ports:", kapi, re.M) is None, "kapi servisi port yayımlamamalı")
-    _require(re.search(r"^    expose:", kapi, re.M) is not None, "kapi servisi expose tanımlamalı")
+    _require(not (DOCKER / "Caddyfile").exists(), "deploy/docker/Caddyfile kaldırılmış olmalı")
+    _require(re.search(r"^  caddy:\s*$", compose, re.M) is None, "compose.yaml içinde caddy servisi olmamalı")
+    ports = re.findall(r'^\s*-\s*"([^"]+)"', kapi, re.M)
     _require(
-        re.findall(r'- "(\d+:\d+(?:/udp)?)"', caddy) == ["80:80", "443:443", "443:443/udp"],
-        "caddy port listesi beklenenden farklı",
+        ports == ["127.0.0.1:${KAPI_BIND_PORT:-8765}:8765"],
+        f"kapi portu yalnız 127.0.0.1'e bağlanmalı, bulunan: {ports}",
     )
     _require("kapi-data:/data" in kapi, "kapi-data:/data volume bağlantısı eksik")
     _require(re.search(r"^volumes:\n(?:  .*\n)*  kapi-data:", compose, re.M) is not None, "kapi-data volume tanımı eksik")
     for needle in ("read_only: true", "cap_drop: [ALL]", "no-new-privileges:true"):
         _require(needle in kapi, f"kapi servisinde sertleştirme eksik: {needle}")
-    _require("read_only: true" in caddy, "caddy servisinde read_only: true eksik")
-    _require("kapi-genel" not in kapi, "kapi servisi kapi-genel ağına bağlı olmamalı")
-    _require(re.search(r"kapi-ic:\n    internal: true", compose) is not None, "kapi-ic internal: true değil")
-    _require("KAPI_TRUSTED_PROXIES: 172.28.0.2" in compose, "KAPI_TRUSTED_PROXIES sabit Caddy IP'siyle eşleşmiyor")
-    _require("ipv4_address: 172.28.0.2" in compose, "Caddy ipv4_address 172.28.0.2 değil")
+    _require("KAPI_TRUSTED_PROXIES:" in kapi, "compose.yaml içinde KAPI_TRUSTED_PROXIES eksik")
 
     _require("context: ../.." in compose_build, "compose.build.yaml context hatası")
     _require("dockerfile: deploy/docker/Dockerfile" in compose_build, "compose.build.yaml dockerfile hatası")
@@ -288,10 +280,6 @@ def check_docker_security_and_contract() -> str:
             f"{label} içinde gizli değişken sızıntısı tespit edildi",
         )
 
-    _require("reverse_proxy kapi:8765" in caddyfile, "Caddyfile reverse_proxy kapi:8765 eksik")
-    _require("{$KAPI_DOMAIN}" in caddyfile, "Caddyfile {$KAPI_DOMAIN} eksik")
-    _require(re.search(r"^\s*log \{\s*output discard\s*\}", caddyfile, re.M) is not None, "Caddyfile erişim günlüğü discard değil")
-
     ignored = {line.strip() for line in dockerignore.splitlines() if line.strip() and not line.strip().startswith("#")}
     for must_ignore in (".git", "target", ".env", ".env.*", "*.db", "*.sqlite3*", "deploy/docker/.env", "secrets", "local-data"):
         _require(must_ignore in ignored, f"Dockerfile.dockerignore eksik girdi: {must_ignore}")
@@ -299,7 +287,7 @@ def check_docker_security_and_contract() -> str:
     if (ROOT / "docs" / "DOCKER.md").is_file():
         check_docker_doc()
 
-    return "Dockerfile, compose*.yaml, Caddyfile, env.ornek ve dockerignore doğrulandı"
+    return "Dockerfile, compose*.yaml, env.ornek ve dockerignore doğrulandı"
 
 
 # --- 3. Release workflow & update-key.py checks --------------------------------------------
