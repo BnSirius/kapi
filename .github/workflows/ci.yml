@@ -57,7 +57,7 @@ jobs:
             echo "::endgroup::"
           done
       - name: "examples/site-karti/*.test.mjs"
-        run: node --test examples/site-karti/
+        run: node --test examples/site-karti/*.test.mjs
       - name: "examples/ingest-ve-webhook/example.test.mjs"
         run: node --test examples/ingest-ve-webhook/example.test.mjs
       - name: Panel varlık manifesti güncel mi

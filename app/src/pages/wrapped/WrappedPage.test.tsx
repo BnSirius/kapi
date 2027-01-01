@@ -58,7 +58,9 @@ describe('Wrapped sunumu', () => {
     expect(card().getAttribute('aria-label')).toMatch(/^1 \/ \d+: Yılın özeti$/);
     expect(screen.getByText('Yılın, kaynak kaynak.')).toBeTruthy();
     const total = Number(/\/ (\d+)/.exec(card().getAttribute('aria-label')!)![1]);
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    const stage = card().parentElement!;
+    await waitFor(() => expect(document.activeElement).toBe(stage));
+    fireEvent.keyDown(stage, { key: 'ArrowRight' });
     await waitFor(() => expect(card().getAttribute('aria-label')).toMatch(/^2 \/ \d+: Müzik$/));
     expect(within(card()).getByText('dinleme')).toBeTruthy();
     // Yılın sanatçısı önce kapalı: ilk ileri hareketi onu açar, kart değişmez.

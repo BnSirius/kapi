@@ -100,7 +100,10 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           SOURCE_DATE_EPOCH: '0'
-        run: scripts/package-release.sh "$VERSION" dist target
+        run: |
+          set -euo pipefail
+          scripts/package-release.sh "$VERSION" dist target
+          python3 -I -S scripts/release-artifacts.py "$VERSION"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -157,7 +160,8 @@ jobs:
           mv .cargo/config.toml "$RUNNER_TEMP/shell-cargo-config.toml"
           restore() { [ -f "$RUNNER_TEMP/shell-cargo-config.toml" ] && mv "$RUNNER_TEMP/shell-cargo-config.toml" .cargo/config.toml; }
           trap restore EXIT
-          cargo vendor --locked vendor > /dev/null
+          # Kök Cargo yapılandırmasındaki net.offline yalnız bu indirme adımında geçersiz kılınır.
+          CARGO_NET_OFFLINE=false cargo vendor --locked vendor > /dev/null
           restore
           trap - EXIT
           # Tauri 2 ek yapılandırmaları sırayla birleştirir; sonuncusu paket sürümünü belirler.
