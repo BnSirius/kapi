@@ -153,9 +153,9 @@ def test_manifest_refuses_bad_input(tmp_path, arguments):
     assert not (tmp_path / "m.json").exists()
 
 
-def test_the_repository_still_ships_the_placeholder_until_the_owner_generates_a_key():
+def test_the_repository_embeds_a_release_public_key():
     source = Path(__file__).resolve().parents[2] / "crates/kapi-server/src/update/mod.rs"
     if not source.is_file():
         pytest.skip("crates/ is not mounted in this runner")
     key = tool.embedded_key(source)
-    assert len(key) == 64
+    assert key != "0" * 64

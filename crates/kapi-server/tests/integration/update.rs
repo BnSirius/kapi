@@ -446,11 +446,13 @@ fn the_placeholder_key_never_reports_an_update() {
         1,
         "one warning, not one per check"
     );
-    // the constant shipped in the source is the placeholder until the owner generates the key
-    assert_eq!(
-        update::embedded_key() == [0; 32],
-        update::PUBLIC_KEY_HEX.bytes().all(|b| b == b'0')
-    );
+}
+
+#[test]
+fn the_embedded_release_key_is_valid() {
+    let key = update::embedded_key();
+    assert_ne!(key, [0; 32]);
+    kapi_crypto::validate_sign_pk(&key).unwrap();
 }
 
 #[test]

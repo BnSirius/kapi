@@ -43,10 +43,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex};
 
-/// The release signing public key (Ed25519, hex). **Placeholder** (all zeros) until the owner
-/// runs `scripts/update-key.py generate` once and pastes the printed key here (docs/PAKETLEME.md).
-/// While it is the placeholder no update is ever reported and a warning is logged.
-pub const PUBLIC_KEY_HEX: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+/// The Ed25519 public key used to verify release update manifests (docs/PAKETLEME.md).
+pub const PUBLIC_KEY_HEX: &str = "96117b5353d2158115c19817a85abbf333b29eab61d82f5ea1f554b3d9615b6e";
 
 /// Default interval between automatic checks, plus up to [`JITTER_SECONDS`] of random delay.
 pub const INTERVAL_SECONDS: i64 = 24 * 3600;

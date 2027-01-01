@@ -5,9 +5,12 @@ alanı sürümüdür. Tauri, AUR, npm ve OpenAPI kayıtları aynı sürümü ta�
 
 VDS'de sunucu dağıtımı GHCR'deki Docker imajı ve [Compose kurulumuyla](DOCKER.md)
 yapılır. Linux masaüstünde AppImage, GitHub Releases üzerinden indirilir.
-Arch Linux'ta `kapi-bin`, aynı GitHub sürümündeki masaüstü arşivini kullanan AUR
-paketidir. Kaynaktan derlemeyi isteyenler için ayrı `kapi` PKGBUILD dosyası
-bulunur.
+Arch Linux için iki ayrı AUR paketi hazırlanır.
+
+- [`kapi` PKGBUILD](../packaging/aur/kapi/PKGBUILD), GitHub etiketinin kaynak
+  arşivinden Rust çekirdeğini ve Tauri uygulamasını `cargo build --release` ile derler.
+- [`kapi-bin` PKGBUILD](../packaging/aur/kapi-bin/PKGBUILD), aynı GitHub sürümünün
+  hazır masaüstü arşivini kullanır.
 
 ## 1. Yerel doğrulama
 
@@ -48,9 +51,12 @@ imza anahtarı kullanır. Yayın anahtarı ve gerçek kasa gerekmez.
   [Compose ile kaynaktan derle](DOCKER.md#kaynaktan-derleme-yedek-yol). Ayrı bir yapay
   kalıcı birim ile başlat, kapsayıcıyı yeniden oluştur ve kasanın yeniden açıldığını
   doğrula. İki yapay cihazla HTTPS eşitleme denemesinin sonucunu kaydet.
-- **AUR:** Kaynak ve masaüstü arşivleri yayınlandığında ilgili PKGBUILD dosyalarına
-  gerçek özetleri yaz. `verify-packaging.py --strict-release` ve `.SRCINFO`
-  denetimlerinden sonra AUR yayını yapılabilir.
+- **AUR:** GitHub'da etiketin kaynak arşivi ve masaüstü arşivi yayınlandığında
+  her PKGBUILD'e kendi arşivinin SHA-256 değerini yaz. `kapi` ve `kapi-bin`
+  klasörlerinde ayrı ayrı `makepkg --printsrcinfo > .SRCINFO` çalıştır.
+  `verify-packaging.py --strict-release` ve temiz Arch kurulum denemelerinden
+  sonra her AUR paketinin köküne kendi `PKGBUILD`, `.SRCINFO` ve
+  `kapi.install` dosyalarını koy.
 
 ## 4. Güncelleme imzası ve etiket
 
