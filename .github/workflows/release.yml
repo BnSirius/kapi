@@ -147,6 +147,9 @@ jobs:
       - name: tauri-cli (sabit sürüm)
         run: |
           set -euo pipefail
+          # Repo kökündeki .cargo/config.toml crates.io'yu vendor/'a yönlendirir ve offline=true koyar;
+          # tauri-cli kurulumu repo dışından çalıştırılarak crates.io'ya erişir.
+          cd "$RUNNER_TEMP"
           cargo install tauri-cli --version "=$TAURI_CLI_VERSION" --locked
 
       - name: Çekirdek ve kabuk derlemesi
@@ -155,17 +158,26 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --release --locked --offline -p kapi-server --bin kapi
-          # kabuğun kendi çalışma alanı ve vendor/'u var; ağ erişimli ortamda üretilir
+          # kabuğun kendi çalışma alanı ve vendor/'u var; ağ erişimli ortamda üretilir.
+          # Hem kabuk hem kök .cargo/config.toml kenara alınmalı (Cargo üst dizinlerdeki config'i de okur).
+          repo_root="$PWD"
           cd shell/tauri
+          mv "$repo_root/.cargo/config.toml" "$RUNNER_TEMP/root-cargo-config.toml"
           mv .cargo/config.toml "$RUNNER_TEMP/shell-cargo-config.toml"
-          restore() { [ -f "$RUNNER_TEMP/shell-cargo-config.toml" ] && mv "$RUNNER_TEMP/shell-cargo-config.toml" .cargo/config.toml; }
+          restore() {
+            if [ -f "$RUNNER_TEMP/root-cargo-config.toml" ]; then
+              mv "$RUNNER_TEMP/root-cargo-config.toml" "$repo_root/.cargo/config.toml"
+            fi
+            if [ -f "$RUNNER_TEMP/shell-cargo-config.toml" ]; then
+              mv "$RUNNER_TEMP/shell-cargo-config.toml" .cargo/config.toml
+            fi
+          }
           trap restore EXIT
-          # Kök Cargo yapılandırmasındaki net.offline yalnız bu indirme adımında geçersiz kılınır.
-          CARGO_NET_OFFLINE=false cargo vendor --locked vendor > /dev/null
+          cargo vendor --locked vendor > /dev/null
           restore
           trap - EXIT
           # Tauri 2 ek yapılandırmaları sırayla birleştirir; sonuncusu paket sürümünü belirler.
-          cargo tauri build --config ../../packaging/tauri-bundle.conf.json \
+          APPIMAGE_EXTRACT_AND_RUN=1 cargo tauri build --config ../../packaging/tauri-bundle.conf.json \
             --config "{\"version\":\"$VERSION\"}" --bundles deb,rpm,appimage
 
       - name: Dosyaları adlandır ve masaüstü arşivini yap
