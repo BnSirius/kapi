@@ -14,7 +14,7 @@
   <a href="#kurulum">Kurulum</a> ·
   <a href="docs/DOCKER.md">Docker</a> ·
   <a href="#api">API</a> ·
-  <a href="SECURITY.md">Güvenlik</a> ·
+  <a href="SECURITY.md#güvenlik-politikası-türkçe">Güvenlik</a> ·
   <a href="#yapay-zekâ-ile-geliştirildi">Yapay zekâ</a> ·
   <a href="LICENSE">Lisans</a>
 </p>
@@ -30,8 +30,10 @@ bağlıdır; kişisel siten, bir widget ya da bir arkadaşın yalnız paylaşmay
 Bilgisayarında, kendi sunucunda ya da ikisinde birden çalışır. Senin açtığın servisler dışında hiçbir yere veri
 gönderilmez.
 
-> **Durum:** ilk herkese açık sürüm (0.1.0) hazırlanıyor. Şimdilik yalnız Linux. Henüz hazır ikili yok; kaynaktan derlenir. Bu depodaki
-> diğer belgelerin çoğu Türkçedir.
+> **Durum:** `v0.1.0` Linux `x86_64` (glibc 2.35+) için yayımlandı. Hazır paketler (`.deb`, `.rpm`,
+> `.AppImage`, `desktop.tar.gz`, `linux.tar.gz`)
+> [GitHub Releases](https://github.com/BnSirius/kapi/releases/tag/v0.1.0) sayfasında, sunucu imajı ise
+> GHCR'de (`ghcr.io/bnsirius/kapi:0.1.0`).
 
 <p align="center">
   <img src="docs/screenshots/overview.png" alt="Özet uygulamasının genel bakış sayfası: şu an çalan, son medyalar rafı ve aylık aktivite ritmi" width="100%">
@@ -95,20 +97,70 @@ Nasıl çalıştıracağını seç:
 - **İkisi birden:** masaüstü verisini sunucuna gönderir, tek kasa her yerden erişilir
   ([docs/SENKRON-KULLANIM.md](docs/SENKRON-KULLANIM.md)).
 
-### Önce, her kurulum için: bağımlılıkları indir
+### Masaüstü
 
-Depoda `vendor/` yok, ama `.cargo/config.toml` crates.io'yu ona yönlendirir. `Cargo.lock`'tan bir kez üret.
-Ağ gereken tek adım budur; bu sırada yapılandırma dosyası kenara alınır:
+[GitHub Releases (`v0.1.0`)](https://github.com/BnSirius/kapi/releases/tag/v0.1.0) sayfasından Linux `x86_64`
+(glibc 2.35+) için hazır paketi indir:
+
+- **Debian / Ubuntu (`.deb`):** `sudo apt install ./kapi-0.1.0-amd64.deb`
+- **Fedora / RHEL (`.rpm`):** `sudo dnf install ./kapi-0.1.0-x86_64.rpm`
+- **AppImage (`.AppImage`):** `chmod +x kapi-0.1.0-x86_64.AppImage && ./kapi-0.1.0-x86_64.AppImage`
+- **Arşivler:** `kapi-0.1.0-x86_64-desktop.tar.gz` (`kapi` çekirdeği + `kapi-app` masaüstü penceresi) veya
+  `kapi-0.1.0-x86_64-linux.tar.gz` (`kapi` çekirdeği + `kapi-tray`, penceresiz/CLI kullanım).
+
+Kurmadan önce sağlama toplamlarını (`SHA256SUMS`, `SHA256SUMS-bundles`, `SHA256SUMS-desktop`) ve kaynak
+doğrulama belgesini denetle:
 
 ```sh
-git clone https://github.com/BnSirius/kapi && cd kapi
-cfg=$(mktemp) && mv .cargo/config.toml "$cfg"
-cargo vendor --locked vendor > /dev/null; status=$?
-mv "$cfg" .cargo/config.toml
-[ "$status" -eq 0 ] || echo "cargo vendor başarısız" >&2
+sha256sum -c --ignore-missing SHA256SUMS-bundles
+gh attestation verify kapi-0.1.0-amd64.deb --repo BnSirius/kapi
 ```
 
-### Masaüstü
+Kasayı oluştur ve sunucuyu başlat:
+
+```sh
+kapi init --data-dir ~/kapi-data      # yeni kasa; parola sorar, kurtarma anahtarını gösterir
+kapi serve --data-dir ~/kapi-data     # kilitli başlar; panelden açılır
+```
+
+Paneli <http://127.0.0.1:8765/panel> adresinde aç ve kasayı açmak için parolanı gir. Kurtarma anahtarını
+güvenli bir yerde sakla: parola ve anahtar olmadan veri kurtarılamaz.
+
+Oturumla birlikte başlatmak için:
+
+```sh
+kapi device enroll --data-dir ~/kapi-data              # isteğe bağlı: Secret Service ile açma
+kapi autostart enable --data-dir ~/kapi-data --port 8765
+```
+
+Bu bir systemd kullanıcı birimi yazar (`kapi.service`, şablonu `packaging/systemd/` altında). Bağımsız
+çekirdek arşivini kullanıyorsan tepsiyi `kapi-tray autostart enable` ile ya da kendi masaüstü ortamından
+başlat. Çevrimdışı, salt-okunur kurulum denetimi (veri dizini izinleri, kasa dosyaları, masaüstü uygulaması
+ve otomatik başlatma durumu) için:
+
+```sh
+kapi doctor [--data-dir ~/kapi-data] [--json]
+```
+
+### Sunucu (Docker)
+
+`deploy/docker/compose.yaml` yalnızca `127.0.0.1:8765` üzerinde dinleyen `kapi` kapsayıcısını GHCR'deki hazır
+imajla (`ghcr.io/bnsirius/kapi:0.1.0`) çalıştırır; HTTPS ters vekilini veya tünelini (Caddy, Nginx, Traefik,
+Cloudflare Tunnel, Tailscale Serve) kendin seçersin. Depo klonlamak gerekmez:
+
+```sh
+mkdir -p ~/kapi && cd ~/kapi
+curl -fsSLO https://raw.githubusercontent.com/BnSirius/kapi/v0.1.0/deploy/docker/compose.yaml
+curl -fsSL  https://raw.githubusercontent.com/BnSirius/kapi/v0.1.0/deploy/docker/env.ornek -o .env
+# .env içine KAPI_DOMAIN, KAPI_IMAGE=ghcr.io/bnsirius/kapi:0.1.0 ve KAPI_TRUSTED_PROXIES yaz
+docker compose up -d
+docker compose exec kapi kapi setup-code --data-dir /data   # ilk kurulum kodu
+```
+
+Sonra kendi ters vekilin/tünelin üzerinden `https://KAPI_DOMAIN/panel` adresini açıp kasayı oluştur. Ters
+vekil örnekleri, yeniden başlatma, güncelleme ve kilit davranışı [docs/DOCKER.md](docs/DOCKER.md) içinde.
+
+### Kaynaktan derleme
 
 Gereksinimler:
 
@@ -119,47 +171,22 @@ Gereksinimler:
 - `shell/tauri` altındaki isteğe bağlı Tauri penceresi için WebKitGTK 4.1, GTK 3 ve libsoup 3 ile geliştirme
   paketleri.
 
-Derle ve çalıştır:
+Depoda `vendor/` yok, ama `.cargo/config.toml` crates.io'yu ona yönlendirir. `Cargo.lock`'tan bir kez üret
+(ağ gereken tek adım budur; bu sırada yapılandırma dosyası kenara alınır) ve çevrimdışı derle:
 
 ```sh
+git clone https://github.com/BnSirius/kapi && cd kapi
+cfg=$(mktemp) && mv .cargo/config.toml "$cfg"
+cargo vendor --locked vendor > /dev/null; status=$?
+mv "$cfg" .cargo/config.toml
+[ "$status" -eq 0 ] || echo "cargo vendor başarısız" >&2
+
 cargo build --release --locked --offline -p kapi-server -p kapi-desktop
-target/release/kapi init --data-dir ~/kapi-data      # yeni kasa; parola sorar, kurtarma anahtarını gösterir
-target/release/kapi serve --data-dir ~/kapi-data     # kilitli başlar; panelden açılır
 ```
 
-Paneli <http://127.0.0.1:8765/panel> adresinde aç ve kasayı açmak için parolanı gir. Kurtarma anahtarını
-güvenli bir yerde sakla: parola ve anahtar olmadan veri kurtarılamaz.
-
-Oturumla birlikte başlatmak için:
-
-```sh
-target/release/kapi device enroll --data-dir ~/kapi-data              # isteğe bağlı: Secret Service ile açma
-target/release/kapi autostart enable --data-dir ~/kapi-data --port 8765
-```
-
-Bu bir systemd kullanıcı birimi yazar (`kapi.service`, şablonu `packaging/systemd/` altında). Tepsiyi
-`kapi-tray autostart enable` ile ya da kendi masaüstü ortamından başlat. Çevrimdışı, salt-okunur kurulum
-denetimi (veri dizini izinleri, kasa dosyaları, masaüstü uygulaması ve otomatik başlatma durumu) için:
-
-```sh
-target/release/kapi doctor [--data-dir ~/kapi-data] [--json]
-```
-
-### Sunucu (Docker)
-
-`deploy/docker/compose.yaml` yalnızca `127.0.0.1:8765` üzerinde dinleyen `kapi` kapsayıcısını çalıştırır;
-HTTPS ters vekilini veya tünelini (Caddy, Nginx, Traefik, Cloudflare Tunnel, Tailscale Serve) kendin
-seçersin. İlk sürümle hazır imaj yayımlanana kadar imajı kaynaktan derle (aynı `vendor/` dizinini kullanır):
-
-```sh
-cd deploy/docker
-cp env.ornek .env          # KAPI_DOMAIN (ve vekilin için KAPI_TRUSTED_PROXIES) doldur
-docker compose -f compose.yaml -f compose.build.yaml up -d --build
-docker compose exec kapi kapi setup-code --data-dir /data   # ilk kurulum kodu
-```
-
-Sonra kendi ters vekilin/tünelin üzerinden `https://KAPI_DOMAIN/panel` adresini açıp kasayı oluştur. Ters
-vekil örnekleri, yeniden başlatma, güncelleme ve kilit davranışı [docs/DOCKER.md](docs/DOCKER.md) içinde.
+İkililer `target/release/kapi` ve `target/release/kapi-tray` olarak üretilir. Docker imajını GHCR'den çekmek
+yerine yerelde kaynaktan derlemek için
+[Docker rehberindeki kaynaktan derleme bölümüne](docs/DOCKER.md#kaynaktan-derleme-yedek-yol) bak.
 
 ## Kaynaklar
 
@@ -197,7 +224,7 @@ sarmalar; `playing_now` bildirir, duvar saati süresini ölçer, `stopped` bildi
 değerine ulaşırsa `POST /v1/games/scrobble` ucuna kesin bir `session` olayı gönderir:
 
 ```sh
-KAPI_GAME_TOKEN="kapi_..." target/release/kapi game-wrap \
+KAPI_GAME_TOKEN="kapi_..." kapi game-wrap \
   --game "Hades II" [--platform Lutris] [--external-id <id>] \
   [--url http://127.0.0.1:8765] [--token-env KAPI_GAME_TOKEN | --token-file <dosya>] \
   [--min-seconds 30] [--dry-run] -- <komut...>
@@ -217,7 +244,7 @@ okur, mevcut `never-store` kurallarını uygular ve `dedup_key` ile tekilleştir
 çalıştırmada idempotent'tir:
 
 ```sh
-target/release/kapi import --data-dir ~/kapi-data --format <biçim> --input <dosya> [--dry-run] [--json]
+kapi import --data-dir ~/kapi-data --format <biçim> --input <dosya> [--dry-run] [--json]
 ```
 
 Desteklenen `--format` değerleri:
@@ -236,7 +263,7 @@ için `--json` kullan. Girdi dosyaları 64 MiB ve 500.000 kayıt ile sınırlıd
 Bir token oluştur ve bir uca istek at:
 
 ```sh
-target/release/kapi token create --data-dir ~/kapi-data --name demo --scope read
+kapi token create --data-dir ~/kapi-data --name demo --scope read
 curl -H "Authorization: Bearer kapi_..." http://127.0.0.1:8765/v1/now
 ```
 
@@ -252,7 +279,7 @@ yazar; çıktılar kesinlikle `--view` görünümüne göre süzülür (varsayı
 görünümler `owner`'a düşmeden hata verir):
 
 ```sh
-target/release/kapi query --data-dir ~/kapi-data --kind timeline|usage|now [--view <ad>] [--type <türler>] [--start <iso>] [--end <iso>] [--limit <1..1000>]
+kapi query --data-dir ~/kapi-data --kind timeline|usage|now [--view <ad>] [--type <türler>] [--start <iso>] [--end <iso>] [--limit <1..1000>]
 ```
 
 - `--type` virgülle ayrılmış tür listesi alır (`listen,watch,read,game,achievement,rating,work`) ve yalnız
@@ -265,7 +292,7 @@ target/release/kapi query --data-dir ~/kapi-data --kind timeline|usage|now [--vi
 sunucusu çalıştırır:
 
 ```sh
-KAPI_MCP_TOKEN="kapi_..." target/release/kapi mcp [--url http://127.0.0.1:8765] [--token-env KAPI_MCP_TOKEN | --token-file <dosya>]
+KAPI_MCP_TOKEN="kapi_..." kapi mcp [--url http://127.0.0.1:8765] [--token-env KAPI_MCP_TOKEN | --token-file <dosya>]
 ```
 
 - **Güvenlik sınırı:** `kapi mcp` kasayı asla doğrudan açmaz; çalışan `kapi` sunucusuna `read` yetkili bir
@@ -286,7 +313,7 @@ KAPI_MCP_TOKEN="kapi_..." target/release/kapi mcp [--url http://127.0.0.1:8765] 
 - [Paketleme ve yayın rehberi](docs/PAKETLEME.md) — Linux arşivleri, AppImage, `.deb`/`.rpm`, AUR (`kapi` / `kapi-bin`) ve imza
 - [API sözleşmesi](docs/API-SOZLESMESI.md) ve [OpenAPI şeması](spec/openapi/kapi.json) — uçlar, yetkiler, hatalar ve SSE akışı
 - [Sürüm notları](docs/SURUM-NOTLARI.md) — v0.1.0 özeti ve uyumluluk notları
-- [Örnekler](examples/) — sıfır bağımlılıklı [site kartı](examples/site-karti/) ve [ingest/webhook istemcisi](examples/ingest-ve-webhook/)
+- [Örnekler](examples/) — sıfır bağımlılıklı [site kartı](examples/site-karti/README.md) ve [ingest/webhook istemcisi](examples/ingest-ve-webhook/README.md)
 
 ## Gizlilik ve güven
 
@@ -301,11 +328,11 @@ KAPI_MCP_TOKEN="kapi_..." target/release/kapi mcp [--url http://127.0.0.1:8765] 
 - API anahtarları ve token'lar kasada şifreli saklanır; düz yapılandırma dosyalarına ya da loglara yazılmaz.
 - Sunucu varsayılan olarak `127.0.0.1`'i dinler (Docker Compose dahil). Uzaktan erişim için kendi TLS ters
   vekilinin veya tünelinin (Caddy, Nginx, Traefik, Cloudflare Tunnel, Tailscale) arkasına koy.
-- Bir güvenlik açığı mı buldun? Lütfen gizli bildir: [SECURITY.md](SECURITY.md).
+- Bir güvenlik açığı mı buldun? Lütfen gizli bildir: [SECURITY.md](SECURITY.md#güvenlik-politikası-türkçe).
 
 ## Katkı
 
-Issue ve pull request'ler açık; bkz. [CONTRIBUTING.md](CONTRIBUTING.md). Temel kontroller:
+Issue ve pull request'ler açık; bkz. [CONTRIBUTING.md](CONTRIBUTING.md#katkı-rehberi-türkçe). Temel kontroller:
 
 ```sh
 cargo test --workspace --locked --offline

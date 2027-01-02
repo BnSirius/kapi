@@ -1,7 +1,9 @@
 # Özet uygulaması görsel kontrol düzeneği (`app/`)
 
+Türkçe | [English](#english)
+
 `app/` (React) uygulamasını **tamamen yapay veriyle** tarayıcıda görmek için. `mock.js` tarayıcıda bütün
-`/v1/now`, `/v1/stats/*`, `/v1/discover/*`, `/v1/summary*` ve `/v1/app/session` isteklerini (7.4b'den beri sihirbaz uçlarını da) şemaya uyan
+`/v1/now`, `/v1/stats/*`, `/v1/discover/*`, `/v1/summary*` ve `/v1/app/session` isteklerini (sihirbaz uçlarını da) şemaya uyan
 deterministik uydurma veriyle cevaplar; gerçek bir kapi kasasına, ActivityWatch'a ya da hesaba hiçbir istek
 gitmez. Sunucu yalnız statik dosya verir (`127.0.0.1`).
 
@@ -18,7 +20,7 @@ Uygulama değişince `app-build.py` ve `build.py` yeniden çalıştırılır. `s
 sunucudaki CSP'yi de ekler (`--no-csp` kapatır); satır içi betik/stil, `data:` görsel vb. ihlaller tarayıcı
 konsolunda görünür.
 
-**VDS bağlantı kodu (K59, Ö10):** `/app/vds?vds=local&katilim=basari|reddedildi|doldu|bilinmiyor|ulasilamaz` (kurulumda `?senaryo=kurulum&katilim=…`).
+**VDS bağlantı kodu:** `/app/vds?vds=local&katilim=basari|reddedildi|doldu|bilinmiyor|ulasilamaz` (kurulumda `?senaryo=kurulum&katilim=…`).
 `basari`: 3 kez `waiting`, sonra `done`; `reddedildi`/`doldu`/`bilinmiyor`: 2 `waiting` sonra `failed` (`PAIR_REJECTED`/`PAIR_EXPIRED`/`PAIR_UNKNOWN`);
 `ulasilamaz`: ilk 2 `join-step` 503 `VDS_UNAVAILABLE`, sonra başarı. Kod olarak `yanlis` → 409 `PAIR_UNKNOWN`, `ulasilamaz` → 503; diğer her metin kabul edilir.
 
@@ -28,7 +30,7 @@ konsolunda görünür.
 `oturumsuz` (tüm `/v1/*` 401, `/v1/app/session` `authenticated:false`; uygulama `/app/giris`'e yönlenir).
 `yerel` (masaüstünün parolasız salt okunur oturumu: `/v1/app/session` `kind:"local"`, `read_only:true`; yönetim uçları
 `/v1/sources`, `/v1/tokens`, `/v1/settings` … `403 PASSWORD_REQUIRED`; menüde panel "parola gerekir" görünür).
-`kurulum` (masaüstü **ilk açılış sihirbazı**, 7.4b): `/v1/app/session` `kind:"setup"`; sihirbaz uçları (`/v1/setup*`) ve kurulum oturumuna açık dar küme (kaynaklar,
+`kurulum` (masaüstü **ilk açılış sihirbazı**): `/v1/app/session` `kind:"setup"`; sihirbaz uçları (`/v1/setup*`) ve kurulum oturumuna açık dar küme (kaynaklar,
 medya, ayar, cihaz) **durum tutan** mock'tur (sayfa yenilenince başa döner); diğer uçlar sunucudaki gibi 403 `PASSWORD_REQUIRED` / 503 `SETUP_REQUIRED`. Uçtan uca gezmek için
 `http://127.0.0.1:18474/app/kurulum?senaryo=kurulum` (ya da `/app/?senaryo=kurulum`: kabuk `/kurulum`'a yönlenir). Ek parametreler (yalnız `kurulum`):
 
@@ -64,3 +66,28 @@ Kapsanmayan uç konsola `[kapi-app-mock] KAPSANMAYAN UÇ` yazar ve 404 döner.
 `<out>/v1/image/discover/<kind>/<tmdb_id>` (her öneri; poster 2:3) de üretilir; mock `show.image_event` olarak dizi kimliklerini (`s01…`) verir.
 
 Yanıt biçimleri `spec/openapi/kapi.json` ile aynı tutulmalıdır; `app/src/mock.schema.test.ts` bunu denetler.
+
+---
+
+## English
+
+### Overview
+
+A static browser preview harness for the React summary app (`app/`) backed entirely by deterministic synthetic data (`mock.js`). No requests ever reach a real kapi vault, ActivityWatch instance, or external account. `serve.py` serves files on `127.0.0.1` and injects the same strict CSP header as the Rust server (`--no-csp` disables it).
+
+### Usage
+
+```sh
+/usr/bin/python3 -I -S scripts/app-build.py                      # build app/dist
+python3 -I -S scripts/app-harness/build.py /tmp/kapi-app-harness # bundle dist + mock + synthetic SVGs
+python3 -I -S scripts/app-harness/serve.py /tmp/kapi-app-harness # http://127.0.0.1:18474/app/?senaryo=dolu
+```
+
+`build.py` also stages `scripts/panel-harness` under `/panel/` in the same output directory so in-app links to the admin panel work with mock data.
+
+### Scenarios & Query Flags
+
+- `?senaryo=`: `dolu` (default), `bos` (empty), `yavas` (1.8 s delay), `hata` (`422`/`502`/`409`), `202` (async job polling), `kismi` (`/now` app-only), `oturumsuz` (`401` → `/app/giris`), `yerel` (desktop read-only `local` session, admin endpoints → `403 PASSWORD_REQUIRED`), `kurulum` (stateful desktop setup wizard at `/app/kurulum?senaryo=kurulum`, with `&asama=fresh|resume|wizard`, `&adim=`, `&anahtar=`, `&ortam=`, `&oturum=yok`, `&kasa=hata`, `&trakt=reddedildi`).
+- VDS connect code flow: `/app/vds?vds=local&katilim=basari|reddedildi|doldu|bilinmiyor|ulasilamaz`.
+- Modifiers: `&gecikme=MS`, `&gorsel=0` (strip `image_event` to test fallback covers), `&guncelleme=yok|var|guvenlik|hata`, `&wrapped=kisitli`, `&turler=yok|hata`.
+- Mock responses must stay aligned with [spec/openapi/kapi.json](../../spec/openapi/kapi.json) (verified by `app/src/mock.schema.test.ts`).

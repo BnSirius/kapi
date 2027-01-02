@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="#install">Install</a> ·
-  <a href="docs/DOCKER.md">Docker</a> ·
+  <a href="docs/en/DOCKER.md">Docker</a> ·
   <a href="#api">API</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="#built-with-ai">Built with AI</a> ·
@@ -30,8 +30,10 @@ bound to a view, so a personal site, a widget or a friend sees only what you cho
 It runs on your computer, on your own server, or on both. Nothing is sent anywhere except to the services you
 turn on.
 
-> **Status:** preparing the first public release (0.1.0). Linux only for now. There are no prebuilt binaries yet; you build from
-> source. Most of the other documentation in this repository is in Turkish.
+> **Status:** `v0.1.0` is out for Linux `x86_64` (glibc 2.35+). Prebuilt packages (`.deb`, `.rpm`,
+> `.AppImage`, `desktop.tar.gz`, `linux.tar.gz`) are on
+> [GitHub Releases](https://github.com/BnSirius/kapi/releases/tag/v0.1.0), and the server image is on GHCR
+> (`ghcr.io/bnsirius/kapi:0.1.0`).
 
 <p align="center">
   <img src="docs/screenshots/overview.png" alt="Overview page of the summary app: now playing, recent media shelf and monthly activity rhythm" width="100%">
@@ -92,22 +94,71 @@ Pick the way you want to run it:
   are collected there.
 - **Server:** kapi runs with `--role server` behind a TLS reverse proxy, for cloud sources and the web panel.
 - **Both:** the desktop pushes its data to your server, so one vault is available everywhere
-  ([docs/SENKRON-KULLANIM.md](docs/SENKRON-KULLANIM.md)).
-
-### First, for every setup: vendor the dependencies
-
-The repository does not contain `vendor/`, but `.cargo/config.toml` points crates.io to it. Generate it once
-from `Cargo.lock`. This is the only step that needs the network; the config file is moved aside while vendoring:
-
-```sh
-git clone https://github.com/BnSirius/kapi && cd kapi
-cfg=$(mktemp) && mv .cargo/config.toml "$cfg"
-cargo vendor --locked vendor > /dev/null; status=$?
-mv "$cfg" .cargo/config.toml
-[ "$status" -eq 0 ] || echo "cargo vendor failed" >&2
-```
+  ([docs/en/SYNC.md](docs/en/SYNC.md)).
 
 ### Desktop
+
+Download a prebuilt Linux `x86_64` (glibc 2.35+) package from
+[GitHub Releases (`v0.1.0`)](https://github.com/BnSirius/kapi/releases/tag/v0.1.0):
+
+- **Debian / Ubuntu (`.deb`):** `sudo apt install ./kapi-0.1.0-amd64.deb`
+- **Fedora / RHEL (`.rpm`):** `sudo dnf install ./kapi-0.1.0-x86_64.rpm`
+- **AppImage (`.AppImage`):** `chmod +x kapi-0.1.0-x86_64.AppImage && ./kapi-0.1.0-x86_64.AppImage`
+- **Tarballs:** `kapi-0.1.0-x86_64-desktop.tar.gz` (core `kapi` + desktop window `kapi-app`) or
+  `kapi-0.1.0-x86_64-linux.tar.gz` (core `kapi` + `kapi-tray`, headless/CLI use).
+
+Verify checksums (`SHA256SUMS`, `SHA256SUMS-bundles`, `SHA256SUMS-desktop`) and build provenance before
+installing:
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS-bundles
+gh attestation verify kapi-0.1.0-amd64.deb --repo BnSirius/kapi
+```
+
+Create a vault and start the server:
+
+```sh
+kapi init --data-dir ~/kapi-data      # new vault; asks for a password, prints a recovery key
+kapi serve --data-dir ~/kapi-data     # starts locked; unlock from the panel
+```
+
+Open the panel at <http://127.0.0.1:8765/panel> and enter the password to unlock the vault. Keep the recovery
+key somewhere safe: without the password and the key the data cannot be recovered.
+
+To start kapi with your session:
+
+```sh
+kapi device enroll --data-dir ~/kapi-data              # optional: unlock through the Secret Service
+kapi autostart enable --data-dir ~/kapi-data --port 8765
+```
+
+This writes a systemd user unit (`kapi.service`, template in `packaging/systemd/`). If you use the standalone
+core tarball, start the tray with `kapi-tray autostart enable` or from your compositor. To run an offline,
+read-only installation check (data directory permissions, vault files, desktop app and autostart status):
+
+```sh
+kapi doctor [--data-dir ~/kapi-data] [--json]
+```
+
+### Server (Docker)
+
+`deploy/docker/compose.yaml` runs only `kapi` bound to `127.0.0.1:8765` using the published GHCR image
+(`ghcr.io/bnsirius/kapi:0.1.0`). Put your own HTTPS reverse proxy or tunnel (Caddy, Nginx, Traefik, Cloudflare
+Tunnel, Tailscale Serve) in front of it. No git clone is needed:
+
+```sh
+mkdir -p ~/kapi && cd ~/kapi
+curl -fsSLO https://raw.githubusercontent.com/BnSirius/kapi/v0.1.0/deploy/docker/compose.yaml
+curl -fsSL  https://raw.githubusercontent.com/BnSirius/kapi/v0.1.0/deploy/docker/env.ornek -o .env
+# set KAPI_DOMAIN, KAPI_IMAGE=ghcr.io/bnsirius/kapi:0.1.0 and KAPI_TRUSTED_PROXIES in .env
+docker compose up -d
+docker compose exec kapi kapi setup-code --data-dir /data   # one-time setup code
+```
+
+Then open `https://KAPI_DOMAIN/panel` through your reverse proxy/tunnel and create the vault there. Reverse
+proxy examples, restarts, updates and the lock behaviour are described in [docs/en/DOCKER.md](docs/en/DOCKER.md).
+
+### Building from source
 
 Requirements:
 
@@ -119,47 +170,23 @@ Requirements:
 - For the optional Tauri window in `shell/tauri`: WebKitGTK 4.1, GTK 3 and libsoup 3 with their development
   packages.
 
-Build and run:
+The repository does not contain `vendor/`, but `.cargo/config.toml` points crates.io to it. Generate it once
+from `Cargo.lock` (the only step that needs the network; the config file is moved aside while vendoring), then
+build offline:
 
 ```sh
+git clone https://github.com/BnSirius/kapi && cd kapi
+cfg=$(mktemp) && mv .cargo/config.toml "$cfg"
+cargo vendor --locked vendor > /dev/null; status=$?
+mv "$cfg" .cargo/config.toml
+[ "$status" -eq 0 ] || echo "cargo vendor failed" >&2
+
 cargo build --release --locked --offline -p kapi-server -p kapi-desktop
-target/release/kapi init --data-dir ~/kapi-data      # new vault; asks for a password, prints a recovery key
-target/release/kapi serve --data-dir ~/kapi-data     # starts locked; unlock from the panel
 ```
 
-Open the panel at <http://127.0.0.1:8765/panel> and enter the password to unlock the vault. Keep the recovery
-key somewhere safe: without the password and the key the data cannot be recovered.
-
-To start kapi with your session:
-
-```sh
-target/release/kapi device enroll --data-dir ~/kapi-data              # optional: unlock through the Secret Service
-target/release/kapi autostart enable --data-dir ~/kapi-data --port 8765
-```
-
-This writes a systemd user unit (`kapi.service`, template in `packaging/systemd/`). Start the tray with
-`kapi-tray autostart enable` or from your compositor. To run an offline, read-only installation check (data
-directory permissions, vault files, desktop app and autostart status):
-
-```sh
-target/release/kapi doctor [--data-dir ~/kapi-data] [--json]
-```
-
-### Server (Docker)
-
-`deploy/docker/compose.yaml` runs only `kapi` bound to `127.0.0.1:8765`. Put your own HTTPS reverse proxy
-or tunnel (Caddy, Nginx, Traefik, Cloudflare Tunnel, Tailscale Serve) in front of it. Until the first
-release publishes a ready image, build it from source (it uses the same `vendor/` directory):
-
-```sh
-cd deploy/docker
-cp env.ornek .env          # fill in KAPI_DOMAIN (and KAPI_TRUSTED_PROXIES for your proxy)
-docker compose -f compose.yaml -f compose.build.yaml up -d --build
-docker compose exec kapi kapi setup-code --data-dir /data   # one-time setup code
-```
-
-Then open `https://KAPI_DOMAIN/panel` through your reverse proxy/tunnel and create the vault there. Reverse
-proxy examples, restarts, updates and the lock behaviour are described in [docs/DOCKER.md](docs/DOCKER.md).
+The binaries are placed in `target/release/kapi` and `target/release/kapi-tray`. To build the Docker image
+locally from source instead of pulling from GHCR, see
+[Building from source in the Docker guide](docs/en/DOCKER.md#building-from-source-fallback).
 
 ## Sources
 
@@ -197,7 +224,7 @@ announces `playing_now`, measures wall-clock duration, announces `stopped`, and 
 to `POST /v1/games/scrobble` when elapsed time reaches `--min-seconds`:
 
 ```sh
-KAPI_GAME_TOKEN="kapi_..." target/release/kapi game-wrap \
+KAPI_GAME_TOKEN="kapi_..." kapi game-wrap \
   --game "Hades II" [--platform Lutris] [--external-id <id>] \
   [--url http://127.0.0.1:8765] [--token-env KAPI_GAME_TOKEN | --token-file <path>] \
   [--min-seconds 30] [--dry-run] -- <command...>
@@ -216,7 +243,7 @@ from a hidden prompt, enforces existing `never-store` rules, and deduplicates by
 import is idempotent:
 
 ```sh
-target/release/kapi import --data-dir ~/kapi-data --format <format> --input <file> [--dry-run] [--json]
+kapi import --data-dir ~/kapi-data --format <format> --input <file> [--dry-run] [--json]
 ```
 
 Supported `--format` values:
@@ -235,14 +262,14 @@ machine-readable summary. Input files are bounded to 64 MiB and 500,000 records.
 Create a token and call an endpoint:
 
 ```sh
-target/release/kapi token create --data-dir ~/kapi-data --name demo --scope read
+kapi token create --data-dir ~/kapi-data --name demo --scope read
 curl -H "Authorization: Bearer kapi_..." http://127.0.0.1:8765/v1/now
 ```
 
 Scopes are `read`, `control`, `admin`, `scrobble.write`, `game_scrobble.write` and `ingest:<name>` (the
 write/ingest intake scopes are single-scope only and are not implied by `admin`). Responses are filtered by
-the view bound to the token. See [docs/API-SOZLESMESI.md](docs/API-SOZLESMESI.md) for endpoints, errors and
-the event stream (the document is in Turkish); a machine readable schema is in `spec/openapi/kapi.json`.
+the view bound to the token. See [docs/en/API.md](docs/en/API.md) for endpoints, errors and
+the event stream; a machine-readable schema is in [spec/openapi/kapi.json](spec/openapi/kapi.json).
 
 ### Query CLI (JSONL)
 
@@ -251,7 +278,7 @@ JSON object per line, filtered strictly by `--view` (defaults to `owner`; unknow
 instead of falling back):
 
 ```sh
-target/release/kapi query --data-dir ~/kapi-data --kind timeline|usage|now [--view <name>] [--type <types>] [--start <iso>] [--end <iso>] [--limit <1..1000>]
+kapi query --data-dir ~/kapi-data --kind timeline|usage|now [--view <name>] [--type <types>] [--start <iso>] [--end <iso>] [--limit <1..1000>]
 ```
 
 - `--type` takes a comma-separated list (`listen,watch,read,game,achievement,rating,work`) and applies to
@@ -263,7 +290,7 @@ target/release/kapi query --data-dir ~/kapi-data --kind timeline|usage|now [--vi
 `kapi mcp` runs a view-scoped, read-only JSON-RPC 2.0 MCP server over stdio for local AI clients:
 
 ```sh
-KAPI_MCP_TOKEN="kapi_..." target/release/kapi mcp [--url http://127.0.0.1:8765] [--token-env KAPI_MCP_TOKEN | --token-file <path>]
+KAPI_MCP_TOKEN="kapi_..." kapi mcp [--url http://127.0.0.1:8765] [--token-env KAPI_MCP_TOKEN | --token-file <path>]
 ```
 
 - **Security boundary:** `kapi mcp` never opens the vault directly; it only sends authenticated `GET` requests
@@ -279,12 +306,12 @@ KAPI_MCP_TOKEN="kapi_..." target/release/kapi mcp [--url http://127.0.0.1:8765] 
 
 ## Documentation & examples
 
-- [Docker & server guide](docs/DOCKER.md) — minimal Docker Compose, reverse proxy/tunnel examples, backups and unlock flow (TR)
-- [Sync guide](docs/SENKRON-KULLANIM.md) — pairing devices, shared folders and HTTPS push sync (TR)
-- [Packaging & releases](docs/PAKETLEME.md) — Linux archives, AppImage, `.deb`/`.rpm`, AUR (`kapi` / `kapi-bin`) and update signing (TR)
-- [API contract](docs/API-SOZLESMESI.md) & [OpenAPI spec](spec/openapi/kapi.json) — endpoints, scopes, errors and SSE stream
-- [Release notes](docs/SURUM-NOTLARI.md) — v0.1.0 summary and compatibility notes (TR/EN)
-- [Examples](examples/) — zero-dependency [site card](examples/site-karti/) and [ingest/webhook client](examples/ingest-ve-webhook/)
+- [Docker & server guide](docs/en/DOCKER.md) — minimal Docker Compose, reverse proxy/tunnel examples, backups and unlock flow
+- [Sync guide](docs/en/SYNC.md) — pairing devices, shared folders and HTTPS push sync
+- [Packaging & releases](docs/en/PACKAGING.md) — Linux archives, AppImage, `.deb`/`.rpm`, AUR (`kapi` / `kapi-bin`) and update signing
+- [API contract](docs/en/API.md) & [OpenAPI spec](spec/openapi/kapi.json) — endpoints, scopes, errors and SSE stream
+- [Release notes](docs/en/RELEASE-NOTES.md) — v0.1.0 summary and compatibility notes
+- [Examples](examples/) — zero-dependency [site card](examples/site-karti/README.md) and [ingest/webhook client](examples/ingest-ve-webhook/README.md)
 
 ## Privacy and trust
 

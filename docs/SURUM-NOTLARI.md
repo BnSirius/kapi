@@ -1,9 +1,12 @@
+Türkçe | [English](en/RELEASE-NOTES.md)
+
 # Sürüm Notları
 
-## v0.1.0 (Hazırlık)
+## v0.1.0 (2027-01-02)
 
-İlk herkese açık Linux sürümü için hazırlık. Bu notlar özellikleri, uyumluluk değişikliklerini ve
-doğrulanması gereken dağıtım adımlarını kapsar.
+İlk herkese açık Linux sürümü (`linux/amd64`, glibc 2.35+). Hazır paketler GitHub Releases'ta, Docker imajı
+`ghcr.io/bnsirius/kapi:0.1.0` adresinde yayımlandı. Bu notlar özellikleri, uyumluluk değişikliklerini ve
+bilinen sınırlamaları kapsar.
 Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI.md) ve
 [spec/openapi/kapi.json](../spec/openapi/kapi.json) dosyalarına bakın.
 
@@ -100,50 +103,9 @@ Uç ayrıntıları ve şema tanımları için [API-SOZLESMESI.md](API-SOZLESMESI
 ### Bilinen Sınırlamalar
 
 - **Yalnız Linux:** Masaüstü, tepsi ve sunucu derlemeleri şu aşamada yalnızca Linux'ta desteklenir.
-- **Dağıtım:** Hazır Linux paketleri ve Docker imajı, ilgili kurulum ve geri dönüş denemeleri
-  tamamlandığında yayınlanabilir. [Paketleme ve yayın sırası](PAKETLEME.md).
+- **Dağıtım:** `v0.1.0` Linux `x86_64` paketleri (`.deb`, `.rpm`, `.AppImage`, `desktop.tar.gz`,
+  `linux.tar.gz`) GitHub Releases'ta ve Docker imajı `ghcr.io/bnsirius/kapi:0.1.0` adresinde yayımlandı;
+  Arch Linux AUR (`kapi` / `kapi-bin`) paket dosyaları depoda hazır ve AUR yayını bekliyor.
+  [Paketleme ve yayın rehberi](PAKETLEME.md).
 - **Müzik scrobble:** ListenBrainz uyumlu alma ucu kodda bulunur. Panel kurulumu ve genişletilmiş
   istemci desteği 1.0 sonrasına planlandı.
-
----
-
-### English Summary
-
-**v0.1.0 (in preparation)**
-
-- **API compatibility notes:**
-  - Strict query validation (`400 QUERY_INVALID`) on timeline, media detail, reviews, and `/v1/ingest/*`
-    endpoints (`/v1/ingest/*` rejects all query parameters).
-  - Isolated `ingest:<name>` scope (blocks 15 reserved built-in source names, not implied by `admin`);
-    links matching canonical `media_items` without overwriting existing metadata.
-  - `pair_id` binding on sync invite/reject plus `POST /v1/sync/join-cancel` (`409` on stale cancel);
-    isolated `game_scrobble.write` token scope.
-  - `/v1/reviews*` defaults to `private` and enforces strict ASCII `item_key`; non-owner views on
-    `/v1/reviews*` and `/public/reviews` enforce `view.visible_event_types()` (`watch`/`game`/`read`).
-    `/public/reviews` applies a process-wide concurrency quota (`429`, `Retry-After: 1`) and
-    `MAX_SCAN_ROWS = 4096`.
-  - `GET /v1/changes` enforces full `ViewPolicy` hiding rules for non-owner views (missing policy fails
-    closed).
-  - Schema 34 (`webhooks.allow_local`): local/LAN delivery opt-in is stored per webhook (existing rows
-    default to `0`); IPv4-compatible IPv6 (`::/96`), NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), and 6to4
-  (`2002::/16`) ranges are rejected even with `allow_local`.
-- **Upgrade from development builds:** `0.9.0-rc.1` sorts above `0.1.0`. Back up the encrypted vault
-  and install the new version manually when moving from that development build.
-- **Schema 35:** Webhook delivery cursors and retry state move into a separate table at startup.
-- **Security:** The core and desktop lockfiles update `curve25519-dalek`, `serde_json`, `zbus`,
-  and `zvariant` to patched versions.
-- **Highlights:**
-  - Full English and Turkish parity in `/panel` and `/app`.
-  - Sources: ActivityWatch, Super Productivity, Heroic, Lutris (desktop read-only), Jellyfin, Last.fm,
-    ListenBrainz, Maloja, Koito, Trakt, Steam, RetroAchievements, Hardcover, plus TMDB/IGDB/MusicBrainz
-    enrichment.
-  - Push intake: `scrobble` (ListenBrainz protocol), `game_scrobble` + `kapi game-wrap`, and generic
-    `POST /v1/ingest/{events,batch,now}` with isolated `ingest:<name>` tokens.
-  - Persistent media catalog (`GET /v1/media/{id}`, `/children`, `/history`, `/v1/search`), full-page
-    `/app/medya/:eventId`, universal search (`/app/ara`, `Ctrl+K`), `/app/katalog/:id`, E2EE reviews
-    (`/app/incelemeler`) and zero-CDN `/reviews` showcase.
-  - Cursor change feed (`GET /v1/changes`), opt-in signed webhooks (`/v1/webhooks`), encrypted SQLCipher
-    backups (`/v1/backups*`) and admin diagnostics (`/v1/system/*`).
-  - CLI & AI tools: `kapi mcp` (9 read-only tools), `kapi query` (JSONL), `kapi import`, `kapi doctor` and
-    synthetic `kapi serve --demo`.
-- **Known limitations:** Linux-only.

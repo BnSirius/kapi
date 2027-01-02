@@ -1,10 +1,12 @@
 # kapi özet uygulaması (`app/`)
 
+Türkçe | [English](#english)
+
 React 19 + React Router 8 + Recharts 3 + Vite 8 + TypeScript. `/app/` altında kapi ikilisi tarafından sunulur
-(sunum ve kimlik: docs/UYGULAMA-SUNUMU.md). Uygulama yalnız **okur ve gösterir**;
-puan, liste, "izledim" gibi yazma eylemi yoktur. İstisnalar: ilk açılış sihirbazı (7.4b; yalnız `kind:"setup"` kurulum oturumunda, kaynak/medya/ayar/cihaz anahtarı yazar, ayrıntı docs/ILK-ACILIS.md §11.6), kendi bekleyen hesaplama işini iptal eden
-`DELETE /v1/summary/jobs/{id}` (API katmanı yapar) ve Keşif'in takip listesi (7.2, K29): `PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}`
-(`FollowButton`; toplanmış veriyi değiştirmez, parolasız yerel oturum da yazabilir).
+(API ve oturum kuralları: [docs/API-SOZLESMESI.md](../docs/API-SOZLESMESI.md)). Uygulama yalnız **okur ve gösterir**;
+puan, liste, "izledim" gibi genel yönetim yazma eylemleri paneldedir. İstisnalar: ilk açılış sihirbazı (yalnız `kind:"setup"` kurulum oturumunda, kaynak/medya/ayar/cihaz anahtarı yazar), kendi bekleyen hesaplama işini iptal eden
+`DELETE /v1/summary/jobs/{id}` (API katmanı yapar), Keşif'in takip listesi (`PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}`,
+`FollowButton`; toplanmış veriyi değiştirmez, parolasız yerel oturum da yazabilir) ve inceleme yazımı (`PUT|DELETE /v1/reviews/{kind}/{item_key}`).
 
 ## Komutlar (repo kökünden; hepsi izole çalıştırıcıyla)
 
@@ -28,7 +30,7 @@ font-src 'self'; connect-src 'self'`. Sonuçları:
 * Satır içi `<script>`/`<style>` yok; `style=""` içeren HTML **dizgesi** yok. React'in `style` prop'u CSSOM ile
   yazıldığı için serbesttir (`Skeleton`, `Poster`'daki `--angle` böyle çalışır).
 * `data:`/`blob:` görsel yok (`vite.config.ts` → `assetsInlineLimit: 0`); SVG'ler dosya olarak `public/`'te durur.
-  Görseller yalnız `/v1/image/events/{olay_id}` ile gelir.
+  Görseller yalnız `/v1/image/events/{olay_id}` ve `/v1/image/discover/{kind}/{tmdb_id}` ile gelir.
 * Harici CDN, harici yazı tipi, `eval`/`new Function` yok. Yazı tipi `@fontsource-variable/inter` (yerel woff2).
 * Çıktı uzantıları `scripts/app-build.py` tablosunda olmalıdır (svg, woff2, css, js … var).
 
@@ -45,12 +47,12 @@ src/
   components/                Poster, Shelf, Hero, StatCard, RhythmDots, Heatmap, SectionHeader, Skeleton,
                              EmptyState, ErrorState, Duration, AreaSeries/BarSeries
   shell/                     Shell, Sidebar, TabBar (telefon), TopBar, PeriodPicker, usePeriod, nav.ts, ThemeToggle
-  pages/                     Placeholder (sayfa içerikleri buraya yazılır)
+  pages/                     Sayfa bileşenleri
   pages/wrapped/             Wrapped sunumu (/app/wrapped/:yıl, kabuk dışı, tembel parça + kendi CSS'i): model.ts (kartlar,
                              saf), share.ts (canvas PNG 1080×1920 / 1080×1080, "tainted" yedeği), ShareSheet, WrappedPage
   lib/wrapped.ts             Wrapped'a giden/dönen bağlantılar (dönem seçici, yıl özeti)
-  pages/setup/               İlk açılış sihirbazı (/app/kurulum, kabuk dışı, tembel parça + setup.css; 7.4b) ve cihaz anahtarı onarımı
-                             (/app/kurulum/onarim, 7.4d): SetupPage, useSetupState (adım makinesi), steps/*, sourceCatalog, errors, recovery
+  pages/setup/               İlk açılış sihirbazı (/app/kurulum, kabuk dışı, tembel parça + setup.css) ve cihaz anahtarı onarımı
+                             (/app/kurulum/onarim): SetupPage, useSetupState (adım makinesi), steps/*, sourceCatalog, errors, recovery
   api/setup.ts               Sihirbaz uçları (kurulum oturumu: 401'de /app/giris'e yönlenmez), kaynak/medya/cihaz anahtarı
 public/                      logo-dark/light.svg, icon.svg
 ```
@@ -97,3 +99,42 @@ yönetim paneli "parola gerekir" diye işaretlenir ve "Parolayla giriş" (`/app/
   yanıtlarında yoktur (keşifte `poster_path` TMDB referansıdır, görsel proxy'ye bağlı değildir); orada ve görseli olmayan
   olaylarda `Poster` kaynak renginde yedek gösterir. Harness varsayılan olarak `image_event` üretir, `&gorsel=0` çıkarır.
 * Sunucu saat dilimi (`tz`) gönderilmez; dönem sınırları kasa ayarına göredir.
+
+---
+
+## English
+
+### Stack & Scope
+
+React 19 + React Router 8 + Recharts 3 + Vite 8 + TypeScript, embedded in the `kapi` binary and served under `/app/` (see [docs/en/API.md](../docs/en/API.md)). The web app is primarily read-only; admin actions live in `/panel`. Exceptions are the desktop first-run setup wizard (`kind: "setup"` session), cancelling pending summary jobs (`DELETE /v1/summary/jobs/{id}`), Discover follows (`PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}`), and reviews (`PUT|DELETE /v1/reviews/{kind}/{item_key}`).
+
+### Isolated Commands (from repo root)
+
+```sh
+# Type-check
+/usr/bin/python3 -I -S scripts/agent-safe-run.py node app/node_modules/typescript/bin/tsc -p app/tsconfig.json
+# Unit tests (vitest + jsdom)
+/usr/bin/python3 -I -S scripts/agent-safe-run.py node app/node_modules/vitest/vitest.mjs run --root app --configLoader runner
+# Build app/dist and update spec/openapi/app-assets.json
+/usr/bin/python3 -I -S scripts/app-build.py
+```
+
+For browser inspection with synthetic data, see [scripts/app-harness/README.md](../scripts/app-harness/README.md).
+
+### CSP Rules
+
+Every `/app*` response carries `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'`:
+- No inline `<script>` or `<style>` tags and no HTML strings with `style=""` (React `style` props via CSSOM are fine).
+- No `data:` or `blob:` images (`assetsInlineLimit: 0`); static SVGs live in `public/`, and media artwork comes through `/v1/image/events/{id}` and `/v1/image/discover/{kind}/{tmdb_id}`.
+- No external CDNs, external fonts (`@fontsource-variable/inter` is bundled locally), `eval`, or `modulePreload.polyfill`.
+
+### Layout & Adding a Page
+
+- `src/api/` — cookie-authenticated JSON client (`credentials: 'same-origin'`, `202` job polling, `useQuery`, `useNow` 15 s polling), setup client, and TypeScript types aligned with `spec/openapi/kapi.json`.
+- `src/shell/`, `src/components/`, `src/styles/` — app shell, period picker (`?period=...&compare=0`), reusable UI primitives, and global CSS (`k-` prefix, `data-theme="light|dark"`).
+- `src/pages/` — lazy-loaded routes (`pages/wrapped/` for `/app/wrapped/:year`, `pages/setup/` for `/app/kurulum` and `/app/kurulum/onarim`).
+- To add a page: create `src/pages/<Name>.tsx`, register it in `PAGES` in `src/App.tsx` (and `shell/nav.ts` if shown in navigation), import any page CSS from `styles/index.css`, add `*.test.tsx`, and mirror any new API routes in `scripts/app-harness/mock.js` + `mock.schema.test.ts`.
+
+### Read-Only Sessions
+
+`useSession()` reads `/v1/app/session`. When `read_only: true` (desktop passwordless `local` session or a `view`-bound token session), admin panel navigation is marked as requiring a password, and `403 PASSWORD_REQUIRED` responses surface a direct link to `/app/giris`.

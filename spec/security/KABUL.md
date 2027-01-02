@@ -1,5 +1,7 @@
 # Güvenlik kabul matrisi
 
+Türkçe | [English](#english)
+
 Her güvenlik düzeltmesi için: değişmez, Rust fazı ve altın vaka referansı. Bir Rust fazı, kendi satırlarındaki
 **değişmez** korunmadan ve ilgili vakalar birebir geçmeden kabul edilmez.
 Altın vakalar [../golden/README.md](../golden/README.md) biçimindedir; `id`
@@ -34,7 +36,7 @@ kanıtlamak zorundadır. Boşluklar sonda toplanmıştır.
 | Public politika | Kapalıyken yanıt yok; açıkken yalnız izinli türler; geçerli bearer public yanıtı genişletmez | R3, R4 | `r4-public-*`, `r3-01-public` |
 | Görünüm süzme / Unicode | İzin listesi + gizleme kuralları, NFKC + Türkçe casefold (İ/ı/ＩＮＣＩ), cihaz adı gizleme | R3 | `r3-*`, `r2-usage-case-fold-and-bounds` |
 | Sahiplik devri sır sızdırmaz | `release` çıktısında token/refresh/bilinmeyen alan yok; sahte hedef/imleç reddedilir; yeniden claim reddedilir | R2 | `r2-checkpoint-*`, `r2-handoff-*`, `r2-handoff-rejections` |
-| Özet işi iptali ve sınırlar | 4.1 parçalı iş, cache, iptal; hatalı yıl/ay/limit reddi | R6 (+R4) | `r4-summary-*`, `r6-*` |
+| Özet işi iptali ve sınırlar | Parçalı iş, cache, iptal; hatalı yıl/ay/limit reddi | R6 (+R4) | `r4-summary-*`, `r6-*` |
 | Kaynak hata sözleşmesi | 401/403/418/429/5xx/yönlendirme/ağ hatası → sabit neden, `Retry-After`, sızıntısız durum | R5 | `r5-<kaynak>-http-*`, `r5-<kaynak>-wire-failure` |
 
 ## Kapsam boşlukları (bilinçli)
@@ -52,3 +54,26 @@ kanıtlamak zorundadır. Boşluklar sonda toplanmıştır.
 * R5 vakaları sahte `MockTransport` yanıtlarıdır; gerçek sağlayıcı şema
   kayması kapsam dışıdır. Medya zenginleştirme (TMDB/MB/CAA) ve Hyprland soketi
   kapsanmadı.
+
+---
+
+## English
+
+### Overview
+
+This security acceptance matrix maps each core security invariant (`F01`–`F10` plus general privacy/auth invariants) to its Rust implementation phase and its corresponding synthetic fixtures in [../golden/README.md](../golden/README.md). Items marked as having no golden fixture (such as live concurrent SSE streams, desktop startup retry, and tray identity proof) must be proven by dedicated Rust integration and concurrency tests.
+
+### Core Security Invariants (`F01`–`F10`)
+
+- **F01 — SSE revocation & session expiry:** Revoking a token, logging out, or hitting idle/absolute session timeouts closes that principal's SSE streams immediately while keeping other streams alive; subsequent HTTP requests return `401`.
+- **F02 — Never-store clears `now`:** Adding a matching never-store rule clears the affected `now` slot and prevents leakage via HTTP, overview, or new SSE `hello` frames; writes during pause are rejected.
+- **F03 — Manual lock cancels startup device unlock:** Explicit lock, passphrase unlock, or shutdown cancels pending startup keyring unlock retries.
+- **F04 — Tray identity verification:** The desktop tray/shell never sends local control credentials until `/v1/identity` HMAC proof succeeds; non-loopback or ambiguous URLs are rejected.
+- **F05 — Timeline work budget:** Non-owner reads cap at 4,096 candidate rows, 2,000,000 SQLite VM steps, and page size ≤ 500; public timeline enforces 1 concurrent request + token bucket (burst 4, 1/s) and strips `achievement` events; budget exhaustion returns a fixed `422` error with no partial items.
+- **F06 — Hardcover `source_title` filtering:** `meta.source_title` participates in both never-store (substring) and view hide rules (normalized exact match) across HTTP, public, and SSE outputs.
+- **F07 — Steam never-store rebaselining:** Blocked games do not retain baseline/queue state; removing a rule establishes a fresh baseline without synthesizing artificial playtime deltas.
+- **F08 — Sandbox symlink safety:** The isolated runner opens top-level source mounts with `O_PATH|O_NOFOLLOW` and binds via `--ro-bind-fd`, rejecting symlinks.
+- **F09 — Source response budgets:** Upstream source fetchers send `Accept-Encoding: identity`, reject unexpected content encodings (including gzip bombs) before reading the body, enforce raw byte caps regardless of `Content-Length`, and always close response bodies.
+- **F10 — Privacy generation & SSE ACK barrier:** Pause, new never-store rules, device rename, and source data deletion increment the privacy generation under the DB mutex, close active SSE streams, and hold the HTTP ACK until in-flight SSE writes finish.
+
+Additional invariants in the matrix cover token/scope isolation, locked-vault opacity, Host/CSRF enforcement, unlock rate limiting, public view isolation, Unicode NFKC + Turkish casefold normalization, secret-free ownership handoff, summary job cancellation/limits, and source error contracts.

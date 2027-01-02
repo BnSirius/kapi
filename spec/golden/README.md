@@ -1,5 +1,7 @@
 # Altın vaka seti (golden)
 
+Türkçe | [English](#english)
+
 Bu klasör, **tamamen yapay** girdilerle üretilmiş ve dondurulmuş davranış vakalarını içerir;
 Rust eşdeğerlik testlerinin karşılaştırma kaynağıdır. Üretici repoda yoktur; set yalnız okunur.
 Gerçek kasa, ActivityWatch,
@@ -100,3 +102,25 @@ düzenleme yok: vaka değişecekse üretici değişir, set yeniden üretilir.
 
 Toplam < 20 MB (güncel: bkz. `du -sh spec/golden`). Büyük girdiler vaka içinde
 liste olarak değil, üretici parametresi ve özet karması olarak tutulur.
+
+---
+
+## English
+
+### Overview
+
+This directory holds a **frozen, read-only** regression suite of golden behavioral test cases generated from strictly synthetic inputs (no real vault, ActivityWatch, keyring, account, or live service data). The generator is no longer in the repository.
+
+- **Do not edit** case files, `INDEX.json`, or `SHA256SUMS` manually.
+- When Rust behavior changes intentionally, update the Rust test harness (`crates/*/tests/`) to verify the new behavior first and normalize the diff against the frozen fixture. Write tests for new features in the owning crate's integration tests.
+- Phase directories map to Rust layers: `r2/` (storage/ingest), `r3/` (views/privacy), `r4/` (HTTP API), `r5/` (sources), and `r6/` (summaries). R1 (vault/crypto) and R7 (cutover/desktop) are covered in [../security/KABUL.md](../security/KABUL.md).
+
+### Format & Verification
+
+Each `<faz>/<id>.json` file is canonical JSON (`bicim: 1`) with keys `id`, `faz`, `adapter`, `girdi` (self-contained deterministic input using fixed clock `2026-11-15T12:30:00Z` and synthetic device IDs), and `beklenen` (expected JSON output). Large R6 cases use the deterministic SplitMix64 generator (`crates/kapi-api/tests/common/synth.rs`) and compare output SHA-256 digests.
+
+Verify fixture integrity:
+
+```sh
+(cd spec/golden && sha256sum --check SHA256SUMS)
+```

@@ -1,9 +1,11 @@
 # kapi dış API sözleşmesi (Rust R4/R5 için)
 
-> **Rust notu (18 Kasım 2026).** Rust sunucusu bu sözleşmeye uyar ve R4–R6'da karşılaştırmalı testlerle doğrulandı (`crates/kapi-api`; yönlendirici elle, hyper 1; 58 OpenAPI işlemi + panel sayfaları). Kaynak için `crates/kapi-api/src/` (`app.rs`, `handlers*.rs`, `sessions.rs`, `stream.rs`, `bus.rs`, `identity.rs`, `summary.rs`) bak. **Bilinçli sapmalar:** `/openapi.json` Rust'ta **404** (aşağıdaki G3 ilk öneride "açık" der); `Retry-After` yalnız IMF-fixdate biçimini kabul eder; `Content-Length` yalnız ASCII rakam biçiminde; sürüm `0.1.0`; görsel codec olmadığından Rust'ta poster/kapak saklanmaz (`/media/.../image` yalnız görsel varsa döner).
+Türkçe | [English](en/API.md)
+
+> **Rust notu.** Rust sunucusu bu sözleşmeye uyar ve karşılaştırmalı testlerle doğrulandı (`crates/kapi-api`; yönlendirici elle, hyper 1; 196 OpenAPI işlemi / 167 yol + panel sayfaları). Kaynak için `crates/kapi-api/src/` (`app.rs`, `handlers*.rs`, `sessions.rs`, `stream.rs`, `bus.rs`, `identity.rs`, `summary.rs`) bak. **Bilinçli sapmalar:** `/openapi.json` Rust'ta **404** (aşağıdaki G3 ilk öneride "açık" der); `Retry-After` yalnız IMF-fixdate biçimini kabul eder; `Content-Length` yalnız ASCII rakam biçiminde; sürüm `0.1.0`; görsel codec olmadığından Rust'ta poster/kapak saklanmaz (`/media/.../image` yalnız görsel varsa döner).
 
 > **Makine-okunur şema (P.1).** [spec/openapi/kapi.json](../spec/openapi/kapi.json), Rust sunucusunun
-> **güncel** OpenAPI 3.1 şemasıdır: yönlendiricideki 105 yöntem+yolun her biri için `operationId`, kimlik
+> **güncel** OpenAPI 3.1 şemasıdır: yönlendiricideki 196 işlem / 167 yolun her biri için `operationId`, kimlik
 > (`x-kapi-auth` + `security`), parametreler, istek gövdesi şeması ve sınırı (`x-kapi-body-limit`), başarılı yanıt
 > şeması ve dönebilen hata durum kodları vardır; sonradan eklenen uçlar (senkron, hesap, scrobble, istatistik,
 > keşif, görsel proxy, `/app`) dahildir. `spec/openapi/openapi.json` ilk sürümden **dondurulmuş** bir
@@ -737,8 +739,7 @@ owner panel oturumu (`kapi_session`) ya da görünüme bağlı `kapi_app` oturum
 `POST /v1/app/login {"token"}` (≤ 4096 bayt, JSON): `read` yetkili token'ı bir kez oturuma çevirir (`204`, `kapi_app` HttpOnly +
 `kapi_app_csrf`, ikisi `SameSite=Strict`); geçersiz/yetkisiz token `401` (panelin giriş sınırlayıcısını paylaşır, `429`), yabancı `Origin`
 `403`, kilitliyken `503`. App oturumu yalnız `GET /v1/now`, `/v1/stats/*`, `/v1/wrapped/{year}` ve altındaki K19 uçları, `/v1/discover/*`, `/v1/titles/{kind}/{tmdb_id}`, `/v1/reviews`, `/v1/reviews/{kind}/{item_key}`, `/v1/image/events/{id}`, `/v1/image/discover/{kind}/{tmdb_id}`, `/v1/summary`,
-`GET|DELETE /v1/summary/jobs/{id}` uçlarına erişir (diğerleri `403`; takip listesi yazımı `PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}` ile inceleme yazımı `PUT|DELETE /v1/reviews/{kind}/{item_key}` yalnız §5.12a'daki yerel oturuma açıktır, görünüme bağlı oturuma `403`), token iptali oturumu hemen kapatır. `/app` içinde `/incelemeler` sayfası Türkçe/İngilizce inceleme listesi, E2EE sahip düzenleme formu ve spoiler koruması sunar. CSP, başlıklar, çerezler ve
-derleme çıktısının yeri: UYGULAMA-SUNUMU.md. Hash'li liste: [app-assets.json](../spec/openapi/app-assets.json).
+`GET|DELETE /v1/summary/jobs/{id}` uçlarına erişir (diğerleri `403`; takip listesi yazımı `PUT|DELETE /v1/discover/follows/{kind}/{tmdb_id}` ile inceleme yazımı `PUT|DELETE /v1/reviews/{kind}/{item_key}` yalnız §5.12a'daki yerel oturuma açıktır, görünüme bağlı oturuma `403`), token iptali oturumu hemen kapatır. `/app` içinde `/incelemeler` sayfası Türkçe/İngilizce inceleme listesi, E2EE sahip düzenleme formu ve spoiler koruması sunar. Hash'li gömülü dosya listesi: [app-assets.json](../spec/openapi/app-assets.json).
 
 ### 5.12a Parolasız yerel giriş (7.3; Rust'a özgü, masaüstü rolü)
 
@@ -874,7 +875,7 @@ değişkeni/yapılandırma dosyası karşılığı yoktur) çalışırken vardı
   (`429` + `Retry-After` kalan saniye; istek yapılmamış olur). İstek ~40 sn'ye kadar sürebilir, bu sırada diğer uçlar bloke olmaz. Yetki `GET` ile aynıdır: `admin` + owner, tepsinin yerel `control` kimliği
   ve parolasız yerel uygulama oturumu (CSRF'li; bu oturum `GET /v1/update` ve bu uç dışında yönetim ucu çağıramaz, `PUT /v1/update` parola ister). Kilitliyken `503`.
 
-* **VDS'ye bağlanma (7.6, "bu bilgisayarı bağla"; docs/ILK-ACILIS.md §12).** Kurulum oturumuna ek olarak şu uçlar açıldı (kasa açıkken): `GET /v1/sync/status`,
+* **VDS'ye bağlanma (7.6, "bu bilgisayarı bağla").** Kurulum oturumuna ek olarak şu uçlar açıldı (kasa açıkken): `GET /v1/sync/status`,
   `POST /v1/sync/join`, `POST /v1/sync/join-confirm`, `POST /v1/sync/join-finish`, `PUT /v1/sync/push-target`, `GET /v1/vds`. Sahip tarafı uçları (`enable`, `invite`, `request`, `approve`, `finalize`,
   `revoke`, `leave`, `folder`, `DELETE push-target`) hâlâ `403 PASSWORD_REQUIRED`. `POST /v1/sync/join` gövdesinde `folder` artık isteğe bağlıdır (yok/`null`: klasör ayarlanmaz, yanıtta `folder: null`).
   `GET /v1/vds` (normal çekirdekte de vardır; owner görünümü, `read` ya da yerel `control`, `app-session` okuma kümesi; ağa çıkmaz) →
@@ -882,8 +883,8 @@ değişkeni/yapılandırma dosyası karşılığı yoktur) çalışırken vardı
   `reads_from_vds` yalnız `mode: "vds"` ve `read_mode: "cache"` iken `true`.
   `mode: "vds"` HTTPS hedefi ayarlıyken; `origin` hedefin `https://ana[:port]` kökü (yol, sorgu, kullanıcı bilgisi yok), hedef `https` değilse (CLI'nın geri döngü `http`'si) `null`.
 
-* **Tam kopya (K31 seçenek 2; docs/ILK-ACILIS.md §12.6).** VDS tarafı, cihaz imzalı (`heads` ile aynı kapı, token yok): `GET /v1/sync/bundles/index/{after}` → `{group_id, author, through, items[≤64]{first_seq, last_seq, bytes, hash}}`; `GET /v1/sync/bundles/{first_seq}` → ham paket (`application/vnd.kapi.sync-packet`, ≤4 MiB). Ek kodlar `BAD_CURSOR` (400), `BUNDLE_UNKNOWN` (404); sync alıcısı olmayan çekirdekte `404`. **K37 aktarma:** `GET /v1/sync/bundles/from/{author}/index/{after}` (aynı biçim, `author` o üyedir) ve `GET /v1/sync/bundles/from/{author}/{first_seq}`: VDS'nin başka bir üyeden aldığı ve uyguladığı paketler (ham bayt, yazarın imzası); aynı kapı, bütçe ve tek `401 SYNC_AUTH`; çağıranın kendi paketi, bilinmeyen ya da iptal edilmiş yazar `404 BUNDLE_UNKNOWN`, bozuk `author`/imleç `400 BAD_CURSOR`. Aktarma boyut sınırsızdır (2 Aralık kullanıcı kararı); depolama hatasında paket uygulanmaz (`503 SYNC_STORE`). İstemci tarafı yeni kod: `COPY_RELAY_GAP` (K37 öncesi uygulanmış paketler aktarmada yok; `GET /v1/vds` `copy.error`). `GET /v1/vds` yanıtındaki `copy` alanı indirme durumunu ve ilerlemesini (`applied`, `total`, `percent`, `complete`; yalnız toplamlar, üye cihaz kimlikleri yok, ağa çıkmaz) verir.
-* **Okuma biçimi ve önbellek kipi (K31; docs/ILK-ACILIS.md §12.5).** `GET /v1/vds/read-mode` (owner görünümü; `read` ya da yerel `control`; `app-session` okuma kümesi) →
+* **Tam kopya (K31 seçenek 2).** VDS tarafı, cihaz imzalı (`heads` ile aynı kapı, token yok): `GET /v1/sync/bundles/index/{after}` → `{group_id, author, through, items[≤64]{first_seq, last_seq, bytes, hash}}`; `GET /v1/sync/bundles/{first_seq}` → ham paket (`application/vnd.kapi.sync-packet`, ≤4 MiB). Ek kodlar `BAD_CURSOR` (400), `BUNDLE_UNKNOWN` (404); sync alıcısı olmayan çekirdekte `404`. **K37 aktarma:** `GET /v1/sync/bundles/from/{author}/index/{after}` (aynı biçim, `author` o üyedir) ve `GET /v1/sync/bundles/from/{author}/{first_seq}`: VDS'nin başka bir üyeden aldığı ve uyguladığı paketler (ham bayt, yazarın imzası); aynı kapı, bütçe ve tek `401 SYNC_AUTH`; çağıranın kendi paketi, bilinmeyen ya da iptal edilmiş yazar `404 BUNDLE_UNKNOWN`, bozuk `author`/imleç `400 BAD_CURSOR`. Aktarma boyut sınırsızdır (2 Aralık kullanıcı kararı); depolama hatasında paket uygulanmaz (`503 SYNC_STORE`). İstemci tarafı yeni kod: `COPY_RELAY_GAP` (K37 öncesi uygulanmış paketler aktarmada yok; `GET /v1/vds` `copy.error`). `GET /v1/vds` yanıtındaki `copy` alanı indirme durumunu ve ilerlemesini (`applied`, `total`, `percent`, `complete`; yalnız toplamlar, üye cihaz kimlikleri yok, ağa çıkmaz) verir.
+* **Okuma biçimi ve önbellek kipi (K31).** `GET /v1/vds/read-mode` (owner görünümü; `read` ya da yerel `control`; `app-session` okuma kümesi) →
   `{"read_mode": "cache"|"full"}` (kayıt yoksa `cache`). `PUT /v1/vds/read-mode {"read_mode": ...}` (owner + `admin`; kurulum oturumu yazabilir, parolasız yerel `/app` oturumu `403 PASSWORD_REQUIRED`;
   gövde sınırı 256) yeni değeri döner; `full`'a geçmek tutulan önbellek yanıtlarını siler. Geçersiz değer `400 FIELD_INVALID`.
   `read_mode=cache` iken B bilgisayar, sahip görünümündeki izin listesi `GET`'lerini (`timeline`, `usage`, `stats/*`, `wrapped/*`, `discover/{continue,calendar,follows}`, `titles/{kind}/{tmdb_id}`, `productivity[/worklog]`, `summary`, `summary/jobs/{id}`)
@@ -892,13 +893,12 @@ değişkeni/yapılandırma dosyası karşılığı yoktur) çalışırken vardı
   VDS tarafı: `GET /v1/sync/read?p=<hedef>` (yalnız sync alıcısı olan çekirdekte; cihaz imzalı `x-kapi-auth`, `kapi-read-v1` alanı, hedefe bağlı; çekme ile aynı bütçe kapısı, ayrı hız kovası) → her zaman `200`
   `{"v":1,"status":<iç durum>,"body":<iç JSON>}`; izin listesi dışı `403 READ_FORBIDDEN`, bozuk hedef `400 READ_TARGET`, `502 READ_TOO_LARGE`, `504 READ_TIMEOUT`, imza/iptal/bilinmeyen `401 SYNC_AUTH`, hız `429 RATE_LIMITED`.
 
-* **Tam kopyayı sil (K37; docs/ILK-ACILIS.md §12.6 "Kopyayı sil").** `DELETE /v1/vds/copy` (gövde yok; owner + `admin`; parolasız yerel `/app` oturumu ve kurulum oturumu `403 PASSWORD_REQUIRED`; panel oturumunda CSRF) bu bilgisayara tam kopya yoluyla indirilmiş, başka yazarlardan gelen veriyi tek işlemde siler ve importer konumlarını sıfırlar (sonra `full` baştan indirir). Bu cihazın kendi verisi, çıkış kuyruğu, anahtarlar ve ayarlar kalır. `200` →
+* **Tam kopyayı sil (K37).** `DELETE /v1/vds/copy` (gövde yok; owner + `admin`; parolasız yerel `/app` oturumu ve kurulum oturumu `403 PASSWORD_REQUIRED`; panel oturumunda CSRF) bu bilgisayara tam kopya yoluyla indirilmiş, başka yazarlardan gelen veriyi tek işlemde siler ve importer konumlarını sıfırlar (sonra `full` baştan indirir). Bu cihazın kendi verisi, çıkış kuyruğu, anahtarlar ve ayarlar kalır. `200` →
   `{"events_removed": n, "usage_removed": n, "snapshots_removed": n, "authors_reset": n}` (tekrar çağrı hepsi `0`). `409 COPY_ACTIVE`: `read_mode` `full` (önce `PUT /v1/vds/read-mode` ile `cache`); `409 COPY_FOLDER`: senkron klasörü ayarlı; `409 COPY_SERVER`: VDS'nin kendisi. `GET /v1/vds` `copy.through` ve `imported_total` silmeden sonra `0`.
 
 ### 5.15 Tek tık VDS paneli girişi (K36; Rust'a özgü)
 
-Masaüstü uygulaması, eşleştirilmiş VDS'nin yönetim paneline parola yazmadan girer (karar: KARARLAR.md K36, 3 Aralık 2026;
-akış ve tehdit modeli: `MASAUSTU-UYGULAMA.md` "VDS paneli penceresi", `ILK-ACILIS.md` §12.3, `SIFRELEME.md` "Tek tık panel girişi").
+Masaüstü uygulaması, eşleştirilmiş VDS'nin yönetim paneline parola yazmadan girer.
 İki taraf vardır: VDS (itme alıcısı olan çekirdek; alıcı yoksa bu uçlar `404`) ve masaüstü çekirdeği.
 
 **VDS tarafı** (şema: `spec/openapi/kapi.json`; hata kodları: `spec/openapi/error-codes.json`):
@@ -1719,7 +1719,7 @@ P.1 sırasında kodla belge arasında bulunan farklar. Burada yazılanlar **kodu
     `Content-Disposition: attachment`. **Sırlar çıkmaz**: sütunlar `kapi_store::export::POLICY` izin listesiyle seçilir.
     Hatalar: `400 EXPORT_FORMAT`, `400 EXPORT_KIND` (bilinmeyen tür ya da `csv` için eksik `kind`), `400 EXPORT_RANGE`
     (geçersiz zaman ya da `start >= end`), `409 EXPORT_BUSY` (aynı anda tek dışa aktarma), `429` + `Retry-After` (dakika
-    başına sınır). Ayrıntı ve biçimler: DISA-AKTARMA.md.
+    başına sınır).
 15. **HTTPS hedefi (P.7).** `PUT /v1/sync/push-target` (`{"url": "https://…", "server_device_id"?: "…"}`, gövde ≤ 1 KiB) ve
     `DELETE /v1/sync/push-target` (204, idempotent): `kapi sync push-target` / `push-clear` ile aynı işi panelden yapar. Admin +
     `owner` görünümü, panel oturumunda CSRF, öbür `/v1/sync/*` yazma uçlarıyla aynı. Adres CLI'nin kuralıdır

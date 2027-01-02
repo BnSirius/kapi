@@ -1,3 +1,5 @@
+Türkçe | [English](en/SYNC.md)
+
 # Senkron kullanım rehberi
 
 kapi cihazları ortak bir **klasör** üzerinden eşitler. Eşleşmiş cihazlar ayrıca bir sunucu hedefine **HTTPS ile paket gönderebilir**.
@@ -121,4 +123,4 @@ Eşitlenmez: parola, kurtarma anahtarı, kaynak API anahtarları ve token'ları,
 
 ## Panel
 
-Tüm bu adımlar panelde de var: **Senkron** sayfası (durum, eşleştirme sihirbazı, cihaz iptali, kapsül kurma) ve **Hesap** sayfası (parola, kurtarma anahtarı yenileme; CLI: `kapi password`, `kapi recovery-key rotate`). Klasör yolu, kapi'yi çalıştıran bilgisayardadır. Uçlar: docs/API-SOZLESMESI.md §5.7.
+Tüm bu adımlar panelde de var: **Senkron** sayfası (durum, eşleştirme sihirbazı, cihaz iptali, kapsül kurma) ve **Hesap** sayfası (parola, kurtarma anahtarı yenileme; CLI: `kapi password`, `kapi recovery-key rotate`). Klasör yolu, kapi'yi çalıştıran bilgisayardadır. Uçlar: [API-SOZLESMESI.md](API-SOZLESMESI.md) (§5.7).

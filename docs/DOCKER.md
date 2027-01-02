@@ -1,3 +1,5 @@
+Türkçe | [English](en/DOCKER.md)
+
 # Docker kurulumu
 
 VDS'de kapi'yi Docker ile çalıştırmak için dosyalar `deploy/docker/` altındadır: `Dockerfile`,
@@ -8,8 +10,6 @@ Varsayılan `compose.yaml` **yalnızca `kapi` kapsayıcısını** ayağa kaldır
 `127.0.0.1:8765` adresine bağlar. HTTPS ters vekilini veya tünelini (Caddy, Nginx, Traefik, Cloudflare
 Tunnel, Tailscale Serve) kendin seçersin. Sürüm etiketinde GHCR'ye itilen hazır imaj varsayılandır;
 kaynaktan derleme yedek yoldur (`compose.build.yaml`).
-
-> **0.1.0 hazırlığı:** GHCR imajı yayınlanana kadar [kaynaktan derleme](#kaynaktan-derleme-yedek-yol) yolunu kullan.
 
 ## Mimari
 
@@ -58,7 +58,7 @@ internet ──HTTPS──> Kendi ters vekilin / tünelin ──> 127.0.0.1:8765
   sıfır olmalı (`10.0.0.1/8` reddedilir). Mümkün olan en dar aralığı (yalnız vekilinin IP'si) ver.
 - `public_cors_origins` (varsayılan boş = CORS yok): başka bir sitenin tarayıcıdan **yalnız**
   tokensız `/public/*` uçlarını okuyabilmesi için tam `scheme://host[:port]` originleri.
-- **Katı:** bilinmeyen anahtar, bilinmeyen `KAPI_*` ortam değişkeni ve adında `password`, `secret`,
+- **Katı:** bilinmeyen anahtar, bilinmeyen `KAPI_*` ortam değişkeni ve adında `password`, `passwd`, `secret`,
   `token`, `key`, `recovery`, `credential`, `auth` ya da `cookie` geçen anahtarlar reddedilir.
 - Yalnız `serve` bu kaynaklara bakar. `init`, `token`, `sync` vb. için `--data-dir` bayrağı gerekir.
 
@@ -72,8 +72,7 @@ docker pull ghcr.io/bnsirius/kapi:0.1.0
 ```
 
 - Etiketler: sürüm (`v0.1.0` için `0.1.0`) ve kararlı sürümde `latest`. Önsürümler yalnız sürüm etiketini alır.
-- İlk yayın GHCR'de paketi **private** oluşturur; herkesin çekebilmesi için GitHub Packages ayarlarından
-  bir kez **public** yap.
+- GHCR imajı (`ghcr.io/bnsirius/kapi:0.1.0`) herkese açıktır; çekmek için kimlik doğrulaması gerekmez.
 - Üretimde `.env` içinde `KAPI_IMAGE=ghcr.io/bnsirius/kapi:0.1.0` (veya `@sha256:<özet>`) ile sabitle.
 
 ## Kurulum
@@ -94,7 +93,7 @@ docker compose exec kapi kapi setup-code --data-dir /data
 
 ### Kaynaktan derleme (yedek yol)
 
-GHCR imajı henüz yayımlanmadıysa veya yerel değişiklik denemek istersen:
+Yerel değişiklik denemek veya imajı kendin derlemek istersen:
 
 ```sh
 cd deploy/docker
@@ -173,7 +172,7 @@ Ağ kaba-kuvvet sınırına takılırsa veya SSH üzerinden açmak istersen:
 docker compose exec kapi kapi unlock --data-dir /data
 ```
 
-### Yeniden başlatma, güncelleme ve kilit riski (K4)
+### Yeniden başlatma, güncelleme ve kilit davranışı
 
 **Sunucu her yeniden başladığında kilitli açılır; kilidi açana kadar bulut kaynakları veri toplamaz ve
 `/public/*` `404` verir.** Bu tasarım gereğidir; parola ve kurtarma anahtarı sunucu diskinde saklanmaz.
